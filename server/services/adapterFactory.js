@@ -37,7 +37,7 @@ class BaileysAdapter extends MessageAdapter {
         const sock = this.socketMap.get(this.instanceId);
         if (!sock) throw new Error(`[BaileysAdapter] No active socket for ${this.instanceId}`);
         
-        const jid = to.includes('@s.whatsapp.net') ? to : `${to.replace(/\D/g, '')}@s.whatsapp.net`;
+        const jid = to.includes('@') ? to : `${to.replace(/\D/g, '')}@s.whatsapp.net`;
 
         const { mediaUrl, mediaType, ...restOptions } = options;
 
@@ -72,7 +72,7 @@ class BaileysAdapter extends MessageAdapter {
         const sock = this.socketMap.get(this.instanceId);
         if (!sock) throw new Error(`[BaileysAdapter] No active socket for ${this.instanceId}`);
         
-        const jid = to.includes('@s.whatsapp.net') ? to : `${to.replace(/\D/g, '')}@s.whatsapp.net`;
+        const jid = to.includes('@') ? to : `${to.replace(/\D/g, '')}@s.whatsapp.net`;
         return sock.sendMessage(jid, {
             audio: buffer,
             mimetype: 'audio/mpeg', // MP3 format from OpenAI
