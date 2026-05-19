@@ -75,7 +75,7 @@ class BaileysAdapter extends MessageAdapter {
         const jid = to.includes('@s.whatsapp.net') ? to : `${to.replace(/\D/g, '')}@s.whatsapp.net`;
         return sock.sendMessage(jid, {
             audio: buffer,
-            mimetype: 'audio/ogg; codecs=opus',
+            mimetype: 'audio/mp4', // Baileys triggers ffmpeg for mp4 to convert to proper PTT
             ptt: true,
             ...options
         });

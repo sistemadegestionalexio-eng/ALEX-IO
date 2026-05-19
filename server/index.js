@@ -1,4 +1,19 @@
 require('dotenv').config();
+
+// FFMPEG Fallback para Render (Requerido para enviar audios ptt:true en Baileys)
+try {
+    const ffmpegPath = require('ffmpeg-static');
+    if (ffmpegPath && !process.env.FFMPEG_PATH) {
+        process.env.FFMPEG_PATH = ffmpegPath;
+        // Inject into PATH for processes that spawn 'ffmpeg' directly
+        const path = require('path');
+        process.env.PATH = process.env.PATH + path.delimiter + path.dirname(ffmpegPath);
+        console.log(`🎬 [SYSTEM] FFMPEG vinculado a ffmpeg-static: ${ffmpegPath}`);
+    }
+} catch (e) {
+    console.warn('⚠️ [SYSTEM] ffmpeg-static no encontrado. El envío de audios podría fallar en este entorno.');
+}
+
 require('./utils/envValidator').validateEnv(); // FASE 0: Asegura que haya secrets
 const express = require('express');
 // ALEX IO HEARTBEAT - 2026-04-30 02:00

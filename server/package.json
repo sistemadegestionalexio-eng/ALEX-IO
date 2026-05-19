@@ -12,6 +12,10 @@
   },
   "dependencies": {
     "@google/generative-ai": "^0.21.0",
+    "@opentelemetry/api": "^1.9.1",
+    "@opentelemetry/auto-instrumentations-node": "^0.73.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.215.0",
+    "@opentelemetry/sdk-node": "^0.215.0",
     "@supabase/supabase-js": "^2.97.0",
     "@whiskeysockets/baileys": "^6.17.16",
     "axios": "^1.6.5",
@@ -21,6 +25,8 @@
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
     "express-rate-limit": "^7.1.5",
+    "ffmpeg-static": "^5.3.0",
+    "franc-min": "^6.2.0",
     "helmet": "^8.1.0",
     "https-proxy-agent": "^5.0.1",
     "ioredis": "^5.3.2",
@@ -36,11 +42,6 @@
     "socket.io": "^4.8.3",
     "stripe": "^14.14.0",
     "uuid": "^9.0.1",
-    "franc-min": "^6.2.0",
-    "zod": "^3.22.4",
-    "@opentelemetry/api": "^1.9.1",
-    "@opentelemetry/auto-instrumentations-node": "^0.73.0",
-    "@opentelemetry/exporter-trace-otlp-http": "^0.215.0",
-    "@opentelemetry/sdk-node": "^0.215.0"
+    "zod": "^3.22.4"
   }
 }

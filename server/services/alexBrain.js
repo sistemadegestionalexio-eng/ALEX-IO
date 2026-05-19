@@ -704,10 +704,10 @@ Devuelve SOLO JSON:
                     model: 'tts-1',
                     voice: selectedVoice.toLowerCase(),
                     input: responseText.slice(0, 3500),
-                    response_format: 'opus'
+                    response_format: 'mp3'
                 });
                 result.audioBuffer = Buffer.from(await mp3.arrayBuffer());
-                result.audioMime = 'audio/ogg; codecs=opus';
+                result.audioMime = 'audio/mp4';
                 audioGenerated = true;
                 console.log(`✅ Audio OpenAI generado (${result.audioBuffer.length} bytes).`);
             } catch (err) {
