@@ -692,10 +692,17 @@ Devuelve SOLO JSON:
         // so that LLM failures don't silence the voice engine.
         if (openai && !deadKeys.has('OPENAI_TTS')) {
             try {
-                console.log(`🎙️ [${botName}] Generando Audio OpenAI (${botConfig.voice || 'nova'})...`);
+                const validOpenAiVoices = ['nova', 'shimmer', 'echo', 'onyx', 'fable', 'alloy', 'ash', 'sage', 'coral'];
+                let selectedVoice = botConfig.voice || 'nova';
+                if (!validOpenAiVoices.includes(selectedVoice.toLowerCase())) {
+                    console.warn(`⚠️ [${botName}] Voz elegida ('${selectedVoice}') no es válida para OpenAI. Usando 'nova' por defecto.`);
+                    selectedVoice = 'nova';
+                }
+
+                console.log(`🎙️ [${botName}] Generando Audio OpenAI (${selectedVoice})...`);
                 const mp3 = await openai.audio.speech.create({
                     model: 'tts-1',
-                    voice: botConfig.voice || 'nova',
+                    voice: selectedVoice.toLowerCase(),
                     input: responseText.slice(0, 3500),
                     response_format: 'opus'
                 });
