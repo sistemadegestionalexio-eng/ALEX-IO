@@ -620,11 +620,8 @@ async function handleQRMessage(sock, msg, instanceId) {
         if (result.text) {
             console.log(`🧠 [${config.companyName}] Texto generado:`, result.text.substring(0, 100));
 
-            if (!result.audioBuffer) {
-                const sentMsg = await sock.sendMessage(remoteJid, { text: result.text });
-                console.log(`✅ [${config.companyName}] Mensaje de texto enviado con éxito a: ${remoteJid} (ID: ${sentMsg?.key?.id})`);
-            } else {
-                console.log(`🔊 [${config.companyName}] Se generó audio, omitiendo envío de mensaje de texto puro.`);
+            if (result.audioBuffer) {
+                console.log(`🔊 [${config.companyName}] Se generó audio, procesando envío de nota de voz.`);
             }
 
             if (tenantId && isSupabaseEnabled) {
@@ -678,38 +675,52 @@ async function handleQRMessage(sock, msg, instanceId) {
             }
         }
 
-        // Resolve adapter from instanceId (instead of direct sock)
-        const adapter = activeSessions.get(instanceId);
-        if (!adapter) {
-            console.warn(`⚠️ [${instanceId}] No adapter found for background response.`);
-            return;
-        }
-
-        // Send voice note if audio was generated
-        if (result.audioBuffer) {
-            try {
-                // Delay slightly 
-                await new Promise(resolve => setTimeout(resolve, 500));
-
-                if (typeof adapter.sendVoiceNote === 'function') {
-                    await adapter.sendVoiceNote(remoteJid, result.audioBuffer);
-                    console.log(`🔊 [${config.companyName}] Audio enviado con éxito a: ${remoteJid}`);
+        // Send response (Audio or Text)
+        let finalStatus = 'success';
+        let errorMessage = null;
+        
+        try {
+            // Resolve adapter from instanceId
+            const adapter = activeSessions.get(instanceId);
+            if (!adapter) {
+                console.warn(`⚠️ [${instanceId}] No adapter found for background response. Attempting fallback with direct sock.`);
+                if (result.audioBuffer) {
+                    await sock.sendMessage(remoteJid, { audio: result.audioBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: true });
                 } else {
-                    // Fallback to text if adapter doesn't support audio
-                    await adapter.sendMessage(remoteJid, result.text);
+                    await sock.sendMessage(remoteJid, { text: result.text });
                 }
-            } catch (audioErr) {
-                console.warn(`⚠️ [${config.companyName}] No se pudo enviar audio:`, audioErr.message);
-                await adapter.sendMessage(remoteJid, result.text);
+            } else {
+                if (result.audioBuffer) {
+                    // Send voice note if audio was generated
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                    try {
+                        if (typeof adapter.sendVoiceNote === 'function') {
+                            await adapter.sendVoiceNote(remoteJid, result.audioBuffer);
+                            console.log(`🔊 [${config.companyName}] Audio enviado con éxito a: ${remoteJid}`);
+                        } else {
+                            throw new Error('El adapter no soporta sendVoiceNote');
+                        }
+                    } catch (audioErr) {
+                        console.error(`❌ [${config.companyName}] Error fatal al enviar el audio por WhatsApp:`, audioErr);
+                        console.warn(`⚠️ Enviando texto como fallback de emergencia.`);
+                        await adapter.sendMessage(remoteJid, result.text);
+                    }
+                } else {
+                    // Solo enviar texto si NO se generó audio
+                    await adapter.sendMessage(remoteJid, result.text);
+                    console.log(`✅ [${config.companyName}] Mensaje de texto enviado a: ${remoteJid}`);
+                }
             }
-        } else {
-            // Send text response
-            await adapter.sendMessage(remoteJid, result.text);
+        } catch (deliveryErr) {
+            finalStatus = 'error';
+            errorMessage = deliveryErr.message;
+            console.error(`❌ [${instanceId}] Error de entrega:`, deliveryErr.message);
         }
-        trackEvent({ instance_id: instanceId, channel: 'whatsapp', status: 'success', latency_ms: Date.now() - waProcessingStart, error_message: null });
+
+        trackEvent({ instance_id: instanceId, channel: 'whatsapp', status: finalStatus, latency_ms: Date.now() - waProcessingStart, error_message: errorMessage });
     } catch (err) {
         trackEvent({ instance_id: instanceId, channel: 'whatsapp', status: 'error', latency_ms: Date.now() - waProcessingStart, error_message: err.message });
-        console.error(`❌ [${instanceId}] Error handling message:`, err.message);
+        console.error(`❌ [${instanceId}] Error general procesando mensaje:`, err.message);
     }
 }
 
