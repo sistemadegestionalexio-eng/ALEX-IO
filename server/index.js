@@ -610,13 +610,12 @@ app.get('/api/saas/messages', async (req, res) => {
       .from('messages')
       .select(`
         id,
+        instance_id,
+        tenant_id,
         remote_jid,
         direction,
+        message_type,
         content,
-        message_hash,
-        previous_hash,
-        audit_flag,
-        audit_reason,
         created_at
       `)
       .order('created_at', { ascending: false })
