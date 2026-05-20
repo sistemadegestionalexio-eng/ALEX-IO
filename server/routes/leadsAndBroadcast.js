@@ -105,7 +105,7 @@ router.post('/bots', async (req, res) => {
                 name: name || 'Nuevo Bot',
                 custom_prompt: prompt,
                 voice_enabled: voice_enabled || false,
-                voice_provider: req.body.voice || 'nova',
+                voice_provider: req.body.voice || 'onyx',
                 provider: channel || 'baileys',
                 discord_token: req.body.discordToken,
                 tiktok_token: req.body.tiktokAccessToken,

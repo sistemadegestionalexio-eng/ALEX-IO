@@ -895,7 +895,7 @@ app.use('/api/crm', authenticateTenant, tenantLimiter, crmRouter);
 // Voice Preview Endpoint (for bot voice selection)
 app.post('/api/voice/preview', authenticateTenant, async (req, res) => {
     try {
-        const { text = 'Hola, soy ALEX IO.', voice = 'nova' } = req.body;
+        const { text = 'Hola, soy ALEX IO.', voice = 'onyx' } = req.body;
         const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
 
         if (voice.startsWith('minimax-')) {

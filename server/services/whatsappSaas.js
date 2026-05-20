@@ -1057,7 +1057,7 @@ router.post('/connect', async (req, res) => {
     const config = {
         companyName: cleanName,
         customPrompt,
-        voice: voice || 'nova',
+        voice: voice || 'onyx',
         maxWords: maxWords || 50,
         maxMessages: maxMessages || 10,
         provider,
@@ -2782,7 +2782,7 @@ const restoreSessions = async () => {
                     ownerEmail: session.owner_email,
                     provider: session.provider || 'baileys',
                     customPrompt: session.custom_prompt || null,
-                    voice: session.voice || 'nova',
+                    voice: session.voice || 'onyx',
                     voiceEnabled: session.voice_enabled === true || session.voice_enabled === 'true',
                     targetLanguage: session.target_language || 'es'
                 };

@@ -38,7 +38,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
     botName: config?.botName || config?.companyName || 'ALEX IO',
     systemPrompt: config?.systemPrompt || config?.customPrompt || '',
     voiceEnabled: config?.voiceEnabled || false,
-    voice: config?.voice || 'nova',
+    voice: config?.voice || 'onyx',
     maxWords: config?.maxWords || 50,
     maxMessages: config?.maxMessages || 100,
     provider: config?.provider || 'baileys',

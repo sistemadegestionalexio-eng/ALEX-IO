@@ -146,7 +146,7 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                             <div className="flex gap-2">
                                 <select className="flex-1 rounded-xl p-3 text-sm focus:outline-none appearance-none"
                                     style={{ background: C.bg, border: `1px solid ${C.border}`, color: C.text }}
-                                    value={configDraft.voice || 'nova'} onChange={e => setConfigDraft(p => ({ ...p, voice: e.target.value }))}>
+                                    value={configDraft.voice || 'onyx'} onChange={e => setConfigDraft(p => ({ ...p, voice: e.target.value }))}>
                                     <optgroup label="🎙️ OpenAI — Voces Naturales">
                                         <option value="alloy">Alloy — Neutral, versátil</option>
                                         <option value="ash">Ash — Masculina, suave</option>
@@ -154,8 +154,8 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                         <option value="coral">Coral — Femenina, cálida</option>
                                         <option value="echo">Echo — Masculina, profunda</option>
                                         <option value="fable">Fable — Narrativa, británica</option>
-                                        <option value="nova">Nova — Femenina, joven (Default)</option>
-                                        <option value="onyx">Onyx — Masculina, autoridad</option>
+                                        <option value="nova">Nova — Femenina, joven</option>
+                                        <option value="onyx">Onyx — Masculina, autoridad (Default)</option>
                                         <option value="sage">Sage — Femenina, profesional</option>
                                         <option value="shimmer">Shimmer — Femenina, energética</option>
                                     </optgroup>
@@ -173,7 +173,7 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                         try {
                                             const { data } = await apiClient.post('/api/voice/preview', { 
                                                 text: `Hola, soy ${configDraft.name || 'ALEX IO'}. ¿Cómo puedo ayudarte hoy?`,
-                                                voice: configDraft.voice || 'nova'
+                                                voice: configDraft.voice || 'onyx'
                                             });
                                             if (data.audioUrl) {
                                                 const audio = new Audio(data.audioUrl);

@@ -174,12 +174,12 @@ const handleWebchatMessage = async (req, res) => {
                     const openai = new OpenAI({ apiKey: OPENAI_KEY });
                     const mp3 = await openai.audio.speech.create({
                         model: 'tts-1',
-                        voice: bot.voice || 'nova',
+                        voice: bot.voice || 'onyx',
                         input: replyText.substring(0, 4096)
                     });
                     const audioBuffer = Buffer.from(await mp3.arrayBuffer());
                     responsePayload.audioUrl = `data:audio/mpeg;base64,${audioBuffer.toString('base64')}`;
-                    logInfo(`[Webchat] TTS generado con voz: ${bot.voice || 'nova'}`);
+                    logInfo(`[Webchat] TTS generado con voz: ${bot.voice || 'onyx'}`);
                 } catch (ttsErr) {
                     logError('[Webchat] TTS failed:', ttsErr.message);
                 }
