@@ -1038,8 +1038,13 @@ router.post('/connect', async (req, res) => {
     // NOTE: For true production security, we encrypt each string inside the object before sending to JSONB
     const securedCreds = {};
     if (credentials_encrypted) {
-        for (const [k, v] of Object.entries(credentials_encrypted)) {
-             securedCreds[k] = encrypt(String(v));
+        try {
+            const { encrypt } = require('../utils/encryptionHelper');
+            for (const [k, v] of Object.entries(credentials_encrypted)) {
+                 securedCreds[k] = encrypt(String(v));
+            }
+        } catch (encErr) {
+            console.warn('⚠️ [CONNECT] Could not encrypt credentials:', encErr.message);
         }
     }
 
