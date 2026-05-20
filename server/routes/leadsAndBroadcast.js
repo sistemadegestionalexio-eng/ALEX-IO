@@ -65,6 +65,29 @@ router.get('/bots', async (req, res) => {
     }
 });
 
+// --- GET /api/saas/messages ---
+router.get('/messages', async (req, res) => {
+    try {
+        const { instance_id, remote_jid, limit = 50 } = req.query;
+
+        let query = supabase
+            .from('messages')
+            .select('id, instance_id, tenant_id, remote_jid, direction, message_type, content, created_at')
+            .order('created_at', { ascending: false })
+            .limit(Number(limit));
+
+        if (instance_id) query = query.eq('instance_id', instance_id);
+        if (remote_jid) query = query.eq('remote_jid', remote_jid);
+
+        const { data, error } = await query;
+        if (error) throw error;
+
+        res.json({ success: true, messages: data || [] });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // --- POST /api/saas/bots ---
 router.post('/bots', async (req, res) => {
     try {

@@ -97,9 +97,8 @@ export default function LiveChat({ instanceId, tenantId }) {
 
         const loadRecentLeads = async () => {
             try {
-                const res = await fetch(`/api/saas/messages?instance_id=${instanceId}&limit=500`);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const data = await res.json();
+                const { response, data } = await fetchJsonWithApiFallback(`/api/saas/messages?instance_id=${instanceId}&limit=500`);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 
                 const uniqueLeads = new Map();
                 (data.messages || []).forEach(msg => {
@@ -107,7 +106,7 @@ export default function LiveChat({ instanceId, tenantId }) {
                         uniqueLeads.set(msg.remote_jid, {
                             jid: msg.remote_jid,
                             lastMessageAt: msg.created_at,
-                            preview: msg.content.substring(0, 30)
+                            preview: (msg.content || '').substring(0, 30)
                         });
                     }
                 });
@@ -118,9 +117,8 @@ export default function LiveChat({ instanceId, tenantId }) {
 
             // Fetch AI intent metadata via API
             try {
-                const res = await fetch(`/api/saas/leads?instance_id=${instanceId}`);
-                if (res.ok) {
-                    const data = await res.json();
+                const { response, data } = await fetchJsonWithApiFallback(`/api/saas/leads?instance_id=${instanceId}`);
+                if (response.ok) {
                     const metaData = data.leads || [];
                     const metaMap = {};
                     metaData.forEach(m => metaMap[m.remote_jid] = m);
@@ -174,9 +172,8 @@ export default function LiveChat({ instanceId, tenantId }) {
 
         const loadConversation = async () => {
             try {
-                const res = await fetch(`/api/saas/messages?instance_id=${instanceId}&remote_jid=${selectedLead}&limit=100`);
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const data = await res.json();
+                const { response, data } = await fetchJsonWithApiFallback(`/api/saas/messages?instance_id=${instanceId}&remote_jid=${selectedLead}&limit=100`);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 setMessages(data.messages || []);
                 setIsPaused(false);
                 

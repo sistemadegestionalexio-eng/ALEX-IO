@@ -718,6 +718,17 @@ async function handleQRMessage(sock, msg, instanceId) {
         }
 
         trackEvent({ instance_id: instanceId, channel: 'whatsapp', status: finalStatus, latency_ms: Date.now() - waProcessingStart, error_message: errorMessage });
+
+        // --- Lead Processing (Non-blocking) ---
+        // Analyze the conversation to classify the lead for CRM
+        try {
+            const { processLeadAsync } = require('./leadProcessor');
+            processLeadAsync(tenantId, instanceId, remoteJid, history).catch(e => {
+                console.warn(`⚠️ [${instanceId}] Lead processing error (non-blocking):`, e.message);
+            });
+        } catch (lpErr) {
+            // leadProcessor module may not exist, skip silently
+        }
     } catch (err) {
         trackEvent({ instance_id: instanceId, channel: 'whatsapp', status: 'error', latency_ms: Date.now() - waProcessingStart, error_message: err.message });
         console.error(`❌ [${instanceId}] Error general procesando mensaje:`, err.message);
