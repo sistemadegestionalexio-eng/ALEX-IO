@@ -57,7 +57,8 @@ router.get('/bots', async (req, res) => {
             total_messages: s.total_messages || 0,
             company_name: s.company_name,
             customPrompt: s.custom_prompt,
-            target_language: s.target_language
+            target_language: s.target_language,
+            voice: s.voice
         })) });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -90,6 +91,7 @@ router.post('/bots', async (req, res) => {
                 meta_phone_number_id: req.body.metaPhoneNumberId,
                 dialog_api_key: req.body.d360ApiKey,
                 custom_prompt: prompt || null,
+                voice: req.body.voice || 'onyx',
                 updated_at: new Date().toISOString()
             })
             .select()
@@ -181,6 +183,7 @@ router.put('/bots/:id', async (req, res) => {
         if (metaPhoneId) sessionUpdate.meta_phone_number_id = metaPhoneId;
             if (updates.target_language) sessionUpdate.target_language = updates.target_language;
             if (updates.prompt !== undefined) sessionUpdate.custom_prompt = updates.prompt;
+            if (updates.voice) sessionUpdate.voice = updates.voice;
 
             console.log(`[BOTS] Attempting to update session ${botId} for tenant ${tenantId}`, sessionUpdate);
 
