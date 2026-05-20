@@ -693,10 +693,10 @@ Devuelve SOLO JSON:
         if (openai && !deadKeys.has('OPENAI_TTS')) {
             try {
                 const validOpenAiVoices = ['nova', 'shimmer', 'echo', 'onyx', 'fable', 'alloy', 'ash', 'sage', 'coral'];
-                let selectedVoice = botConfig.voice || 'nova';
+                let selectedVoice = botConfig.voice || 'onyx';
                 if (!validOpenAiVoices.includes(selectedVoice.toLowerCase())) {
-                    console.warn(`⚠️ [${botName}] Voz elegida ('${selectedVoice}') no es válida para OpenAI. Usando 'nova' por defecto.`);
-                    selectedVoice = 'nova';
+                    console.warn(`⚠️ [${botName}] Voz elegida ('${selectedVoice}') no es válida para OpenAI. Usando 'onyx' por defecto.`);
+                    selectedVoice = 'onyx';
                 }
 
                 console.log(`🎙️ [${botName}] Generando Audio OpenAI (${selectedVoice})...`);
@@ -1210,7 +1210,7 @@ async function alexBrain(payload = {}) {
     return executeGodCoreIncremental(payload);
 }
 
-async function generateTTS(text, voice = 'nova') {
+async function generateTTS(text, voice = 'onyx') {
     if (voice.startsWith('minimax-')) {
         return await callMiniMaxTTS(text, voice);
     }
