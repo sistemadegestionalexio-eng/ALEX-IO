@@ -114,13 +114,28 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
 
                 if (!autoConnectAttemptedRef.current && waStatusResult?.notFound) {
                     autoConnectAttemptedRef.current = true;
-                    await api.post('/api/saas/connect', {
-                        instanceId,
-                        companyName: initialCompanyName || 'Alex Bot'
-                    });
-                    addLog('Sistema', 'Instancia no encontrada. Reaprovisionando conexión...');
-                    setStatus('CONNECTING');
-                    startPolling(instanceId);
+                    try {
+                        await api.post('/api/saas/connect', {
+                            instanceId,
+                            companyName: initialCompanyName || 'Alex Bot'
+                        });
+                        addLog('Sistema', 'Instancia no encontrada. Reaprovisionando conexión...');
+                        setStatus('CONNECTING');
+                        startPolling(instanceId);
+                    } catch (err) {
+                        if (err.response?.status === 401 && err.response?.data?.require_new_qr) {
+                            addLog('Sistema', 'Limpiando sesión huérfana. Solicitando nuevo QR...');
+                            try {
+                                await api.post('/api/saas/connect', { instanceId, companyName: initialCompanyName || 'Alex Bot' });
+                                setStatus('CONNECTING');
+                                startPolling(instanceId);
+                            } catch (retryErr) {
+                                setStatus('DISCONNECTED');
+                            }
+                        } else {
+                            setStatus('DISCONNECTED');
+                        }
+                    }
                 }
             } finally {
                 setLoading(false);
@@ -197,9 +212,24 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
             addLog("Sistema", "Iniciando aprovisionamiento de instancia...");
             startPolling(instanceId);
         } catch (e) {
-            setStatus('DISCONNECTED');
-            addLog("Error", e.message);
-            alert("Error al iniciar: " + e.message);
+            if (e.response?.status === 401 && e.response?.data?.require_new_qr) {
+                addLog("Sistema", "Sesión anterior limpiada. Generando nuevo QR...");
+                try {
+                    await api.post('/api/saas/connect', { 
+                        instanceId: instanceId,
+                        companyName: initialCompanyName || 'Alex Bot' 
+                    });
+                    startPolling(instanceId);
+                } catch (retryErr) {
+                    setStatus('DISCONNECTED');
+                    addLog("Error", retryErr.message);
+                    alert("Error al regenerar QR: " + (retryErr.response?.data?.error || retryErr.message));
+                }
+            } else {
+                setStatus('DISCONNECTED');
+                addLog("Error", e.message);
+                alert("Error al iniciar: " + (e.response?.data?.error || e.message));
+            }
         }
     };
 
