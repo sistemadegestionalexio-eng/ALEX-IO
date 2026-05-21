@@ -758,34 +758,10 @@ app.delete('/api/saas/bots/:id', async (req, res) => {
   }
 });
 
-// GET LEADS
-app.get('/api/saas/leads', async (req, res) => {
-  try {
-    const { temp, status, instance_id } = req.query;
-    let query = supabase.from('leads').select('*, lead_tags(tag)');
-    if (temp && temp !== 'all') query = query.eq('temperature', temp.toUpperCase());
-    if (status && status !== 'all') query = query.eq('status', status.toUpperCase());
-    if (instance_id) query = query.eq('instance_id', instance_id);
-    
-    const { data, error } = await query.order('created_at', { ascending: false });
-    if (error) throw error;
-    res.json({ leads: data || [] });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+// LEADS: Handled by enterpriseRouter (leadsAndBroadcast.js) and saasRouter (saas.js)
+// Removed duplicate routes that referenced non-existent lead_tags table
 
-// GET TAGS
-app.get('/api/saas/leads/tags', async (req, res) => {
-  try {
-    const { data, error } = await supabase.from('lead_tags').select('tag');
-    if (error) throw error;
-    const unique = [...new Set(data.map(t => t.tag))];
-    res.json({ tags: unique });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+// TAGS: Handled by enterpriseRouter (leadsAndBroadcast.js) and saasRouter (saas.js)
 
 // MEMORIES
 app.get('/api/memories', async (req, res) => {

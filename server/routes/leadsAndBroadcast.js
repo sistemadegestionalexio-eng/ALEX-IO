@@ -410,20 +410,32 @@ router.get('/leads', async (req, res) => {
         if (bot && bot !== 'all') query = query.eq('instance_id', bot);
         if (temp && temp !== 'all') query = query.eq('temperature', temp);
         if (tag && tag !== 'all') query = query.contains('tags', [tag]);
-        if (from) query = query.gte('created_at', from);
-        if (to) query = query.lte('created_at', to);
+        if (from) query = query.gte('updated_at', from);
+        if (to) query = query.lte('updated_at', to);
 
-        const { data, error } = await query.order('created_at', { ascending: false }).limit(500);
+        const { data, error } = await query.order('updated_at', { ascending: false }).limit(500);
 
         if (error) throw error;
 
-        // Formatear para el frontend
-        const leads = data.map(l => ({
+        // Formatear para el frontend (CRM Pro Tab compatible)
+        const leads = (data || []).map(l => ({
+            id: l.id,
             phone: l.phone || (l.remote_jid ? l.remote_jid.split('@')[0] : ''),
             name: l.name,
-            bot: l.instance_id, // Podríamos hidratar con el nombre si fuera necesario
+            email: l.email,
+            bot: l.instance_id,
             temp: l.temperature || 'COLD',
-            tag: l.tags ? l.tags[0] : null
+            temperature: l.temperature || 'COLD',
+            score: l.score || 0,
+            stage: l.stage || 'new',
+            tags: l.tags || [],
+            tag: l.tags ? l.tags[0] : null,
+            summary: l.summary,
+            lastMsg: l.last_message || l.summary || null,
+            time: l.last_message_at || l.updated_at || null,
+            remote_jid: l.remote_jid,
+            created_at: l.created_at || l.updated_at,
+            updated_at: l.updated_at
         }));
 
         res.json({ leads });

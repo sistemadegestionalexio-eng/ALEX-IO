@@ -156,14 +156,23 @@ router.post('/bots', async (req, res) => {
 // ============================================
 router.get('/leads', async (req, res) => {
   try {
+    const tenantId = req.tenant?.id;
     const { temp, status } = req.query;
-    let query = supabase.from('leads').select('*, lead_tags(tag)');
+    let query = supabase.from('leads').select('*');
+    if (tenantId) query = query.eq('tenant_id', tenantId);
     if (temp && temp !== 'all') query = query.eq('temperature', temp.toUpperCase());
     if (status && status !== 'all') query = query.eq('status', status.toUpperCase());
-    const { data, error } = await query.order('created_at', { ascending: false });
+    const { data, error } = await query.order('updated_at', { ascending: false });
     if (error) throw error;
-    res.json(data || []);
+    const leads = (data || []).map(l => ({
+      ...l,
+      phone: l.phone || (l.remote_jid ? l.remote_jid.split('@')[0] : ''),
+      temp: l.temperature || 'COLD',
+      stage: l.stage || 'new'
+    }));
+    res.json({ leads });
   } catch (error) {
+    console.error('[LEADS] Error:', error.message);
     res.status(500).json({ error: error.message });
   }
 });
@@ -173,11 +182,20 @@ router.get('/leads', async (req, res) => {
 // ============================================
 router.get('/leads/tags', async (req, res) => {
   try {
-    const { data, error } = await supabase.from('lead_tags').select('tag');
+    const tenantId = req.tenant?.id;
+    let query = supabase.from('leads').select('tags');
+    if (tenantId) query = query.eq('tenant_id', tenantId);
+    const { data, error } = await query;
     if (error) throw error;
-    const uniqueTags = [...new Set(data.map(t => t.tag))];
-    res.json(uniqueTags);
+    const allTags = new Set();
+    (data || []).forEach(item => {
+      if (Array.isArray(item.tags)) {
+        item.tags.forEach(t => allTags.add(t));
+      }
+    });
+    res.json({ tags: Array.from(allTags) });
   } catch (error) {
+    console.error('[LEADS_TAGS] Error:', error.message);
     res.status(500).json({ error: error.message });
   }
 });
