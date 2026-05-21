@@ -1446,23 +1446,95 @@ router.post('/messages/send', async (req, res) => {
         const adapter = activeSessions.get(instanceId);
         if (!adapter) return res.status(404).json({ error: 'El bot no está en línea' });
 
-        // Standardized sendMessage call for all platforms (Baileys, Discord, Cloud)
-        await adapter.sendMessage(remoteJid, text);
-
         const config = clientConfigs.get(instanceId) || {};
         const tenantId = config.tenantId;
 
-        if (tenantId && isSupabaseEnabled) {
+        let textToSend = text;
+        let wasTranslated = false;
+
+        // Auto-detect target language from last inbound message and translate
+        if (tenantId && global.isSupabaseEnabled) {
+            try {
+                // 1. Get the last message sent by the user
+                const { data: lastMsg } = await supabase
+                    .from('messages')
+                    .select('content')
+                    .eq('instance_id', instanceId)
+                    .eq('remote_jid', remoteJid)
+                    .eq('direction', 'INBOUND')
+                    .order('created_at', { ascending: false })
+                    .limit(1)
+                    .single();
+
+                if (lastMsg && lastMsg.content) {
+                    const axios = require('axios');
+                    const { OPENAI_KEY, GEMINI_KEY } = process.env;
+                    
+                    const prompt = `Eres un traductor en tiempo real para soporte al cliente.
+Mensaje del cliente (para detectar idioma destino): "${lastMsg.content}"
+Mensaje del agente (para traducir): "${text}"
+
+Reglas:
+1. Si el mensaje del cliente y del agente están en el mismo idioma, devuelve el mensaje del agente EXACTAMENTE IGUAL.
+2. Si están en distinto idioma, TRADUCE el mensaje del agente al idioma del cliente de forma natural y conversacional.
+3. Devuelve SOLO el resultado (la traducción o el texto original), sin comillas ni texto adicional.`;
+
+                    // Try Gemini first, then OpenAI
+                    if (GEMINI_KEY) {
+                        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`;
+                        const payload = {
+                            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                            generationConfig: { temperature: 0.1, maxOutputTokens: 800 }
+                        };
+                        const aiRes = await axios.post(url, payload, { timeout: 4000 });
+                        if (aiRes.data.candidates?.[0]?.content?.parts?.[0]?.text) {
+                            const translated = aiRes.data.candidates[0].content.parts[0].text.trim().replace(/^['"](.*)['"]$/, '$1');
+                            if (translated && translated !== text) {
+                                textToSend = translated;
+                                wasTranslated = true;
+                            }
+                        }
+                    } else if (OPENAI_KEY) {
+                        const aiRes = await axios.post('https://api.openai.com/v1/chat/completions', {
+                            model: 'gpt-4o-mini',
+                            messages: [{ role: 'user', content: prompt }],
+                            temperature: 0.1
+                        }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 4000 });
+                        
+                        if (aiRes.data.choices?.[0]?.message?.content) {
+                            const translated = aiRes.data.choices[0].message.content.trim();
+                            if (translated && translated !== text) {
+                                textToSend = translated;
+                                wasTranslated = true;
+                            }
+                        }
+                    }
+                }
+            } catch (aiErr) {
+                console.warn(`⚠️ [Outbound Translate] Error auto-traduciendo para ${remoteJid}:`, aiErr.message);
+                // Fallback to original text if translation fails
+                textToSend = text;
+            }
+        }
+
+        // Standardized sendMessage call for all platforms (Baileys, Discord, Cloud)
+        await adapter.sendMessage(remoteJid, textToSend);
+
+        if (tenantId && global.isSupabaseEnabled) {
             await supabase.from('messages').insert({
                 instance_id: instanceId,
                 tenant_id: tenantId,
                 remote_jid: remoteJid,
                 direction: 'OUTBOUND',
                 message_type: 'text',
-                content: text
+                content: textToSend, // Guardamos lo que realmente se envió
+                // Si tienes un campo para el original, podrías guardarlo, por ej:
+                // original_content: wasTranslated ? text : null
             });
         }
-        res.json({ success: true, text });
+        
+        // Retornamos también la info de traducción para que el frontend lo sepa
+        res.json({ success: true, text: textToSend, original: text, translated: wasTranslated });
     } catch (err) {
         console.error('❌ Error enviando mensaje manual:', err);
         res.status(500).json({ error: 'Error del servidor enviando mensaje' });
