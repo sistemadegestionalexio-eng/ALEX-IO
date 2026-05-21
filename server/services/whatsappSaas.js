@@ -1479,22 +1479,27 @@ Reglas:
 2. Si están en distinto idioma, TRADUCE el mensaje del agente al idioma del cliente de forma natural y conversacional.
 3. Devuelve SOLO el resultado (la traducción o el texto original), sin comillas ni texto adicional.`;
 
-                    // Try Gemini first, then OpenAI
+                    // Try Gemini first, then fallback to OpenAI on error
+                    let aiTranslatedText = null;
+
                     if (GEMINI_KEY) {
-                        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`;
-                        const payload = {
-                            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                            generationConfig: { temperature: 0.1, maxOutputTokens: 800 }
-                        };
-                        const aiRes = await axios.post(url, payload, { timeout: 4000 });
-                        if (aiRes.data.candidates?.[0]?.content?.parts?.[0]?.text) {
-                            const translated = aiRes.data.candidates[0].content.parts[0].text.trim().replace(/^['"](.*)['"]$/, '$1');
-                            if (translated && translated !== text) {
-                                textToSend = translated;
-                                wasTranslated = true;
+                        try {
+                            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`;
+                            const payload = {
+                                contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                                generationConfig: { temperature: 0.1, maxOutputTokens: 800 }
+                            };
+                            const aiRes = await axios.post(url, payload, { timeout: 4000 });
+                            if (aiRes.data.candidates?.[0]?.content?.parts?.[0]?.text) {
+                                aiTranslatedText = aiRes.data.candidates[0].content.parts[0].text.trim().replace(/^['"](.*)['"]$/, '$1');
                             }
+                        } catch (geminiErr) {
+                            console.warn(`⚠️ [Outbound Translate] Gemini falló, intentando OpenAI...`, geminiErr.message);
                         }
-                    } else if (OPENAI_KEY) {
+                    }
+
+                    // Si no se tradujo con Gemini (no había key o falló), intentamos OpenAI
+                    if (!aiTranslatedText && OPENAI_KEY) {
                         const aiRes = await axios.post('https://api.openai.com/v1/chat/completions', {
                             model: 'gpt-4o-mini',
                             messages: [{ role: 'user', content: prompt }],
@@ -1502,12 +1507,14 @@ Reglas:
                         }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 4000 });
                         
                         if (aiRes.data.choices?.[0]?.message?.content) {
-                            const translated = aiRes.data.choices[0].message.content.trim();
-                            if (translated && translated !== text) {
-                                textToSend = translated;
-                                wasTranslated = true;
-                            }
+                            aiTranslatedText = aiRes.data.choices[0].message.content.trim();
                         }
+                    }
+
+                    // Si logramos traducirlo y no es el mismo texto
+                    if (aiTranslatedText && aiTranslatedText !== text) {
+                        textToSend = aiTranslatedText;
+                        wasTranslated = true;
                     }
                 }
             } catch (aiErr) {
