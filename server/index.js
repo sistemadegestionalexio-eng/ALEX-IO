@@ -381,6 +381,19 @@ app.post('/api/auth/session-exchange', sessionExchangeLimiter, async (req, res) 
     }
 });
 
+// GET /api/auth/debug-keys
+app.get('/api/auth/debug-keys', (req, res) => {
+    const sUrl = process.env.SUPABASE_URL || '';
+    const sAnon = process.env.SUPABASE_ANON_KEY || '';
+    const sRole = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+    res.json({
+        url: sUrl.substring(0, 15) + '...',
+        anon: sAnon.substring(0, 5) + '...',
+        role: sRole ? sRole.substring(0, 10) + '...' : 'MISSING',
+        isKeyValidRole: sRole ? (String(sRole).trim().startsWith('eyJ') || String(sRole).trim().startsWith('sb_')) : false
+    });
+});
+
 // GET /api/auth/seed-admin (TEMPORAL)
 app.get('/api/auth/seed-admin', async (req, res) => {
     const { supabaseAdmin } = require('./services/supabaseClient');
