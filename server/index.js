@@ -381,6 +381,34 @@ app.post('/api/auth/session-exchange', sessionExchangeLimiter, async (req, res) 
     }
 });
 
+// GET /api/auth/seed-admin (TEMPORAL)
+app.get('/api/auth/seed-admin', async (req, res) => {
+    const { supabaseAdmin } = require('./services/supabaseClient');
+    if (!supabaseAdmin) return res.status(501).json({ error: 'Falta supabaseAdmin (service role key)' });
+    
+    try {
+        const { data, error } = await supabaseAdmin.auth.admin.createUser({
+            email: 'visasytrabajos@gmail.com',
+            password: '12345678',
+            email_confirm: true,
+            user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
+        });
+        
+        if (error && error.message.includes('already registered')) {
+            const { data: users } = await supabaseAdmin.auth.admin.listUsers();
+            const user = users?.users?.find(u => u.email === 'visasytrabajos@gmail.com');
+            if (user) {
+                await supabaseAdmin.auth.admin.updateUserById(user.id, { password: '12345678' });
+                return res.json({ success: true, message: 'Admin existe. Password reseteado a 12345678' });
+            }
+        }
+        if (error) throw error;
+        res.json({ success: true, message: 'SuperAdmin creado con exito', id: data.user.id });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 // POST /api/auth/register
 // Backend registration with auto-confirm to bypass Supabase email limits
 app.post('/api/auth/register', async (req, res) => {
