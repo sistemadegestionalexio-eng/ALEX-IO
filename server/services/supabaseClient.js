@@ -31,7 +31,7 @@ const SUPABASE_KEY_FALLBACK = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJz
 const isKeyValid = (key) => {
     if (!key) return false;
     const normalized = String(key).trim();
-    return normalized.startsWith('eyJ') && !normalized.includes('placeholder') && !normalized.includes('dummy');
+    return (normalized.startsWith('eyJ') || normalized.startsWith('sb_')) && !normalized.includes('placeholder') && !normalized.includes('dummy');
 };
 
 const supabaseKey = (isKeyValid(process.env.SUPABASE_SERVICE_ROLE_KEY) ? process.env.SUPABASE_SERVICE_ROLE_KEY : null)
