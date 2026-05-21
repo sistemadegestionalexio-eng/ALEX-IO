@@ -904,15 +904,23 @@ async function connectToWhatsApp(instanceId, config, res = null) {
                 const attempts = (reconnectAttempts.get(instanceId) || 0) + 1;
                 reconnectAttempts.set(instanceId, attempts);
 
-                if (isFatal) {
+                if (isFatal || isLoggedOut) {
+                    // Si el bot fue desconectado del teléfono (401) o hay error fatal, limpiamos credenciales para forzar nuevo QR
                     if (clearState) clearState().catch(() => null);
-                    updateSessionStatus(instanceId, `fatal_error_${closeCode}`, {
+                    
+                    updateSessionStatus(instanceId, isLoggedOut ? 'disconnected' : `fatal_error_${closeCode}`, {
                         companyName: config.companyName,
                         qr_code: null,
-                        error: `Error fatal ${closeCode}. Reautentica.`
+                        error: isLoggedOut ? 'Sesión cerrada desde el teléfono. Requiere escanear QR nuevamente.' : `Error fatal ${closeCode}. Reautentica.`
                     }).catch(() => null);
                     
-                    if (res && !res.headersSent) res.status(503).json({ error: `Error fatal ${closeCode}`, instance_id: instanceId });
+                    if (res && !res.headersSent) {
+                        res.status(isLoggedOut ? 401 : 503).json({ 
+                            error: isLoggedOut ? 'Sesión expirada o cerrada. Recarga para ver el nuevo QR.' : `Error fatal ${closeCode}`, 
+                            instance_id: instanceId,
+                            require_new_qr: true
+                        });
+                    }
                     clearSessionRuntime(instanceId);
                 } else if (shouldReconnect && attempts <= maxReconnectAttempts) {
                     const delay = Math.min(5000 * Math.pow(2, attempts - 1), 60000);
