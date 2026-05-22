@@ -92,6 +92,17 @@ const handleTikTokWebhook = async (req, res) => {
         // 3. Normalize payload with priority-based field mapping
         const { userId, text, instanceId } = TikTokAdapter.normalizePayload(body, requestId);
 
+        // --- DEEPSEEK MATRIX: Country / Capabilities Check ---
+        const countryResolver = require('../services/countryResolver');
+        const senderCountry = body?.sender?.country_code || body?.user?.country || 'UNKNOWN'; 
+        const capabilities = await countryResolver.getCapabilities(senderCountry);
+
+        if (capabilities.tier === 'blocked') {
+            logError(`[TikTok] Blocked by Region (${senderCountry}): ${capabilities.message}`);
+            return res.status(200).send('OK'); // Silently drop
+        }
+
+
         // 4. Resolve instance (use explicit instanceId or resolve from TikTok IDs)
         const resolvedId = instanceId
             ? await resolveInstanceId('tiktok', instanceId)
@@ -104,7 +115,7 @@ const handleTikTokWebhook = async (req, res) => {
             'tiktok',
             userId,
             text || '[non-text-input]',
-            { instanceId: finalInstanceId, requestId }
+            { instanceId: finalInstanceId, requestId, senderCountry, capabilities }
         );
         await messageRouterModule.handleIncomingMessage(stdMessage);
 

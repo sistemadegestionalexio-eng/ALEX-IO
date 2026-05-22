@@ -594,6 +594,12 @@ app.get("/system-status", async (req, res) => {
   });
 });
 
+// ============================================
+// SUPER ADMIN API
+// ============================================
+const superadminRouter = require('./routes/superadmin');
+app.use('/api/superadmin', authenticateTenant, superadminRouter);
+
 app.get('/api/sre/health', authenticateTenant, (req, res) => {
     if (req.tenant?.role !== 'SUPERADMIN') {
         return res.status(403).json({ error: 'Acceso denegado: solo SuperAdmin' });
