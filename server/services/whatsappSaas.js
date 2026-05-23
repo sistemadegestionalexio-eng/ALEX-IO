@@ -1448,7 +1448,7 @@ router.post('/webhook', async (req, res) => {
 // --- LIVE CHAT & MANUAL CONTROL ---
 router.post('/messages/send', async (req, res) => {
     try {
-        const { instanceId, remoteJid, text } = req.body;
+        const { instanceId, remoteJid, text, targetLang } = req.body;
         if (!instanceId || !remoteJid || !text) return res.status(400).json({ error: 'Faltan parámetros' });
 
         const adapter = activeSessions.get(instanceId);
@@ -1478,7 +1478,16 @@ router.post('/messages/send', async (req, res) => {
                     const axios = require('axios');
                     const { OPENAI_KEY, GEMINI_KEY } = process.env;
                     
-                    const prompt = `Eres un traductor en tiempo real para soporte al cliente.
+                    let prompt = '';
+                    if (targetLang && targetLang !== 'es') {
+                        prompt = `Eres un traductor en tiempo real para soporte al cliente.
+Mensaje del agente (para traducir): "${text}"
+
+Reglas:
+1. Traduce el mensaje del agente al idioma correspondiente al código: "${targetLang}".
+2. Devuelve SOLO la traducción, sin comillas ni texto adicional.`;
+                    } else {
+                        prompt = `Eres un traductor en tiempo real para soporte al cliente.
 Mensaje del cliente (para detectar idioma destino): "${lastMsg.content}"
 Mensaje del agente (para traducir): "${text}"
 
@@ -1486,6 +1495,7 @@ Reglas:
 1. Si el mensaje del cliente y del agente están en el mismo idioma, devuelve el mensaje del agente EXACTAMENTE IGUAL.
 2. Si están en distinto idioma, TRADUCE el mensaje del agente al idioma del cliente de forma natural y conversacional.
 3. Devuelve SOLO el resultado (la traducción o el texto original), sin comillas ni texto adicional.`;
+                    }
 
                     // Try Gemini first, then fallback to OpenAI on error
                     let aiTranslatedText = null;
