@@ -9,7 +9,7 @@ import {
 
 // ─── API helper ───────────────────────────────────────────────
 const apiFetch = async (path, opts = {}) => {
-  const token = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
+  const token = localStorage.getItem('alex_io_token') || localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
   const res = await fetch(path, {
     ...opts,
     headers: {
