@@ -396,38 +396,71 @@ app.get('/api/auth/debug-keys', (req, res) => {
 
 // GET /api/auth/seed-admin (TEMPORAL)
 app.get('/api/auth/seed-admin', async (req, res) => {
-    const { supabaseAdmin } = require('./services/supabaseClient');
-    if (!supabaseAdmin) return res.status(501).json({ error: 'Falta supabaseAdmin (service role key)' });
+    const { supabase, supabaseAdmin } = require('./services/supabaseClient');
     
     try {
-        // Step 1: Try to find existing user first
-        const { data: listData } = await supabaseAdmin.auth.admin.listUsers();
-        const existingUser = listData?.users?.find(u => u.email === 'visasytrabajos@gmail.com');
-        
-        if (existingUser) {
-            // User exists — just reset password and metadata
-            const { data: updated, error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(existingUser.id, { 
-                password: '12345678',
-                email_confirm: true,
-                user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
-            });
-            if (updateErr) throw updateErr;
-            return res.json({ success: true, message: 'Admin existe. Password reseteado a 12345678', id: existingUser.id });
+        // Strategy 1: Try admin API first (requires service_role)
+        if (supabaseAdmin) {
+            try {
+                const { data: listData, error: listErr } = await supabaseAdmin.auth.admin.listUsers();
+                if (!listErr && listData?.users) {
+                    const existing = listData.users.find(u => u.email === 'visasytrabajos@gmail.com');
+                    if (existing) {
+                        await supabaseAdmin.auth.admin.updateUserById(existing.id, { 
+                            password: '12345678',
+                            email_confirm: true,
+                            user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
+                        });
+                        return res.json({ success: true, message: 'Admin actualizado via admin API', id: existing.id });
+                    }
+                    // Not found, create
+                    const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
+                        email: 'visasytrabajos@gmail.com',
+                        password: '12345678',
+                        email_confirm: true,
+                        user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
+                    });
+                    if (!createErr) return res.json({ success: true, message: 'Admin creado via admin API', id: created.user.id });
+                }
+                console.warn('[seed-admin] Admin API failed, falling back to signUp:', listErr?.message);
+            } catch (adminErr) {
+                console.warn('[seed-admin] Admin API error, falling back:', adminErr.message);
+            }
         }
-        
-        // Step 2: User doesn't exist, create it
-        const { data, error } = await supabaseAdmin.auth.admin.createUser({
+
+        // Strategy 2: Fallback — use regular signUp (works with anon key)
+        // First try to sign in (user might already exist)
+        const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
             email: 'visasytrabajos@gmail.com',
-            password: '12345678',
-            email_confirm: true,
-            user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
+            password: '12345678'
         });
         
-        if (error) throw error;
-        res.json({ success: true, message: 'SuperAdmin creado con exito', id: data.user.id });
+        if (signInData?.user) {
+            return res.json({ success: true, message: 'Admin ya existe y login OK', id: signInData.user.id });
+        }
+
+        // If sign-in failed, try signUp
+        const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+            email: 'visasytrabajos@gmail.com',
+            password: '12345678',
+            options: {
+                data: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
+            }
+        });
+
+        if (signUpErr) throw signUpErr;
+        
+        res.json({ 
+            success: true, 
+            message: signUpData?.user?.identities?.length === 0 
+                ? 'Usuario ya registrado. Intenta hacer login directamente.' 
+                : 'SuperAdmin creado via signUp', 
+            id: signUpData?.user?.id,
+            note: 'Si el email requiere confirmación, revisa tu correo.'
+        });
     } catch (e) {
-        console.error('[seed-admin] Error:', e.message, e);
-        res.status(500).json({ error: e.message, stack: process.env.NODE_ENV !== 'production' ? e.stack : undefined });
+        console.error('[seed-admin] Error:', e.message);
+        res.status(500).json({ error: e.message });
     }
 });
 
