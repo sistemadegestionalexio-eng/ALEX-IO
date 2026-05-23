@@ -30,6 +30,7 @@ export default function LiveChat({ instanceId, tenantId }) {
     const [isPaused, setIsPaused] = useState(false);
     const [sending, setSending] = useState(false);
     const [translations, setTranslations] = useState({});
+    const [targetLang, setTargetLang] = useState('es'); // Manual lang fallback for outbound translation
     const messagesEndRef = useRef(null);
 
     // Detect if text looks non-Spanish
@@ -220,7 +221,8 @@ export default function LiveChat({ instanceId, tenantId }) {
                 body: JSON.stringify({
                     instanceId,
                     remoteJid: selectedLead,
-                    text: input.trim()
+                    text: input.trim(),
+                    targetLang  // fallback when no prior INBOUND message to auto-detect from
                 })
             });
             if (res.response.ok) {
@@ -386,11 +388,26 @@ export default function LiveChat({ instanceId, tenantId }) {
                         </div>
 
                         <form onSubmit={handleSendMessage} className="p-4 border-t border-slate-700 bg-slate-900 flex gap-2">
+                            <select
+                                value={targetLang}
+                                onChange={e => setTargetLang(e.target.value)}
+                                title="Idioma del cliente"
+                                className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-2 text-xs text-slate-400 focus:outline-none focus:border-blue-500 shrink-0"
+                            >
+                                <option value="es">🇦🇷 ES</option>
+                                <option value="en">🇺🇸 EN</option>
+                                <option value="pt">🇧🇷 PT</option>
+                                <option value="fr">🇫🇷 FR</option>
+                                <option value="it">🇮🇹 IT</option>
+                                <option value="de">🇩🇪 DE</option>
+                                <option value="zh">🇨🇳 ZH</option>
+                                <option value="ar">🇸🇦 AR</option>
+                            </select>
                             <input
                                 type="text"
                                 value={input}
                                 onChange={(e) => setInput(e.target.value)}
-                                placeholder="Escribe un mensaje como Agente Humano..."
+                                placeholder={targetLang !== 'es' ? `Escribe en ES → cliente recibe en ${targetLang.toUpperCase()}...` : 'Escribe un mensaje como Agente Humano...'}
                                 className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
                                 disabled={sending}
                             />
