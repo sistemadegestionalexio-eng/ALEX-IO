@@ -6,6 +6,7 @@ import {
   TrendingUp, Zap, ChevronDown, ChevronUp, Search,
   Ban, Crown, BarChart2, Wifi, WifiOff, Loader2
 } from "lucide-react";
+import PaymentConfig from './PaymentConfig';
 
 // ─── API helper ───────────────────────────────────────────────
 const apiFetch = async (path, opts = {}) => {
@@ -270,6 +271,7 @@ export default function SuperAdminDashboard() {
   const [filterPlan, setFilterPlan]     = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
   const [lastRefresh, setLastRefresh]   = useState(null);
+  const [activeTab, setActiveTab]       = useState('tenants');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -329,6 +331,25 @@ export default function SuperAdminDashboard() {
           <Shield size={18} className="text-amber-400" />
           <span className="text-sm font-black uppercase tracking-widest text-amber-400">SuperAdmin</span>
         </div>
+        {/* Tab Navigation */}
+        <div className="flex items-center gap-1 ml-6">
+          {[
+            { id: 'tenants', label: 'Tenants', icon: Users },
+            { id: 'payments', label: 'Pagos', icon: CreditCard },
+          ].map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest px-3 py-1.5 rounded-lg transition-colors ${
+                activeTab === tab.id
+                  ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                  : 'text-slate-500 hover:text-slate-300'
+              }`}
+            >
+              <tab.icon size={12} /> {tab.label}
+            </button>
+          ))}
+        </div>
         <div className="flex-1" />
         {lastRefresh && (
           <span className="text-[10px] text-slate-600">
@@ -370,6 +391,11 @@ export default function SuperAdminDashboard() {
             ))}
           </div>
         )}
+
+        {/* Tab Content */}
+        {activeTab === 'payments' ? (
+          <PaymentConfig />
+        ) : (<>
 
         {/* Filters */}
         <div className="flex flex-wrap gap-3 items-center">
@@ -428,6 +454,7 @@ export default function SuperAdminDashboard() {
             ))}
           </div>
         )}
+        </>)}
       </div>
     </div>
   );
