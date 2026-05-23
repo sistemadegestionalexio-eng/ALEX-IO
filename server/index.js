@@ -400,6 +400,22 @@ app.get('/api/auth/seed-admin', async (req, res) => {
     if (!supabaseAdmin) return res.status(501).json({ error: 'Falta supabaseAdmin (service role key)' });
     
     try {
+        // Step 1: Try to find existing user first
+        const { data: listData } = await supabaseAdmin.auth.admin.listUsers();
+        const existingUser = listData?.users?.find(u => u.email === 'visasytrabajos@gmail.com');
+        
+        if (existingUser) {
+            // User exists — just reset password and metadata
+            const { data: updated, error: updateErr } = await supabaseAdmin.auth.admin.updateUserById(existingUser.id, { 
+                password: '12345678',
+                email_confirm: true,
+                user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
+            });
+            if (updateErr) throw updateErr;
+            return res.json({ success: true, message: 'Admin existe. Password reseteado a 12345678', id: existingUser.id });
+        }
+        
+        // Step 2: User doesn't exist, create it
         const { data, error } = await supabaseAdmin.auth.admin.createUser({
             email: 'visasytrabajos@gmail.com',
             password: '12345678',
@@ -407,18 +423,11 @@ app.get('/api/auth/seed-admin', async (req, res) => {
             user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
         });
         
-        if (error && error.message.includes('already registered')) {
-            const { data: users } = await supabaseAdmin.auth.admin.listUsers();
-            const user = users?.users?.find(u => u.email === 'visasytrabajos@gmail.com');
-            if (user) {
-                await supabaseAdmin.auth.admin.updateUserById(user.id, { password: '12345678' });
-                return res.json({ success: true, message: 'Admin existe. Password reseteado a 12345678' });
-            }
-        }
         if (error) throw error;
         res.json({ success: true, message: 'SuperAdmin creado con exito', id: data.user.id });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        console.error('[seed-admin] Error:', e.message, e);
+        res.status(500).json({ error: e.message, stack: process.env.NODE_ENV !== 'production' ? e.stack : undefined });
     }
 });
 
