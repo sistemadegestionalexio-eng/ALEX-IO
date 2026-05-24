@@ -686,6 +686,12 @@ app.use('/api/saas', authenticateTenant, tenantLimiter, enterpriseRouter); // Pr
 app.use('/api/saas', authenticateTenant, tenantLimiter, whatsappRouter);   // Prioritize WhatsApp SaaS
 app.use('/api/saas', authenticateTenant, tenantLimiter, saasRouter);       // Fallback for other saas routes
 
+// META OAUTH
+const { metaConnectHandler, metaDisconnectHandler, metaPagesHandler } = require('./services/metaOAuth');
+app.post('/api/saas/meta-connect', authenticateTenant, metaConnectHandler);
+app.delete('/api/saas/meta-disconnect/:instanceId', authenticateTenant, metaDisconnectHandler);
+app.get('/api/saas/meta-pages', authenticateTenant, metaPagesHandler);
+
 
 // 3. SYSTEM STATUS (NEURAL HEALTH)
 app.get('/api/status', (req, res) => res.json({ status: 'online', timestamp: new Date().toISOString() }));
