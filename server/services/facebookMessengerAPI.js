@@ -7,11 +7,12 @@ const { logError, logInfo } = require('../utils/logger');
 
 class FacebookMessengerAPI {
     /**
-     * @param {string} accessToken
+     * @param {string|Object} credentials
      * @param {string} [apiVersion]
      */
-    constructor(accessToken, apiVersion = 'v19.0') {
-        this.accessToken = accessToken || process.env.FB_PAGE_ACCESS_TOKEN;
+    constructor(credentials, apiVersion = 'v19.0') {
+        let token = typeof credentials === 'string' ? credentials : credentials?.pageAccessToken || credentials?.metaAccessToken;
+        this.accessToken = token || process.env.FB_PAGE_ACCESS_TOKEN;
         this.apiVersion = apiVersion;
     }
 

@@ -338,6 +338,8 @@ router.post('/meta', async (req, res) => {
     }
 
     const body = req.body;
+    
+    // 1. WhatsApp Cloud API
     if (body.object === 'whatsapp_business_account') {
       for (let entry of body.entry) {
         for (let change of (entry.changes || [])) {
@@ -359,6 +361,32 @@ router.post('/meta', async (req, res) => {
                 messageId: msg.id,
                 senderName: val.contacts?.[0]?.profile?.name
               }
+            });
+          }
+        }
+      }
+    } 
+    // 2. Facebook Messenger / Instagram Direct (Omnichannel)
+    else if (body.object === 'page') {
+      for (let entry of body.entry) {
+        const pageId = entry.id;
+        const resolvedId = await resolveInstanceId('messenger', pageId);
+        const fallbackInstanceId = req.query.instanceId || req.body?.instanceId;
+
+        for (let messaging of (entry.messaging || [])) {
+          if (messaging.message && messaging.sender) {
+            const isEcho = messaging.message.is_echo;
+            if (isEcho) continue; // Ignore bot's own messages
+
+            await messageRouterModule.handleIncomingMessage({
+                platform: 'messenger',
+                senderId: messaging.sender.id,
+                text: messaging.message.text || '[media]',
+                metadata: {
+                    instanceId: resolvedId || fallbackInstanceId || 'multi_messenger_default',
+                    pageId: pageId,
+                    messageId: messaging.message.mid
+                }
             });
           }
         }
