@@ -1,7 +1,8 @@
 const { Resend } = require('resend');
 const { supabaseAdmin: supabase } = require('./supabaseClient');
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+// Evitamos crashear la app si falta la variable de entorno al arrancar
+const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 const EMAIL_DOMAIN = process.env.EMAIL_DOMAIN || 'alexio.online';
 
 /**
@@ -56,6 +57,10 @@ async function sendEmailReply({ to, subject, html, text, fromName, tenantId }) {
     const fromEmail = `bot-${shortId}@${EMAIL_DOMAIN}`;
 
     try {
+        if (!resend) {
+            throw new Error('La API de Resend no está configurada (Falta RESEND_API_KEY en variables de entorno).');
+        }
+
         const result = await resend.emails.send({
             from:    `${fromName || 'ALEX IO'} <${fromEmail}>`,
             to:      [to],
