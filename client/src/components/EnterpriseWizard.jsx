@@ -155,6 +155,9 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                   <option value="consultivo">Consultivo (Escucha y ayuda)</option>
                   <option value="agresivo">Cierre Rápido (Escasez y Urgencia)</option>
                   <option value="amigable">Amigable (Construye confianza)</option>
+                  <option value="educativo">Educativo / Basado en Valor (Aporta valor antes de vender)</option>
+                  <option value="directo">Directo al Grano (Resolución inmediata)</option>
+                  <option value="soporte">Soporte y Post-Venta (Resolución y retención)</option>
                 </select>
               </div>
               <div>
@@ -167,6 +170,9 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                   <option value="profesional">Profesional y Serio</option>
                   <option value="divertido">Divertido y Cercano</option>
                   <option value="autoridad">Líder de Opinión / Autoridad</option>
+                  <option value="empatico">Empático y Cálido (Máxima contención)</option>
+                  <option value="entusiasta">Entusiasta y Persuasivo (Alta energía)</option>
+                  <option value="irreverente">Irreverente / Rebelde (Humor y disrupción)</option>
                 </select>
               </div>
               <div>
@@ -184,6 +190,9 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                   <option value="hi">Hindi (Bhārat)</option>
                   <option value="ar">Arabic (العربية)</option>
                   <option value="pt">Português (Brasil / Portugal)</option>
+                  <option value="it">Italiano (Italia)</option>
+                  <option value="ja">日本語 / Japonés (Nihongo)</option>
+                  <option value="adaptive">Multi-idioma Adaptativo (Detección automática)</option>
                 </select>
               </div>
             </div>
