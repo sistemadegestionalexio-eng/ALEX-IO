@@ -35,7 +35,7 @@ const LandingPage = () => {
       kicker1: 'Visión de producto · 2025–2026',
       secH1: ['Tres productos.', 'Un solo cerebro.'],
       products: [
-        { ghost: 'IO', status: '● Disponible hoy · 80%', title: 'ALEX IO', sub: 'Automatización comercial · Ventas · CRM', tag: 'El primer asistente de IA que responde, califica y cierra clientes en WhatsApp e Instagram sin que toques nada.', feat: ['Cascada de modelos IA: Gemini → OpenAI → Safeguard', 'Multi-canal: WhatsApp, Instagram, Facebook, TikTok', 'CRM integrado: HubSpot, Copper, GHL', 'Shadow Audit con Claude para compliance', 'RAG con base de conocimiento propia', 'Detección de idioma y voz adaptativa'], pct: '80%' },
+        { ghost: 'IO', status: '● Disponible hoy · 80%', title: 'ALEX IO', sub: 'Automatización comercial · Ventas · CRM', tag: 'El primer asistente de IA que responde, califica y cierra clientes en WhatsApp, Instagram y Email sin que toques nada.', feat: ['Inteligencia con redundancia automática — nunca se cae', 'Todos tus canales, un solo cerebro (WhatsApp, Instagram, Facebook, TikTok, Email)', 'CRM nativo con lead scoring automático', 'Auditoría inteligente en segundo plano', 'Responde con el conocimiento de tu negocio, no con inventos', 'Habla el idioma de cada cliente, solo'], pct: '80%' },
         { ghost: 'IN', status: '⬡ Próximamente', title: 'ALEX INCLUSIVE', sub: 'Accesibilidad universal · AIO Engine', tag: 'La primera plataforma de IA que detecta automáticamente cómo puede comunicarse cada persona y se adapta — sin configurar nada.', feat: ['Visual First: modo texto para usuarios sordos', 'Audio First: TTS con ElevenLabs + detección de idioma', 'Low Input: quick replies IA para motricidad reducida', 'Avatar en lengua de señas (Hand Talk SDK)', 'Perfil adaptativo que aprende en silencio', 'LSA en desarrollo con ANDIS y CILSA Argentina'], pct: '35%' },
         { ghost: 'TB', status: '◈ Diciembre 2025', title: 'ALEX TRANSLATE', sub: 'Comunicación inteligente para un mundo sin barreras', tag: 'Comunicación inteligente para un mundo sin barreras. Traducción espontánea, inmersión lingüística y guía turística IA en cualquier idioma y canal.', feat: ['Tutor de idiomas conversacional — aprende hablando', 'Inmersión espontánea: el bot cambia de idioma según el contexto', 'Guía turística IA con knowledge base de destinos', 'Traducción en tiempo real bidireccional', 'Corrección contextual de errores gramaticales', 'Mercados: turismo, academias, educación remota'], pct: '15%' }
       ],
@@ -47,7 +47,20 @@ const LandingPage = () => {
         { ghost: '04', tag: 'Fase 04', week: 'Semanas 7–8 · Sign', title: 'Lengua de Señas', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] }
       ]},
       cta: { h: '¿Cuántos clientes estás perdiendo hoy?', p: 'Cada día sin ALEX IO es dinero que no vuelve. Automatizá conversación, seguimiento y cierre con arquitectura lista para escalar.', btn: 'HABLAR CON ALEX AHORA' },
-      access: 'ACCESO MASTER'
+      access: 'ACCESO MASTER',
+      pricing: {
+        title: 'PLANES — MARGEN REAL POR TENANT',
+        sub: 'Transparencia total: estructura de costos reales de infraestructura e inteligencia artificial.',
+        recommended: 'recomendado',
+        perMonth: '/mes',
+        limit: 'hasta',
+        convs: 'conversaciones',
+        infra: 'Infra (Render+Supabase)',
+        iaDeepseek: 'IA — DeepSeek 100%',
+        iaMix: 'IA — mix real estimado',
+        totalCost: 'Total costo estimado',
+        margin: 'Margen bruto'
+      }
     },
     en: {
       nav: ['Channels', 'Architecture', 'Pricing', 'Roadmap v2'],
@@ -64,7 +77,7 @@ const LandingPage = () => {
       kicker1: 'Product Vision · 2025–2026',
       secH1: ['Three products.', 'One single brain.'],
       products: [
-        { ghost: 'IO', status: '● Available today · 80%', title: 'ALEX IO', sub: 'Commercial Automation · Sales · CRM', tag: 'The first AI assistant that answers, qualifies, and closes customers on WhatsApp and Instagram without you touching anything.', feat: ['AI Model Cascade: Gemini → OpenAI → Safeguard', 'Multi-channel: WhatsApp, Instagram, Facebook, TikTok', 'Integrated CRM: HubSpot, Copper, GHL', 'Shadow Audit with Claude for compliance', 'RAG with own knowledge base', 'Adaptive language and voice detection'], pct: '80%' },
+        { ghost: 'IO', status: '● Available today · 80%', title: 'ALEX IO', sub: 'Commercial Automation · Sales · CRM', tag: 'The first AI assistant that answers, qualifies, and closes customers on WhatsApp, Instagram and Email without you touching anything.', feat: ['Intelligence with automatic redundancy — never goes down', 'All your channels, one single brain (WhatsApp, Instagram, Facebook, TikTok, Email)', 'Native CRM with automatic lead scoring', 'Intelligent background auditing', 'Answers with the knowledge of your business, not make-ups', 'Speaks the language of each customer, naturally'], pct: '80%' },
         { ghost: 'IN', status: '⬡ Coming Soon', title: 'ALEX INCLUSIVE', sub: 'Universal Accessibility · AIO Engine', tag: 'The first AI platform that automatically detects how each person can communicate and adapts — without configuring anything.', feat: ['Visual First: text mode for deaf users', 'Audio First: TTS with ElevenLabs + language detection', 'Low Input: AI quick replies for reduced motor skills', 'Sign language avatar (Hand Talk SDK)', 'Adaptive profile that learns in silence', 'LSA in development with ANDIS and CILSA Argentina'], pct: '35%' },
         { ghost: 'TB', status: '◈ December 2025', title: 'ALEX TRANSLATE', sub: 'Intelligent communication for a world without barriers', tag: 'Intelligent communication for a world without barriers. Spontaneous translation, linguistic immersion and AI tour guide in any language and channel.', feat: ['Conversational language tutor — learn by speaking', 'Spontaneous immersion: the bot changes language according to context', 'AI tour guide with knowledge base of destinations', 'Real-time bidirectional translation', 'Contextual correction of grammatical errors', 'Markets: tourism, academies, remote education'], pct: '15%' }
       ],
@@ -76,7 +89,20 @@ const LandingPage = () => {
         { ghost: '04', tag: 'Phase 04', week: 'Weeks 7–8 · Sign', title: 'Sign Language', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] }
       ]},
       cta: { h: 'How many customers are you losing today?', p: 'Every day without ALEX IO is money that doesnt return. Automate conversation, follow-up and closing with architecture ready to scale.', btn: 'TALK TO ALEX NOW' },
-      access: 'MASTER ACCESS'
+      access: 'MASTER ACCESS',
+      pricing: {
+        title: 'PRICING — REAL MARGIN PER TENANT',
+        sub: 'Total transparency: real cost structure of infrastructure and artificial intelligence.',
+        recommended: 'recommended',
+        perMonth: '/mo',
+        limit: 'up to',
+        convs: 'conversations',
+        infra: 'Infra (Render+Supabase)',
+        iaDeepseek: 'AI — DeepSeek 100%',
+        iaMix: 'AI — estimated real mix',
+        totalCost: 'Total estimated cost',
+        margin: 'Gross margin'
+      }
     }
   };
 
@@ -122,6 +148,23 @@ const LandingPage = () => {
         .roadmap-phases{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin-top:40px}
         .rphase{padding:36px 28px;background:var(--bg2);border:1px solid var(--b1);position:relative;overflow:hidden}
         .dashboard-preview { width:100%; max-width:1000px; margin-top:60px; border-radius:30px; border:1px solid var(--b2); box-shadow: 0 30px 60px rgba(0,0,0,0.5); overflow:hidden; }
+        .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; max-width: 1200px; margin: 40px auto 0; }
+        .price-card { padding: 44px 36px; border: 1px solid var(--b2); background: var(--bg2); border-radius: 24px; position: relative; transition: all 0.3s ease; display: flex; flex-direction: column; text-align: left; }
+        .price-card.featured { border-color: #0070f3; box-shadow: 0 10px 30px rgba(0, 112, 243, 0.1); }
+        .price-badge { position: absolute; top: 24px; right: 24px; padding: 4px 12px; border-radius: 100px; font-size: 11px; font-weight: 700; text-transform: uppercase; font-family: var(--fm); }
+        .price-badge.blue { background: rgba(0, 112, 243, 0.1); color: #0070f3; border: 1px solid rgba(0, 112, 243, 0.2); }
+        .price-header { margin-bottom: 24px; }
+        .price-title { font-size: 20px; font-weight: 700; color: var(--tx); margin-bottom: 8px; }
+        .price-amount { font-family: var(--ff); font-size: 48px; font-weight: 900; line-height: 1; color: var(--tx); }
+        .price-amount span { font-size: 16px; font-weight: 500; color: var(--tm); }
+        .price-limit { font-size: 14px; color: var(--tx); margin-top: 12px; font-weight: 600; }
+        .price-breakdown { border-top: 1px solid var(--b1); padding-top: 20px; margin-top: 20px; flex-grow: 1; }
+        .breakdown-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--tm); margin-bottom: 8px; }
+        .breakdown-row strong { color: var(--tx); }
+        .breakdown-row.total { border-top: 1px solid var(--b1); padding-top: 8px; margin-top: 8px; font-weight: 700; }
+        .breakdown-row.total strong { color: var(--gold2); }
+        .margin-row { margin-top: 24px; display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 700; }
+        .margin-value { color: #10b981; }
       `}</style>
 
       {/* NAV */}
@@ -190,6 +233,113 @@ const LandingPage = () => {
               </div>
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* INVERSIÓN / PLANES */}
+      <section className="section" id="inversion">
+        <div style={{ marginBottom: '64px', textAlign: 'center' }}>
+          <h2 className="sec-h" style={{ fontSize: 'clamp(36px, 5vw, 64px)' }}>
+            {t.pricing.title.split(' — ')[0]} <br/>
+            <em>{t.pricing.title.split(' — ')[1]}</em>
+          </h2>
+          <p style={{ color: 'var(--tm)', fontSize: '15px', marginTop: '10px' }}>{t.pricing.sub}</p>
+        </div>
+        
+        <div className="pricing-grid">
+          {/* Card 1: Starter */}
+          <div className="price-card">
+            <div className="price-header">
+              <div className="price-title">Starter</div>
+              <div className="price-amount">$39<span>{t.pricing.perMonth}</span></div>
+              <div className="price-limit">{t.pricing.limit} <strong>2.000</strong> {t.pricing.convs}</div>
+            </div>
+            <div className="price-breakdown">
+              <div className="breakdown-row">
+                <span>{t.pricing.infra}</span>
+                <strong>$1.50</strong>
+              </div>
+              <div className="breakdown-row">
+                <span>{t.pricing.iaDeepseek}</span>
+                <strong>$4.70</strong>
+              </div>
+              <div className="breakdown-row">
+                <span>{t.pricing.iaMix}</span>
+                <strong>$6.50</strong>
+              </div>
+              <div className="breakdown-row total">
+                <span>{t.pricing.totalCost}</span>
+                <strong>$8.00</strong>
+              </div>
+            </div>
+            <div className="margin-row">
+              <span>{t.pricing.margin}</span>
+              <span className="margin-value">$31 / 79%</span>
+            </div>
+          </div>
+
+          {/* Card 2: Pro */}
+          <div className="price-card featured">
+            <div className="price-badge blue">{t.pricing.recommended}</div>
+            <div className="price-header">
+              <div className="price-title">Pro</div>
+              <div className="price-amount">$147<span>{t.pricing.perMonth}</span></div>
+              <div className="price-limit">{t.pricing.limit} <strong>15.000</strong> {t.pricing.convs}</div>
+            </div>
+            <div className="price-breakdown">
+              <div className="breakdown-row">
+                <span>{t.pricing.infra}</span>
+                <strong>$1.50</strong>
+              </div>
+              <div className="breakdown-row">
+                <span>{t.pricing.iaDeepseek}</span>
+                <strong>$23.50</strong>
+              </div>
+              <div className="breakdown-row">
+                <span>{t.pricing.iaMix}</span>
+                <strong>$35.00</strong>
+              </div>
+              <div className="breakdown-row total">
+                <span>{t.pricing.totalCost}</span>
+                <strong>$36.50</strong>
+              </div>
+            </div>
+            <div className="margin-row">
+              <span>{t.pricing.margin}</span>
+              <span className="margin-value">$110 / 75%</span>
+            </div>
+          </div>
+
+          {/* Card 3: Enterprise */}
+          <div className="price-card">
+            <div className="price-header">
+              <div className="price-title">Enterprise</div>
+              <div className="price-amount">$297<span>{t.pricing.perMonth}</span></div>
+              <div className="price-limit">{t.pricing.limit} <strong>40.000</strong> {t.pricing.convs}</div>
+            </div>
+            <div className="price-breakdown">
+              <div className="breakdown-row">
+                <span>{t.pricing.infra}</span>
+                <strong>$1.50</strong>
+              </div>
+              <div className="breakdown-row">
+                <span>{t.pricing.iaDeepseek}</span>
+                <strong>$56.40</strong>
+              </div>
+              <div className="breakdown-row">
+                <span>{t.pricing.iaMix}</span>
+                <strong>$82.00</strong>
+              </div>
+              <div className="breakdown-row total">
+                <span>{t.pricing.totalCost}</span>
+                <strong>$83.50</strong>
+              </div>
+            </div>
+            <div className="margin-row">
+              <span>{t.pricing.margin}</span>
+              <span className="margin-value">$213 / 72%</span>
+            </div>
+          </div>
         </div>
       </section>
 
