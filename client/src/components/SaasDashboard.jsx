@@ -485,7 +485,7 @@ const SaasDashboard = () => {
                       industry: data.industry || 'general',
                       objective: data.goal || 'assist customers',
                       voice_enabled: data.voiceEnabled === true,
-                      voice: data.voice || 'nova',
+                      voice: data.voice || 'onyx',
                       channel: data.provider || 'baileys',
                       target_language: data.targetLanguage || 'es',
                       accessToken: data.accessToken,

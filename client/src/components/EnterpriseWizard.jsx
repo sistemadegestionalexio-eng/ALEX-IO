@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Mic, ShieldAlert, CheckCircle2, ArrowRight, ArrowLeft, Save, Info, Globe as GlobeIcon, Smartphone, Zap, Music, Cloud, MessageSquare, Loader, Play } from 'lucide-react';
+import { Bot, Mic, ShieldAlert, CheckCircle2, ArrowRight, ArrowLeft, Save, Info, Globe as GlobeIcon, Smartphone, Zap, Music, Cloud, MessageSquare, Loader, Play, Mail, ChevronDown, ChevronUp } from 'lucide-react';
 import apiClient from '../api/apiClient';
+import MetaConnect from './MetaConnect';
+import EmailConnect from './EmailConnect';
 
 const STEPS = [
   { id: 'identity', title: 'Identidad', icon: Bot, color: '#6366f1' },
@@ -56,6 +58,11 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
 
   const [validating, setValidating] = useState(null);
   const [validationStatus, setValidationStatus] = useState({ tiktok: null, discord: null, whatsapp: null });
+  const [expandedCard, setExpandedCard] = useState(null);
+
+  const toggleCard = (cardId) => {
+    setExpandedCard(prev => prev === cardId ? null : cardId);
+  };
 
   const next = () => setStep(s => Math.min(s + 1, STEPS.length - 1));
   const prev = () => setStep(s => Math.max(s - 1, 0));
@@ -343,57 +350,181 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
             </div>
 
             <div className="space-y-4 pt-4 border-t border-white/5">
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Canales Secundarios (Omnicanalidad)</label>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Centro Omnicanal Visual</label>
                 
-                {/* TikTok */}
-                <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider flex items-center gap-2">
-                        <Music size={12} className="text-pink-400" /> TikTok
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <input
-                            type="text"
-                            value={data.tiktokSellerId}
-                            onChange={(e) => handleChange('tiktokSellerId', e.target.value)}
-                            className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs"
-                            placeholder="Seller ID"
-                        />
-                        <input
-                            type="password"
-                            value={data.tiktokAccessToken}
-                            onChange={(e) => handleChange('tiktokAccessToken', e.target.value)}
-                            className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs"
-                            placeholder="Access Token"
-                        />
+                <div className="grid grid-cols-1 gap-3">
+                    {/* Meta / Facebook / Instagram */}
+                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('meta')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                            <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-lg bg-black/20 text-[#1877F2]"><Smartphone size={18} /></div>
+                                <div>
+                                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                                        Facebook Messenger + Instagram
+                                        {data.metaPhoneNumberId ? (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Conectado</span>
+                                        ) : (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1 h-1 rounded-full border border-slate-500" /> No configurado</span>
+                                        )}
+                                    </h4>
+                                    <p className="text-[10px] text-slate-400 mt-0.5">Integración oficial vía OAuth (Meta Cloud API)</p>
+                                </div>
+                            </div>
+                            {expandedCard === 'meta' ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
+                        </button>
+                        <AnimatePresence>
+                            {expandedCard === 'meta' && (
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                    <div className="p-4 bg-black/20"><MetaConnect instanceId={config?.instance_id || config?.id} companyName={data.botName} /></div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
                     </div>
-                </div>
 
-                {/* Discord */}
-                <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider flex items-center gap-2">
-                        <GlobeIcon size={12} className="text-indigo-400" /> Discord
-                    </label>
-                    <input
-                        type="password"
-                        value={data.discordToken}
-                        onChange={(e) => handleChange('discordToken', e.target.value)}
-                        className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all text-xs font-mono"
-                        placeholder="Bot Token"
-                    />
-                </div>
+                    {/* TikTok */}
+                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('tiktok')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                            <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-lg bg-black/20 text-pink-500"><Music size={18} /></div>
+                                <div>
+                                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                                        TikTok Shop / Seller
+                                        {validationStatus.tiktok === 'success' || data.tiktokSellerId ? (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Conectado</span>
+                                        ) : validationStatus.tiktok === 'error' ? (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 uppercase tracking-wider">⚠ Inválido</span>
+                                        ) : (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1 h-1 rounded-full border border-slate-500" /> No configurado</span>
+                                        )}
+                                    </h4>
+                                    <p className="text-[10px] text-slate-400 mt-0.5">Sincroniza mensajes de tu tienda TikTok</p>
+                                </div>
+                            </div>
+                            {expandedCard === 'tiktok' ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
+                        </button>
+                        <AnimatePresence>
+                            {expandedCard === 'tiktok' && (
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                    <div className="p-4 bg-black/20 space-y-3">
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Seller ID</label>
+                                                <input type="text" value={data.tiktokSellerId} onChange={(e) => handleChange('tiktokSellerId', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs" placeholder="Tu Seller ID..." />
+                                            </div>
+                                            <div>
+                                                <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Access Token</label>
+                                                <input type="password" value={data.tiktokAccessToken} onChange={(e) => handleChange('tiktokAccessToken', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs font-mono" placeholder="Tu Access Token..." />
+                                            </div>
+                                        </div>
+                                        <button onClick={() => handleValidate('tiktok')} disabled={validating === 'tiktok'} className="px-4 py-2 bg-pink-600 hover:bg-pink-500 text-white text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all flex items-center gap-2">
+                                            {validating === 'tiktok' ? <Loader className="animate-spin" size={14} /> : <CheckCircle2 size={14} />}
+                                            Validar y Guardar
+                                        </button>
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
 
-                {/* ManyChat */}
-                <div>
-                    <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider flex items-center gap-2">
-                        <Zap size={12} className="text-amber-400" /> ManyChat Integration (IG/FB)
-                    </label>
-                    <input
-                        type="password"
-                        value={data.manychatToken}
-                        onChange={(e) => handleChange('manychatToken', e.target.value)}
-                        className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50 transition-all text-sm font-mono"
-                        placeholder="ALEX_XXXXX"
-                    />
+                    {/* Discord */}
+                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('discord')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                            <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-lg bg-black/20 text-[#5865F2]"><GlobeIcon size={18} /></div>
+                                <div>
+                                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                                        Discord Server Bot
+                                        {validationStatus.discord === 'success' || data.discordToken ? (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Conectado</span>
+                                        ) : validationStatus.discord === 'error' ? (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 uppercase tracking-wider">⚠ Inválido</span>
+                                        ) : (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1 h-1 rounded-full border border-slate-500" /> No configurado</span>
+                                        )}
+                                    </h4>
+                                    <p className="text-[10px] text-slate-400 mt-0.5">Responde en canales y mensajes directos de Discord</p>
+                                </div>
+                            </div>
+                            {expandedCard === 'discord' ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
+                        </button>
+                        <AnimatePresence>
+                            {expandedCard === 'discord' && (
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                    <div className="p-4 bg-black/20 space-y-3">
+                                        <div>
+                                            <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Bot Token</label>
+                                            <input type="password" value={data.discordToken} onChange={(e) => handleChange('discordToken', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-[#5865F2]/50 transition-all text-xs font-mono" placeholder="Tu Discord Bot Token..." />
+                                        </div>
+                                        <button onClick={() => handleValidate('discord')} disabled={validating === 'discord'} className="px-4 py-2 bg-[#5865F2] hover:bg-[#4752C4] text-white text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all flex items-center gap-2">
+                                            {validating === 'discord' ? <Loader className="animate-spin" size={14} /> : <CheckCircle2 size={14} />}
+                                            Validar Token
+                                        </button>
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
+
+                    {/* ManyChat */}
+                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('manychat')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                            <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-lg bg-black/20 text-[#FF6B35]"><Zap size={18} /></div>
+                                <div>
+                                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                                        ManyChat Integration
+                                        {data.manychatToken ? (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Conectado</span>
+                                        ) : (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1 h-1 rounded-full border border-slate-500" /> No configurado</span>
+                                        )}
+                                    </h4>
+                                    <p className="text-[10px] text-slate-400 mt-0.5">Integración legacy para flujos visuales (IG/FB)</p>
+                                </div>
+                            </div>
+                            {expandedCard === 'manychat' ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
+                        </button>
+                        <AnimatePresence>
+                            {expandedCard === 'manychat' && (
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                    <div className="p-4 bg-black/20 space-y-3">
+                                        <div>
+                                            <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">ManyChat Token</label>
+                                            <input type="password" value={data.manychatToken} onChange={(e) => handleChange('manychatToken', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-[#FF6B35]/50 transition-all text-xs font-mono" placeholder="ALEX_XXXXX" />
+                                        </div>
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
+
+                    {/* Email Inteligente */}
+                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('email')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                            <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-lg bg-black/20 text-[#6366F1]"><Mail size={18} /></div>
+                                <div>
+                                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                                        Email Inteligente
+                                        {data.botName ? (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Listo</span>
+                                        ) : (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1 h-1 rounded-full border border-slate-500" /> No configurado</span>
+                                        )}
+                                    </h4>
+                                    <p className="text-[10px] text-slate-400 mt-0.5">Responde correos de clientes automáticamente con IA</p>
+                                </div>
+                            </div>
+                            {expandedCard === 'email' ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
+                        </button>
+                        <AnimatePresence>
+                            {expandedCard === 'email' && (
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                    <div className="p-4 bg-black/20"><EmailConnect companyName={data.botName} /></div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
                 </div>
             </div>
           </div>

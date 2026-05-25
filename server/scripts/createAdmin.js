@@ -2,7 +2,7 @@
  * Run once to create the admin user in Supabase Auth.
  * Usage: node server/scripts/createAdmin.js
  */
-require('dotenv').config({ path: require('path').join(__dirname, '../../.env') });
+require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 const { createClient } = require('@supabase/supabase-js');
 
 const supabaseUrl = process.env.SUPABASE_URL;
