@@ -141,6 +141,9 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                 <option value="hi">Hindi</option>
                                 <option value="ar">Arabic</option>
                                 <option value="pt">Português</option>
+                                <option value="it">Italiano</option>
+                                <option value="ja">日本語 / Japonés</option>
+                                <option value="adaptive">Multi-idioma Adaptativo</option>
                             </select>
                         </div>
                         <div className="sm:col-span-2">
