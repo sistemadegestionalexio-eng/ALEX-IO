@@ -106,6 +106,11 @@ const { getHealthSnapshot, getMetrics } = require('./services/observability');
 const { requestLogger } = require('./middleware/requestLogger');
 const botPool = (() => { try { return require('./services/botPoolRouter'); } catch(e) { return { getPoolStatus: () => [], hydratePool: async () => {}, startHealthMonitor: () => {} }; } })();
 
+// --- BILLING ---
+const billingWebhookRouter = require('./routes/webhooks-billing');
+const billingPortalRouter  = require('./routes/billing-portal');
+const { startCronJobs, cronRouter } = require('./services/cron-billing');
+
 // Redis Client (centralized service)
 const { redis, isRedisEnabled } = require('./services/redisService');
 
@@ -673,6 +678,17 @@ app.get('/api/sre/logs', authenticateTenant, async (req, res) => {
 const webhooksMulti = require('./routes/webhooks-multi');
 app.use('/api/webhooks', webhooksMulti);
 
+// ── BILLING WEBHOOKS (public — no auth) ──────────────────────────────────────
+// NOTE: req.rawBody is captured globally by express.json({ verify }) above,
+//       so Stripe signature verification works without special route ordering.
+app.use('/api/payments', billingWebhookRouter);
+
+// ── BILLING PORTAL (authenticated) ───────────────────────────────────────────
+app.use('/api/billing', authenticateTenant, billingPortalRouter);
+
+// ── CRON MANUAL TRIGGER ───────────────────────────────────────────────────────
+app.use('/api/cron', cronRouter);
+
 // ============================================
 // ENTERPRISE SAAS API - CONSOLIDATED (V5)
 // ============================================
@@ -1177,7 +1193,10 @@ setInterval(async () => {
     }
 }, 6 * 60 * 60 * 1000); // 6 hours
 
-// 4. GRACEFUL SHUTDOWN HANDLER
+// ── Start billing cron jobs (expiration + monthly reset) ─────────────────────
+startCronJobs();
+
+
 // On SIGTERM (Render sends this before stopping), flush any pending state.
 process.on('SIGTERM', async () => {
     console.log('🛑 [SHUTDOWN] SIGTERM received. Flushing state...');

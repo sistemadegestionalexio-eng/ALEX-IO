@@ -1,0 +1,171 @@
+/**
+ * server/services/cron-billing.js
+ *
+ * Cron jobs for:
+ *   1. Daily expiration check (2am UTC) — moves expired subscriptions to grace_period,
+ *      then grace_period to free/expired after 3 days.
+ *   2. Monthly message reset (1st of month, 0am UTC) — resets monthly_messages_used.
+ *
+ * Also exports a manual HTTP endpoint:  POST /api/cron/run
+ * Header: x-master-key: ALEX_BRAIN_SECRET_2026
+ */
+
+'use strict';
+
+const express    = require('express');
+const { createClient } = require('@supabase/supabase-js');
+
+// ── Supabase ──────────────────────────────────────────────────────────────────
+const supabase = createClient(
+    process.env.SUPABASE_URL,
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY
+);
+
+// ── node-cron (install: npm install node-cron) ────────────────────────────────
+let cron = null;
+try {
+    cron = require('node-cron');
+} catch (_) {
+    console.warn('[CRON] node-cron not installed — cron jobs disabled. Run: npm install node-cron');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// JOB 1 — Expire subscriptions and advance grace periods
+// Runs every day at 2:00 AM UTC
+// ─────────────────────────────────────────────────────────────────────────────
+async function runExpirationJob() {
+    console.log('[CRON] ⏰ Running expiration job...');
+    const now = new Date().toISOString();
+    let affected1 = 0;
+    let affected2 = 0;
+
+    try {
+        // Step 1: active subscriptions whose subscription_ends_at has passed → grace_period
+        const { data: expiredActive, error: e1 } = await supabase
+            .from('users')
+            .update({
+                subscription_status:  'grace_period',
+                grace_period_ends_at: new Date(Date.now() + 3 * 86400_000).toISOString(),
+                updated_at:           now,
+            })
+            .eq('subscription_status', 'active')
+            .lt('subscription_ends_at', now)
+            .select('id');
+
+        if (e1) {
+            console.error('[CRON] Error en step 1 (active→grace_period):', e1.message);
+        } else {
+            affected1 = expiredActive?.length || 0;
+            console.log(`[CRON] Step 1: ${affected1} tenants moved to grace_period`);
+        }
+
+        // Step 2: grace_period tenants whose grace_period_ends_at has passed → free/expired
+        const { data: expiredGrace, error: e2 } = await supabase
+            .from('users')
+            .update({
+                plan:                  'free',
+                subscription_status:   'expired',
+                monthly_message_limit: 500,
+                updated_at:            now,
+            })
+            .eq('subscription_status', 'grace_period')
+            .lt('grace_period_ends_at', now)
+            .select('id');
+
+        if (e2) {
+            console.error('[CRON] Error en step 2 (grace_period→expired):', e2.message);
+        } else {
+            affected2 = expiredGrace?.length || 0;
+            console.log(`[CRON] Step 2: ${affected2} tenants downgraded to free/expired`);
+        }
+    } catch (err) {
+        console.error('[CRON] expirationJob unhandled error:', err.message);
+    }
+
+    return { step1_grace: affected1, step2_expired: affected2 };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// JOB 2 — Monthly message counter reset
+// Runs on the 1st of every month at 0:00 AM UTC
+// ─────────────────────────────────────────────────────────────────────────────
+async function runMonthlyResetJob() {
+    console.log('[CRON] 🔄 Running monthly message reset...');
+    let resetCount = 0;
+
+    try {
+        const { data: reset, error } = await supabase
+            .from('users')
+            .update({
+                monthly_messages_used: 0,
+                updated_at: new Date().toISOString(),
+            })
+            .eq('subscription_status', 'active')
+            .select('id');
+
+        if (error) {
+            console.error('[CRON] Error en reset mensual:', error.message);
+        } else {
+            resetCount = reset?.length || 0;
+            console.log(`[CRON] ✅ Reset mensual completado: ${resetCount} tenants reseteados`);
+        }
+    } catch (err) {
+        console.error('[CRON] monthlyResetJob unhandled error:', err.message);
+    }
+
+    return { tenants_reset: resetCount };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Start cron schedules
+// ─────────────────────────────────────────────────────────────────────────────
+function startCronJobs() {
+    if (!cron) {
+        console.warn('[CRON] node-cron not available — skipping automatic scheduling');
+        return;
+    }
+
+    // Daily at 2am UTC
+    cron.schedule('0 2 * * *', () => {
+        runExpirationJob().catch(err => console.error('[CRON] expirationJob crashed:', err));
+    }, { timezone: 'UTC' });
+
+    // 1st of each month at midnight UTC
+    cron.schedule('0 0 1 * *', () => {
+        runMonthlyResetJob().catch(err => console.error('[CRON] monthlyResetJob crashed:', err));
+    }, { timezone: 'UTC' });
+
+    console.log('[CRON] ✅ Billing crons scheduled (expiration: 02:00 UTC daily, reset: 1st of month)');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Manual trigger router  POST /api/cron/run
+// Header: x-master-key: ALEX_BRAIN_SECRET_2026
+// ─────────────────────────────────────────────────────────────────────────────
+const cronRouter = express.Router();
+
+cronRouter.post('/run', async (req, res) => {
+    const masterKey = process.env.ALEX_BRAIN_KEY || 'ALEX_BRAIN_SECRET_2026';
+    if (req.headers['x-master-key'] !== masterKey) {
+        return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    try {
+        const [expirationResult, resetResult] = await Promise.all([
+            runExpirationJob(),
+            runMonthlyResetJob(),
+        ]);
+
+        return res.json({
+            success:    true,
+            timestamp:  new Date().toISOString(),
+            expiration: expirationResult,
+            reset:      resetResult,
+        });
+    } catch (err) {
+        console.error('[CRON] Manual trigger error:', err.message);
+        return res.status(500).json({ error: err.message });
+    }
+});
+
+module.exports = { startCronJobs, cronRouter, runExpirationJob, runMonthlyResetJob };

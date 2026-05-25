@@ -10,6 +10,7 @@ if (!global.crypto) {
 const express = require('express');
 const router = express.Router();
 const alexBrain = require('./alexBrain');
+const { checkMessageLimit } = require('../middleware/messageLimit');
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('./supabaseClient');
 const hubspotService = require('./hubspotService');
 const copperService = require('./copperService');
@@ -458,18 +459,13 @@ async function handleQRMessage(sock, msg, instanceId) {
         await sock.readMessages([msg.key]);
         await sock.sendPresenceUpdate('composing', remoteJid);
 
-        // Phase 3: Check Limits
-        let usage = { messages_sent: 0, plan_limit: 500 };
-
-        if (tenantId && isSupabaseEnabled) {
-            const { data } = await supabase.from(usageTable).select('*').eq('tenant_id', tenantId).single();
-            if (data) usage = data;
-
-            if (usage.messages_sent >= usage.plan_limit) {
-                await sock.sendMessage(remoteJid, { text: '¡El bot superó el límite de su plan! Contacte soporte para ampliar la capacidad o espere a la renovación.' });
-                console.log(`❌ [${config.companyName}] Límite superado. Plan limit: ${usage.plan_limit}`);
-                return;
-            }
+        // Phase 3: Check Limits via billing middleware (uses users table + atomic RPC)
+        const limitLang = config.targetLanguage || 'es';
+        const limitCheck = await checkMessageLimit(tenantId, 'whatsapp', limitLang);
+        if (!limitCheck.allowed) {
+            await sock.sendMessage(remoteJid, { text: limitCheck.message });
+            console.log(`❌ [${config.companyName}] Límite superado: ${limitCheck.used}/${limitCheck.limit} mensajes`);
+            return;
         }
 
         let history = [];

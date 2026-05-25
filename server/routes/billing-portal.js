@@ -1,0 +1,268 @@
+/**
+ * server/routes/billing-portal.js
+ *
+ * Authenticated billing endpoints for the SaaS frontend.
+ * All routes require authenticateTenant middleware (mounted in index.js).
+ *
+ * GET  /api/billing/plans           → list plans with USD/ARS prices
+ * GET  /api/billing/status          → current plan, usage, days remaining
+ * POST /api/billing/create-checkout → create payment session (Stripe/MP/PayPal)
+ */
+
+'use strict';
+
+const express  = require('express');
+const router   = express.Router();
+const { createClient } = require('@supabase/supabase-js');
+
+const supabase = createClient(
+    process.env.SUPABASE_URL,
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY
+);
+
+let stripe = null;
+if (process.env.STRIPE_SECRET_KEY) {
+    stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+}
+
+// ── Plan config ───────────────────────────────────────────────────────────────
+const PLAN_CONFIG = {
+    free:       { limit: 500,    price_usd: 0,   price_ars: 0,      name: 'Free'       },
+    starter:    { limit: 2000,   price_usd: 39,  price_ars: 39000,  name: 'Starter'    },
+    pro:        { limit: 15000,  price_usd: 147, price_ars: 147000, name: 'Pro'        },
+    enterprise: { limit: 40000,  price_usd: 297, price_ars: 297000, name: 'Enterprise' },
+};
+
+// ── Stripe Price IDs — set via env vars ───────────────────────────────────────
+const STRIPE_PRICES = {
+    starter:    process.env.STRIPE_PRICE_STARTER    || null,
+    pro:        process.env.STRIPE_PRICE_PRO         || null,
+    enterprise: process.env.STRIPE_PRICE_ENTERPRISE  || null,
+};
+
+// ── PayPal base URL ───────────────────────────────────────────────────────────
+function paypalBase() {
+    return process.env.PAYPAL_ENV === 'live'
+        ? 'https://api.paypal.com'
+        : 'https://api.sandbox.paypal.com';
+}
+
+async function getPayPalAccessToken() {
+    const creds = Buffer.from(
+        `${process.env.PAYPAL_CLIENT_ID}:${process.env.PAYPAL_CLIENT_SECRET}`
+    ).toString('base64');
+
+    const res = await fetch(`${paypalBase()}/v1/oauth2/token`, {
+        method:  'POST',
+        headers: { Authorization: `Basic ${creds}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body:    'grant_type=client_credentials',
+    });
+    const json = await res.json();
+    return json.access_token;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/billing/plans
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/plans', (req, res) => {
+    const plans = Object.entries(PLAN_CONFIG).map(([key, cfg]) => ({
+        key,
+        name:      cfg.name,
+        limit:     cfg.limit,
+        price_usd: cfg.price_usd,
+        price_ars: cfg.price_ars,
+        popular:   key === 'pro',
+    }));
+    res.json({ plans });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/billing/status
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/status', async (req, res) => {
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'Not authenticated' });
+
+    try {
+        const { data: user, error } = await supabase
+            .from('users')
+            .select(
+                'plan, subscription_status, monthly_messages_used, monthly_message_limit, ' +
+                'subscription_ends_at, grace_period_ends_at, payment_provider, last_payment_at, ' +
+                'trial_ends_at'
+            )
+            .eq('id', tenantId)
+            .single();
+
+        if (error || !user) return res.status(404).json({ error: 'Tenant not found' });
+
+        const now         = Date.now();
+        const endsAt      = user.subscription_ends_at ? new Date(user.subscription_ends_at) : null;
+        const daysLeft    = endsAt ? Math.max(0, Math.ceil((endsAt - now) / 86400_000)) : null;
+        const usagePct    = user.monthly_message_limit
+            ? Math.round((user.monthly_messages_used / user.monthly_message_limit) * 100)
+            : 0;
+
+        res.json({
+            plan:              user.plan || 'free',
+            status:            user.subscription_status || 'active',
+            used:              user.monthly_messages_used || 0,
+            limit:             user.monthly_message_limit || 500,
+            usage_pct:         usagePct,
+            days_left:         daysLeft,
+            subscription_ends: user.subscription_ends_at,
+            grace_period_ends: user.grace_period_ends_at,
+            payment_provider:  user.payment_provider,
+            last_payment_at:   user.last_payment_at,
+            plan_config:       PLAN_CONFIG[user.plan || 'free'],
+        });
+    } catch (err) {
+        console.error('[BILLING] /status error:', err.message);
+        res.status(500).json({ error: 'Internal error' });
+    }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/billing/create-checkout
+// Body: { plan, provider, currency }
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/create-checkout', async (req, res) => {
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'Not authenticated' });
+
+    const { plan = 'starter', provider = 'stripe', currency = 'usd' } = req.body;
+
+    if (!PLAN_CONFIG[plan] || plan === 'free') {
+        return res.status(400).json({ error: 'Invalid plan' });
+    }
+
+    const config       = PLAN_CONFIG[plan];
+    const successUrl   = `${process.env.FRONTEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/dashboard?billing=success`;
+    const cancelUrl    = `${process.env.FRONTEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/dashboard?billing=cancelled`;
+
+    try {
+        // ── STRIPE ───────────────────────────────────────────────────────────
+        if (provider === 'stripe') {
+            if (!stripe) return res.status(503).json({ error: 'Stripe not configured' });
+
+            const priceId = STRIPE_PRICES[plan];
+            if (!priceId) {
+                // Fallback: create one-time price dynamically (dev mode)
+                const session = await stripe.checkout.sessions.create({
+                    payment_method_types: ['card'],
+                    mode:                 'payment',
+                    line_items: [{
+                        price_data: {
+                            currency,
+                            unit_amount: config.price_usd * 100,
+                            product_data: { name: `ALEX IO ${config.name}` },
+                        },
+                        quantity: 1,
+                    }],
+                    metadata:             { userId: tenantId, plan },
+                    client_reference_id:  tenantId,
+                    success_url:          `${successUrl}&session_id={CHECKOUT_SESSION_ID}`,
+                    cancel_url:           cancelUrl,
+                });
+                return res.json({ url: session.url, session_id: session.id });
+            }
+
+            // Use pre-configured recurring price
+            const session = await stripe.checkout.sessions.create({
+                payment_method_types: ['card'],
+                mode:                 'subscription',
+                line_items: [{ price: priceId, quantity: 1 }],
+                metadata:             { userId: tenantId, plan },
+                client_reference_id:  tenantId,
+                success_url:          `${successUrl}&session_id={CHECKOUT_SESSION_ID}`,
+                cancel_url:           cancelUrl,
+            });
+            return res.json({ url: session.url, session_id: session.id });
+        }
+
+        // ── MERCADOPAGO ───────────────────────────────────────────────────────
+        if (provider === 'mercadopago') {
+            const MP_TOKEN = process.env.MERCADOPAGO_ACCESS_TOKEN;
+            if (!MP_TOKEN) return res.status(503).json({ error: 'MercadoPago not configured' });
+
+            const amount = currency === 'ars' ? config.price_ars : config.price_usd;
+
+            const mpRes = await fetch('https://api.mercadopago.com/checkout/preferences', {
+                method:  'POST',
+                headers: {
+                    Authorization:  `Bearer ${MP_TOKEN}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    items: [{
+                        title:      `ALEX IO ${config.name}`,
+                        quantity:   1,
+                        unit_price: amount,
+                        currency_id: currency === 'ars' ? 'ARS' : 'USD',
+                    }],
+                    external_reference: tenantId,
+                    metadata:           { user_id: tenantId, plan },
+                    back_urls: {
+                        success: successUrl,
+                        failure: cancelUrl,
+                        pending: cancelUrl,
+                    },
+                    auto_return: 'approved',
+                }),
+            });
+            const pref = await mpRes.json();
+            if (pref.error) return res.status(400).json({ error: pref.message });
+
+            const url = process.env.PAYPAL_ENV === 'live'
+                ? pref.init_point
+                : pref.sandbox_init_point;
+            return res.json({ url, preference_id: pref.id });
+        }
+
+        // ── PAYPAL ────────────────────────────────────────────────────────────
+        if (provider === 'paypal') {
+            if (!process.env.PAYPAL_CLIENT_ID) return res.status(503).json({ error: 'PayPal not configured' });
+
+            const accessToken = await getPayPalAccessToken();
+            const amount      = String(config.price_usd.toFixed(2));
+
+            const orderRes = await fetch(`${paypalBase()}/v2/checkout/orders`, {
+                method:  'POST',
+                headers: {
+                    Authorization:  `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    intent: 'CAPTURE',
+                    purchase_units: [{
+                        custom_id: tenantId,
+                        description: `ALEX IO ${config.name}`,
+                        amount: {
+                            currency_code: 'USD',
+                            value:         amount,
+                        },
+                    }],
+                    application_context: {
+                        return_url: successUrl,
+                        cancel_url: cancelUrl,
+                        brand_name: 'ALEX IO',
+                        user_action: 'PAY_NOW',
+                    },
+                }),
+            });
+            const order  = await orderRes.json();
+            const approveLink = order.links?.find(l => l.rel === 'approve')?.href;
+            if (!approveLink) return res.status(500).json({ error: 'PayPal order creation failed', detail: order });
+
+            return res.json({ url: approveLink, order_id: order.id });
+        }
+
+        return res.status(400).json({ error: `Provider '${provider}' not supported` });
+
+    } catch (err) {
+        console.error('[BILLING] create-checkout error:', err.message);
+        return res.status(500).json({ error: 'Internal error creating checkout' });
+    }
+});
+
+module.exports = router;
