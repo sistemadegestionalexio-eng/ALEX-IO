@@ -49,17 +49,53 @@ const LandingPage = () => {
       cta: { h: '¿Cuántos clientes estás perdiendo hoy?', p: 'Cada día sin ALEX IO es dinero que no vuelve. Automatizá conversación, seguimiento y cierre con arquitectura lista para escalar.', btn: 'HABLAR CON ALEX AHORA' },
       access: 'ACCESO MASTER',
       pricing: {
-        title: 'PLANES — MARGEN REAL POR TENANT',
-        sub: 'Transparencia total: estructura de costos reales de infraestructura e inteligencia artificial.',
+        title: 'PLANES — PRECIOS TRANSPARENTES',
+        sub: 'Elige el plan ideal para automatizar tus ventas y atención al cliente.',
         recommended: 'recomendado',
         perMonth: '/mes',
         limit: 'hasta',
         convs: 'conversaciones',
-        infra: 'Infra (Render+Supabase)',
-        iaDeepseek: 'IA — DeepSeek 100%',
-        iaMix: 'IA — mix real estimado',
-        totalCost: 'Total costo estimado',
-        margin: 'Margen bruto'
+        cta: 'Comenzar Ahora',
+        plans: [
+          {
+            title: 'Starter',
+            price: '39',
+            limitNum: '2.000',
+            desc: 'Ideal para profesionales independientes y pequeños negocios que buscan automatizar sus primeros canales.',
+            features: [
+              '1 Bot de IA Activo',
+              'Canales: WhatsApp + Instagram',
+              'Base de Conocimientos propia (RAG)',
+              'Soporte estándar por email'
+            ]
+          },
+          {
+            title: 'Pro',
+            price: '147',
+            limitNum: '15.000',
+            desc: 'Para empresas en crecimiento que necesitan centralizar múltiples canales y sincronizar leads con CRM.',
+            features: [
+              'Hasta 5 Bots de IA Activos',
+              'Canales: WhatsApp, Instagram, Facebook, TikTok, Email',
+              'CRM Integrado con Lead Scoring automático',
+              'Auditoría inteligente en segundo plano',
+              'Soporte prioritario 24/7'
+            ]
+          },
+          {
+            title: 'Enterprise',
+            price: '297',
+            limitNum: '40.000',
+            desc: 'Para corporaciones y operaciones a gran escala que requieren múltiples bots con enrutamiento avanzado.',
+            features: [
+              'Hasta 10 Bots de IA Activos',
+              'Enrutamiento inteligente entre bots',
+              'Shadow Audit avanzado con Claude',
+              'Modelos a medida y prompts personalizados',
+              'Soporte VIP y Account Manager dedicado'
+            ]
+          }
+        ]
       }
     },
     en: {
@@ -91,17 +127,53 @@ const LandingPage = () => {
       cta: { h: 'How many customers are you losing today?', p: 'Every day without ALEX IO is money that doesnt return. Automate conversation, follow-up and closing with architecture ready to scale.', btn: 'TALK TO ALEX NOW' },
       access: 'MASTER ACCESS',
       pricing: {
-        title: 'PRICING — REAL MARGIN PER TENANT',
-        sub: 'Total transparency: real cost structure of infrastructure and artificial intelligence.',
+        title: 'PLANS — TRANSPARENT PRICING',
+        sub: 'Choose the ideal plan to automate your sales and customer service.',
         recommended: 'recommended',
         perMonth: '/mo',
         limit: 'up to',
         convs: 'conversations',
-        infra: 'Infra (Render+Supabase)',
-        iaDeepseek: 'AI — DeepSeek 100%',
-        iaMix: 'AI — estimated real mix',
-        totalCost: 'Total estimated cost',
-        margin: 'Gross margin'
+        cta: 'Get Started Now',
+        plans: [
+          {
+            title: 'Starter',
+            price: '39',
+            limitNum: '2,000',
+            desc: 'Ideal for independent professionals and small businesses looking to automate their first channels.',
+            features: [
+              '1 Active AI Bot',
+              'Channels: WhatsApp + Instagram',
+              'Own Knowledge Base (RAG)',
+              'Standard email support'
+            ]
+          },
+          {
+            title: 'Pro',
+            price: '147',
+            limitNum: '15,000',
+            desc: 'For growing companies that need to centralize multiple channels and sync leads with CRM.',
+            features: [
+              'Up to 5 Active AI Bots',
+              'Channels: WhatsApp, Instagram, Facebook, TikTok, Email',
+              'Integrated CRM with auto Lead Scoring',
+              'Intelligent background auditing',
+              '24/7 priority support'
+            ]
+          },
+          {
+            title: 'Enterprise',
+            price: '297',
+            limitNum: '40,000',
+            desc: 'For corporations and large-scale operations requiring multiple bots with advanced routing.',
+            features: [
+              'Up to 10 Active AI Bots',
+              'Intelligent multi-bot routing',
+              'Advanced Shadow Audit with Claude',
+              'Custom models and tailored prompts',
+              'VIP support and dedicated Account Manager'
+            ]
+          }
+        ]
       }
     }
   };
@@ -158,13 +230,15 @@ const LandingPage = () => {
         .price-amount { font-family: var(--ff); font-size: 48px; font-weight: 900; line-height: 1; color: var(--tx); }
         .price-amount span { font-size: 16px; font-weight: 500; color: var(--tm); }
         .price-limit { font-size: 14px; color: var(--tx); margin-top: 12px; font-weight: 600; }
-        .price-breakdown { border-top: 1px solid var(--b1); padding-top: 20px; margin-top: 20px; flex-grow: 1; }
-        .breakdown-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--tm); margin-bottom: 8px; }
-        .breakdown-row strong { color: var(--tx); }
-        .breakdown-row.total { border-top: 1px solid var(--b1); padding-top: 8px; margin-top: 8px; font-weight: 700; }
-        .breakdown-row.total strong { color: var(--gold2); }
-        .margin-row { margin-top: 24px; display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 700; }
-        .margin-value { color: #10b981; }
+        .price-desc { font-size: 13px; color: var(--tm); line-height: 1.5; margin-bottom: 24px; min-height: 60px; }
+        .price-features { border-top: 1px solid var(--b1); padding-top: 24px; margin-top: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 32px; list-style: none; }
+        .price-feature { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: var(--tm); line-height: 1.4; }
+        .price-feature::before { content: '✓'; color: var(--gold); font-weight: bold; flex-shrink: 0; }
+        .price-card.featured .price-feature::before { color: #0070f3; }
+        .price-btn { width: 100%; padding: 14px; border-radius: 100px; border: 1px solid var(--b2); background: var(--glass); color: var(--tx); font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; cursor: pointer; transition: all 0.2s ease; text-align: center; }
+        .price-btn:hover { background: var(--tx); color: var(--bg); border-color: var(--tx); }
+        .price-card.featured .price-btn { background: #0070f3; color: #fff; border-color: #0070f3; }
+        .price-card.featured .price-btn:hover { background: #0051a8; border-color: #0051a8; }
       `}</style>
 
       {/* NAV */}
@@ -247,99 +321,25 @@ const LandingPage = () => {
         </div>
         
         <div className="pricing-grid">
-          {/* Card 1: Starter */}
-          <div className="price-card">
-            <div className="price-header">
-              <div className="price-title">Starter</div>
-              <div className="price-amount">$39<span>{t.pricing.perMonth}</span></div>
-              <div className="price-limit">{t.pricing.limit} <strong>2.000</strong> {t.pricing.convs}</div>
+          {t.pricing.plans.map((p, idx) => (
+            <div key={idx} className={`price-card ${idx === 1 ? 'featured' : ''}`}>
+              {idx === 1 && <div className="price-badge blue">{t.pricing.recommended}</div>}
+              <div className="price-header">
+                <div className="price-title">{p.title}</div>
+                <div className="price-amount">${p.price}<span>{t.pricing.perMonth}</span></div>
+                <div className="price-limit">{t.pricing.limit} <strong>{p.limitNum}</strong> {t.pricing.convs}</div>
+              </div>
+              <p className="price-desc">{p.desc}</p>
+              <ul className="price-features">
+                {p.features.map((feat, fIdx) => (
+                  <li key={fIdx} className="price-feature">{feat}</li>
+                ))}
+              </ul>
+              <button className="price-btn" onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>
+                {t.pricing.cta}
+              </button>
             </div>
-            <div className="price-breakdown">
-              <div className="breakdown-row">
-                <span>{t.pricing.infra}</span>
-                <strong>$1.50</strong>
-              </div>
-              <div className="breakdown-row">
-                <span>{t.pricing.iaDeepseek}</span>
-                <strong>$4.70</strong>
-              </div>
-              <div className="breakdown-row">
-                <span>{t.pricing.iaMix}</span>
-                <strong>$6.50</strong>
-              </div>
-              <div className="breakdown-row total">
-                <span>{t.pricing.totalCost}</span>
-                <strong>$8.00</strong>
-              </div>
-            </div>
-            <div className="margin-row">
-              <span>{t.pricing.margin}</span>
-              <span className="margin-value">$31 / 79%</span>
-            </div>
-          </div>
-
-          {/* Card 2: Pro */}
-          <div className="price-card featured">
-            <div className="price-badge blue">{t.pricing.recommended}</div>
-            <div className="price-header">
-              <div className="price-title">Pro</div>
-              <div className="price-amount">$147<span>{t.pricing.perMonth}</span></div>
-              <div className="price-limit">{t.pricing.limit} <strong>15.000</strong> {t.pricing.convs}</div>
-            </div>
-            <div className="price-breakdown">
-              <div className="breakdown-row">
-                <span>{t.pricing.infra}</span>
-                <strong>$1.50</strong>
-              </div>
-              <div className="breakdown-row">
-                <span>{t.pricing.iaDeepseek}</span>
-                <strong>$23.50</strong>
-              </div>
-              <div className="breakdown-row">
-                <span>{t.pricing.iaMix}</span>
-                <strong>$35.00</strong>
-              </div>
-              <div className="breakdown-row total">
-                <span>{t.pricing.totalCost}</span>
-                <strong>$36.50</strong>
-              </div>
-            </div>
-            <div className="margin-row">
-              <span>{t.pricing.margin}</span>
-              <span className="margin-value">$110 / 75%</span>
-            </div>
-          </div>
-
-          {/* Card 3: Enterprise */}
-          <div className="price-card">
-            <div className="price-header">
-              <div className="price-title">Enterprise</div>
-              <div className="price-amount">$297<span>{t.pricing.perMonth}</span></div>
-              <div className="price-limit">{t.pricing.limit} <strong>40.000</strong> {t.pricing.convs}</div>
-            </div>
-            <div className="price-breakdown">
-              <div className="breakdown-row">
-                <span>{t.pricing.infra}</span>
-                <strong>$1.50</strong>
-              </div>
-              <div className="breakdown-row">
-                <span>{t.pricing.iaDeepseek}</span>
-                <strong>$56.40</strong>
-              </div>
-              <div className="breakdown-row">
-                <span>{t.pricing.iaMix}</span>
-                <strong>$82.00</strong>
-              </div>
-              <div className="breakdown-row total">
-                <span>{t.pricing.totalCost}</span>
-                <strong>$83.50</strong>
-              </div>
-            </div>
-            <div className="margin-row">
-              <span>{t.pricing.margin}</span>
-              <span className="margin-value">$213 / 72%</span>
-            </div>
-          </div>
+          ))}
         </div>
       </section>
 
