@@ -150,7 +150,8 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 <select
                   value={data.salesStyle || 'consultivo'}
                   onChange={(e) => handleChange('salesStyle', e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
+                  className="w-full border border-white/10 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
+                  style={{ backgroundColor: '#1e293b', color: '#e2e8f0' }}
                 >
                   <option value="consultivo">Consultivo (Escucha y ayuda)</option>
                   <option value="agresivo">Cierre Rápido (Escasez y Urgencia)</option>
@@ -165,7 +166,8 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 <select
                   value={data.tone || 'profesional'}
                   onChange={(e) => handleChange('tone', e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
+                  className="w-full border border-white/10 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
+                  style={{ backgroundColor: '#1e293b', color: '#e2e8f0' }}
                 >
                   <option value="profesional">Profesional y Serio</option>
                   <option value="divertido">Divertido y Cercano</option>
@@ -180,7 +182,8 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 <select
                   value={data.targetLanguage || 'es'}
                   onChange={(e) => handleChange('targetLanguage', e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
+                  className="w-full border border-white/10 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
+                  style={{ backgroundColor: '#1e293b', color: '#e2e8f0' }}
                 >
                   <option value="es">Español (Latino / España)</option>
                   <option value="en">English (Universal)</option>
