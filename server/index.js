@@ -692,6 +692,15 @@ app.post('/api/saas/meta-connect', authenticateTenant, metaConnectHandler);
 app.delete('/api/saas/meta-disconnect/:instanceId', authenticateTenant, metaDisconnectHandler);
 app.get('/api/saas/meta-pages', authenticateTenant, metaPagesHandler);
 
+// EMAIL WEBHOOK
+const emailWebhook = require('./routes/webhooks-email');
+app.use('/api/webhooks', emailWebhook);
+
+// GET BOT EMAIL FOR TENANT
+app.get('/api/saas/my-email', authenticateTenant, (req, res) => {
+    const { getBotEmail } = require('./services/emailChannel');
+    res.json({ email: getBotEmail(req.tenant.id) });
+});
 
 // 3. SYSTEM STATUS (NEURAL HEALTH)
 app.get('/api/status', (req, res) => res.json({ status: 'online', timestamp: new Date().toISOString() }));

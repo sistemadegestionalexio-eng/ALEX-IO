@@ -1,0 +1,101 @@
+const { Resend } = require('resend');
+const { supabaseAdmin: supabase } = require('./supabaseClient');
+
+const resend = new Resend(process.env.RESEND_API_KEY);
+const EMAIL_DOMAIN = process.env.EMAIL_DOMAIN || 'alexio.online';
+
+/**
+ * Genera la dirección de email del bot para un tenant
+ * Formato: bot-<tenantId_primeros8chars>@alexio.online
+ */
+function getBotEmail(tenantId) {
+    const shortId = tenantId.replace(/-/g, '').slice(0, 8);
+    return `bot-${shortId}@${EMAIL_DOMAIN}`;
+}
+
+/**
+ * Resuelve el tenantId a partir del email destino
+ * Ejemplo: bot-eaa787b2@alexio.online → eaa787b2... → tenantId
+ */
+async function resolveTenantFromEmail(toEmail) {
+    const match = toEmail.match(/^bot-([a-f0-9]{8})@/i);
+    if (!match) return null;
+    const shortId = match[1];
+
+    // Buscar tenant cuyo ID empiece con ese shortId
+    const { data } = await supabase
+        .from('users')
+        .select('id, email, company_name')
+        .ilike('id', `${shortId}%`)
+        .limit(1)
+        .maybeSingle();
+
+    return data || null;
+}
+
+/**
+ * Resolver instanceId del bot activo del tenant
+ */
+async function resolveInstanceForTenant(tenantId) {
+    const { data } = await supabase
+        .from('whatsapp_sessions')
+        .select('instance_id, company_name, custom_prompt')
+        .eq('tenant_id', tenantId)
+        .eq('status', 'online')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+    return data || null;
+}
+
+/**
+ * Enviar email de respuesta al cliente
+ */
+async function sendEmailReply({ to, subject, html, text, fromName, tenantId }) {
+    const shortId = tenantId.replace(/-/g, '').slice(0, 8);
+    const fromEmail = `bot-${shortId}@${EMAIL_DOMAIN}`;
+
+    try {
+        const result = await resend.emails.send({
+            from:    `${fromName || 'ALEX IO'} <${fromEmail}>`,
+            to:      [to],
+            subject: subject.startsWith('Re:') ? subject : `Re: ${subject}`,
+            html:    html || `<p>${text}</p>`,
+            text:    text,
+        });
+        console.log(`[EMAIL] ✅ Reply enviado a ${to} desde ${fromEmail}`);
+        return { success: true, id: result.id };
+    } catch (err) {
+        console.error('[EMAIL] ❌ Error enviando reply:', err.message);
+        return { success: false, error: err.message };
+    }
+}
+
+/**
+ * Guardar mensaje de email en tabla messages para LiveChat
+ */
+async function saveEmailMessage({ tenantId, instanceId, fromEmail, toEmail, subject, content, direction }) {
+    try {
+        await supabase.from('messages').insert({
+            instance_id:   instanceId,
+            tenant_id:     tenantId,
+            remote_jid:    fromEmail, // usamos el email como identificador del lead
+            direction:     direction, // 'INBOUND' o 'OUTBOUND'
+            message_type:  'email',
+            content:       content,
+            content_original: subject,  // guardamos asunto en content_original
+            translation_model: 'email_channel',
+            created_at:    new Date().toISOString()
+        });
+    } catch (e) {
+        console.warn('[EMAIL] Error guardando mensaje:', e.message);
+    }
+}
+
+module.exports = {
+    getBotEmail,
+    resolveTenantFromEmail,
+    resolveInstanceForTenant,
+    sendEmailReply,
+    saveEmailMessage
+};
