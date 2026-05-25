@@ -49,6 +49,7 @@ const LandingPage = () => {
       cta: { h: '¿Cuántos clientes estás perdiendo hoy?', p: 'Cada día sin ALEX IO es dinero que no vuelve. Automatizá conversación, seguimiento y cierre con arquitectura lista para escalar.', btn: 'HABLAR CON ALEX AHORA' },
       access: 'ACCESO MASTER',
       pricing: {
+        promoBadge: '🔥 PRECIOS DE LANZAMIENTO — Últimos cupos con 50% de descuento',
         title: 'PLANES — PRECIOS TRANSPARENTES',
         sub: 'Elige el plan ideal para automatizar tus ventas y atención al cliente.',
         recommended: 'recomendado',
@@ -127,6 +128,7 @@ const LandingPage = () => {
       cta: { h: 'How many customers are you losing today?', p: 'Every day without ALEX IO is money that doesnt return. Automate conversation, follow-up and closing with architecture ready to scale.', btn: 'TALK TO ALEX NOW' },
       access: 'MASTER ACCESS',
       pricing: {
+        promoBadge: '🔥 LAUNCH PRICING — Last spots with 50% discount',
         title: 'PLANS — TRANSPARENT PRICING',
         sub: 'Choose the ideal plan to automate your sales and customer service.',
         recommended: 'recommended',
@@ -239,6 +241,27 @@ const LandingPage = () => {
         .price-btn:hover { background: var(--tx); color: var(--bg); border-color: var(--tx); }
         .price-card.featured .price-btn { background: #0070f3; color: #fff; border-color: #0070f3; }
         .price-card.featured .price-btn:hover { background: #0051a8; border-color: #0051a8; }
+        .promo-badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 20px;
+          background: rgba(220, 38, 38, 0.08);
+          border: 1px solid rgba(220, 38, 38, 0.25);
+          border-radius: 100px;
+          font-family: var(--fm);
+          font-size: 11px;
+          font-weight: 700;
+          color: #ef4444;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          animation: promo-pulse-glow 2s infinite ease-in-out;
+          margin-bottom: 24px;
+        }
+        @keyframes promo-pulse-glow {
+          0%, 100% { box-shadow: 0 0 5px rgba(220, 38, 38, 0.05); border-color: rgba(220, 38, 38, 0.25); }
+          50% { box-shadow: 0 0 15px rgba(220, 38, 38, 0.15); border-color: rgba(220, 38, 38, 0.5); }
+        }
       `}</style>
 
       {/* NAV */}
@@ -313,6 +336,11 @@ const LandingPage = () => {
       {/* INVERSIÓN / PLANES */}
       <section className="section" id="inversion">
         <div style={{ marginBottom: '64px', textAlign: 'center' }}>
+          {t.pricing.promoBadge && (
+            <div className="promo-badge">
+              {t.pricing.promoBadge}
+            </div>
+          )}
           <h2 className="sec-h" style={{ fontSize: 'clamp(36px, 5vw, 64px)' }}>
             {t.pricing.title.split(' — ')[0]} <br/>
             <em>{t.pricing.title.split(' — ')[1]}</em>
