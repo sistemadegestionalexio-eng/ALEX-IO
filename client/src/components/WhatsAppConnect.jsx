@@ -5,9 +5,7 @@ import io from 'socket.io-client';
 import api from '../services/api';
 import { getPreferredApiBase } from '../api';
 import { motion, AnimatePresence } from 'framer-motion';
-import { QrCode, Cloud, Activity, Loader2, CheckCircle2, AlertCircle, RefreshCw, Smartphone, Zap, ShieldCheck, Mail } from 'lucide-react';
-import MetaConnect from './MetaConnect';
-import EmailConnect from './EmailConnect';
+import { QrCode, Cloud, Activity, Loader2, CheckCircle2, AlertCircle, RefreshCw, Smartphone, Zap, ShieldCheck } from 'lucide-react';
 
 const getSocketUrl = () => {
     return getPreferredApiBase() || import.meta.env.VITE_API_URL || 'http://localhost:3000';
@@ -282,8 +280,6 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                 {[
                     { id: 'QR', icon: QrCode, label: 'WhatsApp Web' },
                     { id: 'CLOUD', icon: Cloud, label: 'Cloud API' },
-                    { id: 'META', icon: ShieldCheck, label: 'Facebook / IG' },
-                    { id: 'EMAIL', icon: Mail, label: 'Email' },
                     { id: 'DIAG', icon: Activity, label: 'Salud' }
                 ].map((tab) => (
                     <button
@@ -408,26 +404,6 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                             Ver Documentación Meta
                                         </button>
                                     </div>
-                                </motion.div>
-                            ) : mode === 'META' ? (
-                                <motion.div
-                                    key="meta-view"
-                                    initial={{ opacity: 0, y: 10 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    exit={{ opacity: 0, y: -10 }}
-                                    className="w-full"
-                                >
-                                    <MetaConnect instanceId={instanceId} companyName={initialCompanyName} />
-                                </motion.div>
-                            ) : mode === 'EMAIL' ? (
-                                <motion.div
-                                    key="email-view"
-                                    initial={{ opacity: 0, y: 10 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    exit={{ opacity: 0, y: -10 }}
-                                    className="w-full"
-                                >
-                                    <EmailConnect companyName={initialCompanyName} />
                                 </motion.div>
                             ) : (
                                 <motion.div 

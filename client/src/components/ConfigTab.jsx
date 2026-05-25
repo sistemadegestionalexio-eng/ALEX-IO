@@ -5,6 +5,8 @@ import EnterpriseWizard from './EnterpriseWizard';
 import MetaWizard from './MetaWizard';
 import PromptWizard from './PromptWizard';
 import PromptCopilot from './PromptCopilot';
+import MetaConnect from './MetaConnect';
+import EmailConnect from './EmailConnect';
 
 const CONFIG_TAB_VERSION = 'v2.1.0-STABLE';
 
@@ -350,63 +352,43 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                     )}
 
                     <div className="pt-8 border-t border-white/5 mt-4">
-                        <label className="block text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-4">Canales Secundarios (Omnicanalidad)</label>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            {/* Discord */}
-                            <div>
-                                <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider flex items-center gap-2">
-                                    Discord
-                                </label>
-                                <input
-                                    type="password"
-                                    value={configDraft.discord_token || configDraft.discordToken || ''}
-                                    onChange={e => setConfigDraft(p => ({ ...p, discordToken: e.target.value }))}
-                                    className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all text-xs font-mono"
-                                    placeholder="Bot Token"
-                                />
+                        <label className="block text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-4">Centro Omnicanal</label>
+                        
+                        {!(selected?.instance_id || selected?.id) ? (
+                            <div className="p-6 border border-amber-500/20 bg-amber-500/10 rounded-2xl text-center">
+                                <p className="text-amber-400 text-xs font-bold uppercase tracking-wider mb-2">Requiere Despliegue Inicial</p>
+                                <p className="text-slate-400 text-sm">Para conectar Meta (Facebook/IG) o Email Inteligente, primero debes completar y desplegar la configuración básica del bot.</p>
                             </div>
-
-                            {/* ManyChat */}
-                            <div>
-                                <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider flex items-center gap-2">
-                                    ManyChat Integration
-                                </label>
-                                <input
-                                    type="password"
-                                    value={configDraft.manychat_token || configDraft.manychatToken || ''}
-                                    onChange={e => setConfigDraft(p => ({ ...p, manychatToken: e.target.value }))}
-                                    className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50 transition-all text-xs font-mono"
-                                    placeholder="ALEX_XXXXX"
-                                />
+                        ) : (
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                <MetaConnect instanceId={selected?.instance_id || selected?.id} companyName={configDraft.name || ''} />
+                                <EmailConnect companyName={configDraft.name || ''} />
                             </div>
-
-                            {/* TikTok */}
-                            <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
+                        )}
+                        
+                        {/* Developer Tools */}
+                        <div className="mt-8 pt-6 border-t border-white/5">
+                             <p className="text-[10px] text-slate-600 uppercase font-black tracking-widest mb-4">Integraciones Adicionales (Devs)</p>
+                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 opacity-50 hover:opacity-100 transition-opacity">
                                 <div>
-                                    <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider flex items-center gap-2">
-                                        TikTok Seller ID
-                                    </label>
+                                    <input
+                                        type="password"
+                                        value={configDraft.discord_token || configDraft.discordToken || ''}
+                                        onChange={e => setConfigDraft(p => ({ ...p, discordToken: e.target.value }))}
+                                        className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all text-xs font-mono"
+                                        placeholder="Discord Bot Token"
+                                    />
+                                </div>
+                                <div>
                                     <input
                                         type="text"
                                         value={configDraft.tiktok_seller_id || configDraft.tiktokSellerId || ''}
                                         onChange={e => setConfigDraft(p => ({ ...p, tiktokSellerId: e.target.value }))}
                                         className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs"
-                                        placeholder="Seller ID"
+                                        placeholder="TikTok Seller ID"
                                     />
                                 </div>
-                                <div>
-                                    <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider flex items-center gap-2">
-                                        TikTok Access Token
-                                    </label>
-                                    <input
-                                        type="password"
-                                        value={configDraft.tiktok_access_token || configDraft.tiktokAccessToken || ''}
-                                        onChange={e => setConfigDraft(p => ({ ...p, tiktokAccessToken: e.target.value }))}
-                                        className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs font-mono"
-                                        placeholder="Access Token"
-                                    />
-                                </div>
-                            </div>
+                             </div>
                         </div>
                     </div>
                 </div>
