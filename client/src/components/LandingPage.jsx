@@ -61,7 +61,7 @@ const LandingPage = () => {
           {
             title: 'Starter',
             price: '39',
-            limitNum: '2.000',
+            limitNum: '1.500',
             desc: 'Ideal para profesionales independientes y pequeños negocios que buscan automatizar sus primeros canales.',
             features: [
               '1 Bot de IA Activo',
@@ -140,7 +140,7 @@ const LandingPage = () => {
           {
             title: 'Starter',
             price: '39',
-            limitNum: '2,000',
+            limitNum: '1,500',
             desc: 'Ideal for independent professionals and small businesses looking to automate their first channels.',
             features: [
               '1 Active AI Bot',

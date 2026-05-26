@@ -28,7 +28,7 @@ if (process.env.STRIPE_SECRET_KEY) {
 // ── Plan config ───────────────────────────────────────────────────────────────
 const PLAN_CONFIG = {
     free:       { limit: 500,    price_usd: 0,   price_ars: 0,      name: 'Free'       },
-    starter:    { limit: 2000,   price_usd: 39,  price_ars: 39000,  name: 'Starter'    },
+    starter:    { limit: 1500,   price_usd: 39,  price_ars: 39000,  name: 'Starter'    },
     pro:        { limit: 15000,  price_usd: 147, price_ars: 147000, name: 'Pro'        },
     enterprise: { limit: 40000,  price_usd: 297, price_ars: 297000, name: 'Enterprise' },
 };
