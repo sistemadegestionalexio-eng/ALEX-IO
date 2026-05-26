@@ -169,6 +169,11 @@ const PartnerDashboard = () => {
   const [tab, setTab] = useState('overview');
   const [notPartner, setNotPartner] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [newCouponCode, setNewCouponCode] = useState('');
+  const [newCouponVal, setNewCouponVal] = useState(10);
+  const [couponError, setCouponError] = useState('');
+  const [couponSuccess, setCouponSuccess] = useState('');
+  const [creatingCoupon, setCreatingCoupon] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -236,7 +241,7 @@ const PartnerDashboard = () => {
 
   if (!data) return null;
 
-  const { partner, metrics, referrals, commissions, payouts, referralLink } = data;
+  const { partner, metrics, referrals, commissions, payouts, discountCodes = [], referralLink } = data;
 
   // ── Monthly chart data ────────────────────────────────────────────────────────
   const last6months = Array.from({ length: 6 }, (_, i) => {
@@ -289,7 +294,7 @@ const PartnerDashboard = () => {
 
         {/* TABS */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 32, flexWrap: 'wrap' }}>
-          {[['overview','📊 Resumen'],['clients','👥 Clientes'],['commissions','💰 Comisiones'],['payouts','💸 Pagos']].map(([k, l]) => (
+          {[['overview','📊 Resumen'],['clients','👥 Clientes'],['commissions','💰 Comisiones'],['payouts','💸 Pagos'],['coupons','🏷️ Cupones (Descuentos)']].map(([k, l]) => (
             <button key={k} className={`pd-tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
@@ -412,9 +417,130 @@ const PartnerDashboard = () => {
             </table>
           </div>
         )}
+
+        {/* ── COUPONS (DISCOUNT CODES) ── */}
+        {tab === 'coupons' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 32 }}>
+            {/* List Existing Coupons */}
+            <div style={{ borderRadius: 16, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.06)', background: 'rgba(255,255,255,0.01)' }}>
+              <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.08em', color: 'rgba(255,255,255,0.6)' }}>Mis Cupones de Descuento Activos</span>
+                <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)' }}>({discountCodes.length} de 3 creados)</span>
+              </div>
+              <table className="pd-table">
+                <thead>
+                  <tr>
+                    <th>Código</th>
+                    <th>Descuento</th>
+                    <th>Aplica A</th>
+                    <th>Usos</th>
+                    <th>Estado</th>
+                    <th>Creado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {discountCodes.length === 0 ? (
+                    <tr><td colSpan={6} style={{ textAlign: 'center', padding: 40, color: 'rgba(255,255,255,0.2)' }}>Aún no tienes cupones creados</td></tr>
+                  ) : discountCodes.map(c => (
+                    <tr key={c.id}>
+                      <td style={{ fontFamily: 'DM Mono, monospace', fontWeight: 700, color: '#C5A028' }}>{c.code}</td>
+                      <td>{c.discount_value}%</td>
+                      <td>{c.applies_to === 'first_month' ? 'Primer Mes' : 'Recurrente'}</td>
+                      <td>{c.uses_count} {c.max_uses ? `/ ${c.max_uses}` : ''}</td>
+                      <td><Badge status={c.active ? 'active' : 'suspended'} /></td>
+                      <td>{new Date(c.created_at).toLocaleDateString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Create New Coupon Form */}
+            {discountCodes.length < 3 && (
+              <div style={{ padding: 28, borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)', background: 'rgba(255,255,255,0.02)', maxWidth: 600 }}>
+                <h3 style={{ fontFamily: 'Playfair Display, serif', fontSize: 24, fontWeight: 900, marginBottom: 8 }}>Crear Cupón Personalizado</h3>
+                <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 13, marginBottom: 20 }}>
+                  Ofrece un descuento a tus referidos. Ellos obtendrán el descuento al pagar y tú ganarás tu comisión de partner.
+                </p>
+
+                <form onSubmit={async (e) => {
+                  e.preventDefault();
+                  setCreatingCoupon(true);
+                  setCouponError('');
+                  setCouponSuccess('');
+                  try {
+                    await apiFetch('/api/partners/coupons', {
+                      method: 'POST',
+                      body: JSON.stringify({ code: newCouponCode, discountValue: newCouponVal })
+                    });
+                    setCouponSuccess('¡Cupón creado exitosamente!');
+                    setNewCouponCode('');
+                    load(); // Refresh data
+                  } catch (err) {
+                    setCouponError(err.message);
+                  } finally {
+                    setCreatingCoupon(false);
+                  }
+                }} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase' }}>Código del Cupón (Ej: CARLOS20, INFLUALEX)</label>
+                    <input
+                      type="text"
+                      value={newCouponCode}
+                      onChange={e => setNewCouponCode(e.target.value)}
+                      placeholder="MINIMO 3 LETRAS O NUMEROS"
+                      required
+                      style={{ padding: '12px 14px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)', background: '#0d0d1a', color: '#fff', fontSize: 14, outline: 'none' }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase' }}>Porcentaje de Descuento (5% a 25%)</label>
+                    <select
+                      value={newCouponVal}
+                      onChange={e => setNewCouponVal(parseInt(e.target.value))}
+                      style={{ padding: '12px 14px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)', background: '#0d0d1a', color: '#fff', fontSize: 14, outline: 'none' }}
+                    >
+                      <option value={5}>5% de Descuento</option>
+                      <option value={10}>10% de Descuento (Recomendado)</option>
+                      <option value={15}>15% de Descuento</option>
+                      <option value={20}>20% de Descuento</option>
+                      <option value={25}>25% de Descuento</option>
+                    </select>
+                  </div>
+
+                  {couponError && <div style={{ padding: '12px 16px', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 10, color: '#ef4444', fontSize: 13 }}>{couponError}</div>}
+                  {couponSuccess && <div style={{ padding: '12px 16px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: 10, color: '#10b981', fontSize: 13 }}>{couponSuccess}</div>}
+
+                  <button
+                    type="submit"
+                    disabled={creatingCoupon}
+                    style={{
+                      alignSelf: 'flex-start',
+                      padding: '12px 24px',
+                      borderRadius: 100,
+                      border: 'none',
+                      background: '#C5A028',
+                      color: '#fff',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: creatingCoupon ? 'not-allowed' : 'pointer',
+                      opacity: creatingCoupon ? 0.6 : 1,
+                      textTransform: 'uppercase',
+                      letterSpacing: '.05em'
+                    }}
+                  >
+                    {creatingCoupon ? 'Creando...' : 'Crear Cupón →'}
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 };
+
 
 export default PartnerDashboard;

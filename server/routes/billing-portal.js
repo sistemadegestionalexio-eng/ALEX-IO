@@ -133,6 +133,67 @@ router.get('/plans', (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// GET /api/billing/validate-coupon?code=CARLOS25&plan=pro
+// Public endpoint (no auth required) — used by landing page before checkout
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/validate-coupon', async (req, res) => {
+    const { code, plan } = req.query;
+    if (!code) return res.status(400).json({ valid: false, error: 'code required' });
+
+    try {
+        const { data: coupon, error } = await supabase
+            .from('discount_codes')
+            .select('*')
+            .eq('code', code.toUpperCase().trim())
+            .eq('active', true)
+            .single();
+
+        if (error || !coupon) return res.json({ valid: false, error: 'Código no encontrado o inactivo' });
+
+        // Check expiry
+        if (coupon.valid_until && new Date(coupon.valid_until) < new Date()) {
+            return res.json({ valid: false, error: 'Código expirado' });
+        }
+
+        // Check max uses
+        if (coupon.max_uses !== null && coupon.uses_count >= coupon.max_uses) {
+            return res.json({ valid: false, error: 'Código agotado' });
+        }
+
+        // Check plan restriction
+        if (coupon.min_plan && plan) {
+            const planOrder = ['free','starter','pro','enterprise'];
+            if (planOrder.indexOf(plan) < planOrder.indexOf(coupon.min_plan)) {
+                return res.json({ valid: false, error: `Este código aplica solo al plan ${coupon.min_plan} o superior` });
+            }
+        }
+
+        // Calculate discounted price
+        const planCfg = PLAN_CONFIG[plan] || PLAN_CONFIG.starter;
+        let discountedPrice = planCfg.price_usd;
+        if (coupon.discount_type === 'percent') {
+            discountedPrice = planCfg.price_usd * (1 - coupon.discount_value / 100);
+        } else {
+            discountedPrice = Math.max(0, planCfg.price_usd - coupon.discount_value);
+        }
+
+        res.json({
+            valid:            true,
+            code:             coupon.code,
+            discount_type:    coupon.discount_type,
+            discount_value:   coupon.discount_value,
+            applies_to:       coupon.applies_to,
+            original_price:   planCfg.price_usd,
+            discounted_price: Math.round(discountedPrice * 100) / 100,
+            savings:          Math.round((planCfg.price_usd - discountedPrice) * 100) / 100,
+        });
+    } catch (err) {
+        console.error('[BILLING] validate-coupon error:', err.message);
+        res.status(500).json({ valid: false, error: 'Internal error' });
+    }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // GET /api/billing/status
 // ─────────────────────────────────────────────────────────────────────────────
 router.get('/status', async (req, res) => {
@@ -186,7 +247,7 @@ router.post('/create-checkout', async (req, res) => {
     const tenantId = req.tenant?.id;
     if (!tenantId) return res.status(401).json({ error: 'Not authenticated' });
 
-    const { plan = 'starter', provider = 'stripe', currency = 'usd' } = req.body;
+    const { plan = 'starter', provider = 'stripe', currency = 'usd', couponCode } = req.body;
 
     if (!PLAN_CONFIG[plan] || plan === 'free') {
         return res.status(400).json({ error: 'Invalid plan' });
@@ -198,9 +259,51 @@ router.post('/create-checkout', async (req, res) => {
         return res.status(400).json({ error: `Provider '${provider}' not supported` });
     }
 
-    const config       = PLAN_CONFIG[plan];
+    const config     = PLAN_CONFIG[plan];
+    let finalPriceUsd = config.price_usd;
+    let finalPriceArs = config.price_ars;
+    let appliedCoupon = null;
+
+    // ── Apply coupon if provided ──────────────────────────────────────────────
+    if (couponCode) {
+        try {
+            const { data: coupon } = await supabase
+                .from('discount_codes')
+                .select('*')
+                .eq('code', couponCode.toUpperCase().trim())
+                .eq('active', true)
+                .single();
+
+            const isValid = coupon &&
+                (!coupon.valid_until || new Date(coupon.valid_until) > new Date()) &&
+                (coupon.max_uses === null || coupon.uses_count < coupon.max_uses);
+
+            if (isValid) {
+                appliedCoupon = coupon;
+                if (coupon.discount_type === 'percent') {
+                    finalPriceUsd = finalPriceUsd * (1 - coupon.discount_value / 100);
+                    finalPriceArs = finalPriceArs * (1 - coupon.discount_value / 100);
+                } else {
+                    finalPriceUsd = Math.max(1, finalPriceUsd - coupon.discount_value);
+                }
+                finalPriceUsd = Math.round(finalPriceUsd * 100) / 100;
+                finalPriceArs = Math.round(finalPriceArs);
+                console.log(`[BILLING] Coupon ${coupon.code} applied: $${config.price_usd} → $${finalPriceUsd}`);
+            }
+        } catch (_) { /* coupon not found — proceed at full price */ }
+    }
     const successUrl   = `${process.env.FRONTEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/dashboard?billing=success`;
     const cancelUrl    = `${process.env.FRONTEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/dashboard?billing=cancelled`;
+
+    // Helper: record coupon use after successful checkout creation
+    const recordCouponUse = async () => {
+        if (!appliedCoupon) return;
+        await supabase.from('discount_codes').update({ uses_count: appliedCoupon.uses_count + 1 }).eq('id', appliedCoupon.id);
+        await supabase.from('discount_code_uses').insert({
+            code_id: appliedCoupon.id, tenant_id: tenantId, plan_key: plan,
+            amount_saved: config.price_usd - finalPriceUsd
+        });
+    };
 
     try {
         // ── STRIPE ───────────────────────────────────────────────────────────
@@ -216,29 +319,47 @@ router.post('/create-checkout', async (req, res) => {
                     line_items: [{
                         price_data: {
                             currency,
-                            unit_amount: config.price_usd * 100,
-                            product_data: { name: `ALEX IO ${config.name}` },
+                            unit_amount: Math.round(finalPriceUsd * 100),
+                            product_data: { name: `ALEX IO ${config.name}${appliedCoupon ? ` (Cupón: ${appliedCoupon.code})` : ''}` },
                         },
                         quantity: 1,
                     }],
-                    metadata:             { userId: tenantId, plan },
+                    metadata:             { userId: tenantId, plan, coupon: appliedCoupon?.code || '' },
                     client_reference_id:  tenantId,
                     success_url:          `${successUrl}&session_id={CHECKOUT_SESSION_ID}`,
                     cancel_url:           cancelUrl,
                 });
+                await recordCouponUse();
                 return res.json({ url: session.url, session_id: session.id });
             }
 
-            // Use pre-configured recurring price
+            // Use pre-configured recurring price, but if there's a coupon, use inline price_data to apply the discount
+            const lineItems = appliedCoupon
+                ? [{
+                    price_data: {
+                        currency,
+                        product_data: {
+                            name: `ALEX IO ${config.name} (Cupón: ${appliedCoupon.code})`,
+                        },
+                        recurring: {
+                            interval: 'month',
+                        },
+                        unit_amount: Math.round(finalPriceUsd * 100),
+                    },
+                    quantity: 1,
+                  }]
+                : [{ price: priceId, quantity: 1 }];
+
             const session = await stripe.checkout.sessions.create({
                 payment_method_types: ['card'],
                 mode:                 'subscription',
-                line_items: [{ price: priceId, quantity: 1 }],
-                metadata:             { userId: tenantId, plan },
+                line_items:           lineItems,
+                metadata:             { userId: tenantId, plan, coupon: appliedCoupon?.code || '' },
                 client_reference_id:  tenantId,
                 success_url:          `${successUrl}&session_id={CHECKOUT_SESSION_ID}`,
                 cancel_url:           cancelUrl,
             });
+            await recordCouponUse();
             return res.json({ url: session.url, session_id: session.id });
         }
 
@@ -247,7 +368,7 @@ router.post('/create-checkout', async (req, res) => {
             const MP_TOKEN = process.env.MERCADOPAGO_ACCESS_TOKEN;
             if (!MP_TOKEN) return res.status(503).json({ error: 'MercadoPago not configured' });
 
-            const amount = currency === 'ars' ? config.price_ars : config.price_usd;
+            const amount = currency === 'ars' ? finalPriceArs : finalPriceUsd;
 
             const mpRes = await fetch('https://api.mercadopago.com/checkout/preferences', {
                 method:  'POST',
@@ -274,6 +395,7 @@ router.post('/create-checkout', async (req, res) => {
             });
             const pref = await mpRes.json();
             if (pref.error) return res.status(400).json({ error: pref.message });
+            await recordCouponUse();
 
             const url = process.env.PAYPAL_ENV === 'live'
                 ? pref.init_point
@@ -286,7 +408,7 @@ router.post('/create-checkout', async (req, res) => {
             if (!process.env.PAYPAL_CLIENT_ID) return res.status(503).json({ error: 'PayPal not configured' });
 
             const accessToken = await getPayPalAccessToken();
-            const amount      = String(config.price_usd.toFixed(2));
+            const amount      = String(finalPriceUsd.toFixed(2));
 
             const orderRes = await fetch(`${paypalBase()}/v2/checkout/orders`, {
                 method:  'POST',
@@ -315,6 +437,7 @@ router.post('/create-checkout', async (req, res) => {
             const order  = await orderRes.json();
             const approveLink = order.links?.find(l => l.rel === 'approve')?.href;
             if (!approveLink) return res.status(500).json({ error: 'PayPal order creation failed', detail: order });
+            await recordCouponUse();
 
             return res.json({ url: approveLink, order_id: order.id });
         }
@@ -324,7 +447,7 @@ router.post('/create-checkout', async (req, res) => {
             if (!process.env.BINANCE_API_KEY) {
                 return res.status(503).json({ error: 'Binance Pay not configured' });
             }
-            const amount     = config.price_usd; // 1 USDT ≈ 1 USD
+            const amount     = finalPriceUsd;
             const tradeNo    = buildBinanceTradeNo(tenantId, plan);
             const webhookUrl = `${process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/api/payments/binance/webhook`;
 
@@ -338,6 +461,7 @@ router.post('/create-checkout', async (req, res) => {
                 console.error('[BINANCE] Order creation failed:', binanceRes);
                 return res.status(500).json({ error: 'Binance Pay order creation failed', detail: binanceRes.errorMessage });
             }
+            await recordCouponUse();
             const checkoutUrl = binanceRes.data?.checkoutUrl || binanceRes.data?.universalUrl?.webUrl;
             return res.json({ url: checkoutUrl, order_id: binanceRes.data?.prepayId, trade_no: tradeNo, currency: 'USDT', amount });
         }

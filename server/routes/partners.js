@@ -188,6 +188,13 @@ router.get('/dashboard', requirePartner, async (req, res) => {
       .eq('partner_id', partnerId)
       .gte('created_at', thirtyDaysAgo.toISOString());
 
+    // Fetch discount codes associated with this partner
+    const { data: discountCodes } = await supabase
+      .from('discount_codes')
+      .select('*')
+      .eq('partner_id', partnerId)
+      .order('created_at', { ascending: false });
+
     // Compute summary metrics
     const activeClients = referrals?.filter(r => r.conversion_status === 'paying').length || 0;
     const churnedClients = referrals?.filter(r => r.conversion_status === 'churned').length || 0;
@@ -228,6 +235,7 @@ router.get('/dashboard', requirePartner, async (req, res) => {
       commissions: commissions || [],
       payouts: payouts || [],
       clicks: clicks || [],
+      discountCodes: discountCodes || [],
       referralLink: `https://alexio.online/register?ref=${req.partner.referral_code}`,
     });
   } catch (err) {
@@ -235,6 +243,69 @@ router.get('/dashboard', requirePartner, async (req, res) => {
     res.status(500).json({ error: 'Internal error' });
   }
 });
+
+// ─── PARTNER: Create custom coupon code ──────────────────────────────────────
+// POST /api/partners/coupons
+router.post('/coupons', requirePartner, async (req, res) => {
+  try {
+    const partnerId = req.partner.id;
+    let { code, discountValue = 10 } = req.body;
+
+    if (!code || typeof code !== 'string') {
+      return res.status(400).json({ error: 'Código de cupón requerido' });
+    }
+
+    // Clean and validate code format
+    const cleanedCode = code.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().trim();
+    if (cleanedCode.length < 3 || cleanedCode.length > 20) {
+      return res.status(400).json({ error: 'El código debe tener entre 3 y 20 caracteres alfanuméricos' });
+    }
+
+    // Check if code already exists
+    const { data: existing } = await supabase
+      .from('discount_codes')
+      .select('id')
+      .eq('code', cleanedCode)
+      .maybeSingle();
+
+    if (existing) {
+      return res.status(400).json({ error: 'Este código de cupón ya está en uso' });
+    }
+
+    // Limit to max 3 custom coupons per partner
+    const { count } = await supabase
+      .from('discount_codes')
+      .select('*', { count: 'exact', head: true })
+      .eq('partner_id', partnerId);
+
+    if (count >= 3) {
+      return res.status(400).json({ error: 'Límite alcanzado: máximo 3 cupones por partner' });
+    }
+
+    const { data: newCoupon, error: insertErr } = await supabase
+      .from('discount_codes')
+      .insert({
+        code: cleanedCode,
+        partner_id: partnerId,
+        discount_type: 'percent',
+        discount_value: Math.min(25, Math.max(5, discountValue)), // between 5% and 25%
+        applies_to: 'first_month',
+        active: true
+      })
+      .select()
+      .single();
+
+    if (insertErr) {
+      return res.status(500).json({ error: 'Error de base de datos al crear el cupón' });
+    }
+
+    res.status(201).json({ ok: true, coupon: newCoupon });
+  } catch (err) {
+    console.error('[Partners] Create coupon error:', err);
+    res.status(500).json({ error: 'Internal error' });
+  }
+});
+
 
 // ─── ADMIN: List all partners ─────────────────────────────────────────────────
 // GET /api/partners/admin/list (SUPERADMIN only — middleware applied in index.js)

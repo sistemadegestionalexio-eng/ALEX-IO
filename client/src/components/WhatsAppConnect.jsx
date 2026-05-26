@@ -180,6 +180,10 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                 if (nextStatus === 'READY' || nextStatus === 'ONLINE') {
                     setQrCode(null);
                     stopPolling();
+                } else if (nextStatus === 'DISCONNECTED' || nextStatus === 'FATAL') {
+                    // Bot dropped — resume polling so UI reflects reality
+                    addLog("Sistema", "⚠️ Desconexión detectada. Puedes reconectar desde el panel.");
+                    startPolling(instanceId);
                 } else if (data.qr) {
                     setQrCode(data.qr);
                 }
@@ -230,6 +234,22 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                 addLog("Error", e.message);
                 alert("Error al iniciar: " + (e.response?.data?.error || e.message));
             }
+        }
+    };
+
+    // Force-restart: calls the /restart endpoint which clears auth state and generates a fresh QR
+    const handleForceRestart = async () => {
+        if (!instanceId || instanceId === 'null') return;
+        setStatus('CONNECTING');
+        setQrCode(null);
+        addLog("Sistema", "Reinicio forzado solicitado. Limpiando sesión...");
+        try {
+            await api.post(`/api/saas/instance/${instanceId}/restart`);
+            addLog("Sistema", "Sesión limpiada. Esperando nuevo QR...");
+            startPolling(instanceId);
+        } catch (e) {
+            addLog("Error", "No se pudo reiniciar: " + (e.response?.data?.error || e.message));
+            setStatus('DISCONNECTED');
         }
     };
 
@@ -326,7 +346,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
 
                                     <div className="relative mb-10">
                                         {status === 'READY' || status === 'ONLINE' ? (
-                                            <div className="relative">
+                                            <div className="relative group/online">
                                                 <motion.div 
                                                     initial={{ scale: 0 }}
                                                     animate={{ scale: 1 }}
@@ -339,6 +359,17 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                                     transition={{ repeat: Infinity, duration: 2 }}
                                                     className="absolute inset-0 bg-emerald-500/20 rounded-[3rem] -z-10"
                                                 />
+                                                {/* Reconectar hover overlay */}
+                                                <div className="absolute inset-0 rounded-[3rem] bg-slate-900/80 opacity-0 group-hover/online:opacity-100 transition-opacity flex flex-col items-center justify-center gap-3">
+                                                    <RefreshCw size={32} className="text-amber-400" />
+                                                    <button
+                                                        onClick={handleForceRestart}
+                                                        className="text-[10px] font-black uppercase tracking-widest text-amber-400 bg-amber-500/10 border border-amber-500/30 px-4 py-2 rounded-xl hover:bg-amber-500/20 transition-all"
+                                                    >
+                                                        Forzar Reconexión
+                                                    </button>
+                                                    <span className="text-[9px] text-slate-500 px-4 text-center">Genera un nuevo QR y reconecta la sesión</span>
+                                                </div>
                                             </div>
                                         ) : qrCode ? (
                                             <motion.div 
@@ -361,15 +392,25 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                                 </span>
                                             </div>
                                         ) : (
-                                            <button
-                                                onClick={handleConnect}
-                                                className="group/btn w-56 h-56 bg-gradient-to-br from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 rounded-[3rem] flex flex-col items-center justify-center border border-white/10 shadow-2xl transition-all hover:scale-105 active:scale-95"
-                                            >
-                                                <div className="bg-white/10 p-4 rounded-2xl mb-4 group-hover/btn:rotate-12 transition-transform">
-                                                    <QrCode size={48} className="text-white" />
-                                                </div>
-                                                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">Vincular Canal</span>
-                                            </button>
+                                            <div className="flex flex-col items-center gap-4">
+                                                <button
+                                                    onClick={handleConnect}
+                                                    className="group/btn w-56 h-56 bg-gradient-to-br from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 rounded-[3rem] flex flex-col items-center justify-center border border-white/10 shadow-2xl transition-all hover:scale-105 active:scale-95"
+                                                >
+                                                    <div className="bg-white/10 p-4 rounded-2xl mb-4 group-hover/btn:rotate-12 transition-transform">
+                                                        <QrCode size={48} className="text-white" />
+                                                    </div>
+                                                    <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">Vincular Canal</span>
+                                                </button>
+                                                {/* Emergency reconnect — shown when disconnection was detected after being ONLINE */}
+                                                <button
+                                                    onClick={handleForceRestart}
+                                                    className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-rose-400 bg-rose-500/8 border border-rose-500/20 px-5 py-2.5 rounded-xl hover:bg-rose-500/15 transition-all"
+                                                >
+                                                    <RefreshCw size={12} />
+                                                    Reconectar / Nuevo QR
+                                                </button>
+                                            </div>
                                         )}
                                     </div>
 
