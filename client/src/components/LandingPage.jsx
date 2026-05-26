@@ -177,8 +177,141 @@ const LandingPage = () => {
           }
         ]
       }
+    },
+    fr: {
+      nav: ['Canaux', 'Architecture', 'Tarifs', 'Roadmap v2'],
+      badge: 'La nouvelle frontière de la vente automatisée',
+      h1: ['Chaque message sans', 'réponse est de', "l'argent perdu."],
+      p: "ALEX IO répond, qualifie et convertit vos clients automatiquement sur WhatsApp et les réseaux sociaux, 24h/24, 7j/7.",
+      mini: [
+        { icon: '⚡', txt: 'Réponses en quelques secondes' },
+        { icon: '📈', txt: 'Suivi automatique' },
+        { icon: '👥', txt: 'Plus de ventes sans équipe' },
+        { icon: '🌐', txt: 'IA multilingue avec contexte' }
+      ],
+      btns: ["PARLER À ALEX MAINTENANT", 'Voir la démo en direct'],
+      kicker1: 'Vision produit · 2025–2026',
+      secH1: ['Trois produits.', 'Un seul cerveau.'],
+      products: [
+        { ghost: 'IO', status: '● Disponible aujourd\'hui · 80%', title: 'ALEX IO', sub: 'Automatisation commerciale · Ventes · CRM', tag: 'Le premier assistant IA qui répond, qualifie et conclut des clients sur WhatsApp, Instagram et Email sans que vous ayez à intervenir.', feat: ["Intelligence avec redondance automatique — ne tombe jamais en panne", "Tous vos canaux, un seul cerveau (WhatsApp, Instagram, Facebook, TikTok, Email)", "CRM natif avec lead scoring automatique", "Audit intelligent en arrière-plan", "Répond avec la connaissance de votre entreprise, pas des inventions", "Parle la langue de chaque client, naturellement"], pct: '80%' },
+        { ghost: 'IN', status: '⬡ Bientôt disponible', title: 'ALEX INCLUSIVE', sub: 'Accessibilité universelle · Moteur AIO', tag: "La première plateforme IA qui détecte automatiquement comment chaque personne peut communiquer et s'adapte — sans rien configurer.", feat: ['Visual First : mode texte pour les utilisateurs sourds', 'Audio First : TTS avec ElevenLabs + détection de langue', 'Low Input : réponses rapides IA pour motricité réduite', 'Avatar en langue des signes (Hand Talk SDK)', "Profil adaptatif qui apprend en silence", 'LSA en développement'], pct: '35%' },
+        { ghost: 'TB', status: '◈ Décembre 2025', title: 'ALEX TRANSLATE', sub: 'Communication intelligente pour un monde sans barrières', tag: "Communication intelligente pour un monde sans barrières. Traduction spontanée, immersion linguistique et guide touristique IA dans n'importe quelle langue.", feat: ['Tuteur de langue conversationnel — apprenez en parlant', 'Immersion spontanée : le bot change de langue selon le contexte', 'Guide touristique IA avec base de connaissances de destinations', 'Traduction bidirectionnelle en temps réel', "Correction contextuelle des erreurs grammaticales", 'Marchés : tourisme, académies, éducation à distance'], pct: '15%' }
+      ],
+      demo: { kicker: 'Démo en direct', h: 'Parlez avec ALEX maintenant.', p: 'Testez comment ALEX qualifie les leads en temps réel. Répondez aux questions et voyez comment fonctionne le système de diagnostic intelligent.', btn: 'Démarrer le diagnostic IA →' },
+      roadmap: { h: 'Roadmap v2', date: 'En développement', phases: [
+        { ghost: '01', tag: 'Phase 01', week: 'Semaines 1–2 · Supabase', title: 'Fondations adaptatives', items: ['Préférences utilisateur', "Journaux d'interaction", 'Événements accessibilité'] },
+        { ghost: '02', tag: 'Phase 02', week: 'Semaines 3–4 · Détection', title: 'Couche de détection', items: ['Whisper STT', 'Détection de langue', 'Suivi comportemental'] },
+        { ghost: '03', tag: 'Phase 03', week: 'Semaines 5–6 · Moteur AIO', title: 'Moteur AIO', items: ['Sélecteur de format', 'Réponse contextuelle', 'TTS premium'] },
+        { ghost: '04', tag: 'Phase 04', week: 'Semaines 7–8 · Signes', title: 'Langue des signes', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partenaire ANDIS · CILSA'] }
+      ]},
+      cta: { h: 'Combien de clients perdez-vous aujourd\'hui ?', p: "Chaque jour sans ALEX IO est de l'argent qui ne revient pas. Automatisez la conversation, le suivi et la conclusion avec une architecture prête à l'échelle.", btn: 'PARLER À ALEX MAINTENANT' },
+      access: 'ACCÈS MASTER',
+      pricing: {
+        promoBadge: '🔥 PRIX DE LANCEMENT — Dernières places à 50% de réduction',
+        title: 'PLANS — TARIFS TRANSPARENTS',
+        sub: 'Choisissez le plan idéal pour automatiser vos ventes et votre service client.',
+        recommended: 'recommandé',
+        perMonth: '/mois',
+        limit: "jusqu'à",
+        convs: 'conversations',
+        cta: 'Commencer maintenant',
+        plans: [
+          { title: 'Starter', price: '39', limitNum: '1.500', desc: 'Idéal pour les professionnels indépendants et les petites entreprises qui souhaitent automatiser leurs premiers canaux.', features: ['1 Bot IA Actif', 'Canaux : WhatsApp + Instagram', 'Base de connaissances propre (RAG)', 'Support standard par email'] },
+          { title: 'Pro', price: '147', limitNum: '15.000', desc: 'Pour les entreprises en croissance qui ont besoin de centraliser plusieurs canaux et de synchroniser les leads avec le CRM.', features: ["Jusqu'à 5 Bots IA Actifs", 'Canaux : WhatsApp, Instagram, Facebook, TikTok, Email', 'CRM intégré avec Lead Scoring automatique', 'Audit intelligent en arrière-plan', 'Support prioritaire 24/7'] },
+          { title: 'Enterprise', price: '297', limitNum: '40.000', desc: 'Pour les grandes entreprises nécessitant plusieurs bots avec routage avancé.', features: ["Jusqu'à 10 Bots IA Actifs", 'Routage intelligent multi-bots', 'Shadow Audit avancé avec Claude', 'Modèles personnalisés et prompts sur mesure', 'Support VIP et Account Manager dédié'] }
+        ]
+      }
+    },
+    de: {
+      nav: ['Kanäle', 'Architektur', 'Preise', 'Roadmap v2'],
+      badge: 'Die neue Grenze des automatisierten Vertriebs',
+      h1: ['Jede unbeantwortete', 'Nachricht ist', 'verlorenes Geld.'],
+      p: 'ALEX IO antwortet, qualifiziert und konvertiert Kunden automatisch auf WhatsApp und sozialen Medien, 24/7.',
+      mini: [
+        { icon: '⚡', txt: 'Antworten in Sekunden' },
+        { icon: '📈', txt: 'Automatisches Follow-up' },
+        { icon: '👥', txt: 'Mehr Umsatz ohne Team' },
+        { icon: '🌐', txt: 'Mehrsprachige KI mit Kontext' }
+      ],
+      btns: ['JETZT MIT ALEX SPRECHEN', 'Live-Demo ansehen'],
+      kicker1: 'Produktvision · 2025–2026',
+      secH1: ['Drei Produkte.', 'Ein einziges Gehirn.'],
+      products: [
+        { ghost: 'IO', status: '● Heute verfügbar · 80%', title: 'ALEX IO', sub: 'Vertriebsautomatisierung · Verkauf · CRM', tag: 'Der erste KI-Assistent, der Kunden auf WhatsApp, Instagram und Email antwortet, qualifiziert und abschließt — ohne Ihr Zutun.', feat: ['Intelligenz mit automatischer Redundanz — fällt nie aus', 'Alle Ihre Kanäle, ein einziges Gehirn (WhatsApp, Instagram, Facebook, TikTok, Email)', 'Natives CRM mit automatischem Lead-Scoring', 'Intelligente Hintergrundprüfung', 'Antwortet mit dem Wissen Ihres Unternehmens', 'Spricht die Sprache jedes Kunden, natürlich'], pct: '80%' },
+        { ghost: 'IN', status: '⬡ Demnächst', title: 'ALEX INCLUSIVE', sub: 'Universelle Zugänglichkeit · AIO Engine', tag: 'Die erste KI-Plattform, die automatisch erkennt, wie jede Person kommunizieren kann, und sich ohne Konfiguration anpasst.', feat: ['Visual First: Textmodus für gehörlose Nutzer', 'Audio First: TTS mit ElevenLabs + Spracherkennung', 'Low Input: KI-Schnellantworten für eingeschränkte Motorik', 'Gebärdensprach-Avatar (Hand Talk SDK)', 'Adaptives Profil, das still lernt', 'LSA in Entwicklung'], pct: '35%' },
+        { ghost: 'TB', status: '◈ Dezember 2025', title: 'ALEX TRANSLATE', sub: 'Intelligente Kommunikation für eine Welt ohne Barrieren', tag: 'Intelligente Kommunikation für eine Welt ohne Barrieren. Spontane Übersetzung, sprachliche Immersion und KI-Reiseführer in jeder Sprache.', feat: ['Gesprächs-Sprachtutor — lernen durch Sprechen', 'Spontane Immersion: Bot wechselt Sprache je nach Kontext', 'KI-Reiseführer mit Wissensdatenbank zu Reisezielen', 'Bidirektionale Echtzeit-Übersetzung', 'Kontextuelle Grammatikkorrektur', 'Märkte: Tourismus, Akademien, Fernunterricht'], pct: '15%' }
+      ],
+      demo: { kicker: 'Live Demo', h: 'Jetzt mit ALEX sprechen.', p: 'Testen Sie, wie ALEX Leads in Echtzeit qualifiziert. Beantworten Sie die Fragen und sehen Sie, wie das intelligente Diagnosesystem funktioniert.', btn: 'KI-Diagnose starten →' },
+      roadmap: { h: 'Roadmap v2', date: 'In Entwicklung', phases: [
+        { ghost: '01', tag: 'Phase 01', week: 'Wochen 1–2 · Supabase', title: 'Adaptive Grundlagen', items: ['Benutzereinstellungen', 'Interaktionsprotokolle', 'Barrierefreiheitsereignisse'] },
+        { ghost: '02', tag: 'Phase 02', week: 'Wochen 3–4 · Erkennung', title: 'Erkennungsschicht', items: ['Whisper STT', 'Spracherkennung', 'Verhaltens-Tracker'] },
+        { ghost: '03', tag: 'Phase 03', week: 'Wochen 5–6 · AIO Engine', title: 'AIO Engine', items: ['Format-Selektor', 'Kontextuelle Antwort', 'Premium TTS'] },
+        { ghost: '04', tag: 'Phase 04', week: 'Wochen 7–8 · Zeichen', title: 'Gebärdensprache', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] }
+      ]},
+      cta: { h: 'Wie viele Kunden verlieren Sie heute?', p: 'Jeder Tag ohne ALEX IO ist Geld, das nicht zurückkommt. Automatisieren Sie Gespräch, Follow-up und Abschluss mit skalierbarer Architektur.', btn: 'JETZT MIT ALEX SPRECHEN' },
+      access: 'MASTER-ZUGANG',
+      pricing: {
+        promoBadge: '🔥 EINFÜHRUNGSPREISE — Letzte Plätze mit 50% Rabatt',
+        title: 'PLÄNE — TRANSPARENTE PREISE',
+        sub: 'Wählen Sie den idealen Plan, um Ihren Vertrieb und Kundenservice zu automatisieren.',
+        recommended: 'empfohlen',
+        perMonth: '/Monat',
+        limit: 'bis zu',
+        convs: 'Konversationen',
+        cta: 'Jetzt starten',
+        plans: [
+          { title: 'Starter', price: '39', limitNum: '1.500', desc: 'Ideal für unabhängige Fachleute und kleine Unternehmen, die ihre ersten Kanäle automatisieren möchten.', features: ['1 aktiver KI-Bot', 'Kanäle: WhatsApp + Instagram', 'Eigene Wissensdatenbank (RAG)', 'Standard E-Mail-Support'] },
+          { title: 'Pro', price: '147', limitNum: '15.000', desc: 'Für wachsende Unternehmen, die mehrere Kanäle zentralisieren und Leads mit CRM synchronisieren müssen.', features: ['Bis zu 5 aktive KI-Bots', 'Kanäle: WhatsApp, Instagram, Facebook, TikTok, Email', 'Integriertes CRM mit automatischem Lead-Scoring', 'Intelligente Hintergrundprüfung', '24/7 Prioritäts-Support'] },
+          { title: 'Enterprise', price: '297', limitNum: '40.000', desc: 'Für Großunternehmen, die mehrere Bots mit erweitertem Routing benötigen.', features: ['Bis zu 10 aktive KI-Bots', 'Intelligentes Multi-Bot-Routing', 'Erweitertes Shadow Audit mit Claude', 'Maßgeschneiderte Modelle und Prompts', 'VIP-Support und dedizierter Account Manager'] }
+        ]
+      }
+    },
+    pt: {
+      nav: ['Canais', 'Arquitetura', 'Preços', 'Roadmap v2'],
+      badge: 'A nova fronteira do fechamento automático de vendas',
+      h1: ['Cada mensagem que', 'você não responde é', 'dinheiro perdido.'],
+      p: 'ALEX IO responde, qualifica e converte clientes automaticamente no WhatsApp e redes sociais, 24 horas por dia, 7 dias por semana.',
+      mini: [
+        { icon: '⚡', txt: 'Respostas em segundos' },
+        { icon: '📈', txt: 'Acompanhamento automático' },
+        { icon: '👥', txt: 'Mais vendas sem equipe' },
+        { icon: '🌐', txt: 'IA multilíngue com contexto' }
+      ],
+      btns: ['FALAR COM ALEX AGORA', 'Ver demo ao vivo'],
+      kicker1: 'Visão do produto · 2025–2026',
+      secH1: ['Três produtos.', 'Um único cérebro.'],
+      products: [
+        { ghost: 'IO', status: '● Disponível hoje · 80%', title: 'ALEX IO', sub: 'Automação comercial · Vendas · CRM', tag: 'O primeiro assistente de IA que responde, qualifica e fecha clientes no WhatsApp, Instagram e Email sem que você precise fazer nada.', feat: ['Inteligência com redundância automática — nunca cai', 'Todos os seus canais, um único cérebro (WhatsApp, Instagram, Facebook, TikTok, Email)', 'CRM nativo com lead scoring automático', 'Auditoria inteligente em segundo plano', 'Responde com o conhecimento do seu negócio, não com invenções', 'Fala o idioma de cada cliente, naturalmente'], pct: '80%' },
+        { ghost: 'IN', status: '⬡ Em breve', title: 'ALEX INCLUSIVE', sub: 'Acessibilidade universal · Motor AIO', tag: 'A primeira plataforma de IA que detecta automaticamente como cada pessoa pode se comunicar e se adapta — sem configurar nada.', feat: ['Visual First: modo texto para usuários surdos', 'Audio First: TTS com ElevenLabs + detecção de idioma', 'Low Input: respostas rápidas de IA para mobilidade reduzida', 'Avatar em língua de sinais (Hand Talk SDK)', 'Perfil adaptativo que aprende em silêncio', 'LSA em desenvolvimento'], pct: '35%' },
+        { ghost: 'TB', status: '◈ Dezembro 2025', title: 'ALEX TRANSLATE', sub: 'Comunicação inteligente para um mundo sem barreiras', tag: 'Comunicação inteligente para um mundo sem barreiras. Tradução espontânea, imersão linguística e guia turístico de IA em qualquer idioma e canal.', feat: ['Tutor de idiomas conversacional — aprenda falando', 'Imersão espontânea: o bot muda de idioma conforme o contexto', 'Guia turístico IA com base de conhecimento de destinos', 'Tradução bidirecional em tempo real', 'Correção contextual de erros gramaticais', 'Mercados: turismo, academias, educação remota'], pct: '15%' }
+      ],
+      demo: { kicker: 'Demo ao vivo', h: 'Fale com ALEX agora.', p: 'Teste como ALEX qualifica leads em tempo real. Responda às perguntas e veja como funciona o sistema de diagnóstico inteligente.', btn: 'Iniciar diagnóstico IA →' },
+      roadmap: { h: 'Roadmap v2', date: 'Em desenvolvimento', phases: [
+        { ghost: '01', tag: 'Fase 01', week: 'Semanas 1–2 · Supabase', title: 'Fundações adaptativas', items: ['Preferências do usuário', 'Logs de interação', 'Eventos de acessibilidade'] },
+        { ghost: '02', tag: 'Fase 02', week: 'Semanas 3–4 · Detecção', title: 'Camada de detecção', items: ['Whisper STT', 'Detecção de idioma', 'Rastreador de comportamento'] },
+        { ghost: '03', tag: 'Fase 03', week: 'Semanas 5–6 · Motor AIO', title: 'Motor AIO', items: ['Seletor de formato', 'Resposta contextual', 'TTS premium'] },
+        { ghost: '04', tag: 'Fase 04', week: 'Semanas 7–8 · Sinais', title: 'Língua de Sinais', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Parceiro ANDIS · CILSA'] }
+      ]},
+      cta: { h: 'Quantos clientes você está perdendo hoje?', p: 'Cada dia sem ALEX IO é dinheiro que não volta. Automatize conversas, acompanhamento e fechamento com arquitetura pronta para escalar.', btn: 'FALAR COM ALEX AGORA' },
+      access: 'ACESSO MASTER',
+      pricing: {
+        promoBadge: '🔥 PREÇOS DE LANÇAMENTO — Últimas vagas com 50% de desconto',
+        title: 'PLANOS — PREÇOS TRANSPARENTES',
+        sub: 'Escolha o plano ideal para automatizar suas vendas e atendimento ao cliente.',
+        recommended: 'recomendado',
+        perMonth: '/mês',
+        limit: 'até',
+        convs: 'conversas',
+        cta: 'Começar Agora',
+        plans: [
+          { title: 'Starter', price: '39', limitNum: '1.500', desc: 'Ideal para profissionais independentes e pequenas empresas que desejam automatizar seus primeiros canais.', features: ['1 Bot de IA Ativo', 'Canais: WhatsApp + Instagram', 'Base de Conhecimento própria (RAG)', 'Suporte padrão por email'] },
+          { title: 'Pro', price: '147', limitNum: '15.000', desc: 'Para empresas em crescimento que precisam centralizar múltiplos canais e sincronizar leads com CRM.', features: ['Até 5 Bots de IA Ativos', 'Canais: WhatsApp, Instagram, Facebook, TikTok, Email', 'CRM Integrado com Lead Scoring automático', 'Auditoria inteligente em segundo plano', 'Suporte prioritário 24/7'] },
+          { title: 'Enterprise', price: '297', limitNum: '40.000', desc: 'Para corporações e operações em larga escala que exigem múltiplos bots com roteamento avançado.', features: ['Até 10 Bots de IA Ativos', 'Roteamento inteligente entre bots', 'Shadow Audit avançado com Claude', 'Modelos personalizados e prompts sob medida', 'Suporte VIP e Account Manager dedicado'] }
+        ]
+      }
     }
   };
+
 
   const t = content[lang];
 
@@ -275,9 +408,19 @@ const LandingPage = () => {
           <a onClick={() => scroll2('arquitectura')}>{t.nav[1]}</a>
           <a onClick={() => scroll2('inversion')}>{t.nav[2]}</a>
           <a onClick={() => scroll2('roadmap')}>{t.nav[3]}</a>
-          <button onClick={() => setLang(lang === 'es' ? 'en' : 'es')} style={{background:'none', border:'none', color:'var(--gold)', fontWeight:'bold', cursor:'pointer', fontSize:'10px', letterSpacing:'.1em'}}>
-            {lang === 'es' ? 'EN' : 'ES'}
-          </button>
+          <div style={{position:'relative', display:'inline-block'}}>
+            <select
+              value={lang}
+              onChange={e => setLang(e.target.value)}
+              style={{background:'none', border:'1px solid rgba(197,160,40,0.3)', borderRadius:'6px', color:'var(--gold)', fontWeight:'700', cursor:'pointer', fontSize:'11px', letterSpacing:'.08em', padding:'4px 8px', outline:'none', backgroundColor:'rgba(8,8,13,0.8)'}}
+            >
+              <option value="es" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇪🇸 ES</option>
+              <option value="en" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇺🇸 EN</option>
+              <option value="fr" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇫🇷 FR</option>
+              <option value="de" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇩🇪 DE</option>
+              <option value="pt" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇧🇷 PT</option>
+            </select>
+          </div>
         </div>
         <div className="nav-r">
           <button className="theme-btn" onClick={toggleTheme} style={{marginRight:'10px', background:'none', border:'none', cursor:'pointer'}}>{theme === 'onyx' ? '☀️' : '🌙'}</button>
