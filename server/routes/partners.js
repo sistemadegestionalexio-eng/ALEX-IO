@@ -1,0 +1,320 @@
+'use strict';
+/**
+ * ALEX IO — Partner API Routes
+ * Endpoints for partner registration, referral tracking, and dashboard data.
+ */
+
+const express = require('express');
+const router = express.Router();
+const { createClient } = require('@supabase/supabase-js');
+const rateLimit = require('express-rate-limit');
+
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_SERVICE_ROLE_KEY
+);
+
+// Rate limiter for referral click tracking (anti-abuse)
+const clickLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  message: { error: 'Too many requests' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// ─── AUTH MIDDLEWARE ──────────────────────────────────────────────────────────
+async function requirePartner(req, res, next) {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith('Bearer ')) return res.status(401).json({ error: 'Unauthorized' });
+
+  const token = auth.split(' ')[1];
+
+  // Try Supabase JWT first
+  const { data: { user }, error } = await supabase.auth.getUser(token);
+  if (error || !user) return res.status(401).json({ error: 'Invalid token' });
+
+  // Check if user is a registered partner
+  const { data: partner } = await supabase
+    .from('partners')
+    .select('*')
+    .eq('user_id', user.id)
+    .single();
+
+  if (!partner) return res.status(403).json({ error: 'Not a registered partner' });
+
+  req.partner = partner;
+  req.user = user;
+  next();
+}
+
+// ─── PUBLIC: Register Referral Click ─────────────────────────────────────────
+// POST /api/partners/click
+router.post('/click', clickLimiter, async (req, res) => {
+  try {
+    const { referralCode } = req.body;
+    if (!referralCode || typeof referralCode !== 'string') {
+      return res.status(400).json({ error: 'referralCode required' });
+    }
+
+    // Find partner by code
+    const { data: partner } = await supabase
+      .from('partners')
+      .select('id')
+      .eq('referral_code', referralCode.toUpperCase())
+      .eq('status', 'active')
+      .single();
+
+    if (!partner) return res.status(404).json({ error: 'Invalid referral code' });
+
+    // Parse device info
+    const ua = req.headers['user-agent'] || '';
+    const isMobile = /mobile|android|iphone|ipad/i.test(ua);
+
+    await supabase.from('referral_clicks').insert({
+      partner_id: partner.id,
+      referral_code: referralCode.toUpperCase(),
+      ip_address: req.ip,
+      user_agent: ua.substring(0, 255),
+      device_type: isMobile ? 'mobile' : 'desktop',
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[Partners] Click error:', err);
+    res.status(500).json({ error: 'Internal error' });
+  }
+});
+
+// ─── PUBLIC: Validate Referral Code (called on registration) ─────────────────
+// GET /api/partners/validate/:code
+router.get('/validate/:code', async (req, res) => {
+  try {
+    const code = req.params.code?.toUpperCase();
+    const { data: partner } = await supabase
+      .from('partners')
+      .select('id, referral_code, company_name, type')
+      .eq('referral_code', code)
+      .eq('status', 'active')
+      .single();
+
+    if (!partner) return res.status(404).json({ valid: false });
+    res.json({ valid: true, partner: { code: partner.referral_code, company: partner.company_name, type: partner.type } });
+  } catch (err) {
+    res.status(500).json({ error: 'Internal error' });
+  }
+});
+
+// ─── PARTNER: Apply to become a partner ──────────────────────────────────────
+// POST /api/partners/apply
+router.post('/apply', async (req, res) => {
+  try {
+    const auth = req.headers.authorization;
+    if (!auth?.startsWith('Bearer ')) return res.status(401).json({ error: 'Unauthorized' });
+    const token = auth.split(' ')[1];
+    const { data: { user }, error } = await supabase.auth.getUser(token);
+    if (error || !user) return res.status(401).json({ error: 'Invalid token' });
+
+    const { companyName, payoutEmail, payoutMethod = 'paypal', type = 'affiliate', taxId } = req.body;
+    if (!companyName || !payoutEmail) return res.status(400).json({ error: 'companyName and payoutEmail are required' });
+
+    // Generate unique referral code from company name
+    const baseCode = companyName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
+    const suffix = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const referralCode = `${baseCode}${suffix}`;
+    const referralSlug = referralCode.toLowerCase();
+
+    const { data: partner, error: insertErr } = await supabase
+      .from('partners')
+      .insert({
+        user_id: user.id,
+        type,
+        referral_code: referralCode,
+        referral_slug: referralSlug,
+        payout_email: payoutEmail,
+        payout_method: payoutMethod,
+        company_name: companyName,
+        tax_id: taxId || null,
+        status: 'pending_approval',
+      })
+      .select()
+      .single();
+
+    if (insertErr) {
+      console.error('[Partners] Apply error:', insertErr);
+      return res.status(500).json({ error: 'Could not create application' });
+    }
+
+    res.status(201).json({ ok: true, partner });
+  } catch (err) {
+    console.error('[Partners] Apply error:', err);
+    res.status(500).json({ error: 'Internal error' });
+  }
+});
+
+// ─── PARTNER DASHBOARD: Main metrics ─────────────────────────────────────────
+// GET /api/partners/dashboard
+router.get('/dashboard', requirePartner, async (req, res) => {
+  try {
+    const partnerId = req.partner.id;
+
+    // Referrals
+    const { data: referrals } = await supabase
+      .from('referrals')
+      .select('*')
+      .eq('partner_id', partnerId)
+      .order('created_at', { ascending: false });
+
+    // Commissions summary
+    const { data: commissions } = await supabase
+      .from('commissions')
+      .select('*')
+      .eq('partner_id', partnerId)
+      .order('created_at', { ascending: false });
+
+    // Payouts
+    const { data: payouts } = await supabase
+      .from('payouts')
+      .select('*')
+      .eq('partner_id', partnerId)
+      .order('created_at', { ascending: false });
+
+    // Referral Clicks (last 30 days)
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const { data: clicks } = await supabase
+      .from('referral_clicks')
+      .select('id, created_at, device_type')
+      .eq('partner_id', partnerId)
+      .gte('created_at', thirtyDaysAgo.toISOString());
+
+    // Compute summary metrics
+    const activeClients = referrals?.filter(r => r.conversion_status === 'paying').length || 0;
+    const churnedClients = referrals?.filter(r => r.conversion_status === 'churned').length || 0;
+    const totalClients = referrals?.length || 0;
+    const churnRate = totalClients > 0 ? ((churnedClients / totalClients) * 100).toFixed(1) : '0.0';
+    const conversionRate = totalClients > 0 ? ((activeClients / totalClients) * 100).toFixed(1) : '0.0';
+
+    const pendingCommission = commissions
+      ?.filter(c => c.status === 'pending_clearance' || c.status === 'approved')
+      .reduce((sum, c) => sum + parseFloat(c.commission_amount), 0) || 0;
+
+    const paidCommission = commissions
+      ?.filter(c => c.status === 'approved' && c.payout_id)
+      .reduce((sum, c) => sum + parseFloat(c.commission_amount), 0) || 0;
+
+    const mrr = commissions
+      ?.filter(c => c.status !== 'refunded')
+      .filter(c => c.billing_period === new Date().toISOString().slice(0, 7))
+      .reduce((sum, c) => sum + parseFloat(c.amount), 0) || 0;
+
+    const estimatedCommission = commissions
+      ?.filter(c => c.billing_period === new Date().toISOString().slice(0, 7) && c.status !== 'refunded')
+      .reduce((sum, c) => sum + parseFloat(c.commission_amount), 0) || 0;
+
+    res.json({
+      partner: req.partner,
+      metrics: {
+        mrr,
+        estimatedCommission,
+        pendingCommission,
+        paidCommission,
+        activeClients,
+        churnRate: parseFloat(churnRate),
+        conversionRate: parseFloat(conversionRate),
+        totalClicks: clicks?.length || 0,
+      },
+      referrals: referrals || [],
+      commissions: commissions || [],
+      payouts: payouts || [],
+      clicks: clicks || [],
+      referralLink: `https://alexio.online/register?ref=${req.partner.referral_code}`,
+    });
+  } catch (err) {
+    console.error('[Partners] Dashboard error:', err);
+    res.status(500).json({ error: 'Internal error' });
+  }
+});
+
+// ─── ADMIN: List all partners ─────────────────────────────────────────────────
+// GET /api/partners/admin/list (SUPERADMIN only — middleware applied in index.js)
+router.get('/admin/list', async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('partners')
+      .select('*, referrals(count), commissions(count)')
+      .order('created_at', { ascending: false });
+
+    if (error) return res.status(500).json({ error: error.message });
+    res.json({ partners: data });
+  } catch (err) {
+    res.status(500).json({ error: 'Internal error' });
+  }
+});
+
+// ─── ADMIN: Approve / Suspend partner ────────────────────────────────────────
+// PATCH /api/partners/admin/:id/status
+router.patch('/admin/:id/status', async (req, res) => {
+  try {
+    const { status } = req.body;
+    if (!['active', 'suspended', 'pending_approval'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status' });
+    }
+
+    const { data, error } = await supabase
+      .from('partners')
+      .update({ status })
+      .eq('id', req.params.id)
+      .select()
+      .single();
+
+    if (error) return res.status(500).json({ error: error.message });
+
+    await supabase.from('partner_audit_logs').insert({
+      partner_id: req.params.id,
+      action: `status_changed_to_${status}`,
+      metadata: { by_admin: true },
+    });
+
+    res.json({ ok: true, partner: data });
+  } catch (err) {
+    res.status(500).json({ error: 'Internal error' });
+  }
+});
+
+// ─── ADMIN: Approve payout ────────────────────────────────────────────────────
+// PATCH /api/partners/admin/payouts/:id/approve
+router.patch('/admin/payouts/:id/approve', async (req, res) => {
+  try {
+    const { payoutReference } = req.body;
+
+    const { data: payout, error } = await supabase
+      .from('payouts')
+      .update({ status: 'paid', paid_at: new Date().toISOString(), payout_reference: payoutReference })
+      .eq('id', req.params.id)
+      .select()
+      .single();
+
+    if (error) return res.status(500).json({ error: error.message });
+
+    // Mark commissions as paid
+    await supabase
+      .from('commissions')
+      .update({ payout_id: payout.id })
+      .eq('partner_id', payout.partner_id)
+      .eq('status', 'approved')
+      .is('payout_id', null);
+
+    await supabase.from('partner_audit_logs').insert({
+      partner_id: payout.partner_id,
+      action: 'payout_approved',
+      metadata: { payout_id: payout.id, amount: payout.amount, reference: payoutReference },
+    });
+
+    res.json({ ok: true, payout });
+  } catch (err) {
+    res.status(500).json({ error: 'Internal error' });
+  }
+});
+
+module.exports = router;

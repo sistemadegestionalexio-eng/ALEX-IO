@@ -111,6 +111,9 @@ const billingWebhookRouter = require('./routes/webhooks-billing');
 const billingPortalRouter  = require('./routes/billing-portal');
 const { startCronJobs, cronRouter } = require('./services/cron-billing');
 
+// --- PARTNERS ---
+const partnersRouter = require('./routes/partners');
+
 // Redis Client (centralized service)
 const { redis, isRedisEnabled } = require('./services/redisService');
 
@@ -688,6 +691,12 @@ app.use('/api/billing', authenticateTenant, billingPortalRouter);
 
 // ── CRON MANUAL TRIGGER ───────────────────────────────────────────────────────
 app.use('/api/cron', cronRouter);
+
+// ── PARTNER / AGENCY PROGRAM ─────────────────────────────────────────────────
+// Public: /api/partners/click, /api/partners/validate/:code, /api/partners/apply
+// Protected (own JWT): /api/partners/dashboard
+// Admin: /api/partners/admin/* (uses internal token check inside router)
+app.use('/api/partners', partnersRouter);
 
 // ============================================
 // ENTERPRISE SAAS API - CONSOLIDATED (V5)

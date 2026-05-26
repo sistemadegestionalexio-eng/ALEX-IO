@@ -12,6 +12,7 @@ const SaasDashboard = lazy(() => import('./components/SaasDashboard'));
 const SuperAdminDashboard = lazy(() => import('./components/SuperAdminDashboard'));
 const SuperAdminLogin = lazy(() => import('./components/SuperAdminLogin'));
 const MemoryManager = lazy(() => import('./components/MemoryManager'));
+const PartnerDashboard = lazy(() => import('./components/PartnerDashboard'));
 
 // Componente WebChat de prueba
 import WebChatWidget from './components/WebChatWidget';
@@ -235,6 +236,15 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <OnboardingWizard session={session} onComplete={() => { }} />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/partners"
+                element={
+                  <ProtectedRoute>
+                    <PartnerDashboard />
                   </ProtectedRoute>
                 }
               />
