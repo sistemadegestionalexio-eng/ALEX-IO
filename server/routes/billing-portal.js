@@ -61,6 +61,62 @@ async function getPayPalAccessToken() {
     return json.access_token;
 }
 
+// ── Binance Pay helpers ───────────────────────────────────────────────────
+// merchantTradeNo convention: ALEXIO_{tenantId}_{planKey}_{timestamp}
+// This allows the webhook to reconstruct tenantId + plan without a DB lookup
+function buildBinanceTradeNo(tenantId, planKey) {
+    // Binance merchantTradeNo max length = 32 chars, must be unique
+    // UUID is 36 chars — use first 8 chars of tenantId
+    const shortId = tenantId.replace(/-/g, '').substring(0, 8);
+    return `ALEXIO_${shortId}_${planKey}_${Date.now()}`;
+}
+
+async function createBinanceOrder({ tenantId, planKey, amount, currency = 'USDT', tradeNo, returnUrl, cancelUrl, webhookUrl }) {
+    const crypto    = require('crypto');
+    const BKEY      = process.env.BINANCE_API_KEY;
+    const BSECRET   = process.env.BINANCE_API_SECRET;
+    const timestamp = Date.now();
+    const nonce     = crypto.randomBytes(16).toString('hex').toUpperCase();
+
+    const body = JSON.stringify({
+        env:             { terminalType: 'WEB' },
+        merchantTradeNo: tradeNo,
+        orderAmount:     amount,
+        currency,
+        description:     `ALEX IO Plan`,
+        goodsDetails: [{
+            goodsType:     '02',     // virtual goods
+            goodsCategory: 'Z000',
+            referenceGoodsId: planKey,
+            goodsName:     `ALEX IO ${planKey}`,
+            goodsUnitAmount: { currency, amount: String(amount) },
+        }],
+        returnUrl,
+        cancelUrl,
+        webhookUrl,
+    });
+
+    const payload   = `${timestamp}\n${nonce}\n${body}\n`;
+    const signature = crypto
+        .createHmac('sha512', BSECRET)
+        .update(payload)
+        .digest('hex')
+        .toUpperCase();
+
+    const res = await fetch('https://bpay.binanceapi.com/binancepay/openapi/v2/order', {
+        method:  'POST',
+        headers: {
+            'Content-Type':          'application/json',
+            'BinancePay-Timestamp':  String(timestamp),
+            'BinancePay-Nonce':      nonce,
+            'BinancePay-Certificate-SN': BKEY,
+            'BinancePay-Signature':  signature,
+        },
+        body,
+    });
+    return res.json();
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /api/billing/plans
 // ─────────────────────────────────────────────────────────────────────────────
@@ -134,6 +190,12 @@ router.post('/create-checkout', async (req, res) => {
 
     if (!PLAN_CONFIG[plan] || plan === 'free') {
         return res.status(400).json({ error: 'Invalid plan' });
+    }
+
+    // Validate provider
+    const validProviders = ['stripe', 'mercadopago', 'paypal', 'binance'];
+    if (!validProviders.includes(provider)) {
+        return res.status(400).json({ error: `Provider '${provider}' not supported` });
     }
 
     const config       = PLAN_CONFIG[plan];
@@ -257,7 +319,29 @@ router.post('/create-checkout', async (req, res) => {
             return res.json({ url: approveLink, order_id: order.id });
         }
 
-        return res.status(400).json({ error: `Provider '${provider}' not supported` });
+        // ── BINANCE PAY ───────────────────────────────────────────────────────
+        if (provider === 'binance') {
+            if (!process.env.BINANCE_API_KEY) {
+                return res.status(503).json({ error: 'Binance Pay not configured' });
+            }
+            const amount     = config.price_usd; // 1 USDT ≈ 1 USD
+            const tradeNo    = buildBinanceTradeNo(tenantId, plan);
+            const webhookUrl = `${process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/api/payments/binance/webhook`;
+
+            const binanceRes = await createBinanceOrder({
+                tenantId, planKey: plan, amount,
+                currency: 'USDT', tradeNo,
+                returnUrl: successUrl, cancelUrl, webhookUrl,
+            });
+
+            if (binanceRes.status !== 'SUCCESS') {
+                console.error('[BINANCE] Order creation failed:', binanceRes);
+                return res.status(500).json({ error: 'Binance Pay order creation failed', detail: binanceRes.errorMessage });
+            }
+            const checkoutUrl = binanceRes.data?.checkoutUrl || binanceRes.data?.universalUrl?.webUrl;
+            return res.json({ url: checkoutUrl, order_id: binanceRes.data?.prepayId, trade_no: tradeNo, currency: 'USDT', amount });
+        }
+
 
     } catch (err) {
         console.error('[BILLING] create-checkout error:', err.message);

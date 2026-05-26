@@ -1,11 +1,11 @@
 /**
  * server/routes/webhooks-billing.js
  *
- * Unified billing webhook router — Stripe, MercadoPago, PayPal.
+ * Unified billing webhook router — Stripe, MercadoPago, PayPal, Binance Pay.
  * Mount AFTER express.json() EXCEPT Stripe which needs rawBody.
  * NOTE: server/index.js already captures req.rawBody globally via
  *       express.json({ verify: (req,res,buf) => { req.rawBody = buf; } })
- *       so Stripe verification works without special route ordering.
+ *       so Stripe signature verification works without special route ordering.
  */
 
 'use strict';
@@ -60,6 +60,7 @@ async function activatePlan(tenantId, planKey, provider, subscriptionId = null) 
     if (provider === 'stripe'       && subscriptionId) updateData.stripe_subscription_id = subscriptionId;
     if (provider === 'paypal'       && subscriptionId) updateData.paypal_subscription_id  = subscriptionId;
     if (provider === 'mercadopago'  && subscriptionId) updateData.mp_subscription_id       = subscriptionId;
+    if (provider === 'binance'      && subscriptionId) updateData.binance_order_id          = subscriptionId;
 
     const { error } = await supabase.from('users').update(updateData).eq('id', tenantId);
     if (error) {
@@ -331,6 +332,85 @@ router.post('/paypal/webhook', async (req, res) => {
     }
 
     res.json({ received: true });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BINANCE PAY WEBHOOK  POST /api/payments/binance/webhook
+// Docs: https://developers.binance.com/docs/binance-pay/api-order-notify
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/binance/webhook', async (req, res) => {
+    const BINANCE_KEY    = process.env.BINANCE_API_KEY;
+    const BINANCE_SECRET = process.env.BINANCE_API_SECRET;
+    if (!BINANCE_KEY || !BINANCE_SECRET) {
+        return res.status(503).json({ returnCode: 'FAIL', returnMessage: 'Binance Pay not configured' });
+    }
+
+    // ── Signature verification (HMAC-SHA512) ─────────────────────────────────
+    // Binance sends: BinancePay-Timestamp, BinancePay-Nonce, BinancePay-Signature
+    const timestamp = req.headers['binancepay-timestamp'];
+    const nonce     = req.headers['binancepay-nonce'];
+    const sigHeader = req.headers['binancepay-signature'];
+
+    if (timestamp && nonce && sigHeader) {
+        const rawBody   = req.rawBody ? req.rawBody.toString() : JSON.stringify(req.body);
+        const payload   = `${timestamp}\n${nonce}\n${rawBody}\n`;
+        const computed  = crypto
+            .createHmac('sha512', BINANCE_SECRET)
+            .update(payload)
+            .digest('hex')
+            .toUpperCase();
+
+        if (computed !== sigHeader.toUpperCase()) {
+            console.warn('[BINANCE] ❌ Firma inválida');
+            // Binance expects specific response format on failure
+            return res.status(401).json({ returnCode: 'FAIL', returnMessage: 'Invalid signature' });
+        }
+    }
+
+    const { bizType, bizStatus, bizId, data: dataStr } = req.body;
+    console.log(`[BINANCE] Evento: ${bizType} | Status: ${bizStatus} | Order: ${bizId}`);
+
+    // Binance sends data as a JSON string — parse it
+    let data = {};
+    try {
+        data = typeof dataStr === 'string' ? JSON.parse(dataStr) : (dataStr || {});
+    } catch (_) {
+        data = {};
+    }
+
+    try {
+        // PAY_SUCCESS: payment completed successfully
+        if (bizType === 'PAY' && bizStatus === 'PAY_SUCCESS') {
+            // tenantId and plan are embedded in the order's merchantTradeNo or goodsName
+            // Convention: merchantTradeNo = "ALEXIO_{tenantId}_{plan}_{timestamp}"
+            const tradeNo  = data.merchantTradeNo || bizId || '';
+            const parts    = tradeNo.split('_'); // ['ALEXIO', tenantId, plan, timestamp]
+            const tenantId = parts[1] || data.buyer?.referenceBuyerId;
+            const planKey  = parts[2] || 'starter';
+            const currency = data.currency || 'USDT';
+            const amount   = data.orderAmount;
+
+            if (tenantId) {
+                await activatePlan(tenantId, planKey, 'binance', bizId);
+                console.log(`[BINANCE] ✅ Pago de ${amount} ${currency} confirmado para tenant ${tenantId}`);
+            } else {
+                console.warn(`[BINANCE] ⚠️ No se pudo extraer tenantId de merchantTradeNo: ${tradeNo}`);
+            }
+        }
+
+        // ORDER_CLOSED: order expired or cancelled — no action needed
+        if (bizStatus === 'ORDER_CLOSED' || bizStatus === 'PAY_CLOSED') {
+            console.log(`[BINANCE] Orden ${bizId} cerrada/expirada — sin acción`);
+        }
+
+    } catch (err) {
+        console.error('[BINANCE] Error procesando webhook:', err.message);
+        // Still return 200 to Binance so it doesn't retry
+        return res.json({ returnCode: 'FAIL', returnMessage: err.message });
+    }
+
+    // Binance requires this exact response to acknowledge receipt
+    res.json({ returnCode: 'SUCCESS', returnMessage: null });
 });
 
 module.exports = router;
