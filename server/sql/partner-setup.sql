@@ -54,25 +54,7 @@ CREATE TABLE IF NOT EXISTS public.referrals (
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 5. COMMISSIONS (financial ledger)
-CREATE TABLE IF NOT EXISTS public.commissions (
-    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    partner_id        UUID NOT NULL REFERENCES public.partners(id) ON DELETE RESTRICT,
-    tenant_id         UUID NOT NULL,
-    subscription_id   VARCHAR(100),
-    invoice_id        VARCHAR(100),
-    billing_provider  VARCHAR(30) NOT NULL DEFAULT 'stripe',
-    amount            NUMERIC(10,2) NOT NULL,
-    currency          VARCHAR(3)   NOT NULL DEFAULT 'USD',
-    commission_rate   NUMERIC(5,2) NOT NULL,
-    commission_amount NUMERIC(10,2) NOT NULL,
-    status            commission_status NOT NULL DEFAULT 'pending_clearance',
-    payout_id         UUID REFERENCES public.payouts(id),
-    billing_period    VARCHAR(7) NOT NULL,
-    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
--- 6. PAYOUTS
+-- 5. PAYOUTS (must be created BEFORE commissions — FK dependency)
 CREATE TABLE IF NOT EXISTS public.payouts (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     partner_id       UUID NOT NULL REFERENCES public.partners(id) ON DELETE RESTRICT,
@@ -85,6 +67,42 @@ CREATE TABLE IF NOT EXISTS public.payouts (
     paid_at          TIMESTAMPTZ,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- 6. COMMISSIONS (financial ledger — references payouts)
+CREATE TABLE IF NOT EXISTS public.commissions (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    partner_id        UUID NOT NULL REFERENCES public.partners(id) ON DELETE RESTRICT,
+    tenant_id         UUID NOT NULL,
+    subscription_id   VARCHAR(100),
+    invoice_id        VARCHAR(100),
+    billing_provider  VARCHAR(30) NOT NULL DEFAULT 'stripe',
+    amount            NUMERIC(10,2) NOT NULL,
+    currency          VARCHAR(3)   NOT NULL DEFAULT 'USD',
+    commission_rate   NUMERIC(5,2) NOT NULL,
+    commission_amount NUMERIC(10,2) NOT NULL,
+    status            commission_status NOT NULL DEFAULT 'pending_clearance',
+    payout_id         UUID,  -- FK added below via ALTER TABLE
+    billing_period    VARCHAR(7) NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Add FK after both tables exist (avoids forward-reference error)
+-- Wrapped in DO block so it's safe to re-run (idempotent)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_name = 'fk_commissions_payout'
+    AND table_name = 'commissions'
+  ) THEN
+    ALTER TABLE public.commissions
+      ADD CONSTRAINT fk_commissions_payout
+      FOREIGN KEY (payout_id) REFERENCES public.payouts(id)
+      ON DELETE SET NULL
+      DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+END $$;
+
 
 -- 7. AUDIT LOGS
 CREATE TABLE IF NOT EXISTS public.partner_audit_logs (
@@ -123,12 +141,19 @@ CREATE TRIGGER trg_partners_updated
   FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 
 -- 10. ROW LEVEL SECURITY
-ALTER TABLE public.partners         ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.referrals        ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.commissions      ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.payouts          ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.referral_clicks  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.partners           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.referrals          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.commissions        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payouts            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.referral_clicks    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.partner_audit_logs ENABLE ROW LEVEL SECURITY;
+
+-- Drop existing policies first (idempotent re-run safety)
+DROP POLICY IF EXISTS "partner_own_read"           ON public.partners;
+DROP POLICY IF EXISTS "partner_referrals_read"     ON public.referrals;
+DROP POLICY IF EXISTS "partner_commissions_read"   ON public.commissions;
+DROP POLICY IF EXISTS "partner_payouts_read"       ON public.payouts;
+DROP POLICY IF EXISTS "partner_clicks_read"        ON public.referral_clicks;
 
 -- Partners: solo ven sus propios datos
 CREATE POLICY "partner_own_read" ON public.partners
@@ -158,5 +183,5 @@ CREATE POLICY "partner_clicks_read" ON public.referral_clicks
     partner_id IN (SELECT id FROM public.partners WHERE user_id = auth.uid())
   );
 
--- Service role bypasses RLS (for backend cron jobs)
--- This is handled automatically when using the service_role key in Node.js
+-- Service role bypasses RLS automatically when using SUPABASE_SERVICE_ROLE_KEY in Node.js
+
