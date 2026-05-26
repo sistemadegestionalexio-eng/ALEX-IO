@@ -115,7 +115,10 @@ export default function Login() {
                     localStorage.removeItem('alex_io_token');
                 }
 
-                navigate((backendRole === 'SUPERADMIN') ? '/superadmin' : '/dashboard');
+                // Redirect based on role
+                if (backendRole === 'SUPERADMIN') navigate('/superadmin');
+                else if (backendRole === 'PARTNER') navigate('/partners');
+                else navigate('/dashboard');
             }
         } catch (error) {
             console.error('Auth Error:', error);

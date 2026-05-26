@@ -173,7 +173,12 @@ function App() {
     return children;
   };
 
-  const defaultPath = (localStorage.getItem('alex_io_role') || session?.user?.role) === 'SUPERADMIN' ? '/superadmin' : '/dashboard';
+  const defaultPath = (() => {
+    const role = localStorage.getItem('alex_io_role') || session?.user?.role;
+    if (role === 'SUPERADMIN') return '/superadmin';
+    if (role === 'PARTNER')    return '/partners';
+    return '/dashboard';
+  })();
 
   return (
     <AuthProvider>
@@ -243,9 +248,9 @@ function App() {
               <Route
                 path="/partners"
                 element={
-                  <ProtectedRoute>
+                  <RoleRoute allowedRoles={['PARTNER', 'SUPERADMIN']}>
                     <PartnerDashboard />
-                  </ProtectedRoute>
+                  </RoleRoute>
                 }
               />
 

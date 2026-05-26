@@ -335,23 +335,39 @@ ${data.extra || ''}
 `;
 }
 
-const buildToken = (user) => {
+const buildToken = async (user) => {
     const email = user.email;
     const userRole = user.user_metadata?.role || 'OWNER';
     const isAdmin = ADMIN_EMAILS.includes(email?.toLowerCase().trim()) || userRole === 'SUPERADMIN';
     const tenantId = isAdmin
         ? 'tenant_superadmin'
-        : user.id; // Use Supabase UUID as immutable tenantId
+        : user.id;
+
+    // Check if user is a registered partner (active or pending)
+    let finalRole = isAdmin ? 'SUPERADMIN' : userRole;
+    if (!isAdmin && isSupabaseEnabled) {
+        try {
+            const { data: partner } = await supabase
+                .from('partners')
+                .select('id, status')
+                .eq('user_id', user.id)
+                .single();
+            if (partner) {
+                finalRole = 'PARTNER';
+                console.log(`[Auth] User ${email} identified as PARTNER (status: ${partner.status})`);
+            }
+        } catch (_) { /* not a partner — continue as OWNER */ }
+    }
 
     return {
         token: jwt.sign({
             tenantId,
             email,
             plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
-            role: isAdmin ? 'SUPERADMIN' : userRole
+            role: finalRole
         }, getJwtSecret(), { expiresIn: '7d' }),
         tenantId,
-        role: isAdmin ? 'SUPERADMIN' : userRole
+        role: finalRole
     };
 };
 
@@ -381,7 +397,7 @@ app.post('/api/auth/session-exchange', sessionExchangeLimiter, async (req, res) 
             return res.status(401).json({ error: 'Sesión de Supabase inválida o expirada' });
         }
 
-        const { token, tenantId, role } = buildToken(user);
+        const { token, tenantId, role } = await buildToken(user);
         res.json({ token, tenantId, role });
     } catch (err) {
         console.error('Session exchange error:', err.message);
