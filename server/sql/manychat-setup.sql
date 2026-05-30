@@ -44,12 +44,14 @@ $$;
 -- RLS básico
 ALTER TABLE public.manychat_conversations ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY IF NOT EXISTS "Tenants can view own manychat conversations" 
+DROP POLICY IF EXISTS "Tenants can view own manychat conversations" ON public.manychat_conversations;
+CREATE POLICY "Tenants can view own manychat conversations" 
   ON public.manychat_conversations 
   FOR SELECT 
   USING (tenant_id = auth.uid());
 
-CREATE POLICY IF NOT EXISTS "Service role full access manychat" 
+DROP POLICY IF EXISTS "Service role full access manychat" ON public.manychat_conversations;
+CREATE POLICY "Service role full access manychat" 
   ON public.manychat_conversations 
   FOR ALL 
   USING (true) 
