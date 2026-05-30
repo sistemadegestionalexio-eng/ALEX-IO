@@ -53,7 +53,7 @@ const BillingTab = () => {
         // Fallback plans configuration
         setPlans([
           { key: 'starter', name: 'Starter', limit: 1500, price_usd: 39, price_ars: 39000, description: 'Ideal para pequeños negocios que quieren automatizar su atención.' },
-          { key: 'pro', name: 'Pro', limit: 15000, price_usd: 147, price_ars: 147000, name: 'Pro', popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
+          { key: 'pro', name: 'Pro', limit: 15000, price_usd: 147, price_ars: 147000, popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
           { key: 'enterprise', name: 'Enterprise', limit: 40000, price_usd: 297, price_ars: 297000, description: 'Solución premium para agencias y grandes empresas.' }
         ]);
       }
@@ -63,7 +63,7 @@ const BillingTab = () => {
       // Load fallback plans anyway to ensure UI doesn't break
       setPlans([
         { key: 'starter', name: 'Starter', limit: 1500, price_usd: 39, price_ars: 39000, description: 'Ideal para pequeños negocios que quieren automatizar su atención.' },
-        { key: 'pro', name: 'Pro', limit: 15000, price_usd: 147, price_ars: 147000, name: 'Pro', popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
+        { key: 'pro', name: 'Pro', limit: 15000, price_usd: 147, price_ars: 147000, popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
         { key: 'enterprise', name: 'Enterprise', limit: 40000, price_usd: 297, price_ars: 297000, description: 'Solución premium para agencias y grandes empresas.' }
       ]);
     } finally {
