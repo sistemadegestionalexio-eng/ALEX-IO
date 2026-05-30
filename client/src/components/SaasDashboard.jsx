@@ -40,6 +40,7 @@ import BroadcastCampaign from './BroadcastCampaign';
 import KnowledgeBase from './KnowledgeBase';
 import WhatsAppConnect from './WhatsAppConnect';
 import ManychatConnect from './ManychatConnect';
+import ChannelHub from './ChannelHub';
 import { t, setLanguage, getCurrentLanguage, supportedLanguages } from '../i18n/translations';
 
 const getAuthHeaders = () => {
@@ -120,8 +121,7 @@ const SaasDashboard = () => {
     { id: 'livechat', label: t('nav.livechat'), icon: MessageSquare },
     { id: 'config', label: '1. Inicializar Bot', icon: Bot },
     { id: 'knowledge', label: '2. Entrenar (RAG)', icon: Book },
-    { id: 'whatsapp', label: '3. Conectar Canales', icon: QrCode },
-    { id: 'manychat', label: '4. ManyChat Bridge', icon: MessageSquare },
+    { id: 'channels', label: '3. Conectar Canales', icon: QrCode },
     { id: 'leads', label: t('nav.crm'), icon: Target },
     { id: 'campaigns', label: t('nav.campaigns'), icon: Send },
     { id: 'intelligence', label: t('nav.analytics'), icon: BarChart3 },
@@ -189,15 +189,13 @@ const SaasDashboard = () => {
         return <BillingTab />;
       case 'settings':
         return <SettingsTab />;
-      case 'whatsapp':
+      case 'channels':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
-        const botToConnect = bots.find(b => (b.instance_id || b.id) === selectedBotId);
-        return <WhatsAppConnect instanceId={selectedBotId} initialCompanyName={botToConnect?.name || botToConnect?.company_name} />;
+        const botForChannel = bots.find(b => (b.instance_id || b.id) === selectedBotId);
+        return <ChannelHub instanceId={selectedBotId} initialCompanyName={botForChannel?.name || botForChannel?.company_name} />;
       case 'livechat':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         return <LiveChat instanceId={selectedBotId} />;
-      case 'manychat':
-        return <ManychatConnect />;
       case 'campaigns':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         return <BroadcastCampaign instanceId={selectedBotId} />;
