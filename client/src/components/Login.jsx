@@ -52,11 +52,12 @@ export default function Login() {
         try {
             if (isSignUp) {
                 const normalizedEmail = email.trim().toLowerCase();
+                const refCode = localStorage.getItem('alex_io_ref');
                 try {
                     const { fetchJsonWithApiFallback } = await import('../api.js');
                     const { response } = await fetchJsonWithApiFallback('/api/auth/register', {
                         method: 'POST',
-                        body: JSON.stringify({ email: normalizedEmail, password })
+                        body: JSON.stringify({ email: normalizedEmail, password, referralCode: refCode })
                     });
                     if (response.ok) {
                         showMsg('✅ ¡Cuenta creada exitosamente! Ingresá tu contraseña para iniciar sesión.', 'success');
@@ -72,7 +73,10 @@ export default function Login() {
                 const { error } = await supabase.auth.signUp({
                     email: normalizedEmail,
                     password,
-                    options: { emailRedirectTo: window.location.origin + '/#/login' }
+                    options: { 
+                        emailRedirectTo: window.location.origin + '/#/login',
+                        data: { referral_code: refCode }
+                    }
                 });
                 if (error) throw error;
                 showMsg('✅ ¡Cuenta creada! Revisá tu casilla de email para confirmar tu cuenta.', 'success');

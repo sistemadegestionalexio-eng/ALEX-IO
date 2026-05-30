@@ -67,6 +67,55 @@ async function activatePlan(tenantId, planKey, provider, subscriptionId = null) 
         console.error(`[BILLING] ❌ activatePlan DB error for ${tenantId}:`, error.message);
     } else {
         console.log(`[BILLING] ✅ Plan ${planKey} activado para tenant ${tenantId} via ${provider}`);
+        
+        // --- AFILIADOS / PARTNERS: Generate Commission ---
+        try {
+            // 1. Check if user is referred
+            const { data: referral } = await supabase
+                .from('referrals')
+                .select('partner_id, conversion_status')
+                .eq('tenant_id', tenantId)
+                .maybeSingle();
+
+            if (referral) {
+                // Get partner commission rate
+                const { data: partner } = await supabase
+                    .from('partners')
+                    .select('commission_rate')
+                    .eq('id', referral.partner_id)
+                    .eq('status', 'active')
+                    .maybeSingle();
+
+                if (partner) {
+                    const rate = parseFloat(partner.commission_rate || 20) / 100;
+                    const amountPaid = config.price_usd; // Using standard USD price for simplicity
+                    const commissionAmt = amountPaid * rate;
+                    const period = new Date().toISOString().slice(0, 7); // YYYY-MM
+
+                    await supabase.from('commissions').insert({
+                        partner_id: referral.partner_id,
+                        tenant_id: tenantId,
+                        subscription_id: subscriptionId,
+                        billing_provider: provider,
+                        amount: amountPaid,
+                        commission_rate: partner.commission_rate || 20,
+                        commission_amount: commissionAmt,
+                        status: 'pending_clearance',
+                        billing_period: period
+                    });
+
+                    // Update referral status to paying if not already
+                    if (referral.conversion_status !== 'paying') {
+                        await supabase.from('referrals')
+                            .update({ conversion_status: 'paying', converted_at: new Date().toISOString() })
+                            .eq('tenant_id', tenantId);
+                    }
+                    console.log(`[PARTNERS] 💰 Comisión generada para partner ${referral.partner_id}: $${commissionAmt}`);
+                }
+            }
+        } catch (commErr) {
+            console.error(`[PARTNERS] Error generating commission:`, commErr.message);
+        }
     }
 
     // Evict message-limit cache so next message sees new limit immediately

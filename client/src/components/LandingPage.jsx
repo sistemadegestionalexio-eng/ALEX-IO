@@ -12,6 +12,19 @@ const LandingPage = () => {
       document.getElementById('nav')?.classList.toggle('stuck', window.scrollY > 40);
     };
     window.addEventListener('scroll', handleScroll);
+
+    // Track referral clicks
+    const searchParams = new URLSearchParams(window.location.search);
+    const refCode = searchParams.get('ref');
+    if (refCode) {
+      localStorage.setItem('alex_io_ref', refCode);
+      fetch((import.meta.env.VITE_API_URL || '') + '/api/partners/click', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ referralCode: refCode })
+      }).catch(err => console.warn('Referral click tracking failed', err));
+    }
+
     return () => window.removeEventListener('scroll', handleScroll);
   }, [theme]);
 

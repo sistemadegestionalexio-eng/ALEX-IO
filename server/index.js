@@ -491,7 +491,7 @@ app.get('/api/auth/seed-admin', async (req, res) => {
 // POST /api/auth/register
 // Backend registration with auto-confirm to bypass Supabase email limits
 app.post('/api/auth/register', async (req, res) => {
-    const { email, password, role } = req.body;
+    const { email, password, role, referralCode } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email y contraseña requeridos' });
 
     const { supabaseAdmin } = require('./services/supabaseClient');
@@ -504,7 +504,7 @@ app.post('/api/auth/register', async (req, res) => {
             email,
             password,
             email_confirm: true,
-            user_metadata: { role: role || 'OWNER', plan: 'PRO' }
+            user_metadata: { role: role || 'OWNER', plan: 'PRO', referral_code: referralCode }
         });
 
         if (error) {

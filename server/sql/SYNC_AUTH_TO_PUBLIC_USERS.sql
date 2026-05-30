@@ -41,6 +41,9 @@ WHERE email = 'visasytrabajos@gmail.com';
 -- PASO 3: Crear función + trigger para sync automático de nuevos usuarios
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
+DECLARE
+    v_partner_id UUID;
+    v_ref_code VARCHAR(30);
 BEGIN
     INSERT INTO public.users (id, email, full_name, company_name, plan, subscription_status, monthly_message_limit, monthly_messages_used, created_at)
     VALUES (
@@ -55,6 +58,25 @@ BEGIN
         NOW()
     )
     ON CONFLICT (id) DO NOTHING;
+
+    -- Lógica de captura de referidos
+    v_ref_code := NEW.raw_user_meta_data->>'referral_code';
+    IF v_ref_code IS NOT NULL THEN
+        -- Buscar si el partner existe y está activo
+        SELECT id INTO v_partner_id FROM public.partners WHERE referral_code = v_ref_code AND status = 'active';
+        
+        IF v_partner_id IS NOT NULL THEN
+            -- Insertar la relación (ignorar si por alguna razón falla para no frenar el registro)
+            BEGIN
+                INSERT INTO public.referrals (partner_id, tenant_id, referred_user_id, referral_code)
+                VALUES (v_partner_id, NEW.id, NEW.id, v_ref_code)
+                ON CONFLICT DO NOTHING;
+            EXCEPTION WHEN OTHERS THEN
+                NULL; -- Silencioso
+            END;
+        END IF;
+    END IF;
+
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
