@@ -12,6 +12,7 @@ const router = express.Router();
 const { supabase } = require('../services/supabaseClient');
 const { generateResponse } = require('../services/alexBrain');
 const { processLeadAsync } = require('../services/leadProcessor');
+const { checkMessageLimit } = require('../middleware/messageLimit');
 
 // ── Constantes ────────────────────────────────────────────────
 const MAX_HISTORY_MESSAGES = 10;
@@ -240,7 +241,14 @@ router.post('/respond', authenticateManychatToken, async (req, res) => {
     // 3. Upsert conversation record
     upsertConversation(tenantId, subscriber_id, channel, first_name, last_name);
 
-    // 4. Save inbound message
+    // 4. Check message limit (atomic increment via RPC)
+    const limitCheck = await checkMessageLimit(tenantId, 'manychat');
+    if (!limitCheck.allowed) {
+      clearTimeout(timeout);
+      return res.json(manychatError(limitCheck.message || 'Límite mensual de mensajes alcanzado. Actualizá tu plan en alexio.online'));
+    }
+
+    // 5. Save inbound message
     saveMessage(tenantId, session?.instance_id, subscriber_id, last_input, 'INBOUND');
 
     // 5. Generate AI response via alexBrain
@@ -265,12 +273,7 @@ router.post('/respond', authenticateManychatToken, async (req, res) => {
     // 6. Save outbound response
     saveMessage(tenantId, session?.instance_id, subscriber_id, responseText, 'OUTBOUND');
 
-    // 7. Increment tenant message counter (best-effort, non-blocking)
-    supabase.from('users')
-      .update({ monthly_messages_used: (req.tenant.monthly_messages_used || 0) + 1 })
-      .eq('id', tenantId)
-      .then(() => {})
-      .catch(() => {});
+    // Note: message counter was already atomically incremented by checkMessageLimit above
 
     // 8. Lead scoring in background (non-blocking)
     setImmediate(() => {
