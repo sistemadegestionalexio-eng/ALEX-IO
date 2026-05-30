@@ -39,117 +39,28 @@ const ManychatConnect = () => {
 
   useEffect(() => { loadToken(); loadStats(); }, [loadToken, loadStats]);
 
-  const generateToken = async () => {
-    setGenerating(true);
-    try {
-      const res = await fetch(`${API_URL}/api/saas/manychat/token/generate`, { method: 'POST', headers: getHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        setToken(data.token);
-        setHasToken(true);
-      }
-    } catch (e) { console.error('[ManychatConnect] Error generating:', e.message); }
-    finally { setGenerating(false); }
+  const handleConnect = () => {
+    setLoading(true);
+    // URL de Oauth de ManyChat (requiere que el cliente haya creado su App en ManyChat Developer Portal)
+    const clientId = import.meta.env.VITE_MANYCHAT_CLIENT_ID || 'PENDIENTE_CLIENT_ID';
+    const redirectUri = `${API_URL}/api/manychat/oauth/callback`;
+    const manychatAuthUrl = `https://accounts.manychat.com/oauth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code`;
+    
+    // Redirigir al usuario al login de ManyChat
+    window.location.href = manychatAuthUrl;
   };
-
-  const revokeToken = async () => {
-    if (!confirm('¿Estás seguro? Esto desconectará ManyChat inmediatamente.')) return;
-    try {
-      const res = await fetch(`${API_URL}/api/saas/manychat/token/revoke`, { method: 'DELETE', headers: getHeaders() });
-      if (res.ok) { setToken(null); setHasToken(false); }
-    } catch (e) { console.error('[ManychatConnect] Error revoking:', e.message); }
-  };
-
-  const copyToClipboard = (text, label) => {
-    navigator.clipboard.writeText(text);
-    setCopied(label);
-    setTimeout(() => setCopied(''), 2000);
-  };
-
-  const downloadTemplate = () => {
-    const template = {
-      name: "ALEX IO — Respuesta Automática IA",
-      description: "Flujo de ManyChat pre-configurado para conectar con ALEX IO Neural Command. Importar directamente en ManyChat.",
-      webhook: {
-        url: WEBHOOK_URL,
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${token || 'TU_TOKEN_AQUI'}`,
-          "Content-Type": "application/json"
-        },
-        body: {
-          subscriber_id: "{{subscriber_id}}",
-          first_name: "{{first_name}}",
-          last_name: "{{last_name}}",
-          last_input: "{{last_input_text}}",
-          channel: "instagram"
-        }
-      },
-      response_mapping: "content.messages[0].text"
-    };
-    const blob = new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'alexio-manychat-template.json';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const jsonBody = JSON.stringify({
-    subscriber_id: "{{subscriber_id}}",
-    first_name: "{{first_name}}",
-    last_name: "{{last_name}}",
-    last_input: "{{last_input_text}}",
-    channel: "instagram"
-  }, null, 2);
-
-  const steps = [
-    {
-      num: '01',
-      title: 'Crear un flujo en ManyChat',
-      desc: 'Andá a Automation → Flows → New Flow en ManyChat. Creá un flujo con un trigger de tipo "Default Reply" o "Keyword" según prefieras.'
-    },
-    {
-      num: '02',
-      title: 'Agregar bloque "External Request"',
-      desc: `En el flujo, agregá un bloque de tipo "External Request" (Solicitud Externa) con los siguientes datos:`
-    },
-    {
-      num: '03',
-      title: 'Configurar Response Mapping',
-      desc: 'En la sección "Response Mapping" del bloque External Request, mapeá el campo content.messages[0].text a una variable de texto personalizada (ej: {{ai_response}}).'
-    },
-    {
-      num: '04',
-      title: 'Conectar respuesta a un bloque de Texto',
-      desc: 'Después del bloque External Request, agregá un bloque "Send Message" de tipo Texto y usá la variable {{ai_response}} como contenido del mensaje.'
-    }
-  ];
-
-  if (loading) {
-    return (
-      <div style={S.container}>
-        <div style={S.loadingPulse}>
-          <div style={S.loadingDot} />
-          <span style={{ color: 'var(--tm, #8A8880)', fontSize: 13 }}>Cargando configuración de ManyChat...</span>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div style={S.container}>
-
       {/* Header */}
       <div style={S.header}>
         <div style={S.headerLeft}>
           <div style={S.iconBox}>
-            <span style={{ fontSize: 22 }}>💬</span>
+            <span style={{ fontSize: 22 }}>🤖</span>
           </div>
           <div>
-            <h3 style={S.title}>ManyChat Bridge</h3>
-            <p style={S.subtitle}>Conectá Instagram y Facebook con IA sin App Review de Meta</p>
+            <h3 style={S.title}>ManyChat Bridge OAuth</h3>
+            <p style={S.subtitle}>Conectá Instagram y Facebook directamente iniciando sesión con ManyChat</p>
           </div>
         </div>
         <div style={{...S.statusBadge, ...(hasToken ? S.statusActive : S.statusInactive)}}>
@@ -158,133 +69,35 @@ const ManychatConnect = () => {
         </div>
       </div>
 
-      {/* Stats */}
-      {hasToken && (
-        <div style={S.statsRow}>
-          {[
-            { label: 'Conversaciones', value: stats.conversations, icon: '👥' },
-            { label: 'Mensajes hoy',   value: stats.messagesToday, icon: '💬' },
-            { label: 'Leads generados', value: stats.leadsGenerated, icon: '🎯' }
-          ].map((s, i) => (
-            <div key={i} style={S.statCard}>
-              <span style={{ fontSize: 18 }}>{s.icon}</span>
-              <div style={S.statValue}>{s.value}</div>
-              <div style={S.statLabel}>{s.label}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Token Section */}
+      {/* Main Action Section */}
       <div style={S.section}>
-        <div style={S.sectionLabel}>🔑 TOKEN DE ACCESO</div>
+        <div style={S.sectionLabel}>🔐 AUTENTICACIÓN DIRECTA</div>
 
-        {hasToken && token ? (
-          <div style={S.tokenBox}>
-            <div style={S.tokenDisplay}>
-              <code style={S.tokenCode}>
-                {showToken ? token : `${token.substring(0, 12)}${'•'.repeat(20)}`}
-              </code>
-              <div style={S.tokenActions}>
-                <button style={S.iconBtn} onClick={() => setShowToken(!showToken)} title={showToken ? 'Ocultar' : 'Mostrar'}>
-                  {showToken ? '🙈' : '👁️'}
-                </button>
-                <button style={{...S.iconBtn, ...(copied === 'token' ? { background: 'rgba(34,197,94,0.15)' } : {})}}
-                  onClick={() => copyToClipboard(token, 'token')}
-                  title="Copiar">
-                  {copied === 'token' ? '✅' : '📋'}
-                </button>
-              </div>
-            </div>
-            <div style={S.tokenMeta}>
-              <span style={{ color: '#ef4444', fontSize: 11 }}>⚠️ No compartas este token. Da acceso completo a tu bot desde ManyChat.</span>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button style={S.btnOutline} onClick={generateToken} disabled={generating}>
-                  {generating ? '⏳ Regenerando...' : '🔄 Regenerar'}
-                </button>
-                <button style={{...S.btnOutline, borderColor: 'rgba(239,68,68,0.3)', color: '#ef4444'}} onClick={revokeToken}>
-                  🗑️ Revocar
-                </button>
-              </div>
-            </div>
+        {hasToken ? (
+          <div style={S.emptyToken}>
+            <div style={{ fontSize: 40, marginBottom: 16 }}>✅</div>
+            <p style={{ color: 'var(--tx, #F2F0E8)', fontSize: 16, fontWeight: 600, marginBottom: 8 }}>
+              ¡Tu cuenta de ManyChat está conectada!
+            </p>
+            <p style={{ color: 'var(--tm, #8A8880)', fontSize: 13, marginBottom: 24, maxWidth: 400, margin: '0 auto 24px' }}>
+              ALEX IO ya tiene acceso para procesar los mensajes de Instagram y Messenger que lleguen a través de tu ManyChat.
+            </p>
+            <button style={{...S.btnOutline, borderColor: 'rgba(239,68,68,0.3)', color: '#ef4444'}} onClick={revokeToken}>
+              🗑️ Desconectar ManyChat
+            </button>
           </div>
         ) : (
           <div style={S.emptyToken}>
-            <p style={{ color: 'var(--tm, #8A8880)', fontSize: 14, marginBottom: 16 }}>
-              Generá un token de acceso para conectar tu cuenta de ManyChat con ALEX IO.
+            <p style={{ color: 'var(--tm, #8A8880)', fontSize: 14, marginBottom: 24, maxWidth: 500, margin: '0 auto 24px' }}>
+              Al iniciar sesión con ManyChat, ALEX IO se conectará automáticamente a tus canales de Instagram y Facebook Messenger para responder como tu cerebro IA.
             </p>
-            <button style={S.btnGold} onClick={generateToken} disabled={generating}>
-              {generating ? '⏳ Generando...' : '⚡ Generar Token de Acceso'}
+            <button style={S.btnGold} onClick={handleConnect} disabled={loading}>
+              {loading ? '⏳ Redirigiendo...' : '⚡ Iniciar sesión con ManyChat'}
             </button>
           </div>
         )}
       </div>
 
-      {/* Setup Guide */}
-      {hasToken && (
-        <div style={S.section}>
-          <div style={S.sectionLabel}>📋 GUÍA DE CONFIGURACIÓN</div>
-
-          {steps.map((step, i) => (
-            <div key={i} style={S.stepCard} onClick={() => setExpandedStep(expandedStep === i ? null : i)}>
-              <div style={S.stepHeader}>
-                <div style={S.stepNum}>{step.num}</div>
-                <div style={{ flex: 1 }}>
-                  <div style={S.stepTitle}>{step.title}</div>
-                  <div style={S.stepDesc}>{step.desc}</div>
-                </div>
-                <span style={{ color: 'var(--tm)', fontSize: 14, transform: expandedStep === i ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}>▼</span>
-              </div>
-
-              {expandedStep === i && i === 1 && (
-                <div style={S.stepExpanded}>
-                  <div style={S.configItem}>
-                    <div style={S.configLabel}>URL</div>
-                    <div style={S.configRow}>
-                      <code style={S.configCode}>{WEBHOOK_URL}</code>
-                      <button style={S.miniCopy} onClick={(e) => { e.stopPropagation(); copyToClipboard(WEBHOOK_URL, 'url'); }}>
-                        {copied === 'url' ? '✅' : '📋'}
-                      </button>
-                    </div>
-                  </div>
-                  <div style={S.configItem}>
-                    <div style={S.configLabel}>Method</div>
-                    <code style={S.configCode}>POST</code>
-                  </div>
-                  <div style={S.configItem}>
-                    <div style={S.configLabel}>Headers</div>
-                    <div style={S.configRow}>
-                      <code style={{...S.configCode, fontSize: 11}}>
-                        Authorization: Bearer {token?.substring(0, 12)}...{'\n'}
-                        Content-Type: application/json
-                      </code>
-                      <button style={S.miniCopy} onClick={(e) => { e.stopPropagation(); copyToClipboard(`Authorization: Bearer ${token}\nContent-Type: application/json`, 'headers'); }}>
-                        {copied === 'headers' ? '✅' : '📋'}
-                      </button>
-                    </div>
-                  </div>
-                  <div style={S.configItem}>
-                    <div style={S.configLabel}>JSON Body</div>
-                    <div style={S.configRow}>
-                      <pre style={{...S.configCode, whiteSpace: 'pre', fontSize: 11, lineHeight: 1.5}}>{jsonBody}</pre>
-                      <button style={S.miniCopy} onClick={(e) => { e.stopPropagation(); copyToClipboard(jsonBody, 'body'); }}>
-                        {copied === 'body' ? '✅' : '📋'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
-
-          {/* Download Template */}
-          <div style={{ marginTop: 16 }}>
-            <button style={S.btnGold} onClick={downloadTemplate}>
-              ⬇️ Descargar Template de Configuración (.json)
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
