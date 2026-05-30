@@ -39,6 +39,7 @@ import LiveChat from './LiveChat';
 import BroadcastCampaign from './BroadcastCampaign';
 import KnowledgeBase from './KnowledgeBase';
 import WhatsAppConnect from './WhatsAppConnect';
+import ManychatConnect from './ManychatConnect';
 import { t, setLanguage, getCurrentLanguage, supportedLanguages } from '../i18n/translations';
 
 const getAuthHeaders = () => {
@@ -120,6 +121,7 @@ const SaasDashboard = () => {
     { id: 'config', label: '1. Inicializar Bot', icon: Bot },
     { id: 'knowledge', label: '2. Entrenar (RAG)', icon: Book },
     { id: 'whatsapp', label: '3. Conectar Canales', icon: QrCode },
+    { id: 'manychat', label: '4. ManyChat Bridge', icon: MessageSquare },
     { id: 'leads', label: t('nav.crm'), icon: Target },
     { id: 'campaigns', label: t('nav.campaigns'), icon: Send },
     { id: 'intelligence', label: t('nav.analytics'), icon: BarChart3 },
@@ -194,6 +196,8 @@ const SaasDashboard = () => {
       case 'livechat':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         return <LiveChat instanceId={selectedBotId} />;
+      case 'manychat':
+        return <ManychatConnect />;
       case 'campaigns':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         return <BroadcastCampaign instanceId={selectedBotId} />;

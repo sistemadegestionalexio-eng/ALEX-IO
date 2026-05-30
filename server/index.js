@@ -714,6 +714,18 @@ app.use('/api/cron', cronRouter);
 // Admin: /api/partners/admin/* (uses internal token check inside router)
 app.use('/api/partners', partnersRouter);
 
+// ── MANYCHAT BRIDGE (semi-public — own token auth) ───────────────────────────
+// Public webhook: /api/manychat/respond (authenticated by ALEX_ token, not JWT)
+// Health check: /api/manychat/health
+const manychatBridgeRouter = require('./routes/manychat-bridge');
+app.use('/api/manychat', manychatBridgeRouter);
+
+// ── MANYCHAT ADMIN (authenticated — JWT session) ─────────────────────────────
+// Token management: GET/POST/DELETE /api/saas/manychat/token
+// Stats: GET /api/saas/manychat/stats
+const manychatAdminRouter = require('./routes/manychat-admin');
+app.use('/api/saas/manychat', authenticateTenant, manychatAdminRouter);
+
 // ============================================
 // ENTERPRISE SAAS API - CONSOLIDATED (V5)
 // ============================================
