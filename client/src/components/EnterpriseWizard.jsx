@@ -4,6 +4,7 @@ import { Bot, Mic, ShieldAlert, CheckCircle2, ArrowRight, ArrowLeft, Save, Info,
 import apiClient from '../api/apiClient';
 import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
+import ManychatConnect from './ManychatConnect';
 
 const STEPS = [
   { id: 'identity', title: 'Identidad', icon: Bot, color: '#6366f1' },
@@ -499,12 +500,9 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                         <AnimatePresence>
                             {expandedCard === 'manychat' && (
                                 <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
-                                    <div className="p-4 bg-black/20 space-y-3">
-                                        <div>
-                                            <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">ManyChat Token</label>
-                                            <input type="password" value={data.manychatToken} onChange={(e) => handleChange('manychatToken', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-[#FF6B35]/50 transition-all text-xs font-mono" placeholder="ALEX_XXXXX" />
+                                        <div className="p-4 bg-black/20">
+                                            <ManychatConnect />
                                         </div>
-                                    </div>
                                 </motion.div>
                             )}
                         </AnimatePresence>
