@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { QrCode, MessageSquare, Instagram, Facebook, Mail, Music2, Globe, ChevronRight, Zap, Shield } from 'lucide-react';
 import WhatsAppConnect from './WhatsAppConnect';
 import ManychatConnect from './ManychatConnect';
+import EmailConnect from './EmailConnect';
+import MetaConnect from './MetaConnect';
 
 const CHANNELS = [
   {
@@ -28,7 +30,7 @@ const CHANNELS = [
     desc: 'Mensajes directos nativos via Meta Graph API. Requiere FB App Review.',
     icon: '📸',
     color: '#E1306C',
-    status: 'pending_keys',
+    status: 'available',
     tag: 'Meta OAuth',
     blockedBy: 'FB_APP_ID + FB_APP_SECRET',
   },
@@ -38,7 +40,7 @@ const CHANNELS = [
     desc: 'Respuestas automáticas en Messenger nativo. Requiere FB App Review.',
     icon: '📘',
     color: '#1877F2',
-    status: 'pending_keys',
+    status: 'available',
     tag: 'Meta OAuth',
     blockedBy: 'FB_APP_ID + FB_APP_SECRET',
   },
@@ -48,7 +50,7 @@ const CHANNELS = [
     desc: 'Soporte por email con IA. Requiere verificación DNS en SiteGround.',
     icon: '📧',
     color: '#6366F1',
-    status: 'pending_setup',
+    status: 'available',
     tag: 'DNS + API Key',
     blockedBy: 'Cuenta Resend + DNS',
   },
@@ -88,6 +90,28 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
         <ManychatConnect />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'email') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+           <EmailConnect companyName={initialCompanyName} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeChannel === 'instagram' || activeChannel === 'facebook') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+           <MetaConnect instanceId={instanceId} companyName={initialCompanyName} />
+        </div>
       </div>
     );
   }
