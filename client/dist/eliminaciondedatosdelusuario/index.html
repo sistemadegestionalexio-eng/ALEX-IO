@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eliminación de Datos · ALEX IO Neural Command</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Instrument+Sans:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --gold: #C5A028; --gold2: #D4B03A;
+    --gold-glow: rgba(197,160,40,0.35); --gold-dim: rgba(197,160,40,0.08); --gold-mid: rgba(197,160,40,0.25);
+    --bg: #08080D; --bg2: #0D0D14; --bg3: #121219;
+    --b1: rgba(255,255,255,0.06); --b2: rgba(255,255,255,0.10); --b3: rgba(255,255,255,0.15);
+    --tx: #F2F0E8; --tm: #8A8880; --td: #3A3830;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--bg); color: var(--tx); font-family: 'Instrument Sans', sans-serif; min-height: 100vh; line-height: 1.7; overflow-x: hidden; }
+  body::before { content: ''; position: fixed; inset: 0; background: radial-gradient(ellipse 80% 60% at 50% -10%, rgba(197,160,40,0.07) 0%, transparent 70%); pointer-events: none; z-index: 0; }
+  nav { position: sticky; top: 0; z-index: 100; background: rgba(8,8,13,0.85); backdrop-filter: blur(20px); border-bottom: 1px solid var(--b1); padding: 16px 40px; display: flex; align-items: center; justify-content: space-between; }
+  .nav-logo { font-family: 'Playfair Display', serif; font-size: 20px; font-weight: 900; color: var(--tx); text-decoration: none; letter-spacing: 0.05em; }
+  .nav-logo em { color: var(--gold); font-style: italic; }
+  .nav-back { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--tm); text-decoration: none; border: 1px solid var(--b2); padding: 8px 18px; border-radius: 100px; transition: all 0.3s; }
+  .nav-back:hover { color: var(--gold); border-color: var(--gold-mid); background: var(--gold-dim); }
+  .container { max-width: 820px; margin: 0 auto; padding: 80px 40px 120px; position: relative; z-index: 1; }
+  .page-header { text-align: center; padding-bottom: 60px; border-bottom: 1px solid var(--b1); margin-bottom: 60px; }
+  .page-label { display: inline-block; font-family: 'DM Mono', monospace; font-size: 10px; font-weight: 500; letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); background: var(--gold-dim); border: 1px solid var(--gold-mid); padding: 5px 14px; border-radius: 100px; margin-bottom: 24px; }
+  .page-title { font-family: 'Playfair Display', serif; font-size: clamp(32px, 5vw, 52px); font-weight: 900; line-height: 1.15; color: var(--tx); margin-bottom: 16px; }
+  .page-title span { color: var(--gold); font-style: italic; }
+  .page-sub { font-size: 16px; color: var(--tm); max-width: 520px; margin: 0 auto; }
+
+  /* Steps */
+  .steps { display: flex; flex-direction: column; gap: 0; margin-bottom: 48px; }
+  .step {
+    display: flex; gap: 24px; align-items: flex-start;
+    padding: 32px 36px; background: var(--bg2);
+    border: 1px solid var(--b1); border-bottom: none;
+    transition: background 0.3s;
+  }
+  .step:first-child { border-radius: 20px 20px 0 0; }
+  .step:last-child { border-bottom: 1px solid var(--b1); border-radius: 0 0 20px 20px; }
+  .step:hover { background: var(--bg3); }
+  .step-icon {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: var(--gold-dim); border: 1px solid var(--gold-mid);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'DM Mono', monospace; font-size: 14px; font-weight: 500;
+    color: var(--gold); flex-shrink: 0;
+  }
+  .step-content { flex: 1; }
+  .step-title-text { font-family: 'Playfair Display', serif; font-size: 20px; font-weight: 900; color: var(--tx); margin-bottom: 6px; }
+  .step-desc { font-size: 14px; color: var(--tm); }
+
+  .section { margin-bottom: 32px; padding: 36px 40px; background: var(--bg2); border: 1px solid var(--b1); border-radius: 20px; }
+  .section-num { font-family: 'DM Mono', monospace; font-size: 10px; font-weight: 500; letter-spacing: 0.2em; color: var(--gold); text-transform: uppercase; margin-bottom: 8px; }
+  .section-title { font-family: 'Playfair Display', serif; font-size: 24px; font-weight: 900; color: var(--tx); margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--b1); }
+  .section p { color: var(--tm); font-size: 15px; margin-bottom: 12px; }
+  .section p:last-child { margin-bottom: 0; }
+  .section ul { list-style: none; padding: 0; margin: 12px 0; }
+  .section ul li { color: var(--tm); font-size: 15px; padding: 8px 0 8px 24px; position: relative; border-bottom: 1px solid var(--b1); }
+  .section ul li:last-child { border-bottom: none; }
+  .section ul li::before { content: '—'; position: absolute; left: 0; color: var(--gold); font-size: 12px; }
+  .section a { color: var(--gold); text-decoration: none; transition: color 0.2s; }
+  .section a:hover { color: var(--gold2); }
+
+  /* CTA Email */
+  .email-cta {
+    background: var(--gold-dim); border: 1px solid var(--gold-mid);
+    border-radius: 20px; padding: 48px 40px; text-align: center;
+    margin-bottom: 48px;
+  }
+  .email-cta h2 { font-family: 'Playfair Display', serif; font-size: 30px; font-weight: 900; color: var(--tx); margin-bottom: 12px; }
+  .email-cta p { color: var(--tm); font-size: 15px; margin-bottom: 28px; max-width: 480px; margin-left: auto; margin-right: auto; }
+  .btn-gd { display: inline-block; padding: 14px 32px; background: var(--gold); border: none; border-radius: 100px; color: #08080D; font-family: 'Instrument Sans', sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; text-decoration: none; transition: all 0.3s; box-shadow: 0 4px 20px var(--gold-glow); }
+  .btn-gd:hover { background: var(--gold2); transform: translateY(-2px); box-shadow: 0 8px 25px rgba(197,160,40,0.5); }
+
+  /* Timeline badge */
+  .timeline-badge { display: inline-flex; align-items: center; gap: 8px; background: var(--bg3); border: 1px solid var(--b2); border-radius: 100px; padding: 8px 16px; font-size: 12px; color: var(--tm); font-family: 'DM Mono', monospace; margin-top: 16px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
+
+  footer { text-align: center; padding: 48px 40px; border-top: 1px solid var(--b1); color: var(--td); font-size: 11px; font-family: 'DM Mono', monospace; }
+  footer a { color: var(--tm); text-decoration: none; margin: 0 12px; transition: color 0.2s; }
+  footer a:hover { color: var(--gold); }
+  @media (max-width: 600px) { nav { padding: 14px 20px; } .container { padding: 50px 20px 80px; } .section, .email-cta { padding: 24px 22px; } .step { padding: 22px 18px; gap: 16px; } }
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-logo" href="/">ALEX <em>IO</em></a>
+  <a class="nav-back" href="/">← Volver</a>
+</nav>
+
+<div class="container">
+
+  <div class="page-header">
+    <div class="page-label">Legal · Meta Compliance</div>
+    <h1 class="page-title">Eliminación de <span>Datos</span></h1>
+    <p class="page-sub">Instrucciones para solicitar la eliminación completa de tu información personal de ALEX IO Neural Command.</p>
+  </div>
+
+  <!-- CTA principal -->
+  <div class="email-cta">
+    <h2>Solicitar Eliminación de Datos</h2>
+    <p>Enviá un correo electrónico con tu solicitud y procesaremos la eliminación completa de tus datos en un plazo máximo de 30 días.</p>
+    <a class="btn-gd" href="mailto:privacy@alexio.online?subject=Solicitud%20de%20Eliminaci%C3%B3n%20de%20Datos&body=Hola%2C%20solicito%20la%20eliminaci%C3%B3n%20completa%20de%20mis%20datos%20personales%20de%20ALEX%20IO%20Neural%20Command.%0A%0ANombre%3A%20%0ACorreo%20de%20cuenta%3A%20%0AID%20de%20usuario%20Meta%20(si%20aplica)%3A%20">Enviar Solicitud de Eliminación</a>
+    <br>
+    <div class="timeline-badge">
+      <span class="dot"></span>
+      Tiempo de respuesta: máximo 30 días hábiles
+    </div>
+  </div>
+
+  <!-- Pasos -->
+  <div class="steps">
+    <div class="step">
+      <div class="step-icon">01</div>
+      <div class="step-content">
+        <div class="step-title-text">Enviá tu solicitud por email</div>
+        <div class="step-desc">Escribí a <strong style="color:var(--gold)">privacy@alexio.online</strong> con el asunto "Solicitud de Eliminación de Datos". Incluí el correo de tu cuenta y, si conectaste cuentas de Meta, el nombre de usuario o Page ID correspondiente.</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-icon">02</div>
+      <div class="step-content">
+        <div class="step-title-text">Verificación de identidad</div>
+        <div class="step-desc">Te enviaremos un correo de confirmación para verificar que sos el titular de la cuenta. Este paso protege tus datos de solicitudes no autorizadas. Solo tenés que responder ese correo de confirmación.</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-icon">03</div>
+      <div class="step-content">
+        <div class="step-title-text">Procesamiento de la eliminación</div>
+        <div class="step-desc">Una vez verificada tu identidad, procedemos a eliminar todos tus datos en un plazo máximo de 30 días. Recibirás una confirmación cuando el proceso esté completo.</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="step-icon">04</div>
+      <div class="step-content">
+        <div class="step-title-text">Confirmación final</div>
+        <div class="step-desc">Te enviamos un correo confirmando la eliminación completa de tus datos. Guardamos registro de este proceso por obligación legal durante 90 días, sin datos personales.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-num">Qué datos se eliminan</div>
+    <h2 class="section-title">Alcance de la Eliminación</h2>
+    <p>Al procesar tu solicitud, eliminamos permanentemente:</p>
+    <ul>
+      <li>Datos de perfil: nombre, apellido, correo electrónico e identificadores de cuenta.</li>
+      <li>Historial completo de conversaciones con el bot.</li>
+      <li>Tokens de acceso de tus páginas de Facebook e Instagram.</li>
+      <li>Configuraciones personalizadas del bot y base de conocimientos.</li>
+      <li>Datos de leads y contactos gestionados a través de la plataforma.</li>
+      <li>Métricas y logs de uso asociados a tu cuenta.</li>
+    </ul>
+    <p>Los datos de facturación son la única excepción: los conservamos durante 7 años por obligación legal fiscal, pero sin datos personales más allá de los requeridos por ley.</p>
+  </div>
+
+  <div class="section">
+    <div class="section-num">Desconectar Meta</div>
+    <h2 class="section-title">Revocar Acceso desde Meta</h2>
+    <p>Además de solicitar la eliminación en ALEX IO, podés revocar el acceso de la aplicación directamente desde tu cuenta de Facebook:</p>
+    <ul>
+      <li>Andá a <strong style="color:var(--tx)">Configuración → Seguridad e inicio de sesión → Aplicaciones y sitios web</strong> en Facebook.</li>
+      <li>Buscá "ALEX IO Neural Command" en la lista de aplicaciones conectadas.</li>
+      <li>Hacéc clic en <strong style="color:var(--tx)">Eliminar</strong> para revocar el acceso.</li>
+      <li>Esto revoca los tokens de acceso de forma inmediata en las APIs de Meta.</li>
+    </ul>
+    <p>Esta acción en Meta es complementaria a la solicitud de eliminación en ALEX IO. Te recomendamos realizar ambas para una eliminación completa.</p>
+  </div>
+
+  <div class="section">
+    <div class="section-num">Contacto alternativo</div>
+    <h2 class="section-title">Otras Vías de Contacto</h2>
+    <p>Si tenés inconvenientes con el proceso de eliminación por correo electrónico, también podés contactarnos a través de:</p>
+    <ul>
+      <li>Sitio web: <a href="https://www.alexio.online">www.alexio.online</a></li>
+      <li>Email general: <a href="mailto:privacy@alexio.online">privacy@alexio.online</a></li>
+    </ul>
+    <p>Respondemos todas las solicitudes en un plazo máximo de 5 días hábiles para confirmar la recepción, y completamos el proceso en 30 días.</p>
+  </div>
+
+</div>
+
+<footer>
+  <p>© 2026 ALEX IO Systems · Todos los derechos reservados</p>
+  <div style="margin-top:12px">
+    <a href="/politicadeprivacidad/">Privacidad</a>
+    <a href="/condicionesdelservicio/">Condiciones</a>
+    <a href="/eliminaciondedatosdelusuario/">Eliminar datos</a>
+    <a href="/">Inicio</a>
+  </div>
+</footer>
+
+</body>
+</html>

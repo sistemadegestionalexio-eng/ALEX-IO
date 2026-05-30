@@ -545,9 +545,16 @@ const LandingPage = () => {
       </section>
 
       {/* FOOTER */}
-      <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b1)', display:'flex', justifyContent:'space-between', alignItems:'center', background:'var(--bg)'}}>
-        <div className="foot-logo">ALEX <em>IO</em></div>
-        <div style={{fontFamily:'var(--fm)', fontSize:'9px', color:'var(--td)'}}>© 2026 ALEX IO SYSTEMS</div>
+      <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b1)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
+        <div style={{display:'flex', justifyContent:'space-between', width:'100%', alignItems:'center', flexWrap:'wrap', gap:'16px'}}>
+          <div className="foot-logo">ALEX <em>IO</em></div>
+          <div style={{display:'flex', gap:'20px', flexWrap:'wrap', justifyContent:'center'}}>
+            <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Política de Privacidad</a>
+            <a href="/condicionesdelservicio/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Condiciones del Servicio</a>
+            <a href="/eliminaciondedatosdelusuario/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Eliminación de Datos</a>
+          </div>
+          <div style={{fontFamily:'var(--fm)', fontSize:'9px', color:'var(--td)'}}>© 2026 ALEX IO SYSTEMS</div>
+        </div>
       </footer>
     </div>
   );
