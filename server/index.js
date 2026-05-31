@@ -274,15 +274,38 @@ app.use(helmet({
     contentSecurityPolicy: {
         directives: {
             ...helmet.contentSecurityPolicy.getDefaultDirectives(),
-            "img-src": ["'self'", "data:", "https://*.supabase.co", "https://*.onrender.com", "https://*.google.com", "https://images.unsplash.com"],
+            "script-src": [
+                "'self'",
+                "'unsafe-inline'",          // Vite HMR en dev
+                "https://connect.facebook.net",
+                "https://*.facebook.net",
+                "https://*.fbcdn.net"
+            ],
+            "frame-src": [
+                "'self'",
+                "https://www.facebook.com",
+                "https://web.facebook.com"
+            ],
+            "img-src": [
+                "'self'", "data:",
+                "https://*.supabase.co",
+                "https://*.onrender.com",
+                "https://*.google.com",
+                "https://images.unsplash.com",
+                "https://*.facebook.com",
+                "https://*.fbcdn.net"
+            ],
             "connect-src": [
-                "'self'", 
-                "https://*.supabase.co", 
-                "wss://*.supabase.co", 
-                "https://*.onrender.com", 
-                "wss://*.onrender.com", 
-                "https://*.google.com", 
+                "'self'",
+                "https://*.supabase.co",
+                "wss://*.supabase.co",
+                "https://*.onrender.com",
+                "wss://*.onrender.com",
+                "https://*.google.com",
                 "https://*.openai.com",
+                "https://graph.facebook.com",
+                "https://*.facebook.com",
+                "https://*.facebook.net",
                 !isProd ? "ws://localhost:*" : ""
             ].filter(Boolean)
         }
