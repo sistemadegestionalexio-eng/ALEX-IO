@@ -60,10 +60,31 @@ router.post('/email', express.json(), async (req, res) => {
             direction:  'INBOUND'
         });
 
+        // 3.5 Cargar historial de emails anteriores
+        let history = [];
+        const { supabaseAdmin } = require('../services/supabaseClient');
+        const { data: dbHistory, error: err } = await supabaseAdmin
+            .from('messages')
+            .select('content, direction')
+            .eq('instance_id', session.instance_id)
+            .eq('remote_jid', fromEmail)
+            .order('created_at', { ascending: false })
+            .limit(10);
+            
+        if (!err && dbHistory) {
+            history = dbHistory.reverse().map(row => ({
+                role: row.direction === 'INBOUND' ? 'user' : 'assistant',
+                content: row.content
+            }));
+        }
+
+        // Add current message to history so the AI has context
+        history.push({ role: 'user', content: bodyText });
+
         // 4. Generar respuesta con alexBrain
         const aiResult = await alexBrain.generateResponse({
             message:   bodyText,
-            history:   [], // TODO: cargar historial de emails anteriores
+            history:   history,
             botConfig: {
                 companyName:  tenant.company_name || 'ALEX IO',
                 customPrompt: session.custom_prompt || '',
