@@ -585,8 +585,19 @@ router.post('/discord', async (req, res) => {
 /**
  * 360Dialog Inbound Webhook Handler
  * Receives WhatsApp messages forwarded by 360Dialog and routes them through ALEX IO.
+ * Security: validates webhook secret token (query param or header).
  */
 router.post('/360dialog', async (req, res) => {
+    // ── Security: Validate webhook secret ────────────────────────────────────
+    const webhookSecret = process.env.DIALOG360_WEBHOOK_SECRET;
+    if (webhookSecret) {
+        const incomingToken = req.query.token || req.headers['x-360dialog-token'];
+        if (!incomingToken || incomingToken !== webhookSecret) {
+            logError('[360Dialog] ❌ Unauthorized webhook — invalid or missing token');
+            return res.status(401).send('Unauthorized');
+        }
+    }
+
     // Always ACK immediately — 360Dialog expects 200 within seconds
     res.status(200).send('OK');
 

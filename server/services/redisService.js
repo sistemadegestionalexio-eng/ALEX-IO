@@ -1,8 +1,22 @@
+/**
+ * server/services/redisService.js
+ *
+ * Redis client with production-grade enforcement.
+ * In production (NODE_ENV=production), Redis is MANDATORY — the process will
+ * log a critical warning and degrade gracefully but will NOT silently fall back
+ * to in-memory state that breaks multi-instance deployments.
+ */
+
+'use strict';
+
 const Redis = require('ioredis');
 const pino = require('pino');
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
 
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
 let redis = null;
+let _redisHealthy = false;
 const redisUrl = process.env.REDIS_URL;
 
 if (redisUrl && /^rediss?:\/\/.+/i.test(redisUrl)) {
@@ -10,40 +24,85 @@ if (redisUrl && /^rediss?:\/\/.+/i.test(redisUrl)) {
         redis = new Redis(redisUrl, {
             maxRetriesPerRequest: 3,
             retryStrategy: (times) => {
-                if (times > 3) {
-                    logger.warn(`⚠️ Redis: Giving up after ${times} retries, using memory fallback`);
+                if (times > 5) {
+                    logger.error(`🔴 Redis: Giving up after ${times} retries — distributed locks DISABLED`);
+                    _redisHealthy = false;
                     return null; // Stop retrying
                 }
-                return Math.min(times * 500, 2000);
+                return Math.min(times * 500, 3000);
             },
             lazyConnect: false,
             enableOfflineQueue: false,
+            connectTimeout: 10000,
         });
 
         redis.on('error', (err) => {
-            logger.warn(`⚠️ Redis error (non-fatal): ${err.message}`);
+            _redisHealthy = false;
+            if (IS_PRODUCTION) {
+                logger.error(`🔴 [REDIS-PRODUCTION] Connection lost: ${err.message} — rate limiting + idempotency compromised`);
+            } else {
+                logger.warn(`⚠️ Redis error (non-fatal in dev): ${err.message}`);
+            }
         });
 
         redis.on('connect', () => {
-            logger.info('✅ Redis connected');
+            _redisHealthy = true;
+            logger.info('✅ Redis connected — distributed locks ACTIVE');
+        });
+
+        redis.on('reconnecting', () => {
+            logger.info('🔄 Redis reconnecting...');
         });
     } catch (e) {
-        logger.warn('⚠️ Redis initialization failed');
+        logger.error(`🔴 Redis initialization failed: ${e.message}`);
         redis = null;
     }
+} else if (IS_PRODUCTION) {
+    logger.error('════════════════════════════════════════════════════════════');
+    logger.error('🔴 CRITICAL: REDIS_URL is not configured in production!');
+    logger.error('   Distributed locks, rate limiting, and idempotency');
+    logger.error('   will NOT work across multiple server instances.');
+    logger.error('   Set REDIS_URL in your environment variables.');
+    logger.error('════════════════════════════════════════════════════════════');
 }
 
 module.exports = {
     redis,
     isRedisEnabled: Boolean(redis),
-    // Simple distributed lock
+    isRedisHealthy: () => _redisHealthy,
+
+    /**
+     * Simple distributed lock (NX + PX).
+     * In dev without Redis, returns true (optimistic).
+     * In production without Redis, returns false (fail-safe).
+     */
     acquireLock: async (key, ttlMs = 30000) => {
-        if (!redis) return true; // Insecure fallback if no Redis
-        const result = await redis.set(key, 'locked', 'PX', ttlMs, 'NX');
-        return result === 'OK';
+        if (!redis) return IS_PRODUCTION ? false : true;
+        try {
+            const result = await redis.set(key, 'locked', 'PX', ttlMs, 'NX');
+            return result === 'OK';
+        } catch (err) {
+            logger.warn(`[REDIS] acquireLock error for ${key}: ${err.message}`);
+            return IS_PRODUCTION ? false : true;
+        }
     },
+
     releaseLock: async (key) => {
         if (!redis) return;
-        await redis.del(key);
-    }
+        try {
+            await redis.del(key);
+        } catch (err) {
+            logger.warn(`[REDIS] releaseLock error for ${key}: ${err.message}`);
+        }
+    },
+
+    /**
+     * Health check object for /api/status endpoints.
+     */
+    getHealthStatus: () => ({
+        configured: Boolean(redisUrl),
+        connected:  _redisHealthy,
+        mandatory:  IS_PRODUCTION,
+        url_set:    Boolean(redisUrl),
+    }),
 };

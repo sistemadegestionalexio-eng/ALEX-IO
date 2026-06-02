@@ -779,7 +779,21 @@ app.get('/api/saas/my-email', authenticateTenant, (req, res) => {
 });
 
 // 3. SYSTEM STATUS (NEURAL HEALTH)
-app.get('/api/status', (req, res) => res.json({ status: 'online', timestamp: new Date().toISOString() }));
+app.get('/api/status', (req, res) => {
+    let redisHealth = { configured: false, connected: false };
+    try {
+        const { getHealthStatus } = require('./services/redisService');
+        redisHealth = getHealthStatus();
+    } catch (_) {}
+
+    res.json({
+        status: 'online',
+        timestamp: new Date().toISOString(),
+        uptime_seconds: Math.floor(process.uptime()),
+        redis: redisHealth,
+        memory_mb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+    });
+});
 
 // GET MESSAGES (For Compliance/Audit)
 app.get('/api/saas/messages', async (req, res) => {
@@ -1255,6 +1269,24 @@ setInterval(async () => {
 
 // ── Start billing cron jobs (expiration + monthly reset) ─────────────────────
 startCronJobs();
+
+// ── Start session cleanup cron (marks stale Baileys sessions as offline) ─────
+try {
+    const { startSessionCleanup } = require('./services/sessionCleanup');
+    startSessionCleanup();
+} catch (e) {
+    console.warn(`⚠️ [BOOT] Session cleanup init failed: ${e.message}`);
+}
+
+// ── Initialize error tracking (Sentry or Supabase fallback) ──────────────────
+try {
+    const { initErrorTracker, errorHandlerMiddleware } = require('./services/errorTracker');
+    initErrorTracker(app);
+    // Mount the error handler AFTER all routes (Express convention)
+    app.use(errorHandlerMiddleware);
+} catch (e) {
+    console.warn(`⚠️ [BOOT] Error tracker init failed: ${e.message}`);
+}
 
 
 // On SIGTERM (Render sends this before stopping), flush any pending state.

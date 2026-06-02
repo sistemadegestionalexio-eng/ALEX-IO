@@ -122,6 +122,18 @@ async function checkMessageLimit(tenantId, channel = 'whatsapp', lang = 'es') {
             return { allowed: false, used, limit, message };
         }
 
+        // ── 4. Usage threshold alerts (80% / 90%) ────────────────────────────
+        const usagePercent = limit > 0 ? (used / limit) * 100 : 0;
+        if (usagePercent >= 90 && !_alertSent(tenantId, 90)) {
+            _markAlertSent(tenantId, 90);
+            console.warn(`[messageLimit] 🔴 CRITICAL: Tenant ${tenantId} at ${usagePercent.toFixed(0)}% usage (${used}/${limit}) on ${channel}`);
+            _emitUsageAlert(tenantId, usagePercent, used, limit, 'critical');
+        } else if (usagePercent >= 80 && !_alertSent(tenantId, 80)) {
+            _markAlertSent(tenantId, 80);
+            console.warn(`[messageLimit] 🟡 WARNING: Tenant ${tenantId} at ${usagePercent.toFixed(0)}% usage (${used}/${limit}) on ${channel}`);
+            _emitUsageAlert(tenantId, usagePercent, used, limit, 'warning');
+        }
+
         return { allowed: true, used, limit };
 
     } catch (err) {
@@ -129,6 +141,62 @@ async function checkMessageLimit(tenantId, channel = 'whatsapp', lang = 'es') {
         console.error(`[messageLimit] Unexpected error for tenant ${tenantId}:`, err.message);
         return { allowed: true, used: 0, limit: 99999 };
     }
+}
+
+// ── Alert dedup tracking ──────────────────────────────────────────────────────
+// Tracks which thresholds have already fired per tenant to avoid spamming.
+// Key: `${tenantId}_${threshold}` → timestamp when alert was sent.
+// Resets when cache is evicted (plan upgrade) or after 24h.
+const _alertsSent = new Map();
+const ALERT_DEDUP_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+function _alertSent(tenantId, threshold) {
+    const key = `${tenantId}_${threshold}`;
+    const ts = _alertsSent.get(key);
+    if (!ts) return false;
+    if (Date.now() - ts > ALERT_DEDUP_TTL_MS) {
+        _alertsSent.delete(key);
+        return false;
+    }
+    return true;
+}
+
+function _markAlertSent(tenantId, threshold) {
+    _alertsSent.set(`${tenantId}_${threshold}`, Date.now());
+}
+
+/**
+ * Emits a usage alert. Can be extended to send emails, push notifications, etc.
+ */
+async function _emitUsageAlert(tenantId, usagePercent, used, limit, severity) {
+    try {
+        // Log to error tracker if available
+        const { captureMessage } = require('../services/errorTracker');
+        captureMessage(`Tenant ${tenantId} at ${usagePercent.toFixed(0)}% message usage (${used}/${limit})`, {
+            tenantId,
+            severity,
+            source: 'messageLimit',
+            channel: 'billing',
+        });
+    } catch (_) { /* errorTracker not loaded yet */ }
+
+    try {
+        // Also log to Supabase for dashboard visibility
+        const { createClient } = require('@supabase/supabase-js');
+        const url = process.env.SUPABASE_URL;
+        const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
+        if (url && key) {
+            const sb = createClient(url, key);
+            await sb.from('usage_alerts').insert({
+                tenant_id:     tenantId,
+                threshold:     Math.round(usagePercent),
+                used,
+                limit_val:     limit,
+                severity,
+                created_at:    new Date().toISOString(),
+            });
+        }
+    } catch (_) { /* best effort — table may not exist yet */ }
 }
 
 module.exports = { checkMessageLimit, evictCache };
