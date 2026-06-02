@@ -42,7 +42,7 @@ const ManychatConnect = () => {
   const handleConnect = () => {
     setLoading(true);
     // URL de Oauth de ManyChat (requiere que el cliente haya creado su App en ManyChat Developer Portal)
-    const clientId = import.meta.env.VITE_MANYCHAT_CLIENT_ID || 'PENDIENTE_CLIENT_ID';
+    const clientId = import.meta.env.VITE_MANYCHAT_CLIENT_ID || '6DFA-9EFC';
     const redirectUri = `${API_URL}/api/manychat/oauth/callback`;
     const manychatAuthUrl = `https://accounts.manychat.com/oauth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code`;
     
