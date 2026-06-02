@@ -359,4 +359,48 @@ router.put('/bots/:id', async (req, res) => {
   }
 });
 
+// ============================================
+// SAVE CHANNEL CREDENTIALS (Generic — used by TikTok, Discord, 360Dialog UIs)
+// ============================================
+router.post('/channel-credentials', async (req, res) => {
+  try {
+    const tenantId = req.tenant.id;
+    const { provider, credentials } = req.body;
+
+    if (!provider || !credentials) {
+      return res.status(400).json({ error: 'provider and credentials are required' });
+    }
+
+    const { v4: uuidv4 } = require('uuid');
+    const instanceId = `${provider}_${tenantId.substring(0, 8)}_${Date.now()}`;
+
+    // Upsert into whatsapp_sessions as the unified session store
+    const { error } = await supabase
+      .from('whatsapp_sessions')
+      .upsert({
+        instance_id:   instanceId,
+        session_id:    instanceId,
+        key_type:      'metadata',
+        key_id:        'status',
+        value:         JSON.stringify(credentials),
+        tenant_id:     tenantId,
+        provider:      provider,
+        status:        'online',
+        company_name:  `${provider.toUpperCase()} Channel`,
+        updated_at:    new Date().toISOString()
+      }, { onConflict: 'instance_id' });
+
+    if (error) {
+      console.error(`[CHANNEL-CREDS] Error saving ${provider} credentials:`, error.message);
+      return res.status(500).json({ error: 'Error al guardar credenciales' });
+    }
+
+    console.log(`[CHANNEL-CREDS] ✅ ${provider} credentials saved for tenant ${tenantId.substring(0, 8)}...`);
+    res.json({ success: true, instanceId });
+  } catch (err) {
+    console.error('[CHANNEL-CREDS] Error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
 module.exports = router;

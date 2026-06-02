@@ -300,6 +300,9 @@ router.post('/instagram', async (req, res) => {
                 
                 for (let messaging of (entry.messaging || [])) {
                     if (messaging.message && messaging.sender) {
+                        // Filter out echo messages (bot's own) to prevent loops
+                        if (messaging.message.is_echo) continue;
+
                         const stdMessage = messageRouterModule.createStandardizedMessage(
                             'instagram',
                             messaging.sender.id,
@@ -495,22 +498,23 @@ router.post('/webchat/voice', voiceUpload.single('audio'), async (req, res) => {
 
 /**
  * Discord webhook handler (Inbound - Interactions)
+ * Fix: handles both Buffer and pre-parsed JSON body from express.json()
  */
 router.post('/discord', async (req, res) => {
     try {
-        const rawBody = req.body.toString();
-        const body = JSON.parse(rawBody);
+        // Fix: express.json() already parses body. Only parse if still a Buffer.
+        const body = Buffer.isBuffer(req.body)
+            ? JSON.parse(req.body.toString('utf8'))
+            : req.body;
         const { type, data, channel_id, author, content, member } = body;
         
         // 1. Resolve Instance
         const instanceId = req.query.instanceId || 'multi_discord_default';
         const config = await loadInstanceConfig(instanceId);
         
-        // 2. Optional Security: Verify Signature
+        // 2. Security: Verify Ed25519 Signature
         const publicKey = config?.credentials?.discordPublicKey || process.env.DISCORD_PUBLIC_KEY;
         if (publicKey) {
-            // Note: signature verification is MANDATORY for Discord Interactions
-            // But for MVP if crypto fails we log it.
             const isValid = verifyDiscordSignature(req, publicKey);
             if (!isValid && process.env.NODE_ENV === 'production') {
                 return res.status(401).send('Invalid request signature');
@@ -537,15 +541,27 @@ router.post('/discord', async (req, res) => {
                 `/${commandName} ${data?.options?.[0]?.value || ''}`.trim(),
                 { instanceId, channelId, authorName: user?.username, interactionId: body.id, interactionToken: body.token }
             );
-            await messageRouterModule.handleIncomingMessage(stdMessage);
 
-            // Discord requires an immediate response to interactions.
-            // For MVP, we'll send a "Thinking..." or use the messageRouter response if fast enough.
-            // But standard practice is to ACK and then follow up.
-            return res.status(200).json({
-                type: 4, // CHANNEL_MESSAGE_WITH_SOURCE
-                data: { content: '⏳ Procesando solicitud...' }
+            // ACK immediately with DEFERRED response (type 5), then follow up
+            res.status(200).json({
+                type: 5 // DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE — Discord shows "Bot is thinking..."
             });
+
+            // Process in background and send follow-up
+            setImmediate(async () => {
+                try {
+                    const replyText = await messageRouterModule.processMessageLocally(stdMessage);
+                    const axios = require('axios');
+                    await axios.patch(
+                        `https://discord.com/api/v10/webhooks/${process.env.DISCORD_APP_ID || clientId}/${body.token}/messages/@original`,
+                        { content: replyText || '✅ Procesado' },
+                        { headers: { 'Content-Type': 'application/json' }, timeout: 10000 }
+                    );
+                } catch (followUpErr) {
+                    logError('[Discord] Follow-up error:', followUpErr.message);
+                }
+            });
+            return;
         }
 
         // Fallback: Standard messages (if using Gateway or custom relay)
@@ -564,6 +580,66 @@ router.post('/discord', async (req, res) => {
         logError('[Discord] Webhook error', error);
         res.status(200).send('OK');
     }
+});
+
+/**
+ * 360Dialog Inbound Webhook Handler
+ * Receives WhatsApp messages forwarded by 360Dialog and routes them through ALEX IO.
+ */
+router.post('/360dialog', async (req, res) => {
+    // Always ACK immediately — 360Dialog expects 200 within seconds
+    res.status(200).send('OK');
+
+    try {
+        const body = req.body;
+
+        // 360Dialog forwards standard WhatsApp Cloud API payloads
+        if (!body?.messages || !Array.isArray(body.messages)) {
+            // Could be a status update — ack silently
+            return;
+        }
+
+        for (const msg of body.messages) {
+            if (msg.type !== 'text' || !msg.text?.body) continue;
+
+            const senderId = msg.from;
+            const text = msg.text.body;
+            const phoneId = body.metadata?.phone_number_id;
+
+            // Resolve tenant instance from phone number mapping
+            const resolvedId = phoneId
+                ? await resolveInstanceId('360dialog', phoneId)
+                : null;
+
+            const finalInstanceId = resolvedId
+                || req.query.instanceId
+                || 'multi_360dialog_default';
+
+            logInfo(`[360Dialog] Message from ${senderId}: "${text.substring(0, 80)}" → instance ${finalInstanceId}`);
+
+            const stdMessage = messageRouterModule.createStandardizedMessage(
+                '360dialog',
+                senderId,
+                text,
+                {
+                    instanceId: finalInstanceId,
+                    phoneId,
+                    messageId: msg.id,
+                    senderName: body.contacts?.[0]?.profile?.name
+                }
+            );
+            await messageRouterModule.handleIncomingMessage(stdMessage);
+        }
+    } catch (error) {
+        logError('[360Dialog] Webhook processing error:', error.message);
+    }
+});
+
+// GET verification for 360Dialog webhook registration
+router.get('/360dialog', (req, res) => {
+    const challenge = req.query['hub.challenge'];
+    if (challenge) return res.status(200).send(challenge);
+    res.status(200).json({ status: '360Dialog webhook endpoint active' });
 });
 
 // Fix 7: Rate limit en endpoints de diagnóstico (10 req/min por IP)

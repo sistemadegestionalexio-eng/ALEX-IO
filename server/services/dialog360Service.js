@@ -1,6 +1,5 @@
 const axios = require('axios');
 
-const API_URL = process.env.DIALOG360_API_URL || 'https://hub.360dialog.io/api/v2';
 const DIALOG360_KEY = process.env.DIALOG360_API_KEY;
 
 class Dialog360Service {

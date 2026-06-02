@@ -4,6 +4,9 @@ import WhatsAppConnect from './WhatsAppConnect';
 import ManychatConnect from './ManychatConnect';
 import EmailConnect from './EmailConnect';
 import MetaConnect from './MetaConnect';
+import TikTokConnect from './TikTokConnect';
+import DiscordConnect from './DiscordConnect';
+import Dialog360Connect from './Dialog360Connect';
 
 const CHANNELS = [
   {
@@ -14,6 +17,15 @@ const CHANNELS = [
     color: '#25D366',
     status: 'available',
     tag: 'Core',
+  },
+  {
+    id: '360dialog',
+    name: '360Dialog (BSP)',
+    desc: 'WhatsApp oficial vía 360Dialog. Alto volumen, números verificados y templates.',
+    icon: '📡',
+    color: '#0EA5E9',
+    status: 'available',
+    tag: 'WhatsApp BSP',
   },
   {
     id: 'manychat',
@@ -32,7 +44,7 @@ const CHANNELS = [
     color: '#E1306C',
     status: 'available',
     tag: 'Meta OAuth',
-    blockedBy: 'FB_APP_ID + FB_APP_SECRET',
+    blockedBy: 'FB App Review en trámite',
   },
   {
     id: 'facebook',
@@ -42,7 +54,7 @@ const CHANNELS = [
     color: '#1877F2',
     status: 'available',
     tag: 'Meta OAuth',
-    blockedBy: 'FB_APP_ID + FB_APP_SECRET',
+    blockedBy: 'FB App Review en trámite',
   },
   {
     id: 'email',
@@ -56,12 +68,21 @@ const CHANNELS = [
   },
   {
     id: 'tiktok',
-    name: 'TikTok Shop',
-    desc: 'Automatización de soporte en TikTok Shop. Adapter en desarrollo.',
+    name: 'TikTok Business',
+    desc: 'Automatización de soporte en TikTok Shop y mensajes directos.',
     icon: '🎵',
     color: '#FF0050',
-    status: 'coming_soon',
-    tag: 'Próximamente',
+    status: 'available',
+    tag: 'Business API',
+  },
+  {
+    id: 'discord',
+    name: 'Discord Bot',
+    desc: 'Respuestas automáticas en servidores y DMs de Discord vía slash commands.',
+    icon: '🎮',
+    color: '#5865F2',
+    status: 'available',
+    tag: 'Bot API',
   },
 ];
 
@@ -112,6 +133,33 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
         <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
            <MetaConnect instanceId={instanceId} companyName={initialCompanyName} />
         </div>
+      </div>
+    );
+  }
+
+  if (activeChannel === 'tiktok') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <TikTokConnect />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'discord') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <DiscordConnect />
+      </div>
+    );
+  }
+
+  if (activeChannel === '360dialog') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <Dialog360Connect />
       </div>
     );
   }

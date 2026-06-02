@@ -314,6 +314,88 @@ router.post('/respond', authenticateManychatToken, async (req, res) => {
 });
 
 // ══════════════════════════════════════════════════════════════
+// GET /api/manychat/oauth/callback — ManyChat OAuth redirect handler
+// ══════════════════════════════════════════════════════════════
+const axios = require('axios');
+
+router.get('/oauth/callback', async (req, res) => {
+  const { code, error: oauthError } = req.query;
+
+  if (oauthError || !code) {
+    console.error('[MANYCHAT-OAUTH] Error or missing code:', oauthError || 'no code');
+    return res.redirect('/?manychat=error&reason=' + encodeURIComponent(oauthError || 'no_code'));
+  }
+
+  try {
+    const clientId     = process.env.MANYCHAT_CLIENT_ID || process.env.VITE_MANYCHAT_CLIENT_ID;
+    const clientSecret = process.env.MANYCHAT_CLIENT_SECRET;
+    const redirectUri  = `${process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000'}/api/manychat/oauth/callback`;
+
+    if (!clientId || !clientSecret) {
+      console.error('[MANYCHAT-OAUTH] Missing MANYCHAT_CLIENT_ID or MANYCHAT_CLIENT_SECRET');
+      return res.redirect('/?manychat=error&reason=server_config');
+    }
+
+    // Exchange authorization code for access token
+    const tokenRes = await axios.post('https://api.manychat.com/oauth/token', {
+      client_id:     clientId,
+      client_secret: clientSecret,
+      grant_type:    'authorization_code',
+      code,
+      redirect_uri:  redirectUri
+    }, {
+      headers: { 'Content-Type': 'application/json' },
+      timeout: 15000
+    });
+
+    const { access_token, token_type, expires_in } = tokenRes.data;
+
+    if (!access_token) {
+      console.error('[MANYCHAT-OAUTH] No access_token in response:', tokenRes.data);
+      return res.redirect('/?manychat=error&reason=no_token');
+    }
+
+    // Fetch ManyChat account info to identify the page
+    const accountRes = await axios.get('https://api.manychat.com/fb/page/getInfo', {
+      headers: { 'Authorization': `Bearer ${access_token}` },
+      timeout: 10000
+    });
+
+    const pageInfo = accountRes.data?.data;
+    console.log(`[MANYCHAT-OAUTH] ✅ Connected to page: ${pageInfo?.name || 'Unknown'} (ID: ${pageInfo?.id || 'N/A'})`);
+
+    // Store the ManyChat access token in whatsapp_sessions for multi-tenant resolution
+    const { supabaseAdmin } = require('../services/supabaseClient');
+    if (supabaseAdmin && pageInfo?.id) {
+      const instanceId = `manychat_${pageInfo.id}_${Date.now()}`;
+      await supabaseAdmin.from('whatsapp_sessions').upsert({
+        instance_id:          instanceId,
+        session_id:           instanceId,
+        key_type:             'metadata',
+        key_id:               'status',
+        value:                JSON.stringify({ manychat_access_token: access_token, expires_in }),
+        provider:             'manychat',
+        status:               'online',
+        company_name:         pageInfo.name || 'ManyChat Page',
+        external_mapping_key: String(pageInfo.id),
+        meta_access_token:    access_token,
+        updated_at:           new Date().toISOString()
+      }, { onConflict: 'instance_id' });
+
+      console.log(`[MANYCHAT-OAUTH] ✅ Session saved: ${instanceId}`);
+    }
+
+    // Redirect back to dashboard with success
+    res.redirect('/?manychat=success&page=' + encodeURIComponent(pageInfo?.name || 'Connected'));
+
+  } catch (err) {
+    const detail = err.response?.data?.message || err.message;
+    console.error('[MANYCHAT-OAUTH] Token exchange failed:', detail);
+    res.redirect('/?manychat=error&reason=' + encodeURIComponent(detail));
+  }
+});
+
+// ══════════════════════════════════════════════════════════════
 // GET /api/manychat/health — Health check for ManyChat config test
 // ══════════════════════════════════════════════════════════════
 router.get('/health', (req, res) => {

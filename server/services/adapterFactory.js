@@ -133,7 +133,7 @@ function getAdapter(config, socketMap = null, hooks = {}) {
             
             case 'tiktok':
                 logInfo(`[AdapterFactory] Creating TikTok adapter for ${config.instanceId}`);
-                instance = new TikTokAPI(config.credentials);
+                instance = new TikTokAPI(config.instanceId, config, hooks);
                 break;
             
             case 'discord':
