@@ -32,6 +32,10 @@ export default function LiveChat({ instanceId, tenantId }) {
     const [translations, setTranslations] = useState({});
     const [targetLang, setTargetLang] = useState('es'); // Manual lang fallback for outbound translation
     const messagesEndRef = useRef(null);
+    const selectedLeadRef = useRef(null);
+
+    // Keep ref in sync so realtime callbacks always see current value
+    useEffect(() => { selectedLeadRef.current = selectedLead; }, [selectedLead]);
 
     // Detect if text looks non-Spanish
     const looksNonSpanish = (text) => {
@@ -143,9 +147,11 @@ export default function LiveChat({ instanceId, tenantId }) {
                 const newMsg = payload.new;
 
                 // If it's the currently selected chat, append message
+                // Uses ref to avoid stale closure over selectedLead
                 setMessages(prev => {
-                    // Check if we are viewing this lead's chat
-                    if (newMsg.remote_jid === selectedLead) {
+                    if (newMsg.remote_jid === selectedLeadRef.current) {
+                        // Deduplicate (realtime can fire twice)
+                        if (prev.some(m => m.id === newMsg.id)) return prev;
                         return [...prev, newMsg];
                     }
                     return prev;
@@ -175,7 +181,8 @@ export default function LiveChat({ instanceId, tenantId }) {
             try {
                 const { response, data } = await fetchJsonWithApiFallback(`/api/saas/messages?instance_id=${instanceId}&remote_jid=${selectedLead}&limit=100`);
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                setMessages(data.messages || []);
+                // Reverse: DB returns newest-first, but chat UI needs oldest-first (top to bottom)
+                setMessages((data.messages || []).reverse());
                 setIsPaused(false);
                 
                 // Auto-translate non-Spanish inbound messages

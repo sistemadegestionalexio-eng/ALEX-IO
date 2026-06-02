@@ -463,6 +463,7 @@ router.post('/broadcast', async (req, res) => {
         const campaignId = `bc_${Date.now()}`;
         const job = {
             id: campaignId,
+            tenantId: tenantId,
             total: recipients.length,
             sent: 0,
             failed: 0,
@@ -503,7 +504,10 @@ router.post('/broadcast', async (req, res) => {
                 }
 
                 if (i < recipients.length - 1) {
-                    const delay = 35000 + Math.floor(Math.random() * 25000);
+                    let delay = 2000; // Cloud APIs (Meta, 360Dialog) are safe to send faster
+                    if (!config.provider || config.provider === 'baileys') {
+                        delay = 35000 + Math.floor(Math.random() * 25000); // Baileys needs 35-60s to avoid bans
+                    }
                     job.nextDelayMs = delay;
                     await new Promise(r => setTimeout(r, delay));
                 }
@@ -521,6 +525,11 @@ router.post('/broadcast', async (req, res) => {
 router.get('/broadcast/status/:id', (req, res) => {
     const job = broadcastJobs.get(req.params.id);
     if (!job) return res.status(404).json({ error: 'Campaña no encontrada' });
+    
+    // Tenant Isolation Check
+    if (job.tenantId !== req.tenant.id && req.tenant.role !== 'SUPERADMIN') {
+        return res.status(403).json({ error: 'Acceso denegado a esta campaña' });
+    }
     
     res.json({
         ...job,
