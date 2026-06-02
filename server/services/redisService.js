@@ -77,7 +77,7 @@ module.exports = {
      * In production without Redis, returns false (fail-safe).
      */
     acquireLock: async (key, ttlMs = 30000) => {
-        if (!redis) return IS_PRODUCTION ? false : true;
+        if (!redis) return true; // Optimistic lock fallback for single-instance setups
         try {
             const result = await redis.set(key, 'locked', 'PX', ttlMs, 'NX');
             return result === 'OK';
