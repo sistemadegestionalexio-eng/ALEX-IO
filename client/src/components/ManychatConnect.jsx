@@ -8,26 +8,31 @@ const getHeaders = () => {
 };
 
 const ManychatConnect = () => {
-  const [connection, setConnection] = useState({ connected: false, pageName: null, pageId: null, updatedAt: null });
+  const [activeMode, setActiveMode] = useState('token'); // 'token' o 'oauth'
+  const [tokenInfo, setTokenInfo] = useState({ hasToken: false, token: null });
+  const [oauthInfo, setOauthInfo] = useState({ connected: false, pageName: null, pageId: null });
   const [loading, setLoading] = useState(true);
-  const [connecting, setConnecting] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const loadConnection = useCallback(async () => {
+  const loadData = useCallback(async () => {
     try {
-      const res = await fetch(`${API_URL}/api/saas/manychat/oauth/status`, { headers: getHeaders() });
-      if (!res.ok) throw new Error('No se pudo leer el estado de ManyChat');
-      const data = await res.json();
-      setConnection({
-        connected: !!data.connected,
-        pageName: data.pageName || null,
-        pageId: data.pageId || null,
-        updatedAt: data.updatedAt || null
-      });
+      // Cargar Token de Webhook (Opción A)
+      const tokenRes = await fetch(`${API_URL}/api/saas/manychat/token`, { headers: getHeaders() });
+      if (tokenRes.ok) {
+        const tokenData = await tokenRes.json();
+        setTokenInfo({ hasToken: tokenData.hasToken, token: tokenData.token });
+      }
+
+      // Cargar OAuth (Opción B)
+      const oauthRes = await fetch(`${API_URL}/api/saas/manychat/oauth/status`, { headers: getHeaders() });
+      if (oauthRes.ok) {
+        const oauthData = await oauthRes.json();
+        setOauthInfo({ connected: oauthData.connected, pageName: oauthData.pageName, pageId: oauthData.pageId });
+      }
     } catch (e) {
-      console.warn('[ManychatConnect] Error loading OAuth status:', e.message);
-      setError(e.message);
+      console.warn('Error fetching manychat info', e);
+      setError('No se pudo cargar la configuración de ManyChat.');
     } finally {
       setLoading(false);
     }
@@ -39,127 +44,181 @@ const ManychatConnect = () => {
     const reason = params.get('reason');
     if (status === 'error') {
       setError(`ManyChat rechazó la conexión${reason ? `: ${reason}` : '.'}`);
+      setActiveMode('oauth');
     }
-    loadConnection();
-  }, [loadConnection]);
+    loadData();
+  }, [loadData]);
 
-  const handleConnect = async () => {
-    setConnecting(true);
-    setError('');
+  // --- MÉTODOS PARA OPCIÓN A (TOKEN) ---
+  const generateToken = async () => {
+    setActionLoading(true); setError('');
+    try {
+      const res = await fetch(`${API_URL}/api/saas/manychat/token/generate`, { method: 'POST', headers: getHeaders() });
+      if (!res.ok) throw new Error('Error al generar token');
+      const data = await res.json();
+      setTokenInfo({ hasToken: true, token: data.token });
+    } catch (e) { setError(e.message); } finally { setActionLoading(false); }
+  };
+
+  const revokeToken = async () => {
+    if (!window.confirm('¿Seguro que quieres revocar el token? ManyChat dejará de funcionar.')) return;
+    setActionLoading(true); setError('');
+    try {
+      const res = await fetch(`${API_URL}/api/saas/manychat/token/revoke`, { method: 'DELETE', headers: getHeaders() });
+      if (!res.ok) throw new Error('Error al revocar token');
+      setTokenInfo({ hasToken: false, token: null });
+    } catch (e) { setError(e.message); } finally { setActionLoading(false); }
+  };
+
+  const copyText = (text) => {
+    navigator.clipboard.writeText(text);
+    alert('¡Copiado al portapapeles!');
+  };
+
+  // --- MÉTODOS PARA OPCIÓN B (OAUTH) ---
+  const handleOAuthConnect = async () => {
+    setActionLoading(true); setError('');
     try {
       const res = await fetch(`${API_URL}/api/saas/manychat/oauth/start`, {
-        method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify({ returnTo: `${window.location.pathname}${window.location.search}` })
+        method: 'POST', headers: getHeaders(), body: JSON.stringify({ returnTo: `${window.location.pathname}${window.location.search}` })
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.authorizationUrl) {
-        throw new Error(data.error || 'No se pudo iniciar OAuth con ManyChat');
-      }
+      if (!res.ok || !data.authorizationUrl) throw new Error(data.error || 'No se pudo iniciar OAuth');
       window.location.href = data.authorizationUrl;
-    } catch (e) {
-      setConnecting(false);
-      setError(e.message);
-    }
+    } catch (e) { setActionLoading(false); setError(e.message); }
   };
 
-  const disconnectManychat = async () => {
-    setDisconnecting(true);
-    setError('');
+  const handleOAuthDisconnect = async () => {
+    setActionLoading(true); setError('');
     try {
-      const res = await fetch(`${API_URL}/api/saas/manychat/oauth/disconnect`, {
-        method: 'DELETE',
-        headers: getHeaders()
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'No se pudo desconectar ManyChat');
-      }
-      setConnection({ connected: false, pageName: null, pageId: null, updatedAt: null });
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setDisconnecting(false);
-    }
+      const res = await fetch(`${API_URL}/api/saas/manychat/oauth/disconnect`, { method: 'DELETE', headers: getHeaders() });
+      if (!res.ok) throw new Error('No se pudo desconectar');
+      setOauthInfo({ connected: false, pageName: null, pageId: null });
+    } catch (e) { setError(e.message); } finally { setActionLoading(false); }
   };
 
-  const hasToken = connection.connected;
+  if (loading) {
+    return (
+      <div style={S.loadingPulse}>
+        <span style={S.loadingDot} />
+        <span style={{ color: 'var(--tm, #8A8880)', fontSize: 13 }}>Verificando conexión...</span>
+      </div>
+    );
+  }
+
+  const webhookUrl = `${API_URL}/api/manychat/webhook`;
 
   return (
     <div style={S.container}>
       {/* Header */}
       <div style={S.header}>
         <div style={S.headerLeft}>
-          <div style={S.iconBox}>
-            <span style={{ fontSize: 22 }}>🤖</span>
-          </div>
+          <div style={S.iconBox}><span style={{ fontSize: 22 }}>🤖</span></div>
           <div>
-            <h3 style={S.title}>ManyChat Bridge OAuth</h3>
-            <p style={S.subtitle}>Conectá Instagram y Facebook directamente iniciando sesión con ManyChat</p>
+            <h3 style={S.title}>Integración con ManyChat</h3>
+            <p style={S.subtitle}>Conectá ALEX IO usando Webhooks o instalando la App</p>
           </div>
         </div>
-        <div style={{...S.statusBadge, ...(hasToken ? S.statusActive : S.statusInactive)}}>
-          <span style={{...S.statusDot, background: hasToken ? '#22c55e' : '#ef4444'}} />
-          {hasToken ? 'Conectado' : 'Sin conectar'}
+        <div style={{...S.statusBadge, ...(tokenInfo.hasToken || oauthInfo.connected ? S.statusActive : S.statusInactive)}}>
+          <span style={{...S.statusDot, background: tokenInfo.hasToken || oauthInfo.connected ? '#22c55e' : '#ef4444'}} />
+          {tokenInfo.hasToken || oauthInfo.connected ? 'Conectado' : 'Sin conectar'}
         </div>
       </div>
 
-      {/* Main Action Section */}
-      <div style={S.section}>
-        <div style={S.sectionLabel}>🔐 AUTENTICACIÓN DIRECTA</div>
+      {error && (
+        <div style={{ ...S.configCode, color: '#fecaca', borderColor: 'rgba(239,68,68,0.25)', padding: 12 }}>
+          ⚠️ {error}
+        </div>
+      )}
 
-        {error && (
-          <div style={{ ...S.configCode, color: '#fecaca', borderColor: 'rgba(239,68,68,0.25)', marginBottom: 16 }}>
-            ⚠️ {error}
-          </div>
-        )}
+      {/* Tabs */}
+      <div style={S.tabsContainer}>
+        <button style={activeMode === 'token' ? S.tabActive : S.tabInactive} onClick={() => setActiveMode('token')}>
+          Opción A: Webhook Directo (Recomendado)
+        </button>
+        <button style={activeMode === 'oauth' ? S.tabActive : S.tabInactive} onClick={() => setActiveMode('oauth')}>
+          Opción B: ManyChat App (BETA)
+        </button>
+      </div>
 
-        {loading ? (
-          <div style={S.loadingPulse}>
-            <span style={S.loadingDot} />
-            <span style={{ color: 'var(--tm, #8A8880)', fontSize: 13 }}>Verificando conexión...</span>
-          </div>
-        ) : hasToken ? (
-          <div style={S.emptyToken}>
-            <div style={{ fontSize: 40, marginBottom: 16 }}>✅</div>
-            <p style={{ color: 'var(--tx, #F2F0E8)', fontSize: 16, fontWeight: 600, marginBottom: 8 }}>
-              ¡Tu cuenta de ManyChat está conectada!
-            </p>
-            <p style={{ color: 'var(--tm, #8A8880)', fontSize: 13, marginBottom: 12, maxWidth: 460, margin: '0 auto 12px' }}>
-              ALEX IO ya puede asociar esta integración OAuth al tenant correcto y operar con la página conectada.
-            </p>
-            <div style={{ ...S.configCode, maxWidth: 520, margin: '0 auto 24px', textAlign: 'left' }}>
-              Página: {connection.pageName || 'ManyChat Page'}{connection.pageId ? ` · ID ${connection.pageId}` : ''}
+      {/* Opción A: TOKEN */}
+      {activeMode === 'token' && (
+        <div style={S.section}>
+          <div style={S.sectionLabel}>🔗 CONEXIÓN POR WEBHOOK</div>
+          <p style={{ color: 'var(--tm, #8A8880)', fontSize: 13, marginBottom: 20 }}>
+            La forma más rápida y estable. Solo necesitas generar un token aquí y pegarlo en tu configuración de ManyChat junto con la URL del Webhook.
+          </p>
+
+          {!tokenInfo.hasToken ? (
+            <div style={S.emptyToken}>
+              <button style={S.btnGold} onClick={generateToken} disabled={actionLoading}>
+                {actionLoading ? '⏳ Generando...' : '⚡ Generar Token de Webhook'}
+              </button>
             </div>
-            <button
-              style={{...S.btnOutline, borderColor: 'rgba(239,68,68,0.3)', color: '#ef4444'}}
-              onClick={disconnectManychat}
-              disabled={disconnecting}
-            >
-              {disconnecting ? '⏳ Desconectando...' : '🗑️ Desconectar ManyChat'}
-            </button>
-          </div>
-        ) : (
-          <div style={S.emptyToken}>
-            <p style={{ color: 'var(--tm, #8A8880)', fontSize: 14, marginBottom: 24, maxWidth: 500, margin: '0 auto 24px' }}>
-              Al iniciar sesión con ManyChat, ALEX IO generará un estado OAuth seguro, validará el callback en el backend y guardará el token de la cuenta encriptado para tu tenant.
-            </p>
-            <button style={S.btnGold} onClick={handleConnect} disabled={connecting}>
-              {connecting ? '⏳ Redirigiendo...' : '⚡ Iniciar sesión con ManyChat'}
-            </button>
-          </div>
-        )}
-      </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div style={S.configItem}>
+                <span style={S.configLabel}>1. URL del Webhook (Pegar en ManyChat)</span>
+                <div style={S.configRow}>
+                  <div style={S.configCode}>{webhookUrl}</div>
+                  <button style={S.miniCopy} onClick={() => copyText(webhookUrl)}>📋</button>
+                </div>
+              </div>
+
+              <div style={S.configItem}>
+                <span style={S.configLabel}>2. Tu Token Secreto (Authorization: Bearer)</span>
+                <div style={S.configRow}>
+                  <div style={S.configCode}>{tokenInfo.token}</div>
+                  <button style={S.miniCopy} onClick={() => copyText(tokenInfo.token)}>📋</button>
+                </div>
+              </div>
+
+              <button style={{...S.btnOutline, alignSelf: 'flex-start', marginTop: 10}} onClick={revokeToken} disabled={actionLoading}>
+                {actionLoading ? '⏳ Revocando...' : '🗑️ Revocar Token'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Opción B: OAUTH */}
+      {activeMode === 'oauth' && (
+        <div style={S.section}>
+          <div style={S.sectionLabel}>🔐 INSTALAR MANYCHAT APP (EXPERIMENTAL)</div>
+          <p style={{ color: 'var(--tm, #8A8880)', fontSize: 13, marginBottom: 20 }}>
+            Esta opción requiere que instales nuestra aplicación desde el Developer Portal de ManyChat. ALEX IO generará un estado OAuth seguro para conectar tu cuenta.
+          </p>
+
+          {oauthInfo.connected ? (
+            <div style={S.emptyToken}>
+              <div style={{ fontSize: 40, marginBottom: 16 }}>✅</div>
+              <p style={{ color: 'var(--tx, #F2F0E8)', fontSize: 16, fontWeight: 600, marginBottom: 8 }}>
+                ¡App de ManyChat conectada!
+              </p>
+              <div style={{ ...S.configCode, maxWidth: 520, margin: '0 auto 24px', textAlign: 'left' }}>
+                Página: {oauthInfo.pageName || 'ManyChat Page'}{oauthInfo.pageId ? ` · ID ${oauthInfo.pageId}` : ''}
+              </div>
+              <button style={{...S.btnOutline, borderColor: 'rgba(239,68,68,0.3)', color: '#ef4444'}} onClick={handleOAuthDisconnect} disabled={actionLoading}>
+                {actionLoading ? '⏳ Desconectando...' : '🗑️ Desconectar App'}
+              </button>
+            </div>
+          ) : (
+            <div style={S.emptyToken}>
+              <button style={S.btnGold} onClick={handleOAuthConnect} disabled={actionLoading}>
+                {actionLoading ? '⏳ Redirigiendo...' : '⚡ Instalar ManyChat App'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
     </div>
   );
 };
 
-// ── Styles ────────────────────────────────────────────────────
+// --- STYLES ---
 const S = {
-  container: {
-    display: 'flex', flexDirection: 'column', gap: 20,
-  },
+  container: { display: 'flex', flexDirection: 'column', gap: 20 },
   header: {
     display: 'flex', justifyContent: 'space-between', alignItems: 'center',
     padding: '20px 24px', background: 'rgba(255,255,255,0.02)',
@@ -180,14 +239,15 @@ const S = {
   statusActive: { background: 'rgba(34,197,94,0.1)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.2)' },
   statusInactive: { background: 'rgba(239,68,68,0.1)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.2)' },
   statusDot: { width: 6, height: 6, borderRadius: '50%' },
-  statsRow: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 },
-  statCard: {
-    padding: '16px 20px', background: 'rgba(255,255,255,0.02)',
-    border: '1px solid rgba(255,255,255,0.06)', borderRadius: 14,
-    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, textAlign: 'center'
+  tabsContainer: { display: 'flex', gap: 8, padding: '4px', background: 'rgba(0,0,0,0.2)', borderRadius: 12, width: 'fit-content' },
+  tabActive: {
+    padding: '8px 16px', background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.1)',
+    borderRadius: 8, color: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer', transition: 'all .2s'
   },
-  statValue: { fontSize: 24, fontWeight: 900, color: 'var(--tx, #F2F0E8)', fontFamily: "'Playfair Display', serif" },
-  statLabel: { fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--tm, #8A8880)' },
+  tabInactive: {
+    padding: '8px 16px', background: 'transparent', border: '1px solid transparent',
+    borderRadius: 8, color: 'var(--tm, #8A8880)', fontSize: 12, fontWeight: 500, cursor: 'pointer', transition: 'all .2s'
+  },
   section: {
     padding: '24px', background: 'rgba(255,255,255,0.02)',
     border: '1px solid rgba(255,255,255,0.06)', borderRadius: 16
@@ -196,25 +256,20 @@ const S = {
     fontSize: 10, fontWeight: 700, letterSpacing: '0.15em', textTransform: 'uppercase',
     color: '#C5A028', marginBottom: 16, fontFamily: "'DM Mono', monospace"
   },
-  tokenBox: { display: 'flex', flexDirection: 'column', gap: 12 },
-  tokenDisplay: {
-    display: 'flex', alignItems: 'center', gap: 12,
-    padding: '12px 16px', background: 'rgba(0,0,0,0.3)', borderRadius: 12,
-    border: '1px solid rgba(255,255,255,0.06)'
+  configItem: { display: 'flex', flexDirection: 'column', gap: 6 },
+  configLabel: {
+    fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--tx, #F2F0E8)'
   },
-  tokenCode: {
-    flex: 1, fontFamily: "'DM Mono', monospace", fontSize: 13,
-    color: '#C5A028', letterSpacing: '0.03em', wordBreak: 'break-all'
+  configRow: { display: 'flex', alignItems: 'stretch', gap: 8 },
+  configCode: {
+    flex: 1, fontFamily: "'DM Mono', monospace", fontSize: 13, color: '#C5A028',
+    background: 'rgba(0,0,0,0.3)', padding: '10px 14px', borderRadius: 8,
+    border: '1px solid rgba(255,255,255,0.06)', wordBreak: 'break-all'
   },
-  tokenActions: { display: 'flex', gap: 4, flexShrink: 0 },
-  iconBtn: {
-    width: 32, height: 32, borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)',
+  miniCopy: {
+    width: 40, borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)',
     background: 'rgba(255,255,255,0.03)', cursor: 'pointer', display: 'flex',
-    alignItems: 'center', justifyContent: 'center', fontSize: 14, transition: 'all .2s'
-  },
-  tokenMeta: {
-    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-    flexWrap: 'wrap', gap: 8
+    alignItems: 'center', justifyContent: 'center', fontSize: 16, flexShrink: 0, transition: 'all .2s'
   },
   emptyToken: { textAlign: 'center', padding: '20px 0' },
   btnGold: {
@@ -224,50 +279,12 @@ const S = {
     boxShadow: '0 4px 20px rgba(197,160,40,0.35)', fontFamily: "'Instrument Sans', sans-serif"
   },
   btnOutline: {
-    padding: '6px 14px', background: 'transparent',
-    border: '1px solid rgba(255,255,255,0.1)', borderRadius: 100,
-    color: 'var(--tm, #8A8880)', fontSize: 11, fontWeight: 600,
-    cursor: 'pointer', transition: 'all .2s'
+    padding: '8px 16px', background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 100,
+    color: 'var(--tm, #8A8880)', fontSize: 11, fontWeight: 600, cursor: 'pointer', transition: 'all .2s'
   },
-  stepCard: {
-    padding: '16px 20px', background: 'rgba(0,0,0,0.15)',
-    border: '1px solid rgba(255,255,255,0.04)', borderRadius: 12,
-    marginBottom: 8, cursor: 'pointer', transition: 'all .2s'
-  },
-  stepHeader: { display: 'flex', alignItems: 'flex-start', gap: 14 },
-  stepNum: {
-    width: 32, height: 32, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center',
-    background: 'rgba(197,160,40,0.08)', border: '1px solid rgba(197,160,40,0.25)',
-    fontFamily: "'DM Mono', monospace", fontSize: 12, fontWeight: 500, color: '#C5A028', flexShrink: 0
-  },
-  stepTitle: { fontSize: 14, fontWeight: 700, color: 'var(--tx, #F2F0E8)', marginBottom: 4 },
-  stepDesc: { fontSize: 12, color: 'var(--tm, #8A8880)', lineHeight: 1.5 },
-  stepExpanded: {
-    marginTop: 16, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.06)',
-    display: 'flex', flexDirection: 'column', gap: 12
-  },
-  configItem: { display: 'flex', flexDirection: 'column', gap: 4 },
-  configLabel: {
-    fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase',
-    color: '#C5A028', fontFamily: "'DM Mono', monospace"
-  },
-  configRow: { display: 'flex', alignItems: 'flex-start', gap: 8 },
-  configCode: {
-    flex: 1, fontFamily: "'DM Mono', monospace", fontSize: 12, color: 'var(--tm, #8A8880)',
-    background: 'rgba(0,0,0,0.3)', padding: '8px 12px', borderRadius: 8,
-    border: '1px solid rgba(255,255,255,0.04)', wordBreak: 'break-all'
-  },
-  miniCopy: {
-    width: 28, height: 28, borderRadius: 6, border: '1px solid rgba(255,255,255,0.06)',
-    background: 'rgba(255,255,255,0.03)', cursor: 'pointer', display: 'flex',
-    alignItems: 'center', justifyContent: 'center', fontSize: 12, flexShrink: 0
-  },
-  loadingPulse: {
-    display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'center', padding: 40
-  },
+  loadingPulse: { display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'center', padding: 40 },
   loadingDot: {
-    width: 8, height: 8, borderRadius: '50%', background: '#C5A028',
-    animation: 'pulse 1.5s ease-in-out infinite'
+    width: 8, height: 8, borderRadius: '50%', background: '#C5A028', animation: 'pulse 1.5s ease-in-out infinite'
   }
 };
 
