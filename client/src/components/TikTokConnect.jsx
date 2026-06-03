@@ -1,18 +1,32 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { getPreferredApiBase } from '../api';
 
-const API_URL = import.meta.env.VITE_API_URL || '';
+const API_URL = getPreferredApiBase() || import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+const getHeaders = () => {
+  const t = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
+  return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
+};
 
 const TikTokConnect = () => {
   const [appId, setAppId] = useState('');
   const [appSecret, setAppSecret] = useState('');
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [connected, setConnected] = useState(false);
   const [error, setError] = useState(null);
+  const [copied, setCopied] = useState(null);
 
-  const getHeaders = () => {
-    const t = localStorage.getItem('token');
-    return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
-  };
+  // Check existing connection on mount
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/saas/channel-credentials?provider=tiktok`, { headers: getHeaders() });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.connected) setConnected(true);
+        }
+      } catch (e) { /* ignore */ }
+    })();
+  }, []);
 
   const handleSave = async () => {
     if (!appId.trim() || !appSecret.trim()) {
@@ -28,14 +42,41 @@ const TikTokConnect = () => {
         body: JSON.stringify({ provider: 'tiktok', credentials: { tiktokAppId: appId.trim(), tiktokAppSecret: appSecret.trim() } })
       });
       if (!res.ok) throw new Error('Error al guardar credenciales');
-      setSaved(true);
-      setTimeout(() => setSaved(false), 4000);
+      setConnected(true);
     } catch (e) {
       setError(e.message);
     } finally {
       setSaving(false);
     }
   };
+
+  const handleDisconnect = async () => {
+    if (!window.confirm('¿Seguro que querés desconectar TikTok? El bot dejará de responder mensajes de TikTok.')) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_URL}/api/saas/channel-credentials?provider=tiktok`, {
+        method: 'DELETE',
+        headers: getHeaders()
+      });
+      if (!res.ok) throw new Error('Error al desconectar');
+      setConnected(false);
+      setAppId('');
+      setAppSecret('');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const copyText = (text, key) => {
+    navigator.clipboard.writeText(text);
+    setCopied(key);
+    setTimeout(() => setCopied(null), 2000);
+  };
+
+  const webhookUrl = `${API_URL}/api/webhooks/tiktok`;
 
   return (
     <div style={S.container}>
@@ -47,54 +88,97 @@ const TikTokConnect = () => {
           </div>
           <div>
             <h3 style={S.title}>TikTok Business</h3>
-            <p style={S.subtitle}>Conectá tu cuenta de TikTok Business para automatizar soporte por mensajes directos</p>
+            <p style={S.subtitle}>Automatización de soporte en TikTok Shop y mensajes directos</p>
           </div>
         </div>
-        <div style={{ ...S.statusBadge, ...(saved ? S.statusActive : S.statusInactive) }}>
-          <span style={{ ...S.statusDot, background: saved ? '#22c55e' : '#f59e0b' }} />
-          {saved ? 'Guardado' : 'Pendiente de config'}
+        <div style={{ ...S.statusBadge, ...(connected ? S.statusActive : S.statusInactive) }}>
+          <span style={{ ...S.statusDot, background: connected ? '#22c55e' : '#f59e0b' }} />
+          {connected ? 'Conectado' : 'Sin configurar'}
         </div>
       </div>
 
-      {/* Config Section */}
+      {error && (
+        <div style={S.error}>⚠️ {error}</div>
+      )}
+
+      {/* Credentials */}
       <div style={S.section}>
         <div style={S.sectionLabel}>🔑 CREDENCIALES DE TIKTOK DEVELOPER</div>
 
-        <div style={S.fieldGroup}>
-          <label style={S.label}>App ID</label>
-          <input
-            style={S.input}
-            type="text"
-            placeholder="Tu TikTok App ID"
-            value={appId}
-            onChange={(e) => setAppId(e.target.value)}
-          />
-        </div>
-
-        <div style={S.fieldGroup}>
-          <label style={S.label}>App Secret</label>
-          <input
-            style={S.input}
-            type="password"
-            placeholder="Tu TikTok App Secret"
-            value={appSecret}
-            onChange={(e) => setAppSecret(e.target.value)}
-          />
-        </div>
-
-        {error && <div style={S.error}>⚠️ {error}</div>}
-
-        <button style={S.btnGold} onClick={handleSave} disabled={saving}>
-          {saving ? '⏳ Guardando...' : '💾 Guardar credenciales'}
-        </button>
-
-        {/* Webhook Info */}
-        <div style={{ ...S.infoBox, marginTop: 20 }}>
-          <div style={S.sectionLabel}>📡 WEBHOOK URL (configurar en TikTok Developer Portal)</div>
-          <div style={S.codeBox}>
-            <code style={S.codeText}>{`${API_URL}/api/webhooks/tiktok`}</code>
+        {connected ? (
+          <div style={{ textAlign: 'center', padding: '20px 0' }}>
+            <div style={{ fontSize: 40, marginBottom: 16 }}>✅</div>
+            <p style={{ color: 'var(--tx, #F2F0E8)', fontSize: 16, fontWeight: 600, marginBottom: 8 }}>
+              ¡TikTok Business conectado!
+            </p>
+            <p style={{ color: 'var(--tm, #8A8880)', fontSize: 12, marginBottom: 24 }}>
+              Tu bot responderá automáticamente a los mensajes de TikTok.
+            </p>
+            <button style={{ ...S.btnOutline, borderColor: 'rgba(239,68,68,0.3)', color: '#ef4444' }} onClick={handleDisconnect} disabled={saving}>
+              {saving ? '⏳ Desconectando...' : '🗑️ Desconectar TikTok'}
+            </button>
           </div>
-          <p style={S.hint}>Copiá esta URL y configurala como Webhook URL en tu TikTok Developer Portal → Webhooks → Message events.</p>
+        ) : (
+          <>
+            <p style={{ color: 'var(--tm, #8A8880)', fontSize: 13, marginBottom: 20 }}>
+              Para conectar TikTok necesitás una cuenta de <a href="https://developers.tiktok.com/" target="_blank" rel="noopener noreferrer" style={{ color: '#FF0050', textDecoration: 'none' }}>TikTok for Developers</a>. Creá una App y copiá el App ID y App Secret.
+            </p>
+
+            <div style={S.fieldGroup}>
+              <label style={S.label}>App ID</label>
+              <input
+                style={S.input}
+                type="text"
+                placeholder="Tu TikTok App ID"
+                value={appId}
+                onChange={(e) => setAppId(e.target.value)}
+              />
+            </div>
+
+            <div style={S.fieldGroup}>
+              <label style={S.label}>App Secret</label>
+              <input
+                style={S.input}
+                type="password"
+                placeholder="Tu TikTok App Secret"
+                value={appSecret}
+                onChange={(e) => setAppSecret(e.target.value)}
+              />
+            </div>
+
+            <button style={S.btnPink} onClick={handleSave} disabled={saving}>
+              {saving ? '⏳ Guardando...' : '⚡ Conectar TikTok'}
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Webhook Info — always visible */}
+      <div style={S.section}>
+        <div style={S.sectionLabel}>📡 WEBHOOK URL (CONFIGURAR EN TIKTOK DEVELOPER PORTAL)</div>
+        <p style={{ color: 'var(--tm, #8A8880)', fontSize: 12, marginBottom: 16 }}>
+          Copiá esta URL y configurala en tu <strong style={{ color: '#F2F0E8' }}>TikTok Developer Portal → Webhooks → Message events</strong>.
+        </p>
+
+        <div style={S.configItem}>
+          <span style={S.label}>Webhook URL</span>
+          <div style={S.configRow}>
+            <div style={S.codeBox}><code style={S.codeText}>{webhookUrl}</code></div>
+            <button style={S.miniCopy} onClick={() => copyText(webhookUrl, 'webhook')}>
+              {copied === 'webhook' ? '✅' : '📋'}
+            </button>
+          </div>
+        </div>
+
+        <div style={{ ...S.stepBox, marginTop: 16 }}>
+          <div style={{ ...S.sectionLabel, color: 'var(--tm, #8A8880)', marginBottom: 12 }}>📋 PASOS EN TIKTOK DEVELOPER PORTAL</div>
+          <ol style={{ color: 'var(--tm, #8A8880)', fontSize: 12, lineHeight: 2, margin: 0, paddingLeft: 20 }}>
+            <li>Andá a <strong style={{ color: '#F2F0E8' }}>developers.tiktok.com</strong> → Tu App</li>
+            <li>En <strong style={{ color: '#F2F0E8' }}>Develop → Webhooks</strong>, pegá la URL de arriba</li>
+            <li>Seleccioná los eventos: <strong style={{ color: '#FF0050' }}>Message events</strong></li>
+            <li>Guardá y verificá el webhook</li>
+            <li>Volvé acá y pegá tu App ID y App Secret</li>
+          </ol>
         </div>
       </div>
     </div>
@@ -141,24 +225,34 @@ const S = {
   },
   error: {
     padding: '10px 14px', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)',
-    borderRadius: 10, color: '#ef4444', fontSize: 12, marginBottom: 12
+    borderRadius: 10, color: '#ef4444', fontSize: 12
   },
-  btnGold: {
+  btnPink: {
     padding: '12px 24px', background: '#FF0050', border: 'none', borderRadius: 100,
     color: '#fff', fontSize: 12, fontWeight: 700, letterSpacing: '0.06em',
     textTransform: 'uppercase', cursor: 'pointer', transition: 'all .3s',
     boxShadow: '0 4px 20px rgba(255,0,80,0.35)', fontFamily: "'Instrument Sans', sans-serif", width: '100%'
   },
-  infoBox: {
-    padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: 12,
-    border: '1px solid rgba(255,255,255,0.04)'
+  btnOutline: {
+    padding: '8px 16px', background: 'transparent', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 100,
+    color: 'var(--tm, #8A8880)', fontSize: 11, fontWeight: 600, cursor: 'pointer', transition: 'all .2s'
   },
+  configItem: { display: 'flex', flexDirection: 'column', gap: 6 },
+  configRow: { display: 'flex', alignItems: 'stretch', gap: 8 },
   codeBox: {
-    padding: '10px 14px', background: 'rgba(0,0,0,0.3)', borderRadius: 8,
-    border: '1px solid rgba(255,255,255,0.06)', marginBottom: 8
+    flex: 1, padding: '10px 14px', background: 'rgba(0,0,0,0.3)', borderRadius: 8,
+    border: '1px solid rgba(255,255,255,0.06)'
   },
   codeText: { fontFamily: "'DM Mono', monospace", fontSize: 12, color: '#FF0050', wordBreak: 'break-all' },
-  hint: { fontSize: 11, color: 'var(--tm, #8A8880)', lineHeight: 1.5, margin: 0 }
+  miniCopy: {
+    width: 40, borderRadius: 8, border: '1px solid rgba(255,255,255,0.06)',
+    background: 'rgba(255,255,255,0.03)', cursor: 'pointer', display: 'flex',
+    alignItems: 'center', justifyContent: 'center', fontSize: 16, flexShrink: 0, transition: 'all .2s'
+  },
+  stepBox: {
+    padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: 12,
+    border: '1px solid rgba(255,255,255,0.04)'
+  }
 };
 
 export default TikTokConnect;
