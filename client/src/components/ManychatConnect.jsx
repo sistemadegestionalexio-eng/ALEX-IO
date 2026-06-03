@@ -2,54 +2,88 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { getPreferredApiBase } from '../api';
 
 const API_URL = getPreferredApiBase() || import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
-const WEBHOOK_URL = `${API_URL}/api/manychat/respond`;
+const getHeaders = () => {
+  const t = localStorage.getItem('token');
+  return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
+};
 
 const ManychatConnect = () => {
-  const [token, setToken] = useState(null);
-  const [hasToken, setHasToken] = useState(false);
-  const [showToken, setShowToken] = useState(false);
+  const [connection, setConnection] = useState({ connected: false, pageName: null, pageId: null, updatedAt: null });
   const [loading, setLoading] = useState(true);
-  const [generating, setGenerating] = useState(false);
-  const [copied, setCopied] = useState('');
-  const [stats, setStats] = useState({ conversations: 0, messagesToday: 0, leadsGenerated: 0 });
-  const [expandedStep, setExpandedStep] = useState(null);
+  const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [error, setError] = useState('');
 
-  const getHeaders = () => {
-    const t = localStorage.getItem('token');
-    return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
-  };
-
-  const loadToken = useCallback(async () => {
+  const loadConnection = useCallback(async () => {
     try {
-      const res = await fetch(`${API_URL}/api/saas/manychat/token`, { headers: getHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        setToken(data.token);
-        setHasToken(data.hasToken);
+      const res = await fetch(`${API_URL}/api/saas/manychat/oauth/status`, { headers: getHeaders() });
+      if (!res.ok) throw new Error('No se pudo leer el estado de ManyChat');
+      const data = await res.json();
+      setConnection({
+        connected: !!data.connected,
+        pageName: data.pageName || null,
+        pageId: data.pageId || null,
+        updatedAt: data.updatedAt || null
+      });
+    } catch (e) {
+      console.warn('[ManychatConnect] Error loading OAuth status:', e.message);
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('manychat');
+    const reason = params.get('reason');
+    if (status === 'error') {
+      setError(`ManyChat rechazó la conexión${reason ? `: ${reason}` : '.'}`);
+    }
+    loadConnection();
+  }, [loadConnection]);
+
+  const handleConnect = async () => {
+    setConnecting(true);
+    setError('');
+    try {
+      const res = await fetch(`${API_URL}/api/saas/manychat/oauth/start`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({ returnTo: `${window.location.pathname}${window.location.search}` })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.authorizationUrl) {
+        throw new Error(data.error || 'No se pudo iniciar OAuth con ManyChat');
       }
-    } catch (e) { console.warn('[ManychatConnect] Error loading token:', e.message); }
-    finally { setLoading(false); }
-  }, []);
-
-  const loadStats = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_URL}/api/saas/manychat/stats`, { headers: getHeaders() });
-      if (res.ok) setStats(await res.json());
-    } catch (e) { /* non-critical */ }
-  }, []);
-
-  useEffect(() => { loadToken(); loadStats(); }, [loadToken, loadStats]);
-
-  const handleConnect = () => {
-    setLoading(true);
-    // URL de Oauth de ManyChat (requiere que el cliente haya creado su App en ManyChat Developer Portal)
-    const clientId = import.meta.env.VITE_MANYCHAT_CLIENT_ID || '6DFA-9EFC';
-    const redirectUri = `${API_URL}/api/manychat/oauth/callback`;
-    const manychatAuthUrl = `https://accounts.manychat.com/oauth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code`;
-    
-    // Redirigir al usuario al login de ManyChat
-    window.location.href = manychatAuthUrl;
+      window.location.href = data.authorizationUrl;
+    } catch (e) {
+      setConnecting(false);
+      setError(e.message);
+    }
   };
+
+  const disconnectManychat = async () => {
+    setDisconnecting(true);
+    setError('');
+    try {
+      const res = await fetch(`${API_URL}/api/saas/manychat/oauth/disconnect`, {
+        method: 'DELETE',
+        headers: getHeaders()
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'No se pudo desconectar ManyChat');
+      }
+      setConnection({ connected: false, pageName: null, pageId: null, updatedAt: null });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
+  const hasToken = connection.connected;
 
   return (
     <div style={S.container}>
@@ -74,26 +108,44 @@ const ManychatConnect = () => {
       <div style={S.section}>
         <div style={S.sectionLabel}>🔐 AUTENTICACIÓN DIRECTA</div>
 
-        {hasToken ? (
+        {error && (
+          <div style={{ ...S.configCode, color: '#fecaca', borderColor: 'rgba(239,68,68,0.25)', marginBottom: 16 }}>
+            ⚠️ {error}
+          </div>
+        )}
+
+        {loading ? (
+          <div style={S.loadingPulse}>
+            <span style={S.loadingDot} />
+            <span style={{ color: 'var(--tm, #8A8880)', fontSize: 13 }}>Verificando conexión...</span>
+          </div>
+        ) : hasToken ? (
           <div style={S.emptyToken}>
             <div style={{ fontSize: 40, marginBottom: 16 }}>✅</div>
             <p style={{ color: 'var(--tx, #F2F0E8)', fontSize: 16, fontWeight: 600, marginBottom: 8 }}>
               ¡Tu cuenta de ManyChat está conectada!
             </p>
-            <p style={{ color: 'var(--tm, #8A8880)', fontSize: 13, marginBottom: 24, maxWidth: 400, margin: '0 auto 24px' }}>
-              ALEX IO ya tiene acceso para procesar los mensajes de Instagram y Messenger que lleguen a través de tu ManyChat.
+            <p style={{ color: 'var(--tm, #8A8880)', fontSize: 13, marginBottom: 12, maxWidth: 460, margin: '0 auto 12px' }}>
+              ALEX IO ya puede asociar esta integración OAuth al tenant correcto y operar con la página conectada.
             </p>
-            <button style={{...S.btnOutline, borderColor: 'rgba(239,68,68,0.3)', color: '#ef4444'}} onClick={revokeToken}>
-              🗑️ Desconectar ManyChat
+            <div style={{ ...S.configCode, maxWidth: 520, margin: '0 auto 24px', textAlign: 'left' }}>
+              Página: {connection.pageName || 'ManyChat Page'}{connection.pageId ? ` · ID ${connection.pageId}` : ''}
+            </div>
+            <button
+              style={{...S.btnOutline, borderColor: 'rgba(239,68,68,0.3)', color: '#ef4444'}}
+              onClick={disconnectManychat}
+              disabled={disconnecting}
+            >
+              {disconnecting ? '⏳ Desconectando...' : '🗑️ Desconectar ManyChat'}
             </button>
           </div>
         ) : (
           <div style={S.emptyToken}>
             <p style={{ color: 'var(--tm, #8A8880)', fontSize: 14, marginBottom: 24, maxWidth: 500, margin: '0 auto 24px' }}>
-              Al iniciar sesión con ManyChat, ALEX IO se conectará automáticamente a tus canales de Instagram y Facebook Messenger para responder como tu cerebro IA.
+              Al iniciar sesión con ManyChat, ALEX IO generará un estado OAuth seguro, validará el callback en el backend y guardará el token de la cuenta encriptado para tu tenant.
             </p>
-            <button style={S.btnGold} onClick={handleConnect} disabled={loading}>
-              {loading ? '⏳ Redirigiendo...' : '⚡ Iniciar sesión con ManyChat'}
+            <button style={S.btnGold} onClick={handleConnect} disabled={connecting}>
+              {connecting ? '⏳ Redirigiendo...' : '⚡ Iniciar sesión con ManyChat'}
             </button>
           </div>
         )}

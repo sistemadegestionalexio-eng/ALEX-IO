@@ -12,6 +12,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_manychat_token
   ON public.users(manychat_api_token) 
   WHERE manychat_api_token IS NOT NULL;
 
+
+-- Sesión OAuth de ManyChat en el almacén unificado de canales
+ALTER TABLE public.whatsapp_sessions
+  ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS provider TEXT,
+  ADD COLUMN IF NOT EXISTS owner_email TEXT,
+  ADD COLUMN IF NOT EXISTS company_name TEXT,
+  ADD COLUMN IF NOT EXISTS external_mapping_key TEXT,
+  ADD COLUMN IF NOT EXISTS meta_access_token TEXT,
+  ADD COLUMN IF NOT EXISTS status TEXT,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+CREATE INDEX IF NOT EXISTS idx_whatsapp_sessions_manychat_tenant
+  ON public.whatsapp_sessions(tenant_id, provider, status, updated_at DESC)
+  WHERE provider = 'manychat';
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_whatsapp_sessions_manychat_page
+  ON public.whatsapp_sessions(tenant_id, external_mapping_key)
+  WHERE provider = 'manychat' AND external_mapping_key IS NOT NULL;
+
 -- Historial de conversación por subscriber_id de ManyChat
 CREATE TABLE IF NOT EXISTS public.manychat_conversations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

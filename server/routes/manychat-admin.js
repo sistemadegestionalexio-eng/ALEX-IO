@@ -6,14 +6,116 @@
  */
 const express = require('express');
 const router = express.Router();
-const { supabase } = require('../services/supabaseClient');
+const { supabase, supabaseAdmin } = require('../services/supabaseClient');
 const crypto = require('crypto');
+const {
+  buildAuthorizationUrl,
+  createOAuthState,
+  getManychatClientId,
+  getManychatClientSecret
+} = require('../utils/manychatOAuth');
 
 // ── Helper: Generate a secure ALEX_ token ────────────────────
 function generateToken() {
   const uuid = crypto.randomUUID().replace(/-/g, '').toUpperCase();
   return `ALEX_${uuid}`;
 }
+
+
+// ══════════════════════════════════════════════════════════════
+// GET /api/saas/manychat/oauth/status — OAuth connection status
+// ══════════════════════════════════════════════════════════════
+router.get('/oauth/status', async (req, res) => {
+  try {
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'No autenticado' });
+
+    const { data, error } = await supabase
+      .from('whatsapp_sessions')
+      .select('instance_id, company_name, external_mapping_key, status, updated_at')
+      .eq('tenant_id', tenantId)
+      .eq('provider', 'manychat')
+      .eq('status', 'online')
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      console.error('[MANYCHAT-ADMIN] Error fetching OAuth status:', error.message);
+      return res.status(500).json({ error: 'Error al obtener el estado OAuth' });
+    }
+
+    res.json({
+      connected: !!data,
+      pageName: data?.company_name || null,
+      pageId: data?.external_mapping_key || null,
+      instanceId: data?.instance_id || null,
+      updatedAt: data?.updated_at || null
+    });
+  } catch (err) {
+    console.error('[MANYCHAT-ADMIN] GET /oauth/status error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════
+// POST /api/saas/manychat/oauth/start — Create signed OAuth URL
+// ══════════════════════════════════════════════════════════════
+router.post('/oauth/start', async (req, res) => {
+  try {
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'No autenticado' });
+
+    if (!getManychatClientId() || !getManychatClientSecret()) {
+      return res.status(500).json({
+        error: 'ManyChat OAuth no está configurado en el servidor',
+        code: 'MANYCHAT_OAUTH_NOT_CONFIGURED'
+      });
+    }
+
+    const state = createOAuthState({
+      tenantId,
+      email: req.tenant.email,
+      returnTo: req.body?.returnTo || '/?manychat=success'
+    });
+
+    res.json({ authorizationUrl: buildAuthorizationUrl({ req, state }) });
+  } catch (err) {
+    console.error('[MANYCHAT-ADMIN] POST /oauth/start error:', err.message);
+    res.status(500).json({ error: 'Error al iniciar OAuth de ManyChat' });
+  }
+});
+
+// ══════════════════════════════════════════════════════════════
+// DELETE /api/saas/manychat/oauth/disconnect — Disconnect OAuth session
+// ══════════════════════════════════════════════════════════════
+router.delete('/oauth/disconnect', async (req, res) => {
+  try {
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'No autenticado' });
+
+    const db = supabaseAdmin || supabase;
+    const { error } = await db
+      .from('whatsapp_sessions')
+      .update({
+        status: 'disconnected',
+        meta_access_token: null,
+        updated_at: new Date().toISOString()
+      })
+      .eq('tenant_id', tenantId)
+      .eq('provider', 'manychat');
+
+    if (error) {
+      console.error('[MANYCHAT-ADMIN] Error disconnecting OAuth:', error.message);
+      return res.status(500).json({ error: 'Error al desconectar ManyChat' });
+    }
+
+    res.json({ disconnected: true });
+  } catch (err) {
+    console.error('[MANYCHAT-ADMIN] DELETE /oauth/disconnect error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
 
 // ══════════════════════════════════════════════════════════════
 // GET /api/saas/manychat/token — Get current token
