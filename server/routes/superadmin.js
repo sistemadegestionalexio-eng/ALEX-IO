@@ -10,7 +10,10 @@
 
 const express = require('express');
 const router = express.Router();
-const { supabase } = require('../services/supabaseClient');
+const { supabase, supabaseAdmin } = require('../services/supabaseClient');
+
+// Usa el cliente admin si está disponible para bypassear RLS
+const db = supabaseAdmin || supabase;
 
 // ── Guard ────────────────────────────────────────────────────
 const requireSuperAdmin = (req, res, next) => {
@@ -43,7 +46,7 @@ router.get('/tenants', async (req, res) => {
         let tenants = [];
         
         const usersResult = await safeQuery(() => 
-            supabase.from('users').select(`
+            db.from('users').select(`
                 id, email, full_name, company_name, phone,
                 plan, subscription_status, trial_ends_at,
                 subscription_ends_at, monthly_message_limit,
@@ -56,7 +59,7 @@ router.get('/tenants', async (req, res) => {
         } else {
             // Fallback: build tenant list from bots table
             const botsResult = await safeQuery(() =>
-                supabase.from('bots').select('id, tenant_id, name, created_at, status, plan')
+                db.from('bots').select('id, tenant_id, name, created_at, status, plan')
                     .order('created_at', { ascending: false })
             );
             
@@ -100,7 +103,7 @@ router.get('/bots-health', async (req, res) => {
         let bots = [];
         
         const sessionsResult = await safeQuery(() =>
-            supabase.from('whatsapp_sessions')
+            db.from('whatsapp_sessions')
                 .select('instance_id, tenant_id, company_name, status, provider, updated_at')
                 .order('updated_at', { ascending: false })
         );
@@ -117,7 +120,7 @@ router.get('/bots-health', async (req, res) => {
         } else {
             // Fallback: use bots table
             const botsResult = await safeQuery(() =>
-                supabase.from('bots').select('id, tenant_id, name, status, created_at, updated_at')
+                db.from('bots').select('id, tenant_id, name, status, created_at, updated_at')
                     .order('updated_at', { ascending: false })
             );
             bots = botsResult.data.map(b => ({
@@ -141,9 +144,9 @@ router.get('/bots-health', async (req, res) => {
 router.get('/stats', async (req, res) => {
     try {
         const [usersRes, botsRes, msgsRes] = await Promise.all([
-            safeQuery(() => supabase.from('users').select('id, plan, subscription_status', { count: 'exact' })),
-            safeQuery(() => supabase.from('whatsapp_sessions').select('status', { count: 'exact' })),
-            safeQuery(() => supabase.from('messages')
+            safeQuery(() => db.from('users').select('id, plan, subscription_status', { count: 'exact' })),
+            safeQuery(() => db.from('whatsapp_sessions').select('status', { count: 'exact' })),
+            safeQuery(() => db.from('messages')
                 .select('id', { count: 'exact' })
                 .gte('created_at', new Date(Date.now() - 86400000).toISOString())),
         ]);
@@ -151,7 +154,7 @@ router.get('/stats', async (req, res) => {
         // If users table is empty, try bots as fallback for tenant count
         let users = usersRes.data;
         if (users.length === 0) {
-            const botsFallback = await safeQuery(() => supabase.from('bots').select('id, tenant_id, plan, status'));
+            const botsFallback = await safeQuery(() => db.from('bots').select('id, tenant_id, plan, status'));
             const uniqueTenants = new Map();
             for (const b of botsFallback.data) {
                 const tid = b.tenant_id || b.id;
@@ -165,7 +168,7 @@ router.get('/stats', async (req, res) => {
 
         let bots = botsRes.data;
         if (bots.length === 0) {
-            const botsFallback = await safeQuery(() => supabase.from('bots').select('status'));
+            const botsFallback = await safeQuery(() => db.from('bots').select('status'));
             bots = botsFallback.data;
         }
 
@@ -228,14 +231,14 @@ router.post('/tenant-action', async (req, res) => {
         update.updated_at = new Date().toISOString();
 
         // Try users table first, fallback to bots
-        const { error } = await supabase
+        const { error } = await db
             .from('users')
             .update(update)
             .eq('id', tenantId);
 
         if (error) {
             // Fallback: update bots table
-            const { error: botsErr } = await supabase
+            const { error: botsErr } = await db
                 .from('bots')
                 .update(update)
                 .eq('tenant_id', tenantId);
