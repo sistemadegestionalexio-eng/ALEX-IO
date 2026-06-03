@@ -3,7 +3,7 @@ import { getPreferredApiBase } from '../api';
 
 const API_URL = getPreferredApiBase() || import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
 const getHeaders = () => {
-  const t = localStorage.getItem('token');
+  const t = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
   return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
 };
 
