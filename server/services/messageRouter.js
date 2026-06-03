@@ -66,17 +66,18 @@ const handleIncomingMessage = async (standardizedMessage) => {
 };
 
 const processMessageWithAI = async (msg) => {
-    const tenantId = msg.metadata?.tenantId || 'global-tenant';
+    const metadataTenantId = msg.metadata?.tenantId || 'global-tenant';
     const instanceId = msg.metadata?.instanceId || msg.metadata?.instance_id || msg.metadata?.botId || `multi_${msg.platform}_${msg.metadata?.pageId || msg.senderId}`;
     const userLang = detectUserLanguage(msg.text);
 
     // Load dynamic configuration (includes Sales Engine, Constitution, Demo Mode)
     const instanceConfig = await loadInstanceConfig(instanceId) || {};
-    
+    const tenantId = instanceConfig?.tenantId || metadataTenantId;
+
     const botConfig = {
         bot_name: instanceConfig?.personality?.botName || 'ALEX IO',
-        personality: instanceConfig?.personality || { botName: 'ALEX IO' }, 
-        tenantId: instanceConfig?.tenantId || tenantId,
+        personality: instanceConfig?.personality || { botName: 'ALEX IO' },
+        tenantId,
         instanceId: instanceId,
         maxWords: 60,
         maxMessages: 15

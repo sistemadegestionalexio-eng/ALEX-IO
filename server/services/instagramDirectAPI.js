@@ -10,8 +10,11 @@ class InstagramDirectAPI {
      * @param {string} accessToken
      * @param {string} [apiVersion]
      */
-    constructor(accessToken, apiVersion = 'v19.0') {
-        this.accessToken = accessToken || process.env.IG_ACCESS_TOKEN;
+    constructor(credentials, apiVersion = 'v19.0') {
+        const token = typeof credentials === 'string'
+            ? credentials
+            : credentials?.pageAccessToken || credentials?.metaAccessToken || credentials?.accessToken;
+        this.accessToken = token || process.env.IG_ACCESS_TOKEN;
         this.apiVersion = apiVersion;
     }
 

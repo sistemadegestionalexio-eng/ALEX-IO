@@ -85,8 +85,6 @@ const loadInstanceConfig = async (instanceId) => {
         }
 
         // Decrypt credentials
-
-        // Decrypt credentials
         if (data.credentials_encrypted) {
             try {
                 if (typeof data.credentials_encrypted === 'string') {
@@ -101,6 +99,21 @@ const loadInstanceConfig = async (instanceId) => {
                 }
             } catch (e) {
                 logError(`[InstanceLoader] Decryption failed for ${instanceId}:`, e.message);
+            }
+        }
+
+        if (data.meta_access_token && !config.credentials.metaAccessToken) {
+            const metaAccessToken = decrypt(data.meta_access_token);
+            config.credentials.metaAccessToken = metaAccessToken;
+            config.credentials.pageAccessToken = config.credentials.pageAccessToken || metaAccessToken;
+            config.credentials.accessToken = config.credentials.accessToken || metaAccessToken;
+        }
+
+        if (data.external_mapping_key) {
+            if (config.provider === 'instagram') {
+                config.credentials.instagramBusinessAccountId = config.credentials.instagramBusinessAccountId || data.external_mapping_key;
+            } else if (config.provider === 'messenger' || config.provider === 'facebook') {
+                config.credentials.pageId = config.credentials.pageId || data.external_mapping_key;
             }
         }
 

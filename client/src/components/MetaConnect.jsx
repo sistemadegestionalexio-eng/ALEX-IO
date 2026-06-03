@@ -3,69 +3,111 @@ import { Facebook, Instagram, ShieldCheck, RefreshCw } from 'lucide-react';
 import { motion } from 'framer-motion';
 import api from '../services/api';
 
+const DEFAULT_SCOPES = 'pages_messaging,pages_read_engagement,pages_show_list,instagram_basic,instagram_manage_messages';
+
 export default function MetaConnect({ instanceId, companyName }) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const [metaConfig, setMetaConfig] = useState({
+        appId: import.meta.env.VITE_META_APP_ID || import.meta.env.VITE_FB_APP_ID || '',
+        version: 'v19.0',
+        scopes: DEFAULT_SCOPES
+    });
 
     useEffect(() => {
-        // Inicializar el SDK de Facebook con el App ID
-        if (window.FB) {
-            window.FB.init({
-                appId: '2045933492964081',
-                cookie: true,
-                xfbml: true,
-                version: 'v19.0'
+        let mounted = true;
+        api.get('/api/saas/meta-config')
+            .then((res) => {
+                if (!mounted) return;
+                setMetaConfig((current) => ({
+                    appId: res.data?.appId || current.appId,
+                    version: res.data?.version || current.version,
+                    scopes: res.data?.scopes || current.scopes
+                }));
+            })
+            .catch((err) => {
+                const fallbackAppId = import.meta.env.VITE_META_APP_ID || import.meta.env.VITE_FB_APP_ID;
+                if (!fallbackAppId && mounted) {
+                    setError(err.response?.data?.error || 'META_APP_ID no está configurado en el backend.');
+                }
             });
-        } else {
-            window.fbAsyncInit = function () {
-                window.FB.init({
-                    appId: '2045933492964081',
-                    cookie: true,
-                    xfbml: true,
-                    version: 'v19.0'
-                });
-            };
-        }
+
+        return () => { mounted = false; };
     }, []);
 
+    useEffect(() => {
+        if (!metaConfig.appId) return;
+
+        const initFacebookSdk = () => {
+            if (!window.FB) return;
+            window.FB.init({
+                appId: metaConfig.appId,
+                cookie: true,
+                xfbml: true,
+                version: metaConfig.version
+            });
+        };
+
+        if (window.FB) {
+            initFacebookSdk();
+        } else {
+            const previousInit = window.fbAsyncInit;
+            window.fbAsyncInit = function () {
+                if (typeof previousInit === 'function') previousInit();
+                initFacebookSdk();
+            };
+        }
+    }, [metaConfig.appId, metaConfig.version]);
+
     const handleConnect = () => {
+        if (!metaConfig.appId) {
+            setError('META_APP_ID no está configurado. Configurá META_APP_ID en Render o VITE_META_APP_ID en el frontend.');
+            return;
+        }
+        if (!window.FB) {
+            setError('Facebook SDK no cargó. Verificá CSP para connect.facebook.net y recargá la página.');
+            return;
+        }
+
         setLoading(true);
         setError(null);
         window.FB.login((response) => {
             if (response.authResponse) {
-                // Enviar el token al backend
                 api.post('/api/saas/meta-connect', {
                     userAccessToken: response.authResponse.accessToken,
-                    companyName: companyName,
-                    instanceId: instanceId
+                    companyName,
+                    instanceId
                 })
                 .then(res => {
                     const data = res.data;
                     if (data.error) throw new Error(data.error);
-                    alert(`¡Éxito! Se conectaron ${data.total} páginas/cuentas de Meta.`);
-                    window.location.reload(); // Refrescar para ver los nuevos bots
+                    const failed = data.failed?.length ? ` (${data.failed.length} página(s) con advertencias)` : '';
+                    alert(`¡Éxito! Se conectaron ${data.total} páginas/cuentas de Meta.${failed}`);
+                    window.location.reload();
                 })
                 .catch(err => {
-                    setError(err.response?.data?.error || err.message);
+                    const apiError = err.response?.data;
+                    setError(apiError?.detail || apiError?.error || err.message);
                     setLoading(false);
                 });
             } else {
                 setLoading(false);
-                console.log('Login cancelado o no autorizado.');
+                setError('Login cancelado o permisos no autorizados.');
             }
         }, {
-            scope: 'pages_messaging,pages_read_engagement,instagram_manage_messages,instagram_basic,pages_show_list'
+            scope: metaConfig.scopes,
+            return_scopes: true
         });
     };
 
     return (
-        <motion.div 
+        <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             className="w-full max-w-md mx-auto mt-8 bg-slate-900/50 backdrop-blur-xl border border-blue-500/20 rounded-2xl p-6 shadow-2xl relative overflow-hidden group"
         >
             <div className="absolute inset-0 bg-gradient-to-tr from-blue-600/10 via-transparent to-pink-500/10 opacity-50 group-hover:opacity-100 transition-opacity duration-1000" />
-            
+
             <div className="relative z-10 flex flex-col items-center text-center">
                 <div className="flex items-center gap-4 mb-4">
                     <div className="p-3 bg-blue-600/20 rounded-full border border-blue-500/30 text-blue-400 shadow-[0_0_15px_rgba(37,99,235,0.3)]">
@@ -89,7 +131,7 @@ export default function MetaConnect({ instanceId, companyName }) {
 
                 <button
                     onClick={handleConnect}
-                    disabled={loading}
+                    disabled={loading || !metaConfig.appId}
                     className="w-full py-3 px-6 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-bold rounded-xl shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                     {loading ? (

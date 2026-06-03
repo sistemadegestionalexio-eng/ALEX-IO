@@ -1,22 +1,91 @@
 /**
- * META OAUTH ENDPOINT
- * Agregar en server/index.js o server/routes/saas.js
+ * Native Meta OAuth / Pages connection handlers.
  *
- * Requiere en .env:
- *   FB_APP_ID=tu_app_id
- *   FB_APP_SECRET=tu_app_secret
- *
- * Flujo:
- *   1. Frontend hace FB.login() → obtiene user_access_token
- *   2. Frontend llama POST /api/saas/meta-connect con ese token
- *   3. Backend intercambia por long-lived token (60 días)
- *   4. Backend lista páginas del usuario
- *   5. Guarda en whatsapp_sessions con provider='messenger' o 'instagram'
- *   6. Retorna las páginas conectadas al frontend
+ * Flow:
+ *   1. Frontend calls FB.login() and receives a short-lived user token.
+ *   2. Backend exchanges it for a long-lived user token.
+ *   3. Backend lists managed Pages and linked Instagram business accounts.
+ *   4. Backend subscribes the app to Page webhooks.
+ *   5. Backend stores encrypted Page tokens in whatsapp_sessions per tenant.
  */
 
 const axios = require('axios');
 const { supabaseAdmin: supabase } = require('./supabaseClient');
+const { encrypt } = require('../utils/encryptionHelper');
+
+const META_API_VERSION = process.env.META_API_VERSION || 'v19.0';
+const META_SCOPES = [
+    'pages_messaging',
+    'pages_read_engagement',
+    'pages_show_list',
+    'instagram_basic',
+    'instagram_manage_messages'
+].join(',');
+const META_SUBSCRIBED_FIELDS = process.env.META_SUBSCRIBED_FIELDS || 'messages';
+
+function getMetaAppId() {
+    return process.env.META_APP_ID || process.env.FB_APP_ID || '';
+}
+
+function getMetaAppSecret() {
+    return process.env.META_APP_SECRET || process.env.FB_APP_SECRET || '';
+}
+
+function safeInstanceId(value) {
+    return String(value).replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function buildMetaCredentials({ pageAccessToken, pageId, pageName, igAccount = null }) {
+    return {
+        pageAccessToken,
+        metaAccessToken: pageAccessToken,
+        accessToken: pageAccessToken,
+        pageId,
+        pageName,
+        instagramBusinessAccountId: igAccount?.id || null,
+        instagramUsername: igAccount?.username || null
+    };
+}
+
+function buildEncryptedCredentialPayload(credentials) {
+    const credentialsJson = JSON.stringify(credentials);
+    return {
+        credentials_encrypted: encrypt(credentialsJson),
+        meta_access_token: encrypt(credentials.metaAccessToken)
+    };
+}
+
+async function subscribePageToWebhooks(pageId, pageAccessToken) {
+    const response = await axios.post(
+        `https://graph.facebook.com/${META_API_VERSION}/${pageId}/subscribed_apps`,
+        null,
+        {
+            params: {
+                access_token: pageAccessToken,
+                subscribed_fields: META_SUBSCRIBED_FIELDS
+            },
+            timeout: 10000
+        }
+    );
+
+    return response.data;
+}
+
+async function metaConfigHandler(req, res) {
+    const appId = getMetaAppId();
+    if (!appId) {
+        return res.status(500).json({
+            error: 'META_APP_ID no configurado en el servidor',
+            code: 'META_APP_ID_MISSING'
+        });
+    }
+
+    res.json({
+        appId,
+        version: META_API_VERSION,
+        scopes: META_SCOPES
+    });
+}
 
 // ── Handler principal ─────────────────────────────────────────
 async function metaConnectHandler(req, res) {
@@ -31,11 +100,11 @@ async function metaConnectHandler(req, res) {
         return res.status(401).json({ error: 'Tenant no autenticado' });
     }
 
-    const FB_APP_ID     = process.env.FB_APP_ID;
-    const FB_APP_SECRET = process.env.FB_APP_SECRET;
+    const META_APP_ID = getMetaAppId();
+    const META_APP_SECRET = getMetaAppSecret();
 
-    if (!FB_APP_ID || !FB_APP_SECRET) {
-        return res.status(500).json({ error: 'FB_APP_ID y FB_APP_SECRET no configurados en .env' });
+    if (!META_APP_ID || !META_APP_SECRET) {
+        return res.status(500).json({ error: 'META_APP_ID y META_APP_SECRET no configurados en .env' });
     }
 
     try {
@@ -43,8 +112,8 @@ async function metaConnectHandler(req, res) {
         const llTokenRes = await axios.get('https://graph.facebook.com/oauth/access_token', {
             params: {
                 grant_type:        'fb_exchange_token',
-                client_id:         FB_APP_ID,
-                client_secret:     FB_APP_SECRET,
+                client_id:         META_APP_ID,
+                client_secret:     META_APP_SECRET,
                 fb_exchange_token: userAccessToken
             },
             timeout: 10000
@@ -53,7 +122,7 @@ async function metaConnectHandler(req, res) {
         console.log(`[META-CONNECT] Long-lived user token obtenido para tenant ${tenantId}`);
 
         // ── PASO 2: Listar páginas del usuario ─────────────────────
-        const pagesRes = await axios.get('https://graph.facebook.com/v19.0/me/accounts', {
+        const pagesRes = await axios.get(`https://graph.facebook.com/${META_API_VERSION}/me/accounts`, {
             params: {
                 access_token: longLivedUserToken,
                 fields: 'id,name,access_token,instagram_business_account{id,username}'
@@ -63,7 +132,7 @@ async function metaConnectHandler(req, res) {
 
         const pages = pagesRes.data.data || [];
         if (pages.length === 0) {
-            return res.status(400).json({ 
+            return res.status(400).json({
                 error: 'No se encontraron páginas de Facebook asociadas a esta cuenta.',
                 hint: 'Asegurate de tener al menos una Página de Facebook y haberla seleccionado en el popup de login.'
             });
@@ -71,19 +140,36 @@ async function metaConnectHandler(req, res) {
 
         console.log(`[META-CONNECT] ${pages.length} página(s) encontradas para tenant ${tenantId}`);
 
-        // ── PASO 3: Guardar cada página en whatsapp_sessions ───────
+        // ── PASO 3: Suscribir y guardar cada página en whatsapp_sessions ───────
         const connected = [];
+        const failed = [];
 
         for (const page of pages) {
-            const pageId          = page.id;
-            const pageName        = page.name;
-            const pageAccessToken = page.access_token; // Ya es long-lived para páginas
-            const igAccount       = page.instagram_business_account;
+            const pageId = page.id;
+            const pageName = page.name;
+            const pageAccessToken = page.access_token;
+            const igAccount = page.instagram_business_account;
 
-            // Determinar instanceId — usar el enviado o generar uno nuevo
-            const sessionInstanceId = instanceId || `meta_${pageId}_${Date.now()}`;
+            if (!pageAccessToken) {
+                failed.push({ page_id: pageId, page_name: pageName, error: 'Meta no devolvió page access token para esta página.' });
+                continue;
+            }
 
-            // Upsert en whatsapp_sessions
+            try {
+                await subscribePageToWebhooks(pageId, pageAccessToken);
+            } catch (subscribeErr) {
+                const detail = subscribeErr.response?.data?.error?.message || subscribeErr.message;
+                console.error(`[META-CONNECT] Error suscribiendo página ${pageId}:`, detail);
+                failed.push({ page_id: pageId, page_name: pageName, error: detail });
+                continue;
+            }
+
+            const pageCredentials = buildMetaCredentials({ pageAccessToken, pageId, pageName, igAccount });
+            const encryptedPageCredentials = buildEncryptedCredentialPayload(pageCredentials);
+            const sessionInstanceId = pages.length === 1 && instanceId
+                ? safeInstanceId(instanceId)
+                : safeInstanceId(`meta_${tenantId}_${pageId}`);
+
             const { error: upsertErr } = await supabase
                 .from('whatsapp_sessions')
                 .upsert({
@@ -91,21 +177,22 @@ async function metaConnectHandler(req, res) {
                     session_id:           sessionInstanceId,
                     key_type:             'metadata',
                     key_id:               'status',
-                    value:                '{}',
+                    value:                JSON.stringify({ pageId, pageName, subscribedFields: META_SUBSCRIBED_FIELDS }),
                     tenant_id:            tenantId,
                     owner_email:          ownerEmail,
                     company_name:         companyName || pageName,
                     provider:             'messenger',
                     status:               'online',
-                    external_mapping_key: pageId,        // ← clave para resolveInstanceId
-                    meta_access_token:    pageAccessToken,
+                    external_mapping_key: pageId,
                     meta_business_account_id: pageId,
                     custom_prompt:        customPrompt || null,
-                    updated_at:           new Date().toISOString()
+                    updated_at:           new Date().toISOString(),
+                    ...encryptedPageCredentials
                 }, { onConflict: 'instance_id' });
 
             if (upsertErr) {
                 console.error(`[META-CONNECT] Error guardando página ${pageId}:`, upsertErr.message);
+                failed.push({ page_id: pageId, page_name: pageName, error: upsertErr.message });
                 continue;
             }
 
@@ -114,38 +201,56 @@ async function metaConnectHandler(req, res) {
                 page_id:     pageId,
                 page_name:   pageName,
                 provider:    'messenger',
-                status:      'online'
+                status:      'online',
+                subscribed:  true
             };
 
-            // Si tiene Instagram Business vinculado, crear sesión adicional
+            // Si tiene Instagram Business vinculado, crear sesión adicional con el mismo Page token
             if (igAccount?.id) {
-                const igInstanceId = `instagram_${igAccount.id}_${Date.now()}`;
+                const igInstanceId = safeInstanceId(`instagram_${tenantId}_${igAccount.id}`);
+                const igCredentials = buildMetaCredentials({ pageAccessToken, pageId, pageName, igAccount });
+                const encryptedIgCredentials = buildEncryptedCredentialPayload(igCredentials);
 
-                await supabase.from('whatsapp_sessions').upsert({
+                const { error: igErr } = await supabase.from('whatsapp_sessions').upsert({
                     instance_id:          igInstanceId,
                     session_id:           igInstanceId,
                     key_type:             'metadata',
                     key_id:               'status',
-                    value:                '{}',
+                    value:                JSON.stringify({ pageId, pageName, instagramBusinessAccountId: igAccount.id, subscribedFields: META_SUBSCRIBED_FIELDS }),
                     tenant_id:            tenantId,
                     owner_email:          ownerEmail,
                     company_name:         `${companyName || pageName} (Instagram)`,
                     provider:             'instagram',
                     status:               'online',
-                    external_mapping_key: igAccount.id, // ← PSID de Instagram
-                    meta_access_token:    pageAccessToken,
+                    external_mapping_key: igAccount.id,
+                    meta_business_account_id: pageId,
                     custom_prompt:        customPrompt || null,
-                    updated_at:           new Date().toISOString()
+                    updated_at:           new Date().toISOString(),
+                    ...encryptedIgCredentials
                 }, { onConflict: 'instance_id' });
 
-                pageResult.instagram = {
-                    instance_id: igInstanceId,
-                    ig_id:       igAccount.id,
-                    username:    igAccount.username || null
-                };
+                if (igErr) {
+                    console.error(`[META-CONNECT] Error guardando Instagram ${igAccount.id}:`, igErr.message);
+                    failed.push({ ig_id: igAccount.id, username: igAccount.username || null, error: igErr.message });
+                } else {
+                    pageResult.instagram = {
+                        instance_id: igInstanceId,
+                        ig_id:       igAccount.id,
+                        username:    igAccount.username || null,
+                        provider:    'instagram',
+                        status:      'online'
+                    };
+                }
             }
 
             connected.push(pageResult);
+        }
+
+        if (connected.length === 0) {
+            return res.status(400).json({
+                error: 'No se pudo conectar ninguna página de Meta.',
+                failed
+            });
         }
 
         console.log(`[META-CONNECT] ✅ ${connected.length} canal(es) conectados para tenant ${tenantId}`);
@@ -153,6 +258,7 @@ async function metaConnectHandler(req, res) {
         res.json({
             success:   true,
             connected,
+            failed,
             total:     connected.length,
             message:   `${connected.length} canal(es) de Meta conectados correctamente.`
         });
@@ -163,7 +269,7 @@ async function metaConnectHandler(req, res) {
         console.error('[META-CONNECT] Error:', fbMsg || err.message);
 
         if (status === 401 || fbMsg?.includes('token')) {
-            return res.status(401).json({ 
+            return res.status(401).json({
                 error: 'Token de Facebook inválido o expirado. Intentá conectar nuevamente.',
                 detail: fbMsg
             });
@@ -210,4 +316,4 @@ async function metaPagesHandler(req, res) {
     }
 }
 
-module.exports = { metaConnectHandler, metaDisconnectHandler, metaPagesHandler };
+module.exports = { metaConfigHandler, metaConnectHandler, metaDisconnectHandler, metaPagesHandler };

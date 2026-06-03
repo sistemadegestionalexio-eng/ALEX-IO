@@ -4,7 +4,7 @@
  */
 
 const { supabaseAdmin } = require('./supabaseClient');
-const { logError, logInfo } = require('../utils/logger');
+const { logError } = require('../utils/logger');
 
 /**
  * Resolves the instance_id based on a platform and a provider-specific identifier.
@@ -16,6 +16,15 @@ async function resolveInstanceId(platform, providerId) {
     if (!supabaseAdmin) return null;
     if (!providerId) return null;
 
+    const normalizedPlatform = String(platform || '').toLowerCase();
+    const providerAliases = {
+        facebook: ['facebook', 'messenger'],
+        messenger: ['messenger', 'facebook'],
+        instagram: ['instagram'],
+        meta: ['meta', 'whatsapp', 'whatsapp_cloud']
+    };
+    const providers = providerAliases[normalizedPlatform] || [normalizedPlatform];
+
     try {
         // First try the new unified channel_instances table (Enterprise V5)
         const { data: channelData, error: channelError } = await supabaseAdmin
@@ -23,16 +32,29 @@ async function resolveInstanceId(platform, providerId) {
             .select('instance_id')
             .eq('external_mapping_key', String(providerId))
             .eq('status', 'active')
-            .single();
+            .limit(1)
+            .maybeSingle();
+
+        if (channelError && channelError.code !== 'PGRST116' && channelError.code !== '42P01') {
+            logError(`[WebhookBroker] channel_instances DB Error for ${platform}:${providerId}`, channelError.message);
+        }
 
         if (channelData) return channelData.instance_id;
 
         // Fallback to legacy whatsapp_sessions (Migration Phase)
-        const { data, error } = await supabaseAdmin
+        let query = supabaseAdmin
             .from('whatsapp_sessions')
             .select('instance_id')
             .eq('external_mapping_key', String(providerId))
-            .single();
+            .in('status', ['online', 'active'])
+            .order('updated_at', { ascending: false })
+            .limit(1);
+
+        if (providers.filter(Boolean).length > 0) {
+            query = query.in('provider', providers);
+        }
+
+        const { data, error } = await query.maybeSingle();
 
         if (error && error.code !== 'PGRST116') {
             logError(`[WebhookBroker] DB Error for ${platform}:${providerId}`, error.message);

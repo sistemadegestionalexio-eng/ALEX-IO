@@ -763,7 +763,8 @@ app.use('/api/saas', authenticateTenant, tenantLimiter, whatsappRouter);   // Pr
 app.use('/api/saas', authenticateTenant, tenantLimiter, saasRouter);       // Fallback for other saas routes
 
 // META OAUTH
-const { metaConnectHandler, metaDisconnectHandler, metaPagesHandler } = require('./services/metaOAuth');
+const { metaConfigHandler, metaConnectHandler, metaDisconnectHandler, metaPagesHandler } = require('./services/metaOAuth');
+app.get('/api/saas/meta-config', authenticateTenant, metaConfigHandler);
 app.post('/api/saas/meta-connect', authenticateTenant, metaConnectHandler);
 app.delete('/api/saas/meta-disconnect/:instanceId', authenticateTenant, metaDisconnectHandler);
 app.get('/api/saas/meta-pages', authenticateTenant, metaPagesHandler);

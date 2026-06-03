@@ -324,10 +324,17 @@ const crypto = require('crypto');
 
 const verifyMetaSignature = (req) => {
   const signature = req.headers['x-hub-signature-256'];
-  if (!signature) return false;
-  const hmac = crypto.createHmac('sha256', process.env.META_APP_SECRET || '');
-  const digest = 'sha256=' + hmac.update(req.rawBody || JSON.stringify(req.body)).digest('hex');
-  return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(digest));
+  const appSecret = process.env.META_APP_SECRET || process.env.FB_APP_SECRET;
+  if (!signature || !appSecret) return false;
+
+  const digest = 'sha256=' + crypto
+    .createHmac('sha256', appSecret)
+    .update(req.rawBody || Buffer.from(JSON.stringify(req.body)))
+    .digest('hex');
+
+  const signatureBuffer = Buffer.from(signature);
+  const digestBuffer = Buffer.from(digest);
+  return signatureBuffer.length === digestBuffer.length && crypto.timingSafeEqual(signatureBuffer, digestBuffer);
 };
 
 router.post('/meta', async (req, res) => {
@@ -369,9 +376,9 @@ router.post('/meta', async (req, res) => {
         }
       }
     } 
-    // 2. Facebook Messenger / Instagram Direct (Omnichannel)
+    // 2. Facebook Messenger (Page webhooks)
     else if (body.object === 'page') {
-      for (let entry of body.entry) {
+      for (let entry of body.entry || []) {
         const pageId = entry.id;
         const resolvedId = await resolveInstanceId('messenger', pageId);
         const fallbackInstanceId = req.query.instanceId || req.body?.instanceId;
@@ -388,6 +395,32 @@ router.post('/meta', async (req, res) => {
                 metadata: {
                     instanceId: resolvedId || fallbackInstanceId || 'multi_messenger_default',
                     pageId: pageId,
+                    messageId: messaging.message.mid
+                }
+            });
+          }
+        }
+      }
+    }
+    // 3. Instagram Direct webhooks
+    else if (body.object === 'instagram') {
+      for (let entry of body.entry || []) {
+        const igId = entry.id;
+        const resolvedId = await resolveInstanceId('instagram', igId);
+        const fallbackInstanceId = req.query.instanceId || req.body?.instanceId;
+
+        for (let messaging of (entry.messaging || [])) {
+          if (messaging.message && messaging.sender) {
+            const isEcho = messaging.message.is_echo;
+            if (isEcho) continue;
+
+            await messageRouterModule.handleIncomingMessage({
+                platform: 'instagram',
+                senderId: messaging.sender.id,
+                text: messaging.message.text || '[media]',
+                metadata: {
+                    instanceId: resolvedId || fallbackInstanceId || 'multi_instagram_default',
+                    pageId: igId,
                     messageId: messaging.message.mid
                 }
             });
