@@ -106,7 +106,7 @@ const ManychatConnect = () => {
     );
   }
 
-  const webhookUrl = `${API_URL}/api/manychat/webhook`;
+  const webhookUrl = `${API_URL}/api/manychat/respond`;
 
   return (
     <div style={S.container}>
@@ -173,9 +173,27 @@ const ManychatConnect = () => {
                 </div>
               </div>
 
-              <button style={{...S.btnOutline, alignSelf: 'flex-start', marginTop: 10}} onClick={revokeToken} disabled={actionLoading}>
-                {actionLoading ? '⏳ Revocando...' : '🗑️ Revocar Token'}
-              </button>
+              <div style={S.configItem}>
+                <span style={S.configLabel}>3. Campos del Body JSON (En la acción de ManyChat)</span>
+                <div style={{ ...S.configCode, fontSize: 11, color: 'var(--tm, #8A8880)', lineHeight: 1.7 }}>
+                  {`{`}<br/>
+                  &nbsp;&nbsp;{`"subscriber_id": "{{subscriber_id}}",`}<br/>
+                  &nbsp;&nbsp;{`"first_name": "{{first_name}}",`}<br/>
+                  &nbsp;&nbsp;{`"last_name": "{{last_name}}",`}<br/>
+                  &nbsp;&nbsp;{`"last_input": "{{last_input_text}}",`}<br/>
+                  &nbsp;&nbsp;{`"channel": "instagram"`}<br/>
+                  {`}`}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                <button style={{...S.btnOutline}} onClick={revokeToken} disabled={actionLoading}>
+                  {actionLoading ? '⏳ Revocando...' : '🗑️ Revocar Token'}
+                </button>
+                <button style={{...S.btnOutline, borderColor: 'rgba(197,160,40,0.3)', color: '#C5A028'}} onClick={generateToken} disabled={actionLoading}>
+                  🔄 Regenerar Token
+                </button>
+              </div>
             </div>
           )}
         </div>
