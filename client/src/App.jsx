@@ -257,7 +257,7 @@ function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
-            <WebChatWidget apiUrl={import.meta.env.VITE_API_URL || ''} tenantId="demo-testing" />
+            <WebChatWidget tenantId="demo-testing" />
           </Suspense>
         </div>
       </Router>
