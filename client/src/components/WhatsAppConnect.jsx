@@ -144,7 +144,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
         init();
 
         return () => stopPolling();
-    }, [instanceId, fetchStatus, fetchCloudStatus, fetchDiagnostics, stopPolling]);
+    }, [instanceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Socket implementation
     useEffect(() => {
@@ -203,7 +203,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
         return () => {
             if (socketRef.current) socketRef.current.disconnect();
         };
-    }, [instanceId, addLog, stopPolling]);
+    }, [instanceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleConnect = async () => {
         setStatus('CONNECTING');
