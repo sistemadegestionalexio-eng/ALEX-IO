@@ -1,0 +1,115 @@
+const express = require('express');
+const router = express.Router();
+const crypto = require('crypto');
+const axios = require('axios');
+const { authenticateTenant } = require('../middleware/auth');
+const { supabaseAdmin } = require('../services/supabaseClient');
+const jwt = require('jsonwebtoken');
+
+const META_APP_ID = process.env.META_APP_ID;
+const META_APP_SECRET = process.env.META_APP_SECRET;
+const META_REDIRECT_URI = process.env.META_REDIRECT_URI;
+const META_TOKEN_SECRET = process.env.META_TOKEN_SECRET || 'fallback_secret_32_chars_long_1234';
+
+// Helper to encrypt tokens
+const encrypt = (text) => {
+    const iv = crypto.randomBytes(16);
+    const cipher = crypto.createCipheriv('aes-256-cbc', Buffer.from(META_TOKEN_SECRET.padEnd(32, '0').slice(0, 32)), iv);
+    let encrypted = cipher.update(text);
+    encrypted = Buffer.concat([encrypted, cipher.final()]);
+    return iv.toString('hex') + ':' + encrypted.toString('hex');
+};
+
+// 1. Generate Auth URL
+router.get('/url', authenticateTenant, (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        // Firmamos el tenantId como state para prevenir CSRF
+        const state = jwt.sign({ tenantId }, META_TOKEN_SECRET, { expiresIn: '15m' });
+        
+        const scopes = [
+            'whatsapp_business_management',
+            'whatsapp_business_messaging',
+            'pages_show_list',
+            'instagram_basic',
+            'instagram_manage_messages',
+            'business_management'
+        ].join(',');
+
+        const url = `https://www.facebook.com/v18.0/dialog/oauth?client_id=${META_APP_ID}&redirect_uri=${encodeURIComponent(META_REDIRECT_URI)}&state=${state}&scope=${scopes}&response_type=code`;
+        
+        res.json({ url });
+    } catch (err) {
+        console.error('Meta Auth URL error:', err);
+        res.status(500).json({ error: 'Failed to generate auth url' });
+    }
+});
+
+// 2. OAuth Callback
+router.get('/callback', async (req, res) => {
+    const { code, state, error } = req.query;
+
+    if (error) {
+        return res.redirect(`${process.env.FRONTEND_URL}/dashboard/enterprise?error=meta_auth_failed`);
+    }
+
+    try {
+        // Verify state
+        const decoded = jwt.verify(state, META_TOKEN_SECRET);
+        const tenantId = decoded.tenantId;
+
+        // Exchange code for short-lived token
+        const tokenRes = await axios.get(`https://graph.facebook.com/v18.0/oauth/access_token?client_id=${META_APP_ID}&redirect_uri=${encodeURIComponent(META_REDIRECT_URI)}&client_secret=${META_APP_SECRET}&code=${code}`);
+        const shortLivedToken = tokenRes.data.access_token;
+
+        // Exchange for long-lived token (60 days)
+        const longTokenRes = await axios.get(`https://graph.facebook.com/v18.0/oauth/access_token?grant_type=fb_exchange_token&client_id=${META_APP_ID}&client_secret=${META_APP_SECRET}&fb_exchange_token=${shortLivedToken}`);
+        const longLivedToken = longTokenRes.data.access_token;
+        const expiresIn = longTokenRes.data.expires_in || (60 * 24 * 60 * 60); // Default to 60 days if missing
+
+        // Get User ID (to know whose account it is)
+        const meRes = await axios.get(`https://graph.facebook.com/v18.0/me?access_token=${longLivedToken}`);
+        const fbUserId = meRes.data.id;
+
+        // Get Pages to find WABA and Instagram info
+        const pagesRes = await axios.get(`https://graph.facebook.com/v18.0/me/accounts?access_token=${longLivedToken}`);
+        const pages = pagesRes.data.data;
+
+        // We will store the token for now. The user will select the specific Phone/IG account in step 3.
+        const encryptedToken = encrypt(longLivedToken);
+        const expirationDate = new Date(Date.now() + expiresIn * 1000).toISOString();
+
+        await supabaseAdmin.from('meta_accounts').insert({
+            tenant_id: tenantId,
+            account_type: 'facebook_user',
+            fb_user_id: fbUserId,
+            access_token: encryptedToken,
+            token_expires_at: expirationDate,
+            status: 'active'
+        });
+
+        // Redirect back to frontend
+        res.redirect(`${process.env.FRONTEND_URL}/dashboard/enterprise?meta_connected=true`);
+    } catch (err) {
+        console.error('Meta Callback error:', err?.response?.data || err);
+        res.redirect(`${process.env.FRONTEND_URL}/dashboard/enterprise?error=meta_exchange_failed`);
+    }
+});
+
+// 3. Disconnect
+router.delete('/disconnect', authenticateTenant, async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        
+        // Mark as revoked
+        await supabaseAdmin.from('meta_accounts').update({ status: 'revoked' }).eq('tenant_id', tenantId);
+        await supabaseAdmin.from('tenants').update({ meta_connected: false, instagram_connected: false }).eq('tenant_id', tenantId);
+
+        res.json({ success: true });
+    } catch (err) {
+        console.error('Meta Disconnect error:', err);
+        res.status(500).json({ error: 'Failed to disconnect Meta' });
+    }
+});
+
+module.exports = router;

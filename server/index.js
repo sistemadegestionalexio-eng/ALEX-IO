@@ -332,6 +332,10 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 app.use('/api/billing', require('./routes/billingRoutes'));
 
+// --- META CLOUD API & INSTAGRAM ---
+app.use('/api/meta/auth', require('./routes/metaAuthRoutes'));
+app.use('/api/meta/webhook', require('./routes/metaWebhookRoutes'));
+
 app.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
