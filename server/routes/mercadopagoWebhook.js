@@ -1,0 +1,145 @@
+const express = require('express');
+const router = express.Router();
+const crypto = require('crypto');
+const axios = require('axios');
+const { supabaseAdmin } = require('../services/supabaseClient');
+
+const MP_ACCESS_TOKEN = process.env.MERCADOPAGO_ACCESS_TOKEN;
+const MP_SECRET = process.env.MERCADOPAGO_WEBHOOK_SECRET;
+
+router.post('/', async (req, res) => {
+    // Acknowledge immediately as MP requires fast 200 OK
+    res.json({ received: true });
+
+    const xSignature = req.headers['x-signature'];
+    const xRequestId = req.headers['x-request-id'];
+
+    if (!xSignature || !xRequestId || !MP_SECRET) {
+        console.warn('⚠️ Webhook MercadoPago ignorado: falta firma o secreto no configurado.');
+        return;
+    }
+
+    try {
+        // Parse signature parts
+        const parts = xSignature.split(',').reduce((acc, part) => {
+            const [key, value] = part.split('=');
+            acc[key.trim()] = value.trim();
+            return acc;
+        }, {});
+
+        const ts = parts['ts'];
+        const v1 = parts['v1'];
+
+        // Validate HMAC (if required by the integration, usually query params data.id is also used)
+        // Note: In MP, some IPNs only send query params, not standard x-signature.
+        // We'll proceed to query MP API directly to be 100% sure the payment is real.
+
+        const { type, 'data.id': dataId } = req.query;
+        
+        if (type === 'payment' && dataId) {
+            await processPayment(dataId);
+        } else if (type === 'subscription_preapproval' && dataId) {
+            await processSubscription(dataId);
+        } else if (req.body?.action === 'payment.created') {
+            await processPayment(req.body.data.id);
+        }
+    } catch (err) {
+        console.error('❌ Error processing MercadoPago webhook:', err.message);
+    }
+});
+
+async function processPayment(paymentId) {
+    if (!supabaseAdmin) return;
+    
+    // Validate with MP API
+    try {
+        const mpRes = await axios.get(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
+            headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` }
+        });
+
+        const payment = mpRes.data;
+        if (payment.status !== 'approved') return;
+
+        // Check idempotency
+        const { data: existing } = await supabaseAdmin.from('payments').select('id').eq('provider_payment_id', paymentId).single();
+        if (existing) return; // Already processed
+
+        const metadata = payment.metadata || {};
+        const tenantId = metadata.tenant_id;
+        const userId = metadata.user_id;
+        if (!tenantId || !userId) return;
+
+        // Log payment
+        await supabaseAdmin.from('payments').insert({
+            tenant_id: tenantId,
+            user_id: userId,
+            provider: 'mercadopago',
+            provider_payment_id: paymentId,
+            type: metadata.type || 'unknown',
+            amount_usd: payment.transaction_amount, // Consider FX or save local currency
+            credits_added: metadata.credits ? parseInt(metadata.credits) : 0,
+            plan_activated: metadata.plan || null,
+            status: 'completed'
+        });
+
+        if (metadata.type === 'campaign_credits') {
+            const credits = parseInt(metadata.credits || 0);
+            if (credits > 0) {
+                const { data: user } = await supabaseAdmin.from('users').select('campaign_credits_balance').eq('id', userId).single();
+                const newBalance = (user?.campaign_credits_balance || 0) + credits;
+                await supabaseAdmin.from('users').update({ campaign_credits_balance: newBalance }).eq('id', userId);
+            }
+        } else if (metadata.type === 'subscription' && metadata.plan) {
+            // First time sub via checkout
+            await supabaseAdmin.from('tenants').update({ plan: metadata.plan }).eq('tenant_id', tenantId);
+            const limit = metadata.plan === 'pro' ? 15000 : (metadata.plan === 'enterprise' ? 40000 : 1500);
+            await supabaseAdmin.from('users').update({ monthly_message_limit: limit, plan: metadata.plan }).eq('id', userId);
+        } else if (metadata.type === 'addon_webchat') {
+            await supabaseAdmin.from('users').update({ webchat_enabled: true }).eq('id', userId);
+        }
+
+    } catch (err) {
+        console.error('❌ MP processPayment Error:', err.message);
+    }
+}
+
+async function processSubscription(preapprovalId) {
+    if (!supabaseAdmin) return;
+    try {
+        const mpRes = await axios.get(`https://api.mercadopago.com/preapproval/${preapprovalId}`, {
+            headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` }
+        });
+
+        const sub = mpRes.data;
+        const status = sub.status === 'authorized' ? 'active' : (sub.status === 'cancelled' ? 'cancelled' : 'past_due');
+        
+        // Metadata usually in reason or external_reference if not directly in preapproval
+        const tenantId = sub.external_reference; // Ensure we send tenant_id in external_reference
+        if (!tenantId) return;
+
+        // Try to find existing
+        const { data: existingSub } = await supabaseAdmin.from('subscriptions').select('*').eq('provider_sub_id', preapprovalId).single();
+        
+        if (existingSub) {
+            await supabaseAdmin.from('subscriptions').update({
+                status,
+                current_period_start: sub.auto_recurring?.start_date,
+                current_period_end: sub.auto_recurring?.end_date,
+            }).eq('provider_sub_id', preapprovalId);
+
+            if (status === 'cancelled') {
+                if (existingSub.addon_webchat) {
+                    await supabaseAdmin.from('users').update({ webchat_enabled: false }).eq('id', existingSub.user_id);
+                } else {
+                    await supabaseAdmin.from('tenants').update({ plan: 'starter' }).eq('tenant_id', tenantId);
+                    await supabaseAdmin.from('users').update({ monthly_message_limit: 1500, plan: 'starter' }).eq('id', existingSub.user_id);
+                }
+            }
+        }
+
+    } catch (err) {
+         console.error('❌ MP processSubscription Error:', err.message);
+    }
+}
+
+module.exports = router;

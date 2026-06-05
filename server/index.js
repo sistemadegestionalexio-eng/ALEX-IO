@@ -313,6 +313,10 @@ app.use(helmet({
 }));
 
 // Unified JSON parser with rawBody capture for HMAC verification (Meta, Stripe, TikTok)
+app.use('/api/webhooks/stripe', express.raw({ type: 'application/json' }));
+app.use('/api/webhooks/stripe', require('./routes/stripeWebhook'));
+app.use('/api/webhooks/mercadopago', express.json(), require('./routes/mercadopagoWebhook'));
+
 app.use(express.json({
   limit: '10mb',
   verify: (req, res, buf) => {
@@ -321,6 +325,8 @@ app.use(express.json({
 }));
 
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+app.use('/api/billing', require('./routes/billingRoutes'));
 
 app.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
