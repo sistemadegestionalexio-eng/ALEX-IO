@@ -16,10 +16,12 @@ const getApiBases = () => {
   
   const originBase = typeof window !== 'undefined' ? window.location.origin : '';
   
-  // En Render (producción), el frontend estático NO es el backend. 
-  // Forzamos la URL del Web Service real para evitar el loop del index.html.
-  const isRenderStatic = typeof window !== 'undefined' && window.location.origin.includes('onrender.com');
-  const primaryBase = envBase || (isRenderStatic ? 'https://whatsapp-fullstack-ylsx.onrender.com' : originBase) || 'https://whatsapp-fullstack-ylsx.onrender.com';
+  // En producción (Vercel, Netlify, o Render estático), el frontend no tiene los endpoints del backend.
+  // Siempre forzamos la URL del backend real si no hay envBase válido.
+  const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const backendUrl = 'https://whatsapp-fullstack-ylsx.onrender.com';
+  
+  const primaryBase = envBase || (isLocalhost ? originBase : backendUrl);
 
   return [primaryBase];
 };
@@ -110,3 +112,25 @@ export const getAuthHeaders = () => {
   const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
   return token ? { 'Authorization': `Bearer ${token}` } : {};
 };
+
+// Objeto de conveniencia (tipo axios)
+const api = {
+  get: async (url) => {
+    const { data } = await fetchJsonWithApiFallback(url, { method: 'GET' });
+    return { data };
+  },
+  post: async (url, body) => {
+    const { data } = await fetchJsonWithApiFallback(url, { method: 'POST', body: JSON.stringify(body) });
+    return { data };
+  },
+  patch: async (url, body) => {
+    const { data } = await fetchJsonWithApiFallback(url, { method: 'PATCH', body: JSON.stringify(body) });
+    return { data };
+  },
+  delete: async (url) => {
+    const { data } = await fetchJsonWithApiFallback(url, { method: 'DELETE' });
+    return { data };
+  }
+};
+
+export default api;
