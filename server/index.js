@@ -273,20 +273,23 @@ const isProd = process.env.NODE_ENV === 'production';
 app.use(helmet({
     contentSecurityPolicy: {
         directives: {
-            ...helmet.contentSecurityPolicy.getDefaultDirectives(),
-            "script-src": [
+            defaultSrc: ["'self'"],
+            scriptSrc: [
                 "'self'",
                 "'unsafe-inline'",          // Vite HMR en dev
                 "https://connect.facebook.net",
                 "https://*.facebook.net",
+                "https://www.facebook.com",
+                "https://staticxx.facebook.com",
                 "https://*.fbcdn.net"
             ],
-            "frame-src": [
+            frameSrc: [
                 "'self'",
                 "https://www.facebook.com",
-                "https://web.facebook.com"
+                "https://web.facebook.com",
+                "https://staticxx.facebook.com"
             ],
-            "img-src": [
+            imgSrc: [
                 "'self'", "data:",
                 "https://*.supabase.co",
                 "https://*.onrender.com",
@@ -295,7 +298,7 @@ app.use(helmet({
                 "https://*.facebook.com",
                 "https://*.fbcdn.net"
             ],
-            "connect-src": [
+            connectSrc: [
                 "'self'",
                 "https://*.supabase.co",
                 "wss://*.supabase.co",
@@ -304,6 +307,7 @@ app.use(helmet({
                 "https://*.google.com",
                 "https://*.openai.com",
                 "https://graph.facebook.com",
+                "wss://*.facebook.com",
                 "https://*.facebook.com",
                 "https://*.facebook.net",
                 !isProd ? "ws://localhost:*" : ""
