@@ -1,20 +1,31 @@
-/**
- * Centralized Logger Utility
- * Used by ESM-style services (facebookMessengerAPI, etc.)
- */
-const pino = require('pino');
-const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
+const LOG_LEVEL = process.env.LOG_LEVEL || 'info';
+const LEVELS = { debug: 0, info: 1, warn: 2, error: 3 };
 
-function logInfo(message, meta) {
-    logger.info(meta || {}, message);
+function log(level, context, message, data = {}) {
+  if (LEVELS[level] < LEVELS[LOG_LEVEL]) return;
+
+  const entry = {
+    ts: new Date().toISOString(),
+    level,
+    context,          // 'baileys' | 'meta' | 'billing' | 'auth' | etc.
+    msg: message,
+    worker: process.env.WORKER_ID || 'worker-01',
+    env: process.env.NODE_ENV || 'production',
+    ...data
+  };
+
+  // En producción: JSON puro para que Render lo indexe
+  // En desarrollo: formato legible
+  if (process.env.NODE_ENV === 'production') {
+    console.log(JSON.stringify(entry));
+  } else {
+    console.log(`[${entry.ts}] [${level.toUpperCase()}] [${context}] ${message}`, Object.keys(data).length ? data : '');
+  }
 }
 
-function logError(message, meta) {
-    logger.error(meta || {}, message);
-}
-
-function logWarn(message, meta) {
-    logger.warn(meta || {}, message);
-}
-
-module.exports = { logInfo, logError, logWarn, logger };
+module.exports = {
+  debug: (ctx, msg, data) => log('debug', ctx, msg, data),
+  info:  (ctx, msg, data) => log('info',  ctx, msg, data),
+  warn:  (ctx, msg, data) => log('warn',  ctx, msg, data),
+  error: (ctx, msg, data) => log('error', ctx, msg, data),
+};

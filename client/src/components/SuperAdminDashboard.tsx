@@ -10,6 +10,7 @@ import BotStatus from './superadmin/BotStatus';
 import AICostTracker from './superadmin/AICostTracker';
 import CampaignAudit from './superadmin/CampaignAudit';
 import EnterpriseMeta from './superadmin/EnterpriseMeta';
+import SystemHealth from './superadmin/SystemHealth';
 
 export default function SuperAdminDashboard() {
   const [activeTab, setActiveTab] = useState('metrics');
@@ -79,7 +80,8 @@ export default function SuperAdminDashboard() {
     { id: 'bots', label: 'Bots en Vivo', icon: Activity },
     { id: 'costs', label: 'Costos IA', icon: DollarSign },
     { id: 'campaigns', label: 'Campañas', icon: Megaphone },
-    { id: 'meta', label: 'Enterprise / Meta', icon: Shield }
+    { id: 'meta', label: 'Enterprise / Meta', icon: Shield },
+    { id: 'health', label: 'Errores / Salud', icon: Activity }
   ];
 
   if (loading && tenants.length === 0) {
@@ -148,6 +150,7 @@ export default function SuperAdminDashboard() {
           {activeTab === 'costs' && <AICostTracker aiCosts={aiCosts} />}
           {activeTab === 'campaigns' && <CampaignAudit campaigns={campaigns} fetchCampaigns={fetchCampaigns} />}
           {activeTab === 'meta' && <EnterpriseMeta tenants={tenants} />}
+          {activeTab === 'health' && <SystemHealth />}
         </div>
       </main>
     </div>

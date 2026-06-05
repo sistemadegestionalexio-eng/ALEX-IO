@@ -53,3 +53,6 @@ seeds/
 !.env.example
 server/auth_info_baileys/
 server/tunnel.log
+sessions/
+*.key
+dist/

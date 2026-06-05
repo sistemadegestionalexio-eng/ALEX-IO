@@ -336,6 +336,9 @@ app.use('/api/billing', require('./routes/billingRoutes'));
 app.use('/api/meta/auth', require('./routes/metaAuthRoutes'));
 app.use('/api/meta/webhook', require('./routes/metaWebhookRoutes'));
 
+// --- HEALTH & OBSERVABILITY ---
+app.use('/health', require('./routes/healthRoutes'));
+
 app.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
@@ -1326,4 +1329,15 @@ process.on('SIGTERM', async () => {
     } catch (e) { /* best effort */ }
     console.log('🛑 [SHUTDOWN] Goodbye.');
     process.exit(0);
+});
+
+// Global Error Handlers (Evitan que un bug de un bot tire todo el Worker)
+process.on('uncaughtException', (error) => {
+  const logger = require('./utils/logger');
+  logger.error('system', 'uncaughtException (NO se reinicia el proceso)', { error: error.message, stack: error.stack });
+});
+
+process.on('unhandledRejection', (reason) => {
+  const logger = require('./utils/logger');
+  logger.error('system', 'unhandledRejection (NO se reinicia el proceso)', { reason });
 });

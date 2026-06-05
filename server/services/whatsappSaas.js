@@ -739,7 +739,8 @@ const startBotInstance = async (instanceId, config, res = null) => {
     
     // Baileys requires a special flow for QR generation
     if (provider === 'baileys') {
-        return connectToWhatsApp(instanceId, config, res);
+        const isolationManager = require('../utils/tenantIsolation');
+        return isolationManager.registerInstance(instanceId, () => connectToWhatsApp(instanceId, config, res));
     }
 
     // For Cloud/Bot providers (Discord, Meta, TikTok, etc.)
