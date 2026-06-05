@@ -16,6 +16,7 @@ const PartnerDashboard = lazy(() => import('./components/PartnerDashboard'));
 
 // Componente WebChat de prueba
 import WebChatWidget from './components/WebChatWidget';
+import WhatsAppFloat from './components/WhatsAppFloat';
 
 if (import.meta.env.DEV) {
   console.log('📦 [ALEX IO] App loaded in development mode');
@@ -257,7 +258,8 @@ function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
-            <WebChatWidget tenantId="demo-testing" />
+            <WebChatWidget tenantId="demo-testing" instanceId="AQUI_VA_EL_INSTANCE_ID" />
+            <WhatsAppFloat phoneNumber="541151043050" />
           </Suspense>
         </div>
       </Router>

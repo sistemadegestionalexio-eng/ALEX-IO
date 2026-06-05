@@ -9,20 +9,16 @@ const GB = '#6366F138';
 const BACKEND_URL = (() => {
     const envUrl = import.meta.env.VITE_API_URL;
     if (envUrl && !envUrl.includes('supabase.co')) return envUrl.replace(/\/$/, '');
-    return 'https://whatsapp-fullstack-1-yjao.onrender.com';
+    return 'https://whatsapp-fullstack-ylsx.onrender.com';
 })();
 
-const INITIAL_MESSAGE = `👋 Hola, soy ALEX IO.
+const INITIAL_MESSAGE = `👋 ¡Hola! ¿Cómo estás hoy? Soy ALEX IO.
 
 Ayudo a empresas a responder clientes, automatizar conversaciones y recuperar ventas automáticamente — 24/7.
 
-Diseñado para que ninguna conversación importante se pierda.
+Contame un poco, ¿a qué se dedica tu negocio y cuál es tu mayor desafío hoy con las conversaciones?`;
 
-Antes de mostrarte cómo funciona…
-
-¿cuál es hoy el mayor problema que tienes con tus clientes o conversaciones?`;
-
-const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '' }) => {
+const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQUI_VA_EL_INSTANCE_ID' }) => {
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState([
         { id: 1, text: INITIAL_MESSAGE, sender: 'bot' }
@@ -78,7 +74,7 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '' }) => {
                 senderId: senderId.current,
                 text: userMsg.text,
                 history: chatHistory,
-                metadata: { tenantId, platform: 'web', source: 'widget_flotante' }
+                metadata: { tenantId, instanceId, platform: 'web', source: 'widget_flotante' }
             })
         });
 

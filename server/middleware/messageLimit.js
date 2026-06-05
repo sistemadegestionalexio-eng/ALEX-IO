@@ -111,7 +111,17 @@ async function checkMessageLimit(tenantId, channel = 'whatsapp', lang = 'es') {
             return { allowed: true, used: 0, limit: 99999 };
         }
 
-        const { used, limit_val: limit, allowed } = row;
+        // CRITICAL FIX: Guard against null/null when columns are uninitialized in DB.
+        // NULL used/limit means the tenant was created before billing columns existed.
+        // Treat as unlimited rather than blocking all messages.
+        const used  = row.used  ?? 0;
+        const limit = row.limit_val ?? 99999;
+        const allowed = row.allowed ?? true;
+
+        if (used === null || limit === null) {
+            console.warn(`[messageLimit] ⚠️ NULL values detected for tenant ${tenantId}. Allowing (uninitialized billing). Run billing-setup.sql to fix.`);
+            return { allowed: true, used: 0, limit: 99999 };
+        }
 
         // ── 3. Update cache ───────────────────────────────────────────────────
         _setCache(tenantId, limit, used);
