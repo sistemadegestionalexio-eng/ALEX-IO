@@ -15,7 +15,7 @@ export default function SystemHealth() {
             const [healthRes, errorsRes] = await Promise.all([
                 api.get('/health/detailed'),
                 // Simulamos la carga de errores desde admin
-                api.get('/admin/bot-errors').catch(() => ({ data: { data: [] } }))
+                api.get('/api/admin/bot-errors').catch(() => ({ data: { data: [] } }))
             ]);
             
             setHealthData(healthRes.data);
@@ -41,7 +41,7 @@ export default function SystemHealth() {
 
     const handleMarkResolved = async (id) => {
         try {
-            await api.patch(`/admin/bot-errors/${id}`, { resolved: true });
+            await api.patch(`/api/admin/bot-errors/${id}`, { resolved: true });
             loadData();
         } catch (err) {
             alert('Error al marcar como resuelto');

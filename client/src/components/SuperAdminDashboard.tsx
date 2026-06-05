@@ -26,27 +26,27 @@ export default function SuperAdminDashboard() {
 
   // Fetch functions
   const fetchWorkers = async () => {
-    const { data } = await api.get('/admin/workers');
+    const { data } = await api.get('/api/admin/workers');
     setWorkers(data.data || []);
   };
 
   const fetchTenants = async () => {
-    const { data } = await api.get('/admin/tenants');
+    const { data } = await api.get('/api/admin/tenants');
     setTenants(data.data || []);
   };
 
   const fetchSessions = async () => {
-    const { data } = await api.get('/admin/sessions');
+    const { data } = await api.get('/api/admin/sessions');
     setSessions(data.data || []);
   };
 
   const fetchAiCosts = async () => {
-    const { data } = await api.get('/admin/ai-costs');
+    const { data } = await api.get('/api/admin/ai-costs');
     setAiCosts(data.data || []);
   };
 
   const fetchCampaigns = async () => {
-    const { data } = await api.get('/admin/campaigns');
+    const { data } = await api.get('/api/admin/campaigns');
     setCampaigns(data.data || []);
   };
 
