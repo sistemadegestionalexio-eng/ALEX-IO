@@ -1,0 +1,15 @@
+version: '3.9'
+
+services:
+  backend:
+    environment:
+      NODE_ENV: staging
+      WORKER_ID: worker-staging
+      MAX_BOTS: 5
+      LOG_LEVEL: debug
+    ports:
+      - "3001:3000"   # Puerto distinto para no chocar con producción
+
+  frontend:
+    ports:
+      - "8081:80"

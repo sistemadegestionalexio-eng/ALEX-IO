@@ -1,0 +1,67 @@
+version: '3.9'
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    image: alexio-backend:${IMAGE_TAG:-latest}
+    container_name: alexio-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      WORKER_ID: worker-01
+      MAX_BOTS: 100         # VPS aguanta más bots que Render
+    ports:
+      - "3000:3000"
+    volumes:
+      - baileys_sessions:/app/sessions
+    networks:
+      - alexio-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    image: alexio-frontend:${IMAGE_TAG:-latest}
+    container_name: alexio-frontend
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    networks:
+      - alexio-net
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    container_name: alexio-redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    networks:
+      - alexio-net
+    # Redis es opcional — solo para rate limiting
+    # Si no se necesita, comentar este servicio y el uso en el backend
+
+volumes:
+  baileys_sessions:    # Sesiones de Baileys persistentes entre reinicios
+  redis_data:
+
+networks:
+  alexio-net:
+    driver: bridge

@@ -1,0 +1,43 @@
+name: Deploy to Production
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'    # Solo deployar cuando se crea un tag: v1.0.0, v1.2.3, etc.
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production    # Requiere aprobación manual en GitHub antes de ejecutar
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build production images
+        run: |
+          IMAGE_TAG=${{ github.ref_name }}
+          docker build -f Dockerfile.backend -t alexio-backend:$IMAGE_TAG .
+          docker build -f Dockerfile.frontend -t alexio-frontend:$IMAGE_TAG .
+
+      - name: Deploy to production VPS via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_PROD_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            cd /opt/alexio
+            git fetch --tags
+            git checkout ${{ github.ref_name }}
+            IMAGE_TAG=${{ github.ref_name }} docker compose up -d --build
+            docker image prune -f
+
+      - name: Health check production
+        run: |
+          sleep 45
+          curl -f https://api.alexio.online/health || exit 1
+          echo "Producción OK"
+
+      - name: Notify on failure
+        if: failure()
+        run: echo "DEPLOY FALLÓ — revisar logs en GitHub Actions"
