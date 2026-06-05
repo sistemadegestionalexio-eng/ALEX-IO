@@ -1119,6 +1119,10 @@ app.get('/api/metrics/:instance_id/:channel', authenticateTenant, (req, res) => 
     res.json(data);
 });
 
+// --- SUPERADMIN ROUTES ---
+const adminRoutes = require('./routes/adminRoutes');
+app.use('/api/admin', adminRoutes);
+
 // --- SPA CATCH-ALL (CONSOLIDATED) ---
 // This must be the VERY LAST route
 app.get('*', (req, res) => {

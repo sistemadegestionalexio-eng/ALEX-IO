@@ -1,0 +1,224 @@
+const express = require('express');
+const router = express.Router();
+const { supabase, isSupabaseEnabled } = require('../services/supabaseClient');
+const { authenticateTenant, requireRole } = require('../middleware/auth');
+const axios = require('axios'); // for calling localhost endpoints if needed
+
+// Ensure all routes are protected and only SUPERADMIN can access
+router.use(authenticateTenant);
+router.use(requireRole('SUPERADMIN'));
+
+// Require Supabase
+router.use((req, res, next) => {
+    if (!isSupabaseEnabled) {
+        return res.status(503).json({ error: 'Supabase is required for admin operations' });
+    }
+    next();
+});
+
+// Helper: Use service_role key to bypass RLS
+const { createClient } = require('@supabase/supabase-js');
+const supabaseAdmin = createClient(
+    process.env.SUPABASE_URL,
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+);
+
+// ==========================================
+// WORKERS (RENDER SERVERS)
+// ==========================================
+
+router.get('/workers', async (req, res) => {
+    try {
+        const { data, error } = await supabaseAdmin.from('worker_capacity').select('*');
+        if (error) throw error;
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.post('/workers', async (req, res) => {
+    const { id, name, url, max_bots } = req.body;
+    try {
+        const { data, error } = await supabaseAdmin
+            .from('workers')
+            .insert([{ id, name, url, max_bots, status: 'active' }])
+            .select();
+        if (error) throw error;
+        res.json({ success: true, data: data[0] });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.patch('/workers/:id', async (req, res) => {
+    const { id } = req.params;
+    const { status } = req.body;
+    try {
+        const { data, error } = await supabaseAdmin
+            .from('workers')
+            .update({ status })
+            .eq('id', id)
+            .select();
+        if (error) throw error;
+        res.json({ success: true, data: data[0] });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ==========================================
+// TENANTS / CLIENTS
+// ==========================================
+
+router.get('/tenants', async (req, res) => {
+    try {
+        // We need data from tenants and users
+        const { data: tenants, error: tErr } = await supabaseAdmin.from('tenants').select('*');
+        if (tErr) throw tErr;
+
+        const { data: users, error: uErr } = await supabaseAdmin.from('users').select('tenant_id, monthly_message_limit, campaign_credits_balance');
+        if (uErr) throw uErr;
+
+        const userMap = users.reduce((acc, u) => {
+            acc[u.tenant_id] = u;
+            return acc;
+        }, {});
+
+        const combined = tenants.map(t => ({
+            ...t,
+            monthly_message_limit: userMap[t.tenant_id]?.monthly_message_limit || 0,
+            campaign_credits_balance: userMap[t.tenant_id]?.campaign_credits_balance || 0
+        }));
+
+        res.json({ success: true, data: combined });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.patch('/tenants/:tenantId', async (req, res) => {
+    const { tenantId } = req.params;
+    const { plan, worker_id, status, monthly_message_limit, campaign_credits_balance } = req.body;
+    
+    try {
+        if (plan || worker_id || status) {
+            const { error: tErr } = await supabaseAdmin.from('tenants')
+                .update({ plan, worker_id, status })
+                .eq('tenant_id', tenantId);
+            if (tErr) throw tErr;
+        }
+
+        if (monthly_message_limit !== undefined || campaign_credits_balance !== undefined) {
+            const { error: uErr } = await supabaseAdmin.from('users')
+                .update({ monthly_message_limit, campaign_credits_balance, plan })
+                .eq('tenant_id', tenantId);
+            if (uErr) throw uErr;
+        }
+
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ==========================================
+// WHATSAPP SESSIONS (BOT STATUS)
+// ==========================================
+
+router.get('/sessions', async (req, res) => {
+    try {
+        const { data, error } = await supabaseAdmin
+            .from('whatsapp_sessions')
+            .select('*, tenants(nombre)')
+            .order('last_seen', { ascending: false });
+        if (error) throw error;
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.post('/reconnect/:instanceId', async (req, res) => {
+    const { instanceId } = req.params;
+    try {
+        // If it's on this server, we can restart it. If it's on another, we should ideally forward the request.
+        // For now, since we're in early v5, we'll assume it's handled locally or the dashboard handles the URL.
+        const { restartSaasInstance } = require('../services/whatsappSaas');
+        if (restartSaasInstance) {
+            await restartSaasInstance(instanceId);
+            res.json({ success: true, message: 'Reconnection triggered locally' });
+        } else {
+            res.status(404).json({ error: 'Local restart not available' });
+        }
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ==========================================
+// AI COSTS & CAMPAIGNS
+// ==========================================
+
+router.get('/ai-costs', async (req, res) => {
+    try {
+        const { data, error } = await supabaseAdmin
+            .from('ai_costs')
+            .select('tenant_id, provider, tokens, cost_usd, tenants(nombre, plan)');
+        if (error) throw error;
+
+        // Aggregate by tenant
+        const aggregated = {};
+        data.forEach(row => {
+            const tId = row.tenant_id;
+            if (!aggregated[tId]) {
+                aggregated[tId] = {
+                    tenant_id: tId,
+                    nombre: row.tenants?.nombre || 'Desconocido',
+                    plan: row.tenants?.plan || 'FREE',
+                    provider: row.provider,
+                    tokens: 0,
+                    cost_usd: 0
+                };
+            }
+            aggregated[tId].tokens += row.tokens || 0;
+            aggregated[tId].cost_usd += parseFloat(row.cost_usd || 0);
+        });
+
+        res.json({ success: true, data: Object.values(aggregated) });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.get('/campaigns', async (req, res) => {
+    try {
+        const { data, error } = await supabaseAdmin
+            .from('campaign_logs')
+            .select('*, tenants(nombre)')
+            .order('created_at', { ascending: false });
+        if (error) throw error;
+        res.json({ success: true, data });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.patch('/campaigns/:id', async (req, res) => {
+    const { id } = req.params;
+    const { status } = req.body; // 'approved' | 'blocked'
+    try {
+        const { data, error } = await supabaseAdmin
+            .from('campaign_logs')
+            .update({ status })
+            .eq('id', id)
+            .select();
+        if (error) throw error;
+        res.json({ success: true, data: data[0] });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+module.exports = router;
