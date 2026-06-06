@@ -55,28 +55,30 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         const extraction = JSON.parse(response.choices[0].message.content);
         console.log(`🤖 [LeadProcessor] Extracción IA para ${remoteJid}:`, JSON.stringify(extraction));
 
-        // Calcular Lead Score básico (0-100)
-        let score = 0;
-        const temp = extraction.temperature || 'COLD';
-        if (temp === 'HOT') score = 100;
-        else if (temp === 'WARM') score = 60;
-        else score = 20;
-        
-        if (!extraction.is_lead) score = Math.max(0, score - 50);
+        // Calcular Lead Score usando scoringService (señales de urgencia, dolor, intención)
+        const { scoreLead } = (() => { try { return require('./scoringService'); } catch(e) { return { scoreLead: () => ({ score: 0, grade: 'F', signals: [] }) }; } })();
+        const scoreResult = scoreLead(messageHistory, extraction.temperature);
+        const score = scoreResult.score;
+        console.log(`🏆 [LeadProcessor] Score: ${score}/100 (${scoreResult.grade}) Señales: ${scoreResult.signals.join(', ')}`);
 
-        // 1. Guardar en Supabase para analíticas internas
+        const temp = extraction.temperature || 'COLD';
+        
+        // 1. Guardar en Supabase
         const { error } = await supabase.from('leads').upsert({
-            tenant_id: tenantId,
+            tenant_id:   tenantId,
             instance_id: instanceId,
-            remote_jid: remoteJid,
-            is_lead: extraction.is_lead || false,
-            name: extraction.name || 'desconocido',
-            email: extraction.email || null,
+            remote_jid:  remoteJid,
+            is_lead:     extraction.is_lead || false,
+            name:        extraction.name    || 'desconocido',
+            email:       extraction.email   || null,
+            phone:       (remoteJid || '').split('@')[0],
             temperature: temp,
-            score: score, // Añadimos score para el dashboard
-            summary: extraction.summary || 'Sin interés claro detectado.',
-            updated_at: new Date().toISOString()
-        }, { onConflict: 'instance_id, remote_jid' });
+            score,
+            score_grade:   scoreResult.grade,
+            score_signals: scoreResult.signals,
+            summary:     extraction.summary || 'Sin interés claro detectado.',
+            updated_at:  new Date().toISOString()
+        }, { onConflict: 'tenant_id,remote_jid' });
 
         if (error) {
             console.error('❌ [LeadProcessor] Supabase Error:', error.message);
@@ -97,34 +99,46 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
                 .single();
 
             let hubspotToken = null;
+            let ghlToken = null;
             if (session && session.credentials_encrypted) {
                 try {
                     const decrypted = JSON.parse(decrypt(session.credentials_encrypted));
                     hubspotToken = decrypted.hubspotAccessToken;
+                    ghlToken     = decrypted.ghlApiKey;
                 } catch (e) {
                     console.error('❌ [LeadProcessor] Decryption Error:', e.message);
                 }
             }
 
-            if (hubspotToken) {
-                console.log(`📡 [HubSpot] Iniciando sincronización para ${remoteJid}...`);
-                const phone = (remoteJid || '').split('@')[0];
-                
-                // Enriquecer el resumen con el score para HubSpot
-                const enrichedLead = {
-                    ...extraction,
-                    summary: `[SCORE: ${score}] - ${extraction.summary}`
-                };
+            const phone = (remoteJid || '').split('@')[0];
+            const enrichedLead = {
+                ...extraction,
+                score,
+                summary: `[SCORE: ${score} | GRADE: ${scoreResult.grade}] - ${extraction.summary}`
+            };
 
-                const res = await HubspotService.syncContact(phone, enrichedLead, hubspotToken);
-                if (res) console.log(`✅ [HubSpot] Sincronización exitosa para ${phone} (Score: ${score})`);
-                else console.warn(`⚠️ [HubSpot] Sincronización falló (posible token inválido o error en API)`);
-            } else {
-                console.log(`ℹ️ [LeadProcessor] No se encontró hubspotAccessToken para ${instanceId}.`);
+            // HubSpot sync
+            if (hubspotToken) {
+                try {
+                    console.log(`📡 [HubSpot] Iniciando sincronización para ${phone}...`);
+                    const res = await HubspotService.syncContact(phone, enrichedLead, hubspotToken);
+                    if (res) console.log(`✅ [HubSpot] Sincronización exitosa para ${phone} (Score: ${score})`);
+                    else console.warn(`⚠️ [HubSpot] Sincronización falló (token inválido o error en API)`);
+                } catch (hubErr) {
+                    console.warn('⚠️ [HubSpot] Sync Error:', hubErr.message);
+                }
             }
-        } catch (hubError) {
-            console.error('⚠️ [LeadProcessor] Hubspot Sync Error:', hubError.message);
-        }
+
+            // GoHighLevel sync
+            if (ghlToken) {
+                try {
+                    const GoHighLevelService = require('./goHighLevelService');
+                    await GoHighLevelService.syncContact(phone, enrichedLead, ghlToken);
+                    console.log(`✅ [GHL] Sincronización exitosa para ${phone}`);
+                } catch (ghlErr) {
+                    console.warn('⚠️ [GHL] Sync Error:', ghlErr.message);
+                }
+            }
 
     } catch (e) {
         console.error('❌ [LeadProcessor] Error en análisis:', e.message);

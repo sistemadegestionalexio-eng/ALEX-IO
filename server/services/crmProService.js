@@ -1,0 +1,195 @@
+/**
+ * crmProService.js
+ * Core CRM service — queries reales a Supabase.
+ * Reemplaza el fallback vacío que estaba en crm.js.
+ */
+
+const { supabase } = require('./supabaseClient');
+
+const VALID_STAGES = ['new', 'qualified', 'engaged', 'converted', 'lost'];
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function mapTempToStage(temperature) {
+    if (temperature === 'HOT')  return 'qualified';
+    if (temperature === 'WARM') return 'engaged';
+    return 'new';
+}
+
+function safeError(e, fallback = 'Error interno') {
+    const isProd = process.env.NODE_ENV === 'production';
+    return isProd ? fallback : (e.message || fallback);
+}
+
+// ── getLeads ──────────────────────────────────────────────────────────────────
+
+async function getLeads(tenantId, { stage, search, limit = 50, offset = 0 } = {}) {
+    let query = supabase
+        .from('leads')
+        .select('id, tenant_id, instance_id, remote_jid, name, email, phone, temperature, score, stage, summary, tags, assigned_to, created_at, updated_at', { count: 'exact' })
+        .eq('tenant_id', tenantId)
+        .order('score', { ascending: false })
+        .range(offset, offset + limit - 1);
+
+    if (stage && VALID_STAGES.includes(stage)) query = query.eq('stage', stage);
+    if (search) query = query.or(`name.ilike.%${search}%,phone.ilike.%${search}%,email.ilike.%${search}%`);
+
+    const { data, error, count } = await query;
+    if (error) throw new Error(safeError(error));
+
+    // Compute pipeline stats inline
+    const hot   = data.filter(l => l.temperature === 'HOT').length;
+    const warm  = data.filter(l => l.temperature === 'WARM').length;
+    const cold  = data.filter(l => l.temperature === 'COLD').length;
+    const convRate = count > 0 ? ((data.filter(l => l.stage === 'converted').length / count) * 100).toFixed(1) : '0.0';
+
+    return {
+        leads: data || [],
+        total: count || 0,
+        stats: { hot, warm, cold, conversionRate: convRate }
+    };
+}
+
+// ── getLeadDetail ─────────────────────────────────────────────────────────────
+
+async function getLeadDetail(leadId, tenantId) {
+    const { data: lead, error } = await supabase
+        .from('leads')
+        .select('*')
+        .eq('id', leadId)
+        .eq('tenant_id', tenantId)
+        .single();
+
+    if (error || !lead) throw new Error('Lead no encontrado');
+
+    const { data: notes } = await supabase
+        .from('lead_notes')
+        .select('id, content, author_id, created_at')
+        .eq('lead_id', leadId)
+        .order('created_at', { ascending: false })
+        .limit(20);
+
+    return { ...lead, notes: notes || [] };
+}
+
+// ── upsertLeadPro ─────────────────────────────────────────────────────────────
+
+async function upsertLeadPro({ tenant_id, remote_jid, instance_id, name, email, phone,
+    temperature, score, summary, tags, stage }) {
+
+    const resolvedStage = stage || mapTempToStage(temperature);
+
+    const { data, error } = await supabase
+        .from('leads')
+        .upsert({
+            tenant_id,
+            remote_jid,
+            instance_id,
+            name:        name    || 'Lead Anónimo',
+            email:       email   || null,
+            phone:       phone   || (remote_jid || '').split('@')[0],
+            temperature: temperature || 'COLD',
+            score:       score   || 0,
+            summary:     summary || '',
+            stage:       resolvedStage,
+            tags:        tags    || [],
+            updated_at:  new Date().toISOString()
+        }, { onConflict: 'tenant_id,remote_jid' })
+        .select()
+        .single();
+
+    if (error) throw new Error(safeError(error));
+    return data;
+}
+
+// ── moveStage ─────────────────────────────────────────────────────────────────
+
+async function moveStage(leadId, stage, tenantId) {
+    if (!VALID_STAGES.includes(stage)) throw new Error(`Etapa inválida: ${stage}`);
+
+    const { data, error } = await supabase
+        .from('leads')
+        .update({ stage, updated_at: new Date().toISOString() })
+        .eq('id', leadId)
+        .eq('tenant_id', tenantId)
+        .select()
+        .single();
+
+    if (error) throw new Error(safeError(error));
+    return data;
+}
+
+// ── addNote ───────────────────────────────────────────────────────────────────
+
+async function addNote(leadId, authorId, content, tenantId) {
+    // Verify ownership before writing note
+    const { data: lead } = await supabase
+        .from('leads').select('id').eq('id', leadId).eq('tenant_id', tenantId).single();
+    if (!lead) throw new Error('Lead no encontrado o sin permisos');
+
+    const { data, error } = await supabase
+        .from('lead_notes')
+        .insert({ lead_id: leadId, author_id: authorId, content, tenant_id: tenantId })
+        .select()
+        .single();
+
+    if (error) throw new Error(safeError(error));
+    return data;
+}
+
+// ── addTag ────────────────────────────────────────────────────────────────────
+
+async function addTag(leadId, tag, tenantId) {
+    const { data: lead, error: fetchErr } = await supabase
+        .from('leads').select('tags').eq('id', leadId).eq('tenant_id', tenantId).single();
+    if (fetchErr || !lead) throw new Error('Lead no encontrado');
+
+    const existing = Array.isArray(lead.tags) ? lead.tags : [];
+    if (existing.includes(tag)) return; // already has tag
+
+    const { error } = await supabase
+        .from('leads')
+        .update({ tags: [...existing, tag], updated_at: new Date().toISOString() })
+        .eq('id', leadId)
+        .eq('tenant_id', tenantId);
+
+    if (error) throw new Error(safeError(error));
+}
+
+// ── assignLead ────────────────────────────────────────────────────────────────
+
+async function assignLead(leadId, userId, tenantId) {
+    const { error } = await supabase
+        .from('leads')
+        .update({ assigned_to: userId, updated_at: new Date().toISOString() })
+        .eq('id', leadId)
+        .eq('tenant_id', tenantId);
+
+    if (error) throw new Error(safeError(error));
+}
+
+// ── getPipelineSummary ────────────────────────────────────────────────────────
+
+async function getPipelineSummary(tenantId) {
+    const { data, error } = await supabase
+        .from('leads')
+        .select('stage, temperature, score')
+        .eq('tenant_id', tenantId);
+
+    if (error) throw new Error(safeError(error));
+
+    const summary = {};
+    for (const stage of VALID_STAGES) {
+        const stageLeads = (data || []).filter(l => l.stage === stage);
+        summary[stage] = {
+            count: stageLeads.length,
+            avgScore: stageLeads.length
+                ? Math.round(stageLeads.reduce((s, l) => s + (l.score || 0), 0) / stageLeads.length)
+                : 0
+        };
+    }
+
+    return summary;
+}
+
+module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, addNote, addTag, assignLead, getPipelineSummary };

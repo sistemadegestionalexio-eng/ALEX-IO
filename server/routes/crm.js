@@ -5,34 +5,35 @@
  */
 const express = require('express');
 const router = express.Router();
-const crm = (() => { try { return require('../services/crmProService'); } catch(e) { return { getLeads: async () => ({}), getLeadDetail: async () => ({}), upsertLeadPro: async () => ({}), moveStage: async () => ({}), addNote: async () => ({}), addTag: async () => ({}), assignLead: async () => ({}), getPipelineSummary: async () => ({}) }; } })();
+const crm = require('../services/crmProService');
+
+const isProd = process.env.NODE_ENV === 'production';
+const safeMsg = (e, msg = 'Error interno') => isProd ? msg : (e.message || msg);
 
 // GET /api/crm/leads?stage=new&search=juan&limit=50&offset=0
 router.get('/leads', async (req, res) => {
   try {
-    const businessId = req.tenant?.id || req.query.business_id;
-    if (!businessId) return res.status(400).json({ error: 'business_id or tenant required' });
-
+    const tenantId = req.tenant.id;
     const { stage, search, limit, offset } = req.query;
-    const result = await crm.getLeads(businessId, {
+    const result = await crm.getLeads(tenantId, {
       stage,
       search,
-      limit: parseInt(limit) || 50,
+      limit:  parseInt(limit)  || 50,
       offset: parseInt(offset) || 0
     });
     res.json(result);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeMsg(e) });
   }
 });
 
 // GET /api/crm/leads/:id — Full detail with notes + activity
 router.get('/leads/:id', async (req, res) => {
   try {
-    const detail = await crm.getLeadDetail(req.params.id);
+    const detail = await crm.getLeadDetail(req.params.id, req.tenant.id);
     res.json(detail);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(404).json({ error: safeMsg(e, 'Lead no encontrado') });
   }
 });
 
@@ -40,12 +41,12 @@ router.get('/leads/:id', async (req, res) => {
 router.post('/leads', async (req, res) => {
   try {
     const lead = await crm.upsertLeadPro({
-      business_id: req.tenant?.id || req.body.business_id,
+      tenant_id: req.tenant.id,
       ...req.body
     });
     res.json({ success: true, lead });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeMsg(e) });
   }
 });
 
@@ -53,10 +54,10 @@ router.post('/leads', async (req, res) => {
 router.patch('/leads/:id/stage', async (req, res) => {
   try {
     const { stage } = req.body;
-    const lead = await crm.moveStage(req.params.id, stage);
+    const lead = await crm.moveStage(req.params.id, stage, req.tenant.id);
     res.json({ success: true, lead });
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    res.status(400).json({ error: safeMsg(e) });
   }
 });
 
@@ -64,11 +65,11 @@ router.patch('/leads/:id/stage', async (req, res) => {
 router.post('/leads/:id/notes', async (req, res) => {
   try {
     const { content } = req.body;
-    if (!content) return res.status(400).json({ error: 'content required' });
-    const note = await crm.addNote(req.params.id, req.tenant?.id || 'system', content);
+    if (!content) return res.status(400).json({ error: 'content requerido' });
+    const note = await crm.addNote(req.params.id, req.tenant.id, content, req.tenant.id);
     res.json({ success: true, note });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeMsg(e) });
   }
 });
 
@@ -76,11 +77,11 @@ router.post('/leads/:id/notes', async (req, res) => {
 router.post('/leads/:id/tag', async (req, res) => {
   try {
     const { tag } = req.body;
-    if (!tag) return res.status(400).json({ error: 'tag required' });
-    await crm.addTag(req.params.id, tag);
+    if (!tag) return res.status(400).json({ error: 'tag requerido' });
+    await crm.addTag(req.params.id, tag, req.tenant.id);
     res.json({ success: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeMsg(e) });
   }
 });
 
@@ -88,21 +89,21 @@ router.post('/leads/:id/tag', async (req, res) => {
 router.post('/leads/:id/assign', async (req, res) => {
   try {
     const { user_id } = req.body;
-    await crm.assignLead(req.params.id, user_id);
+    if (!user_id) return res.status(400).json({ error: 'user_id requerido' });
+    await crm.assignLead(req.params.id, user_id, req.tenant.id);
     res.json({ success: true });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeMsg(e) });
   }
 });
 
 // GET /api/crm/pipeline — Pipeline summary (count per stage)
 router.get('/pipeline', async (req, res) => {
   try {
-    const businessId = req.tenant?.id || req.query.business_id;
-    const summary = await crm.getPipelineSummary(businessId);
+    const summary = await crm.getPipelineSummary(req.tenant.id);
     res.json({ success: true, pipeline: summary });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeMsg(e) });
   }
 });
 

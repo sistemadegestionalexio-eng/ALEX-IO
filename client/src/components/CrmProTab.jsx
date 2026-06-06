@@ -19,10 +19,10 @@ export default function CrmProTab() {
   const fetchLeads = async () => {
     setLoading(true);
     try {
-      const { data } = await fetchJsonWithApiFallback('/api/saas/leads', {
+      const res = await fetchJsonWithApiFallback('/api/crm/leads', {
         headers: getAuthHeaders()
       });
-      setLeads(data.leads || []);
+      setLeads(res.leads || []);
     } catch (err) {
       console.error('Error fetching leads:', err);
     } finally {

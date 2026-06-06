@@ -1,10 +1,19 @@
 const axios = require('axios');
 
+const TIMEOUT_MS  = 10_000;
+const HS_BASE_URL = 'https://api.hubapi.com';
+
 /**
  * Servicio Integrador para HubSpot CRM (API v3)
  */
 
 class HubspotService {
+    static headers(token) {
+        return {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type':  'application/json'
+        };
+    }
     /**
      * Sincroniza un contacto y registra una nota basados en el análisis de la IA.
      * @param {string} phone Teléfono de WhatsApp (Ej: 5215555555555)
@@ -64,88 +73,43 @@ class HubspotService {
 
     static async searchContactByPhone(phone, token) {
         try {
-            const url = 'https://api.hubapi.com/crm/v3/objects/contacts/search';
-            const payload = {
-                filterGroups: [
-                    {
-                        filters: [
-                            {
-                                propertyName: 'phone',
-                                operator: 'EQ',
-                                value: phone
-                            }
-                        ]
-                    }
-                ]
-            };
-            const res = await axios.post(url, payload, {
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                }
-            });
+            const res = await axios.post(`${HS_BASE_URL}/crm/v3/objects/contacts/search`, {
+                filterGroups: [{ filters: [{ propertyName: 'phone', operator: 'EQ', value: phone }] }]
+            }, { headers: this.headers(token), timeout: TIMEOUT_MS });
 
-            if (res.data.total > 0) {
-                return res.data.results[0].id;
-            }
+            if (res.data.total > 0) return res.data.results[0].id;
             return null;
-        } catch (error) {
-            // Ignorar errores si no encuentra, solo devolver null
+        } catch {
             return null;
         }
     }
 
     static async createContact(properties, token) {
-        const url = 'https://api.hubapi.com/crm/v3/objects/contacts';
-        const res = await axios.post(url, { properties }, {
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
-            }
-        });
+        const res = await axios.post(`${HS_BASE_URL}/crm/v3/objects/contacts`,
+            { properties },
+            { headers: this.headers(token), timeout: TIMEOUT_MS }
+        );
         return res.data.id;
     }
 
     static async updateContact(contactId, properties, token) {
-        const url = `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}`;
-        await axios.patch(url, { properties }, {
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
-            }
-        });
+        await axios.patch(`${HS_BASE_URL}/crm/v3/objects/contacts/${contactId}`,
+            { properties },
+            { headers: this.headers(token), timeout: TIMEOUT_MS }
+        );
     }
 
     static async createNote(contactId, summary, token) {
-        const url = 'https://api.hubapi.com/crm/v3/objects/notes';
-
-        // Formato para asociar la nota al contacto directamente en la creación
-        const payload = {
+        await axios.post(`${HS_BASE_URL}/crm/v3/objects/notes`, {
             properties: {
                 hs_timestamp: new Date().toISOString(),
                 hs_note_body: `🤖 **Resumen de Conversación (IA Bot):**\n\n${summary}`
             },
-            associations: [
-                {
-                    to: {
-                        id: contactId
-                    },
-                    types: [
-                        {
-                            associationCategory: 'HUBSPOT_DEFINED',
-                            associationTypeId: 202 // Note to Contact
-                        }
-                    ]
-                }
-            ]
-        };
-
-        await axios.post(url, payload, {
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json'
-            }
-        });
+            associations: [{
+                to: { id: contactId },
+                types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 202 }]
+            }]
+        }, { headers: this.headers(token), timeout: TIMEOUT_MS });
     }
 
     static mapTemperatureToLeadStatus(temperature) {
