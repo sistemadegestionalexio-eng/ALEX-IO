@@ -31,8 +31,8 @@ if (redisUrl && /^rediss?:\/\/.+/i.test(redisUrl)) {
                 }
                 return Math.min(times * 500, 3000);
             },
-            lazyConnect: false,
-            enableOfflineQueue: false,
+            lazyConnect: true,
+            enableOfflineQueue: true,
             connectTimeout: 10000,
         });
 
