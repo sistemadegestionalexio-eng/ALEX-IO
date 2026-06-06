@@ -140,6 +140,10 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
                 }
             }
 
+        } catch (syncErr) {
+            console.error('❌ [LeadProcessor] Sincronización general error:', syncErr.message);
+        }
+
     } catch (e) {
         console.error('❌ [LeadProcessor] Error en análisis:', e.message);
     }
