@@ -55,12 +55,26 @@ const botEventLogs = new Map(); // key: instanceId, value: Array<{timestamp, lev
 const botAiUsage = new Map();   // key: instanceId, value: { gemini: {count, tokens}, openai: {count, tokens}, deepseek: {count, tokens} }
 const BOT_LOG_MAX = 100;
 const SALES_INTENT_TERMS = [
+    // Compra directa
     'comprar', 'precio', 'costo', 'cotizacion', 'cotizar', 'presupuesto', 'pagar', 'pago', 'tarjeta',
-    'plan', 'suscripcion', 'agendar', 'cita', 'quiero', 'info', 'contacto', 'demo', 'contratar'
+    'plan', 'suscripcion', 'agendar', 'cita', 'quiero', 'info', 'contacto', 'demo', 'contratar',
+    // Urgencia / dolor
+    'urgente', 'urgencia', 'necesito ya', 'cuanto antes', 'hoy mismo', 'lo antes posible',
+    'rapido', 'rapida', 'inmediato', 'inmediata', 'enseguida', 'ahora mismo', 'ya mismo',
+    'necesito', 'necesitamos', 'me urge', 'nos urge', 'emergencia',
+    // Dolor / problema de negocio
+    'perdiendo', 'perdemos', 'no puedo', 'no podemos', 'me esta costando', 'nos esta costando',
+    'sin respuesta', 'clientes esperando', 'se nos van', 'me preocupa', 'preocupado',
+    'no damos abasto', 'desbordados', 'saturados', 'sin tiempo',
+    // Intención de avanzar
+    'cuando podemos', 'cuando pueden', 'disponible', 'me interesa', 'nos interesa',
+    'quiero saber', 'quiero ver', 'como funciona', 'cuanto sale', 'que incluye',
+    'me mandas', 'mandame', 'enviame', 'necesito mas info', 'mas informacion'
 ];
 const SUPPORT_INTENT_TERMS = [
     'ayuda', 'soporte', 'problema', 'error', 'falla', 'no funciona', 'asesor', 'reclamo',
-    'devolucion', 'reembolso', 'incidente'
+    'devolucion', 'reembolso', 'incidente', 'queja', 'roto', 'caido', 'no responde',
+    'bug', 'fallo', 'cancelar', 'cancelacion', 'baja'
 ];
 
 const normalizeIntentText = (text = '') => String(text)
@@ -547,7 +561,22 @@ async function handleQRMessage(sock, msg, instanceId) {
                 .then(async (lead) => {
                     if (lead && lead.isLead) {
                         const phoneStr = remoteJid.split('@')[0];
-                        let enrichedLead = { ...lead, phone: phoneStr, instanceId, tenantId, email_status: "unverified" };
+
+                        // --- LEAD SCORING numérico ---
+                        const { scoreLead } = (() => { try { return require('./scoringService'); } catch(e) { return { scoreLead: () => ({ score: 0, signals: [], grade: 'F' }) }; } })();
+                        const scoreResult = scoreLead(history, lead.temperature);
+                        console.log(`🏆 [${config.companyName}] Lead Score: ${scoreResult.score}/100 (${scoreResult.grade}) — Señales: ${scoreResult.signals.join(', ')}`);
+
+                        let enrichedLead = {
+                            ...lead,
+                            phone: phoneStr,
+                            instanceId,
+                            tenantId,
+                            email_status: "unverified",
+                            score: scoreResult.score,
+                            score_grade: scoreResult.grade,
+                            score_signals: scoreResult.signals
+                        };
 
                         // --- IDENTITY VALIDATION (ZeroBounce) ---
                         if (lead.email && process.env.ZEROBOUNCE_API_KEY) {
