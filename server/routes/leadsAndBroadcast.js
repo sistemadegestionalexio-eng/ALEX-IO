@@ -445,7 +445,16 @@ router.get('/leads', async (req, res) => {
 });
 
 // --- IN-MEMORY JOBS ---
-const broadcastJobs = new Map();
+const broadcastJobs = new Map(); // in-memory cache for active jobs
+
+// --- Helper: persist campaign state to Supabase ---
+async function saveCampaignState(campaignId, fields) {
+    try {
+        await supabase.from('campaigns').upsert({ id: campaignId, ...fields }, { onConflict: 'id' });
+    } catch (e) {
+        console.warn('[Campaign] Could not persist state to Supabase:', e.message);
+    }
+}
 
 // --- POST /api/saas/broadcast ---
 router.post('/broadcast', async (req, res) => {
@@ -457,33 +466,56 @@ router.post('/broadcast', async (req, res) => {
             return res.status(400).json({ error: 'Faltan parámetros requeridos' });
         }
 
+        // Verify bot belongs to this tenant (tenant isolation fix)
+        const { data: session } = await supabase
+            .from('whatsapp_sessions')
+            .select('instance_id')
+            .eq('instance_id', instanceId)
+            .eq('tenant_id', tenantId)
+            .single();
+        if (!session) return res.status(403).json({ error: 'Bot no encontrado o no tenés permisos para usarlo.' });
+
         const config = await getInstanceConfig(instanceId, tenantId);
         if (!config) return res.status(404).json({ error: 'Bot no encontrado' });
 
         const campaignId = `bc_${Date.now()}`;
         const job = {
             id: campaignId,
-            tenantId: tenantId,
+            tenantId,
+            instanceId,
             total: recipients.length,
             sent: 0,
             failed: 0,
             status: 'running',
-            nextDelayMs: null
+            nextDelayMs: null,
+            created_at: new Date().toISOString()
         };
         broadcastJobs.set(campaignId, job);
 
-        // Respondemos de inmediato
+        // Persist initial state to Supabase (survives restarts)
+        await saveCampaignState(campaignId, {
+            tenant_id: tenantId,
+            instance_id: instanceId,
+            total: recipients.length,
+            sent: 0,
+            failed: 0,
+            status: 'running',
+            message_template: message.substring(0, 500),
+            created_at: job.created_at
+        });
+
+        // Respond immediately
         res.json({ success: true, campaignId, message: 'Campaña iniciada' });
 
-        // Procesamiento en segundo plano
+        // Background processing
         (async () => {
             const { getAdapter } = require('../services/adapterFactory');
-            
+
             for (let i = 0; i < recipients.length; i++) {
                 const lead = recipients[i];
                 const rawPhone = String(lead.phone).replace(/\D/g, '');
-                
-                // Reemplazo de variables
+
+                // Variable replacement
                 let personalizedMsg = message
                     .replace(/{nombre}/gi, lead.name || 'cliente')
                     .replace(/{telefono}/gi, lead.phone || '')
@@ -503,10 +535,20 @@ router.post('/broadcast', async (req, res) => {
                     job.failed++;
                 }
 
+                // Persist progress every 5 messages or on last one
+                if (i % 5 === 0 || i === recipients.length - 1) {
+                    await saveCampaignState(campaignId, {
+                        tenant_id: tenantId,
+                        sent: job.sent,
+                        failed: job.failed,
+                        status: i === recipients.length - 1 ? 'finished' : 'running'
+                    });
+                }
+
                 if (i < recipients.length - 1) {
-                    let delay = 2000; // Cloud APIs (Meta, 360Dialog) are safe to send faster
+                    let delay = 2000;
                     if (!config.provider || config.provider === 'baileys') {
-                        delay = 35000 + Math.floor(Math.random() * 25000); // Baileys needs 35-60s to avoid bans
+                        delay = 35000 + Math.floor(Math.random() * 25000); // 35-60s anti-ban
                     }
                     job.nextDelayMs = delay;
                     await new Promise(r => setTimeout(r, delay));
@@ -514,7 +556,12 @@ router.post('/broadcast', async (req, res) => {
             }
             job.status = 'finished';
             job.nextDelayMs = null;
-        })();
+            console.log(`✅ [Campaign] ${campaignId} terminada: ${job.sent} enviados, ${job.failed} fallidos.`);
+        })().catch(async (err) => {
+            console.error(`❌ [Campaign] ${campaignId} falló:`, err.message);
+            job.status = 'error';
+            await saveCampaignState(campaignId, { tenant_id: tenantId, status: 'error', error_message: err.message.substring(0, 200) });
+        });
 
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -522,19 +569,41 @@ router.post('/broadcast', async (req, res) => {
 });
 
 // --- GET /api/saas/broadcast/status/:id ---
-router.get('/broadcast/status/:id', (req, res) => {
-    const job = broadcastJobs.get(req.params.id);
-    if (!job) return res.status(404).json({ error: 'Campaña no encontrada' });
-    
-    // Tenant Isolation Check
-    if (job.tenantId !== req.tenant.id && req.tenant.role !== 'SUPERADMIN') {
-        return res.status(403).json({ error: 'Acceso denegado a esta campaña' });
+router.get('/broadcast/status/:id', async (req, res) => {
+    const tenantId = req.tenant.id;
+    const campaignId = req.params.id;
+
+    // Check in-memory first (active jobs)
+    const job = broadcastJobs.get(campaignId);
+    if (job) {
+        if (job.tenantId !== tenantId && req.tenant.role !== 'SUPERADMIN') {
+            return res.status(403).json({ error: 'Acceso denegado a esta campaña' });
+        }
+        return res.json({
+            ...job,
+            progress: job.total > 0 ? Math.round((job.sent + job.failed) / job.total * 100) : 0
+        });
     }
-    
-    res.json({
-        ...job,
-        progress: job.total > 0 ? Math.round((job.sent + job.failed) / job.total * 100) : 0
-    });
+
+    // Fallback: load from Supabase (for jobs that survived a restart)
+    try {
+        const { data, error } = await supabase
+            .from('campaigns')
+            .select('*')
+            .eq('id', campaignId)
+            .eq('tenant_id', tenantId)
+            .single();
+
+        if (error || !data) return res.status(404).json({ error: 'Campaña no encontrada' });
+
+        res.json({
+            ...data,
+            progress: data.total > 0 ? Math.round((data.sent + data.failed) / data.total * 100) : 0,
+            recovered: true
+        });
+    } catch (e) {
+        res.status(404).json({ error: 'Campaña no encontrada' });
+    }
 });
 
 // --- POST /api/saas/leads/bulk (Import External Base) ---
