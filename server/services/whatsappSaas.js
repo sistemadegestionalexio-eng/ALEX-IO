@@ -736,7 +736,17 @@ async function handleQRMessage(sock, msg, instanceId) {
  */
 const startBotInstance = async (instanceId, config, res = null) => {
     const provider = (config.provider || 'baileys').toLowerCase();
-    
+
+    // ── MAX_BOTS hard cap (prevent server OOM) ────────────────────────────────
+    const MAX_BOTS = parseInt(process.env.MAX_BOTS || '20', 10);
+    const activeCount = activeSessions.size;
+    if (!activeSessions.has(instanceId) && activeCount >= MAX_BOTS) {
+        const errMsg = `Servidor lleno. Límite de ${MAX_BOTS} bots activos alcanzado. Contacta a soporte para escalar.`;
+        console.error(`🚫 [MAX_BOTS] ${errMsg} (active: ${activeCount})`);
+        if (res) return res.status(503).json({ error: errMsg, code: 'MAX_BOTS_REACHED' });
+        throw new Error(errMsg);
+    }
+
     // Baileys requires a special flow for QR generation
     if (provider === 'baileys') {
         const isolationManager = require('../utils/tenantIsolation');

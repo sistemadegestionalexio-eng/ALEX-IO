@@ -2,7 +2,8 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
 const { supabaseAdmin } = require('../services/supabaseClient');
-const { processMessage } = require('../services/alexBrain'); // Assume existing import
+const { processMessage } = require('../services/alexBrain');
+const { checkMessageLimit } = require('../middleware/messageLimit');
 
 const META_VERIFY_TOKEN = process.env.META_VERIFY_TOKEN;
 const META_APP_SECRET = process.env.META_APP_SECRET;
@@ -23,7 +24,6 @@ router.get('/', (req, res) => {
 
 // Incoming messages endpoint
 router.post('/', (req, res) => {
-    // 1. Verify Signature (Requires rawBody)
     const signature = req.headers['x-hub-signature-256'];
     if (!signature || !req.rawBody) {
         console.warn('⚠️ Meta Webhook ignorado: sin firma o sin rawBody');
@@ -39,10 +39,8 @@ router.post('/', (req, res) => {
         return res.sendStatus(401);
     }
 
-    // 2. Acknowledge receipt immediately (Meta requirement < 5s)
     res.status(200).send('EVENT_RECEIVED');
 
-    // 3. Process async
     const body = req.body;
     if (body.object === 'whatsapp_business_account' || body.object === 'instagram') {
         processMetaEvent(body).catch(err => {
@@ -60,17 +58,10 @@ async function processMetaEvent(body) {
             const value = change.value;
 
             if (field === 'messages') {
-                // WhatsApp Cloud API Message
                 await handleWhatsAppMessage(value);
-            } else if (field === 'messages' && body.object === 'instagram') {
-                // Instagram Direct Message
-                // Note: IG uses 'messaging' array inside entry instead of changes.value in some Graph API versions,
-                // but we follow standard Graph API generic structure if configured via changes.
-                // Assuming standard IG webhook format:
             }
         }
 
-        // Standard Instagram format (usually body.entry[0].messaging)
         if (body.object === 'instagram' && entry.messaging) {
             for (const messagingEvent of entry.messaging) {
                 await handleInstagramMessage(messagingEvent, entry.id);
@@ -85,9 +76,7 @@ async function handleWhatsAppMessage(value) {
     const metadata = value.metadata;
     const phoneNumberId = metadata.phone_number_id;
     const message = value.messages[0];
-    const contact = value.contacts && value.contacts[0] ? value.contacts[0] : null;
 
-    // Resolve tenant
     const { data: account } = await supabaseAdmin.from('meta_accounts')
         .select('tenant_id')
         .eq('phone_number_id', phoneNumberId)
@@ -96,19 +85,22 @@ async function handleWhatsAppMessage(value) {
 
     if (!account) return;
 
-    const from = message.from; // Sender phone number
+    const from = message.from;
     const text = message.type === 'text' ? message.text.body : '';
+    if (!text) return;
 
-    if (!text) return; // Ignore non-text for now or handle multimedia in brain
-
-    // Route to brain
-    // The brain should detect the connection type in getSessionByTenantId and use metaCloudAdapter
     try {
+        const limitCheck = await checkMessageLimit(account.tenant_id, 'whatsapp_meta');
+        if (!limitCheck.allowed) {
+            console.log(`[Meta-WA] 🚫 Tenant ${account.tenant_id} over message limit. Blocked.`);
+            return;
+        }
+
         await processMessage({
             tenantId: account.tenant_id,
             from: from,
             messageText: text,
-            platform: 'whatsapp_meta', // custom flag
+            platform: 'whatsapp_meta',
             rawEvent: message
         });
     } catch (err) {
@@ -118,14 +110,12 @@ async function handleWhatsAppMessage(value) {
 
 async function handleInstagramMessage(event, accountId) {
     if (!event.message || !event.message.text) return;
-    
+
     const senderId = event.sender.id;
     const text = event.message.text;
 
-    // Ignore echoes
     if (senderId === accountId) return;
 
-    // Resolve tenant
     const { data: account } = await supabaseAdmin.from('meta_accounts')
         .select('tenant_id')
         .eq('instagram_account_id', accountId)
@@ -134,8 +124,13 @@ async function handleInstagramMessage(event, accountId) {
 
     if (!account) return;
 
-    // Route to brain
     try {
+        const limitCheck = await checkMessageLimit(account.tenant_id, 'instagram');
+        if (!limitCheck.allowed) {
+            console.log(`[Meta-IG] 🚫 Tenant ${account.tenant_id} over message limit. Blocked.`);
+            return;
+        }
+
         await processMessage({
             tenantId: account.tenant_id,
             from: senderId,
@@ -144,7 +139,7 @@ async function handleInstagramMessage(event, accountId) {
             rawEvent: event
         });
     } catch (err) {
-         console.error('Error passing IG message to brain:', err);
+        console.error('Error passing IG message to brain:', err);
     }
 }
 

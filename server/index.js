@@ -445,88 +445,11 @@ app.post('/api/auth/session-exchange', sessionExchangeLimiter, async (req, res) 
     }
 });
 
-// GET /api/auth/debug-keys
-app.get('/api/auth/debug-keys', (req, res) => {
-    const sUrl = process.env.SUPABASE_URL || '';
-    const sAnon = process.env.SUPABASE_ANON_KEY || '';
-    const sRole = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-    res.json({
-        url: sUrl.substring(0, 15) + '...',
-        anon: sAnon.substring(0, 5) + '...',
-        role: sRole ? sRole.substring(0, 10) + '...' : 'MISSING',
-        isKeyValidRole: sRole ? (String(sRole).trim().startsWith('eyJ') || String(sRole).trim().startsWith('sb_')) : false
-    });
-});
+// /api/auth/debug-keys REMOVED — was exposing key metadata publicly (security fix)
 
-// GET /api/auth/seed-admin (TEMPORAL)
-app.get('/api/auth/seed-admin', async (req, res) => {
-    const { supabase, supabaseAdmin } = require('./services/supabaseClient');
-    
-    try {
-        // Strategy 1: Try admin API first (requires service_role)
-        if (supabaseAdmin) {
-            try {
-                const { data: listData, error: listErr } = await supabaseAdmin.auth.admin.listUsers();
-                if (!listErr && listData?.users) {
-                    const existing = listData.users.find(u => u.email === 'visasytrabajos@gmail.com');
-                    if (existing) {
-                        await supabaseAdmin.auth.admin.updateUserById(existing.id, { 
-                            password: '12345678',
-                            email_confirm: true,
-                            user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
-                        });
-                        return res.json({ success: true, message: 'Admin actualizado via admin API', id: existing.id });
-                    }
-                    // Not found, create
-                    const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
-                        email: 'visasytrabajos@gmail.com',
-                        password: '12345678',
-                        email_confirm: true,
-                        user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
-                    });
-                    if (!createErr) return res.json({ success: true, message: 'Admin creado via admin API', id: created.user.id });
-                }
-                console.warn('[seed-admin] Admin API failed, falling back to signUp:', listErr?.message);
-            } catch (adminErr) {
-                console.warn('[seed-admin] Admin API error, falling back:', adminErr.message);
-            }
-        }
-
-        // Strategy 2: Fallback — use regular signUp (works with anon key)
-        // First try to sign in (user might already exist)
-        const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
-            email: 'visasytrabajos@gmail.com',
-            password: '12345678'
-        });
-        
-        if (signInData?.user) {
-            return res.json({ success: true, message: 'Admin ya existe y login OK', id: signInData.user.id });
-        }
-
-        // If sign-in failed, try signUp
-        const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
-            email: 'visasytrabajos@gmail.com',
-            password: '12345678',
-            options: {
-                data: { role: 'SUPERADMIN', plan: 'ENTERPRISE', tenantId: 'tenant_superadmin' }
-            }
-        });
-
-        if (signUpErr) throw signUpErr;
-        
-        res.json({ 
-            success: true, 
-            message: signUpData?.user?.identities?.length === 0 
-                ? 'Usuario ya registrado. Intenta hacer login directamente.' 
-                : 'SuperAdmin creado via signUp', 
-            id: signUpData?.user?.id,
-            note: 'Si el email requiere confirmación, revisa tu correo.'
-        });
-    } catch (e) {
-        console.error('[seed-admin] Error:', e.message);
-        res.status(500).json({ error: e.message });
-    }
-});
+// /api/auth/seed-admin REMOVED — bootstrap endpoint dangerous in production (security fix)
+// To create/reset admin, use Supabase Dashboard directly.
+// DISABLED app.get('/api/auth/seed-admin', async (req, res) => {
 
 // POST /api/auth/register
 // Backend registration with auto-confirm to bypass Supabase email limits
@@ -911,62 +834,63 @@ app.get('/api/saas/subscription/usage', async (req, res) => {
   }
 });
 
-// UPDATE BOT
-app.put('/api/saas/bots/:id', async (req, res) => {
+// UPDATE BOT — protected, tenant-isolated
+app.put('/api/saas/bots/:id', authenticateTenant, async (req, res) => {
   try {
     const { id } = req.params;
+    const tenantId = req.tenant.id;
     const { 
         name, prompt, voice_enabled, industry, objective, voice, provider, target_language,
         access_token, phone_number_id, d360_api_key, discord_token, tiktok_access_token, tiktok_seller_id, manychat_token
     } = req.body;
 
+    const { data: existing } = await supabase.from('bots').select('id').eq('id', id).eq('tenant_id', tenantId).single();
+    if (!existing) return res.status(404).json({ error: 'Bot no encontrado o no tienes permisos para modificarlo.' });
+
     const { data: bot, error } = await supabase
       .from('bots')
       .update({
-        name,
-        prompt,
+        name, prompt,
         voice_enabled: voice_enabled === true || voice_enabled === 'true',
-        industry,
-        objective,
-        voice,
-        provider,
-        target_language,
-        access_token,
-        phone_number_id,
-        d360_api_key,
-        discord_token,
-        tiktok_access_token,
-        tiktok_seller_id,
-        manychat_token
+        industry, objective, voice, provider, target_language,
+        access_token, phone_number_id, d360_api_key,
+        discord_token, tiktok_access_token, tiktok_seller_id, manychat_token
       })
       .eq('id', id)
+      .eq('tenant_id', tenantId)
       .select()
       .single();
 
     if (error) throw error;
     res.json({ success: true, bot });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(500).json({ error: isProd ? 'Error al actualizar bot' : error.message });
   }
 });
 
-// DELETE BOT
-app.delete('/api/saas/bots/:id', async (req, res) => {
+// DELETE BOT — protected, tenant-isolated
+app.delete('/api/saas/bots/:id', authenticateTenant, async (req, res) => {
   try {
     const { id } = req.params;
-    
-    // Delete config first (cascade should handle it, but let's be explicit if needed)
+    const tenantId = req.tenant.id;
+
+    const { data: existing } = await supabase.from('bots').select('id').eq('id', id).eq('tenant_id', tenantId).single();
+    if (!existing) return res.status(404).json({ error: 'Bot no encontrado o no tienes permisos para eliminarlo.' });
+
     await supabase.from('bot_configs').delete().eq('bot_id', id);
-    
+
     const { error } = await supabase
       .from('bots')
       .delete()
-      .eq('id', id);
+      .eq('id', id)
+      .eq('tenant_id', tenantId);
 
     if (error) throw error;
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(500).json({ error: isProd ? 'Error al eliminar bot' : error.message });
   }
 });
 
@@ -1168,9 +1092,10 @@ app.get('*', (req, res) => {
 
 // --- GLOBAL ERROR HANDLER (Last defense) ---
 app.use((err, req, res, next) => {
+    const isProd = process.env.NODE_ENV === 'production';
     console.error('💥 [CRITICAL_ERROR]:', err.stack);
     res.status(err.status || 500).json({
-        error: err.message || 'Internal Server Error',
+        error: isProd ? 'Error interno del servidor.' : (err.message || 'Internal Server Error'),
         code: err.code || 'INTERNAL_ERROR'
     });
 });
