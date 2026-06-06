@@ -24,6 +24,72 @@ const VOICE_OPTIONS = [
   { id: 'onyx', name: 'Onyx', desc: 'Robusta y madura' }
 ];
 
+const INDUSTRY_TEMPLATES = {
+  bienes_raices: {
+    label: '🏠 Bienes Raíces',
+    industry: 'Bienes Raíces',
+    salesStyle: 'consultivo',
+    tone: 'profesional',
+    targetCustomer: 'Personas buscando comprar, vender o alquilar propiedades',
+    products: 'Casas, departamentos, terrenos, asesoría inmobiliaria'
+  },
+  ecommerce: {
+    label: '🛒 E-commerce / Tienda Online',
+    industry: 'E-commerce',
+    salesStyle: 'directo',
+    tone: 'amigable',
+    targetCustomer: 'Compradores online que buscan productos con entrega rápida',
+    products: 'Productos físicos, envíos, seguimiento de pedidos'
+  },
+  coaching: {
+    label: '🧠 Coaching / Mentoría',
+    industry: 'Coaching y Desarrollo Personal',
+    salesStyle: 'educativo',
+    tone: 'empatico',
+    targetCustomer: 'Emprendedores y profesionales que quieren crecer',
+    products: 'Sesiones 1:1, programas grupales, cursos online'
+  },
+  restaurante: {
+    label: '🍕 Restaurante / Delivery',
+    industry: 'Gastronomía',
+    salesStyle: 'amigable',
+    tone: 'divertido',
+    targetCustomer: 'Personas que quieren pedir comida a domicilio o reservar mesa',
+    products: 'Menú del día, combos, delivery, reservas'
+  },
+  clinica: {
+    label: '🏥 Clínica / Salud',
+    industry: 'Salud y Bienestar',
+    salesStyle: 'soporte',
+    tone: 'empatico',
+    targetCustomer: 'Pacientes buscando turnos, información o seguimiento médico',
+    products: 'Consultas médicas, turnos, estudios, seguimiento'
+  },
+  fitness: {
+    label: '💪 Gimnasio / Fitness',
+    industry: 'Fitness y Deporte',
+    salesStyle: 'entusiasta',
+    tone: 'entusiasta',
+    targetCustomer: 'Personas que quieren empezar a entrenar o mejorar su físico',
+    products: 'Membresías, clases grupales, personal trainer, planes nutricionales'
+  },
+  agencia: {
+    label: '📱 Agencia de Marketing',
+    industry: 'Marketing Digital',
+    salesStyle: 'consultivo',
+    tone: 'autoridad',
+    targetCustomer: 'Dueños de negocios que necesitan más clientes y visibilidad online',
+    products: 'Gestión de redes, publicidad digital, diseño web, SEO'
+  },
+  custom: {
+    label: '✏️ Personalizado (empezar de cero)',
+    industry: '',
+    salesStyle: 'consultivo',
+    tone: 'profesional',
+    targetCustomer: '',
+    products: ''
+  }
+};
 export default function EnterpriseWizard({ config, onSave, onCancel }) {
   if (typeof onSave !== "function") {
     console.error("Critical: onSave prop is missing or not a function in EnterpriseWizard");
@@ -60,9 +126,55 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
   const [validating, setValidating] = useState(null);
   const [validationStatus, setValidationStatus] = useState({ tiktok: null, discord: null, whatsapp: null });
   const [expandedCard, setExpandedCard] = useState(null);
+  const [copilotInstruction, setCopilotInstruction] = useState('');
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
 
   const toggleCard = (cardId) => {
     setExpandedCard(prev => prev === cardId ? null : cardId);
+  };
+
+  const canAdvance = () => {
+    switch (STEPS[step].id) {
+      case 'identity':
+        return data.botName?.trim().length > 0 && data.industry?.trim().length > 0;
+      case 'strategy':
+        return data.systemPrompt?.trim().length > 10;
+      default:
+        return true;
+    }
+  };
+
+  const applyTemplate = (templateKey) => {
+    const tpl = INDUSTRY_TEMPLATES[templateKey];
+    if (!tpl) return;
+    setSelectedTemplate(templateKey);
+    setData(prev => ({
+      ...prev,
+      industry: tpl.industry || prev.industry,
+      salesStyle: tpl.salesStyle || prev.salesStyle,
+      tone: tpl.tone || prev.tone,
+      targetCustomer: tpl.targetCustomer || prev.targetCustomer,
+      products: tpl.products || prev.products
+    }));
+  };
+
+  const handleCopilot = async () => {
+    if (!copilotInstruction.trim() || !data.systemPrompt?.trim()) return;
+    setValidating('copilot');
+    try {
+      const { data: result } = await apiClient.post('/api/saas/prompt-copilot', {
+        currentPrompt: data.systemPrompt,
+        instruction: copilotInstruction
+      });
+      if (result.prompt) {
+        handleChange('systemPrompt', result.prompt);
+        setCopilotInstruction('');
+      }
+    } catch (e) {
+      alert('Error del copiloto: ' + (e.response?.data?.error || e.message));
+    } finally {
+      setValidating(null);
+    }
   };
 
   const next = () => setStep(s => Math.min(s + 1, STEPS.length - 1));
@@ -100,6 +212,31 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
       case 'identity':
         return (
           <div className="space-y-6">
+            {/* Industry Templates */}
+            {!selectedTemplate && (
+              <div className="space-y-3">
+                <label className="block text-[10px] font-black text-amber-400 mb-1.5 uppercase tracking-wider flex items-center gap-2">
+                  <Zap size={12} /> Elige tu industria para arrancar más rápido
+                </label>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  {Object.entries(INDUSTRY_TEMPLATES).map(([key, tpl]) => (
+                    <button
+                      key={key}
+                      onClick={() => applyTemplate(key)}
+                      className="p-3 rounded-xl border border-white/10 bg-white/5 hover:bg-indigo-500/10 hover:border-indigo-500/30 text-left transition-all"
+                    >
+                      <div className="text-xs font-bold text-white">{tpl.label}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {selectedTemplate && (
+              <div className="flex items-center justify-between p-3 bg-emerald-500/10 rounded-xl border border-emerald-500/20">
+                <span className="text-xs text-emerald-400 font-bold">✅ Plantilla "{INDUSTRY_TEMPLATES[selectedTemplate]?.label}" aplicada</span>
+                <button onClick={() => { setSelectedTemplate(null); }} className="text-[10px] text-slate-400 hover:text-white underline">Cambiar</button>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[10px] font-black text-slate-500 mb-1.5 uppercase tracking-wider">Nombre del Negocio</label>
@@ -286,6 +423,33 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 placeholder="Aquí aparecerán las instrucciones detalladas de tu bot..."
               />
               <p className="text-[9px] text-slate-600 mt-2 italic">Puedes editar este texto manualmente o generarlo automáticamente con el botón superior.</p>
+
+              {/* Prompt Copilot */}
+              {data.systemPrompt?.trim().length > 20 && (
+                <div className="mt-4 p-4 bg-amber-500/5 border border-amber-500/20 rounded-2xl space-y-3">
+                  <label className="text-[10px] font-black text-amber-400 uppercase tracking-widest flex items-center gap-2">
+                    <Zap size={12} /> Copiloto IA — Mejorar el prompt
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={copilotInstruction}
+                      onChange={(e) => setCopilotInstruction(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleCopilot()}
+                      className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-xs focus:ring-2 focus:ring-amber-500/50 outline-none"
+                      placeholder='Ej: "Hazlo más persuasivo" o "Agrega manejo de objeciones de precio"'
+                    />
+                    <button
+                      onClick={handleCopilot}
+                      disabled={validating === 'copilot' || !copilotInstruction.trim()}
+                      className="px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-black uppercase tracking-widest rounded-xl transition-all flex items-center gap-2 disabled:opacity-50"
+                    >
+                      {validating === 'copilot' ? <Loader className="animate-spin" size={14} /> : <Zap size={14} />}
+                      Mejorar
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         );
@@ -699,7 +863,8 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
         
         <button
           onClick={step === STEPS.length - 1 ? () => onSave(data) : next}
-          className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm transition-all ${
+          disabled={!canAdvance()}
+          className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
             step === STEPS.length - 1 
             ? 'bg-emerald-500 text-white hover:bg-emerald-600' 
             : 'bg-indigo-500 text-white hover:bg-indigo-600'

@@ -2261,7 +2261,17 @@ router.post('/superadmin/bot-action', async (req, res) => {
 });
 
 // --- GENERATE PROMPT VIA AI ---
+const _promptRateLimit = new Map(); // tenantId -> lastRequestTimestamp
 router.post('/generate-prompt', async (req, res) => {
+    // Rate limit: 1 request per 10 seconds per tenant
+    const rateTenantId = req.tenant?.id || req.ip;
+    const rateNow = Date.now();
+    const lastRequest = _promptRateLimit.get(rateTenantId) || 0;
+    if (rateNow - lastRequest < 10000) {
+        return res.status(429).json({ error: 'Espera unos segundos antes de generar otro prompt.', retryAfterMs: 10000 - (rateNow - lastRequest) });
+    }
+    _promptRateLimit.set(rateTenantId, rateNow);
+
     const {
         businessType,
         objective,
