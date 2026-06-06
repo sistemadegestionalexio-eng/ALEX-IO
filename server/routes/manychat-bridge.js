@@ -28,22 +28,9 @@ const MAX_HISTORY_MESSAGES = 10;
 const MAX_RESPONSE_LENGTH  = 640;  // ManyChat text bubble limit
 const MANYCHAT_TIMEOUT_MS  = 25000; // ManyChat cuts at 30s
 
-// ── In-memory rate limiter (per token) ────────────────────────
-const tokenBuckets = new Map();
-const RATE_LIMIT_MAX = 30;       // max requests
-const RATE_LIMIT_WINDOW = 60000; // per 1 minute
-
-function checkRateLimit(token) {
-  const tokenShort = token.substring(0, 12);
-  const now = Date.now();
-  let bucket = tokenBuckets.get(tokenShort);
-  if (!bucket || now - bucket.windowStart > RATE_LIMIT_WINDOW) {
-    bucket = { count: 0, windowStart: now };
-    tokenBuckets.set(tokenShort, bucket);
-  }
-  bucket.count++;
-  return bucket.count <= RATE_LIMIT_MAX;
-}
+// ── Rate limit: delegated to checkMessageLimit (Redis-based, per tenant)
+// The in-memory tokenBuckets approach was removed — it didn't survive restarts
+// and conflicted with the atomic Redis rate limiter already in place.
 
 // ── Middleware: autenticación por token ALEX_ ─────────────────
 async function authenticateManychatToken(req, res, next) {
@@ -52,11 +39,6 @@ async function authenticateManychatToken(req, res, next) {
 
   if (!token || !token.startsWith('ALEX_')) {
     return res.status(401).json(manychatError('Token de ALEX IO no proporcionado o formato inválido.'));
-  }
-
-  // Rate limit check
-  if (!checkRateLimit(token)) {
-    return res.status(429).json(manychatError('Demasiadas solicitudes. Esperá un momento e intentá de nuevo.'));
   }
 
   try {

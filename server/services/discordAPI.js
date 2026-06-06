@@ -1,56 +1,17 @@
 /**
- * discordAPI.js
- * Standardized adapter for Discord Bot API.
+ * discordAPI.js — DEPRECATED
+ *
+ * This file is a legacy duplicate of discordAdapter.js and is NOT used
+ * by the AdapterFactory or any active route.
+ *
+ * DO NOT import this file. Use discordAdapter.js instead via AdapterFactory:
+ *   const { getAdapter } = require('./adapterFactory');
+ *
+ * This file is kept temporarily to avoid breaking any direct imports
+ * that may exist in older branches, but will be removed in a future cleanup.
  */
 
-const axios = require('axios');
+const DiscordAdapter = require('./discordAdapter');
 
-class DiscordAPI {
-    constructor(credentials = {}) {
-        this.token = credentials.accessToken || credentials.discordToken;
-        this.baseUrl = 'https://discord.com/api/v10';
-    }
-
-    /**
-     * returns standardized capabilities
-     */
-    getCapabilities() {
-        return {
-            canSendMedia: true,
-            canReply: true,
-            platform: 'discord'
-        };
-    }
-
-    /**
-     * Send a message to a Discord channel or user
-     * @param {string} to - Channel ID or User ID (for DM)
-     * @param {string} text - Message content
-     */
-    async sendMessage(to, text) {
-        if (!this.token) throw new Error('[Discord] Missing bot token');
-        
-        try {
-            const response = await axios.post(`${this.baseUrl}/channels/${to}/messages`, {
-                content: text
-            }, {
-                headers: {
-                    'Authorization': `Bot ${this.token}`,
-                    'Content-Type': 'application/json'
-                }
-            });
-
-            return {
-                success: true,
-                messageId: response.data.id,
-                platform: 'discord'
-            };
-        } catch (error) {
-            const errorMsg = error.response?.data?.message || error.message;
-            console.error('[Discord] sendMessage failed:', errorMsg);
-            throw new Error(`[Discord] ${errorMsg}`);
-        }
-    }
-}
-
-module.exports = DiscordAPI;
+// Re-export the real adapter to prevent breakage if anyone imports this by mistake
+module.exports = DiscordAdapter;

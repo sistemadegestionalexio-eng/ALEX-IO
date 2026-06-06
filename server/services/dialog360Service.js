@@ -9,9 +9,10 @@ class Dialog360Service {
      * @param {string} [config.baseUrl]
      */
     constructor(config = {}) {
-        this.apiKey = config.apiKey || process.env.DIALOG360_API_KEY;
-        this.baseUrl = config.baseUrl || process.env.DIALOG360_API_URL || 'https://waba-v2.360dialog.io'; // Note: V2 is standard now
-        
+        this.apiKey  = config.apiKey  || process.env.DIALOG360_API_KEY;
+        this.baseUrl = config.baseUrl || process.env.DIALOG360_API_URL || 'https://waba-v2.360dialog.io';
+        this.language = config.language || 'es'; // configurable per tenant
+
         this.client = axios.create({
             baseURL: this.baseUrl,
             headers: {
@@ -64,15 +65,16 @@ class Dialog360Service {
         return this.sendMessage(phone, '', { mediaUrl: audioUrl, mediaType: 'audio' });
     }
 
-    async sendTemplateMessage(phone, templateName, components = []) {
+    async sendTemplateMessage(phone, templateName, components = [], language = null) {
         try {
+            const langCode = language || this.language || 'es';
             const response = await this.client.post('/messages', {
                 messaging_product: 'whatsapp',
                 to: phone,
                 type: 'template',
                 template: {
                     name: templateName,
-                    language: { code: 'es' },
+                    language: { code: langCode },
                     components
                 }
             });

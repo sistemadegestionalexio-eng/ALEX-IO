@@ -3,16 +3,19 @@
  * Universal factory for communication channel adapters.
  */
 
-const WhatsAppCloudAPI = require('./whatsappCloudAPI');
-const TikTokAPI = require('./tiktokAdapter');
-const WebchatAPI = require('./webchatAPI');
+const WhatsAppCloudAPI    = require('./whatsappCloudAPI');
+const TikTokAdapter       = require('./tiktokAdapter');       // renamed from TikTokAPI for clarity
+const WebchatAPI          = require('./webchatAPI');
 const FacebookMessengerAPI = require('./facebookMessengerAPI');
-const InstagramDirectAPI = require('./instagramDirectAPI');
-const DiscordAPI = require('./discordAdapter');
-const RedditAPI = require('./redditAPI');
-const Dialog360Service = require('./dialog360Service');
+const InstagramDirectAPI  = require('./instagramDirectAPI');
+const DiscordAdapter      = require('./discordAdapter');      // renamed from DiscordAPI for clarity
+const RedditAPI           = require('./redditAPI');
+const Dialog360Service    = require('./dialog360Service');
 const { loadInstanceConfig } = require('./instanceLoader');
-const { logError, logInfo } = require('../utils/logger');
+const { logError, logInfo }  = require('../utils/logger');
+
+// NOTE: discordAPI.js is a legacy duplicate of discordAdapter.js and is NOT used here.
+// It should not be imported directly — always use DiscordAdapter via this factory.
 
 // In-memory cache for instanced adapters (persistent connections)
 const adapterCache = new Map(); // key: instance_id
@@ -133,12 +136,12 @@ function getAdapter(config, socketMap = null, hooks = {}) {
             
             case 'tiktok':
                 logInfo(`[AdapterFactory] Creating TikTok adapter for ${config.instanceId}`);
-                instance = new TikTokAPI(config.instanceId, config, hooks);
+                instance = new TikTokAdapter(config.instanceId, config, hooks);
                 break;
             
             case 'discord':
                 logInfo(`[AdapterFactory] Creating Discord adapter for ${config.instanceId}`);
-                instance = new DiscordAPI(config.instanceId, config, hooks);
+                instance = new DiscordAdapter(config.instanceId, config, hooks);
                 break;
 
             case 'reddit':
