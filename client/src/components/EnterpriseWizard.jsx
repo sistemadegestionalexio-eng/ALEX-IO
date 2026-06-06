@@ -221,7 +221,14 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                                     businessType: data.industry,
                                     extra: data.products,
                                     tone: data.tone,
-                                    objective: data.salesStyle
+                                    objective: data.salesStyle,
+                                    audience: data.targetCustomer,
+                                    language: data.targetLanguage || 'es',
+                                    formality: data.tone,
+                                    emojis: 'moderado',
+                                    faqs: [],
+                                    limits: ['No inventar precios ni datos no proporcionados', 'No dar consejos médicos ni legales'],
+                                    humanHandoff: 'Cuando el cliente pida hablar con un humano o el bot no sepa responder'
                                 });
                                 if (result.prompt) {
                                     handleChange('systemPrompt', result.prompt);
@@ -592,20 +599,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
           </div>
         );
       case 'summary':
-        const generatedPrompt = `Eres un asistente experto en ${data.industry || 'Negocios'}.
-NEGOCIO: ${data.businessName || 'ALEX IO'}
-CLIENTE IDEAL: ${data.targetCustomer || 'Público General'}
-PRODUCTOS: ${data.products || 'Servicios Varios'}
-ESTILO: ${data.salesStyle || 'Consultivo'}
-TONO: ${data.tone || 'Profesional'}
-OBJETIVO: ${data.goal || 'Cerrar Ventas'}
-
-REGLAS:
-- Responde claro y corto (máx 50 palabras).
-- Prioriza cerrar la intención del usuario.
-- Usa lenguaje natural y empático.
-- Si no sabes la respuesta, deriva a un humano.
-- No inventes datos técnicos o precios no mencionados.`;
+        const generatedPrompt = data.systemPrompt || '(Aún no se ha generado un prompt. Vuelve al paso 2 y haz clic en "Generar Cerebro con IA" o escríbelo manualmente.)';
 
         return (
           <div className="space-y-4">
@@ -624,7 +618,7 @@ REGLAS:
                     </p>
                 </div>
                 {[
-                  { label: 'Identidad', value: data.businessName },
+                  { label: 'Identidad', value: data.botName },
                   { label: 'Canal Principal', value: data.provider === 'baileys' ? 'WhatsApp (QR)' : 'WhatsApp (Meta)' },
                   { label: 'Voz IA', value: data.voiceEnabled ? data.voice.toUpperCase() : 'Desactivado' },
                   { label: 'Estrategia', value: `${data.salesStyle} / ${data.tone}` }
