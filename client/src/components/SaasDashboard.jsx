@@ -41,6 +41,7 @@ import KnowledgeBase from './KnowledgeBase';
 import WhatsAppConnect from './WhatsAppConnect';
 import ManychatConnect from './ManychatConnect';
 import ChannelHub from './ChannelHub';
+import CustomerSupport from './CustomerSupport';
 import { t, setLanguage, getCurrentLanguage, supportedLanguages } from '../i18n/translations';
 
 const getAuthHeaders = () => {
@@ -126,6 +127,7 @@ const SaasDashboard = () => {
     { id: 'campaigns', label: t('nav.campaigns'), icon: Send },
     { id: 'intelligence', label: t('nav.analytics'), icon: BarChart3 },
     { id: 'billing', label: t('nav.billing'), icon: CreditCard },
+    { id: 'support', label: 'Atención al Cliente', icon: ShieldAlert },
   ];
 
   useEffect(() => {
@@ -179,6 +181,8 @@ const SaasDashboard = () => {
 
   const renderContent = () => {
     switch (activeTab) {
+      case 'support':
+        return <CustomerSupport />;
       case 'intelligence':
         return <EnterpriseAnalytics />;
       case 'knowledge':
