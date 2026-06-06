@@ -9,7 +9,9 @@ const GB = '#6366F138';
 const BACKEND_URL = (() => {
     const envUrl = import.meta.env.VITE_API_URL;
     if (envUrl && !envUrl.includes('supabase.co')) return envUrl.replace(/\/$/, '');
-    return 'https://whatsapp-fullstack-ylsx.onrender.com';
+    // Fallback — reads from window if injected by widget.js script tag
+    if (typeof window !== 'undefined' && window.__ALEX_IO_API_URL__) return window.__ALEX_IO_API_URL__;
+    return import.meta.env.VITE_BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
 })();
 
 const INITIAL_MESSAGE = `👋 ¡Hola! ¿Cómo estás hoy? Soy ALEX IO.
@@ -32,7 +34,18 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
     const audioChunksRef = useRef([]);
     const audioPlayerRef = useRef(null);
 
-    const senderId = useRef(`web_user_${Math.random().toString(36).substr(2, 9)}`);
+    // Persist senderId across page reloads using sessionStorage
+    const senderId = useRef((() => {
+        try {
+            const stored = sessionStorage.getItem(`alex_sender_${tenantId}`);
+            if (stored) return stored;
+            const newId = `web_user_${Math.random().toString(36).substr(2, 9)}`;
+            sessionStorage.setItem(`alex_sender_${tenantId}`, newId);
+            return newId;
+        } catch {
+            return `web_user_${Math.random().toString(36).substr(2, 9)}`;
+        }
+    })());
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

@@ -7,6 +7,9 @@
 -- Enable pgvector (run once per project)
 CREATE EXTENSION IF NOT EXISTS vector;
 
+-- Temporarily increase maintenance_work_mem to avoid ERROR 54000 when creating ivfflat indexes
+SET maintenance_work_mem = '128MB';
+
 -- ── document_chunks ───────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS document_chunks (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),

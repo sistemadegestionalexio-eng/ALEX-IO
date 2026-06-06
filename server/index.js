@@ -96,6 +96,14 @@ const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
 const { setSocket: setSaasSocket } = require('./services/whatsappSaas');
 setSaasSocket(io);
 
+// Wire webchatAPI with Socket.IO for proactive push messages
+try {
+    const WebchatAPI = require('./services/webchatAPI');
+    WebchatAPI.setSocket(io);
+} catch(e) {
+    console.warn('⚠️ WebchatAPI socket wiring failed:', e.message);
+}
+
 logger.info('✅ Express trust proxy enabled');
 
 // --- SECURITY MIDDLEWARES ---
@@ -159,6 +167,19 @@ io.on('connection', (socket) => {
         socketId: socket.id,
         tenantId: socket.tenant?.id,
         transport: socket.conn.transport.name
+    });
+
+    // Join tenant room for dashboard monitoring
+    if (socket.tenant?.id) {
+        socket.join(`tenant:${socket.tenant.id}`);
+    }
+
+    // WebChat widget room — client sends their senderId to join their private room
+    socket.on('webchat:join', ({ senderId, tenantId }) => {
+        if (senderId) {
+            socket.join(`webchat:${senderId}`);
+            console.log(`💬 [WebChat] ${senderId} joined room webchat:${senderId}`);
+        }
     });
     
     socket.conn.on('upgrade', () => {

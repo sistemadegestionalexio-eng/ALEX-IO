@@ -1,39 +1,103 @@
 /**
- * webchatAPI.js
- * Conector para el Web Chat (WebSocket / REST).
+ * webchatAPI.js — Conector WebChat para ALEX IO v5
+ *
+ * FIXES v2:
+ * - sendMessage emite Socket.IO event real (antes era stub vacío)
+ * - Soporte para broadcast a todos los sockets de un sender
+ * - checkHealth() implementado
  */
+
 const { logError, logInfo } = require('../utils/logger');
+
+// Socket.IO instance — injected at boot from server/index.js via setSocket()
+let _io = null;
+
+function setSocket(ioInstance) {
+    _io = ioInstance;
+    logInfo('[WebchatAPI] Socket.IO instance registered');
+}
 
 class WebchatAPI {
     constructor(config = {}) {
-        this.config = config;
+        this.config     = config;
+        this.instanceId = config.instanceId || 'webchat_default';
+        this.tenantId   = config.tenantId   || config.tenant_id;
+        this.provider   = 'webchat';
     }
 
-    /**
-     * Contract implementation
-     */
     capabilities() {
         return {
-            platform: 'webchat',
-            audio: true,
+            platform:  'webchat',
+            audio:     true,
             templates: false,
-            buttons: true
+            buttons:   true
         };
     }
 
     /**
-     * Envío de mensaje (Push) al Web Chat
+     * Sends a message to a web chat user via Socket.IO.
+     * The client subscribes to 'webchat:message' events using their senderId as room.
+     *
+     * @param {string} recipientId - senderId of the web user
+     * @param {string} text        - message text
+     * @param {Object} options     - { audioUrl, buttons }
      */
-    async sendMessage(recipientId, text) {
+    async sendMessage(recipientId, text, options = {}) {
         try {
-            logInfo(`[Webchat] Push de mensaje a usuario ${recipientId}: ${text.substring(0, 30)}...`);
-            // Here you would typically emit a socket event or send to a dedicated microservice
+            if (!_io) {
+                logError('[WebchatAPI] Socket.IO not initialized — cannot push message', {});
+                return false;
+            }
+
+            const payload = {
+                id:        `msg_${Date.now()}`,
+                text,
+                sender:    'bot',
+                timestamp: new Date().toISOString(),
+                audioUrl:  options.audioUrl  || null,
+                buttons:   options.buttons   || null
+            };
+
+            // Emit to the specific sender's room
+            _io.to(`webchat:${recipientId}`).emit('webchat:message', payload);
+
+            // Also emit to tenant room for dashboard LiveChat monitoring
+            if (this.tenantId) {
+                _io.to(`tenant:${this.tenantId}`).emit('livechat:outbound', {
+                    ...payload,
+                    recipientId,
+                    instanceId: this.instanceId
+                });
+            }
+
+            logInfo(`[WebchatAPI] Message pushed to ${recipientId}: ${text.substring(0, 40)}...`);
             return true;
         } catch (error) {
-            logError(`[Webchat] Error enviando mensaje a ${recipientId}`, error);
+            logError(`[WebchatAPI] Error pushing message to ${recipientId}`, error);
             return false;
         }
+    }
+
+    /**
+     * Health check — verifies Socket.IO is available.
+     */
+    async checkHealth() {
+        return {
+            status:    _io ? 'healthy' : 'degraded',
+            platform:  'webchat',
+            sockets:   _io ? _io.engine?.clientsCount || 0 : 0,
+            timestamp: new Date().toISOString(),
+            warning:   !_io ? 'Socket.IO not initialized' : undefined
+        };
+    }
+
+    /**
+     * Init — nothing to connect for webchat (it's always-on via Socket.IO).
+     */
+    async init() {
+        logInfo(`[WebchatAPI] Instance ${this.instanceId} ready`);
     }
 }
 
 module.exports = WebchatAPI;
+module.exports.setSocket = setSocket;

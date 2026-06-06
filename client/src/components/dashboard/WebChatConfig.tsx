@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, Code, Copy, CheckCircle, ExternalLink } from 'lucide-react';
 import api from '../../api';
+import { useAuth } from '../../auth/AuthContext';
 
 export default function WebChatConfig() {
+    const { user } = useAuth();
     const [billingData, setBillingData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [copied, setCopied] = useState(false);
@@ -32,14 +34,18 @@ export default function WebChatConfig() {
     };
 
     if (loading) return <div className="p-8 text-center text-slate-400">Cargando módulo...</div>;
-    
-    // In a real app, tenantId is usually obtained from AuthContext or JWT payload
-    const tenantId = localStorage.getItem('alex_io_tenant') || 'TU_TENANT_ID';
+
+    // Read tenantId from auth context (JWT), fallback to localStorage for compatibility
+    const tenantId = user?.tenantId
+        || user?.user_metadata?.tenantId
+        || localStorage.getItem('alex_io_tenant')
+        || null;
+
     const isEnabled = billingData?.webchat_enabled;
 
-    const embedCode = `<!-- ALEX IO WebChat Widget -->
-<script src="https://alexio.online/widget.js" data-tenant-id="${tenantId}"></script>
-<!-- End ALEX IO -->`;
+    const embedCode = tenantId
+        ? `<!-- ALEX IO WebChat Widget -->\n<script src="https://alexio.online/widget.js" data-tenant-id="${tenantId}"></script>\n<!-- End ALEX IO -->`
+        : `<!-- ERROR: No se pudo detectar tu Tenant ID.\n     Cerrá sesión y volvé a entrar para regenerar el código. -->`;
 
     const handleCopy = () => {
         navigator.clipboard.writeText(embedCode);
