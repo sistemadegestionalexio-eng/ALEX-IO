@@ -50,8 +50,19 @@ Tienes tres opciones, elige la que más te guste:
 ### 📧 Correo Electrónico (Email Inteligente)
 El bot también puede leer y responder correos. Solo pon la dirección de correo de tu negocio y el bot se encargará de los clientes que escriban por ahí.
 
-### 👾 Discord y 🎵 TikTok
-Si tu comunidad está en Discord o vendes por TikTok, solo pega el "Token" (un código secreto) de tu cuenta en las cajitas correspondientes para conectarlos.
+### 👾 Discord
+¿Quieres que el bot responda en tu servidor de Discord?
+1. Ve a la página **Discord Developer Portal** en tu navegador.
+2. Crea una "New Application" (Nueva Aplicación) y ponle el nombre de tu bot.
+3. Ve a la pestaña **"Bot"** en el menú de la izquierda y haz clic en "Reset Token" o "Copy Token".
+4. Pega ese código largo (tu Token) aquí en la plataforma. ¡Y listo!
+
+### 🎵 TikTok
+Si vendes por TikTok Shop y quieres que el bot responda los mensajes de la tienda:
+1. Entra a tu cuenta de **TikTok Seller Center**.
+2. Ve a la sección de **"App & Service"** (Aplicaciones y Servicios) y busca Integraciones / API.
+3. Ahí podrás generar un "Access Token" (Token de Acceso) y copiar tu "Seller ID" (Tu código de vendedor).
+4. Pega esos dos datos aquí. ¡Magia, tu tienda está conectada!
 
 ---
 
