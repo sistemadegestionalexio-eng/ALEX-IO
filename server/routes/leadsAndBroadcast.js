@@ -208,6 +208,19 @@ router.put('/bots/:id', async (req, res) => {
             if (updates.prompt !== undefined) sessionUpdate.custom_prompt = updates.prompt;
             if (updates.voice) sessionUpdate.voice = updates.voice;
 
+            // Handle CRM Connectors Encryption
+            if (updates.hubspotAccessToken !== undefined || updates.ghlApiKey !== undefined) {
+                const { data: sess } = await supabase.from('whatsapp_sessions').select('credentials_encrypted').eq('instance_id', botId).single();
+                const { encrypt, decrypt } = require('../utils/encryptionHelper');
+                let currentCreds = {};
+                if (sess && sess.credentials_encrypted) {
+                    try { currentCreds = JSON.parse(decrypt(sess.credentials_encrypted)); } catch(e) {}
+                }
+                if (updates.hubspotAccessToken !== undefined) currentCreds.hubspotAccessToken = updates.hubspotAccessToken;
+                if (updates.ghlApiKey !== undefined) currentCreds.ghlApiKey = updates.ghlApiKey;
+                sessionUpdate.credentials_encrypted = encrypt(JSON.stringify(currentCreds));
+            }
+
             console.log(`[BOTS] Attempting to update session ${botId} for tenant ${tenantId}`, sessionUpdate);
 
             if (Object.keys(sessionUpdate).length > 0) {

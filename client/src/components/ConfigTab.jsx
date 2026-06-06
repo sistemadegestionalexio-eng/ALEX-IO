@@ -369,6 +369,37 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                             </div>
                         )}
                         
+                        {/* CRM PRO Connectors */}
+                        <div className="mt-8 pt-6 border-t border-white/5">
+                             <p className="text-[10px] text-indigo-400 uppercase font-black tracking-widest mb-4 flex items-center gap-2">
+                                <Users size={14} /> Conectores CRM PRO
+                             </p>
+                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-indigo-500/5 p-6 rounded-2xl border border-indigo-500/20">
+                                <div>
+                                    <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">HubSpot Access Token</label>
+                                    <input
+                                        type="password"
+                                        value={configDraft.hubspotAccessToken || ''}
+                                        onChange={e => setConfigDraft(p => ({ ...p, hubspotAccessToken: e.target.value }))}
+                                        className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-indigo-500 transition-all text-xs font-mono"
+                                        placeholder="pat-na1-xxxx..."
+                                    />
+                                    <p className="text-[9px] text-slate-500 mt-1">Sincronización bidireccional automática.</p>
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">GoHighLevel API Key</label>
+                                    <input
+                                        type="password"
+                                        value={configDraft.ghlApiKey || ''}
+                                        onChange={e => setConfigDraft(p => ({ ...p, ghlApiKey: e.target.value }))}
+                                        className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-indigo-500 transition-all text-xs font-mono"
+                                        placeholder="GHL API Key (v2)..."
+                                    />
+                                    <p className="text-[9px] text-slate-500 mt-1">Sincroniza leads y triggers en tiempo real.</p>
+                                </div>
+                             </div>
+                        </div>
+
                         {/* Developer Tools */}
                         <div className="mt-8 pt-6 border-t border-white/5">
                              <p className="text-[10px] text-slate-600 uppercase font-black tracking-widest mb-4">Integraciones Adicionales (Devs)</p>
