@@ -1152,9 +1152,10 @@ function getAiDiagnostics() {
 
 /**
  * Extrae y guarda hechos relevantes en la memoria larga
+ * Fix: ya no requiere Gemini — funciona con solo OpenAI
  */
 async function extractAndSaveMemory({ tenantId, customerId, userMsg, botRes, history }) {
-    if (!GEMINI_KEY || !OPENAI_KEY) return;
+    if (!OPENAI_KEY && !GEMINI_KEY) return;
 
     try {
         const extractionPrompt = `Analiza este fragmento de conversación y extrae HECHOS NUEVOS O PREFERENCIAS sobre el cliente que sean útiles para recordar en el futuro.
@@ -1167,25 +1168,53 @@ CONVERSACIÓN:
 User: ${userMsg}
 Bot: ${botRes}`;
 
-        const res = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`, {
-            contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
-            generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
-        }, { timeout: 8000 });
+        let facts = [];
 
-        const facts = JSON.parse(res.data.candidates?.[0]?.content?.parts?.[0]?.text || "[]");
+        // Try Gemini first, fallback to OpenAI
+        if (GEMINI_KEY) {
+            try {
+                const res = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`, {
+                    contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
+                    generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
+                }, { timeout: 8000 });
+                facts = JSON.parse(res.data.candidates?.[0]?.content?.parts?.[0]?.text || "[]");
+            } catch (geminiErr) {
+                console.warn('⚠️ [Memory] Gemini failed for extraction, trying OpenAI...');
+            }
+        }
+
+        // Fallback to OpenAI if Gemini failed or not available
+        if (facts.length === 0 && OPENAI_KEY) {
+            try {
+                const openaiClient = new OpenAI({ apiKey: OPENAI_KEY });
+                const res = await openaiClient.chat.completions.create({
+                    model: 'gpt-4o-mini',
+                    messages: [{ role: 'user', content: extractionPrompt }],
+                    temperature: 0.1,
+                    response_format: { type: 'json_object' },
+                    max_tokens: 300
+                });
+                const parsed = JSON.parse(res.choices[0].message.content || '{}');
+                facts = Array.isArray(parsed) ? parsed : (parsed.facts || parsed.memories || []);
+            } catch (openaiErr) {
+                console.warn('⚠️ [Memory] OpenAI extraction also failed:', openaiErr.message);
+                return;
+            }
+        }
 
         for (const fact of facts) {
-            console.log(`🧠 [Memory] Extrayendo hecho: "${fact.content}"`);
+            if (!fact.content) continue;
+            console.log(`🧠 [Memory] Guardando: "${fact.content.substring(0, 60)}..."`);
             const embedding = await getEmbedding(fact.content);
             if (embedding) {
                 await supabase.rpc('upsert_customer_memory', {
-                    p_tenant_id: tenantId,
+                    p_tenant_id:   tenantId,
                     p_customer_id: customerId,
-                    p_content: fact.content,
-                    p_embedding: embedding,
-                    p_category: fact.category || 'fact',
-                    p_importance: fact.importance || 3
-                });
+                    p_content:     fact.content,
+                    p_embedding:   embedding,
+                    p_category:    fact.category || 'fact',
+                    p_importance:  fact.importance || 3
+                }).catch(e => console.warn('⚠️ [Memory] upsert_customer_memory RPC error:', e.message));
             }
         }
     } catch (memErr) {

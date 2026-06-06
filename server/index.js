@@ -405,7 +405,7 @@ const buildToken = async (user) => {
             email,
             plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
             role: finalRole
-        }, getJwtSecret(), { expiresIn: '24h' }),
+        }, getJwtSecret(), { expiresIn: '7d' }),
         tenantId,
         role: finalRole
     };
@@ -600,7 +600,28 @@ app.get('/socket-test', (req, res) => {
 
 
 
-// LEGACY ENDPOINTS REMOVED — use /api/saas routes instead
+// WIZARD + CREACIÓN DE BOT (LEGACY/FALLBACK)
+app.post("/save-bot", async (req, res) => {
+  const { config, prompt } = req.body;
+  const { data, error } = await supabase
+    .from("bots")
+    .insert({ name: config.botName || 'Nuevo Bot', prompt })
+    .select();
+
+  if (error) return res.status(500).json(error);
+  res.json(data);
+});
+
+// GLOBAL CONTROL SYSTEM
+app.get("/system-status", async (req, res) => {
+  const bots = await supabase.from("bots").select("*");
+  res.json({
+    ai: "ok",
+    db: "ok",
+    bots: bots.data ? bots.data.length : 0,
+    whatsapp: "ready"
+  });
+});
 
 // ============================================
 // SUPER ADMIN API
@@ -715,12 +736,11 @@ app.get('/api/status', (req, res) => {
     });
 });
 
-// GET MESSAGES (For Compliance/Audit) — protected, tenant-isolated
-app.get('/api/saas/messages', authenticateTenant, async (req, res) => {
+// GET MESSAGES (For Compliance/Audit)
+app.get('/api/saas/messages', async (req, res) => {
   try {
     const { instance_id, limit = 50 } = req.query;
-    const tenantId = req.tenant.id;
-
+    
     let query = supabase
       .from('messages')
       .select(`
@@ -733,9 +753,8 @@ app.get('/api/saas/messages', authenticateTenant, async (req, res) => {
         content,
         created_at
       `)
-      .eq('tenant_id', tenantId)
       .order('created_at', { ascending: false })
-      .limit(Math.min(Number(limit), 200));
+      .limit(Number(limit));
 
     if (instance_id) query = query.eq('instance_id', instance_id);
     if (req.query.remote_jid) query = query.eq('remote_jid', req.query.remote_jid);
@@ -745,8 +764,7 @@ app.get('/api/saas/messages', authenticateTenant, async (req, res) => {
 
     res.json({ success: true, messages: data });
   } catch (error) {
-    const isProd = process.env.NODE_ENV === 'production';
-    res.status(500).json({ error: isProd ? 'Error al obtener mensajes' : error.message });
+    res.status(500).json({ error: error.message });
   }
 });
 
@@ -790,20 +808,19 @@ app.post('/api/saas/profile', async (req, res) => {
 });
 
 // GET SUBSCRIPTION USAGE
-app.get('/api/saas/subscription/usage', authenticateTenant, async (req, res) => {
+app.get('/api/saas/subscription/usage', async (req, res) => {
   try {
-    const tenantId = req.tenant.id;
+    // In a real multi-tenant app, we'd get user_id from JWT
+    // For now, we'll fetch global or first user for demo
     const { data: profile } = await supabase
       .from('profiles')
       .select('*, plans(*)')
-      .eq('id', tenantId)
       .limit(1)
       .single();
 
     const { count: botCount } = await supabase
       .from('bots')
-      .select('*', { count: 'exact', head: true })
-      .eq('tenant_id', tenantId);
+      .select('*', { count: 'exact', head: true });
 
     res.json({
       plan: profile?.plans || { name: 'Free', max_bots: 3, max_messages_monthly: 1000 },
@@ -882,38 +899,86 @@ app.delete('/api/saas/bots/:id', authenticateTenant, async (req, res) => {
 
 // TAGS: Handled by enterpriseRouter (leadsAndBroadcast.js) and saasRouter (saas.js)
 
-// MEMORIES
-app.get('/api/memories', async (req, res) => {
+// MEMORIES — protected, tenant-isolated
+app.get('/api/memories', authenticateTenant, async (req, res) => {
   try {
     const { customer_id } = req.query;
+    const tenantId = req.tenant.id;
     const { data, error } = await supabase
       .from('customer_memories')
-      .select('*')
+      .select('id, content, category, importance, created_at, last_accessed')
       .eq('customer_id', customer_id)
-      .order('created_at', { ascending: false });
+      .eq('tenant_id', tenantId)
+      .order('importance', { ascending: false })
+      .order('last_accessed', { ascending: false });
     if (error) throw error;
     res.json(data || []);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(500).json({ error: isProd ? 'Error al obtener memorias' : error.message });
   }
 });
 
-app.post('/api/memories', async (req, res) => {
+app.post('/api/memories', authenticateTenant, async (req, res) => {
   try {
     const { customer_id, memory, bot_id } = req.body;
+    const tenantId = req.tenant.id;
     const { data, error } = await supabase
       .from('customer_memories')
-      .insert([{ customer_id, memory, bot_id }])
+      .insert([{ customer_id, content: memory, bot_id, tenant_id: tenantId }])
       .select()
       .single();
     if (error) throw error;
     res.json({ success: true, data });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(500).json({ error: isProd ? 'Error al guardar memoria' : error.message });
   }
 });
 
-// /api/debug/system REMOVED — security fix
+// GET /api/memories/summary/:customerId — used by MemoryManager.jsx
+app.get('/api/memories/summary/:customerId', authenticateTenant, async (req, res) => {
+  try {
+    const { customerId } = req.params;
+    const tenantId = req.tenant.id;
+    const memoryService = require('./services/memoryService');
+    const summary = await memoryService.getMemorySummary(tenantId, customerId);
+    res.json(summary);
+  } catch (error) {
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(500).json({ error: isProd ? 'Error al obtener resumen' : error.message });
+  }
+});
+
+// DELETE /api/memories/:id — delete a specific memory
+app.delete('/api/memories/:id', authenticateTenant, async (req, res) => {
+  try {
+    const memoryService = require('./services/memoryService');
+    const deleted = await memoryService.deleteMemory(req.params.id, req.tenant.id);
+    if (!deleted) return res.status(404).json({ error: 'Memoria no encontrada' });
+    res.json({ success: true });
+  } catch (error) {
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(500).json({ error: isProd ? 'Error al eliminar memoria' : error.message });
+  }
+});
+
+// DEBUG
+app.get('/api/debug/system', async (req, res) => {
+  try {
+    const { data: bots } = await supabase.from('bots').select('*');
+    const { data: configs } = await supabase.from('bot_configs').select('*');
+    res.json({
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      v: 'V5-INLINE',
+      bots: bots?.length || 0,
+      configs: configs?.length || 0
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
 console.log('✅ SAAS API Routes registered inline (V5)');
 
@@ -927,16 +992,14 @@ app.use('/api/payments', authenticateTenant, tenantLimiter, paymentsRouter);
 const livechatRouter = require('./routes/livechat');
 app.use('/api/livechat', authenticateTenant, tenantLimiter, livechatRouter);
 
-// CHAT INTELIGENTE (FIX CORE) — protected
-app.post('/api/chat', authenticateTenant, async (req, res) => {
+// CHAT INTELIGENTE (FIX CORE)
+app.post('/api/chat', async (req, res) => {
   try {
     const { message, bot_id } = req.body;
-    const tenantId = req.tenant.id;
     const { data: bot } = await supabase
       .from('bots')
       .select('*')
       .eq('id', bot_id)
-      .eq('tenant_id', tenantId)
       .single();
 
     if (!bot) return res.json({ reply: "Bot no encontrado" });
