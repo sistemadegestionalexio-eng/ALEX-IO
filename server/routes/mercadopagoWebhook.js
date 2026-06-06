@@ -30,18 +30,25 @@ router.post('/', async (req, res) => {
         const ts = parts['ts'];
         const v1 = parts['v1'];
 
-        // Validate HMAC (if required by the integration, usually query params data.id is also used)
-        // Note: In MP, some IPNs only send query params, not standard x-signature.
-        // We'll proceed to query MP API directly to be 100% sure the payment is real.
+        const { type, 'data.id': queryDataId } = req.query;
+        const dataId = queryDataId || req.body?.data?.id;
 
-        const { type, 'data.id': dataId } = req.query;
+        // Validación HMAC estricta
+        if (ts && v1 && dataId) {
+            const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`;
+            const hmac = crypto.createHmac('sha256', MP_SECRET).update(manifest).digest('hex');
+            if (hmac !== v1) {
+                console.error('❌ MercadoPago Webhook: Firma HMAC inválida. Intento de fraude.');
+                return res.status(403).json({ error: 'Invalid HMAC signature' });
+            }
+        }
         
         if (type === 'payment' && dataId) {
             await processPayment(dataId);
         } else if (type === 'subscription_preapproval' && dataId) {
             await processSubscription(dataId);
         } else if (req.body?.action === 'payment.created') {
-            await processPayment(req.body.data.id);
+            await processPayment(dataId);
         }
     } catch (err) {
         console.error('❌ Error processing MercadoPago webhook:', err.message);

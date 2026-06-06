@@ -68,7 +68,7 @@ const LandingPage = () => {
         recommended: 'recomendado',
         perMonth: '/mes',
         limit: 'hasta',
-        convs: 'conversaciones',
+        convs: 'mensajes',
         cta: 'Comenzar Ahora',
         plans: [
           {
@@ -147,7 +147,7 @@ const LandingPage = () => {
         recommended: 'recommended',
         perMonth: '/mo',
         limit: 'up to',
-        convs: 'conversations',
+        convs: 'messages',
         cta: 'Get Started Now',
         plans: [
           {
@@ -226,7 +226,7 @@ const LandingPage = () => {
         recommended: 'recommandé',
         perMonth: '/mois',
         limit: "jusqu'à",
-        convs: 'conversations',
+        convs: 'messages',
         cta: 'Commencer maintenant',
         plans: [
           { title: 'Starter', price: '39', limitNum: '1.500', desc: 'Idéal pour les professionnels indépendants et les petites entreprises qui souhaitent automatiser leurs premiers canaux.', features: ['1 Bot IA Actif', 'Canaux : WhatsApp + Instagram', 'Base de connaissances propre (RAG)', 'Support standard par email'] },
@@ -270,7 +270,7 @@ const LandingPage = () => {
         recommended: 'empfohlen',
         perMonth: '/Monat',
         limit: 'bis zu',
-        convs: 'Konversationen',
+        convs: 'Nachrichten',
         cta: 'Jetzt starten',
         plans: [
           { title: 'Starter', price: '39', limitNum: '1.500', desc: 'Ideal für unabhängige Fachleute und kleine Unternehmen, die ihre ersten Kanäle automatisieren möchten.', features: ['1 aktiver KI-Bot', 'Kanäle: WhatsApp + Instagram', 'Eigene Wissensdatenbank (RAG)', 'Standard E-Mail-Support'] },
@@ -314,7 +314,7 @@ const LandingPage = () => {
         recommended: 'recomendado',
         perMonth: '/mês',
         limit: 'até',
-        convs: 'conversas',
+        convs: 'mensagens',
         cta: 'Começar Agora',
         plans: [
           { title: 'Starter', price: '39', limitNum: '1.500', desc: 'Ideal para profissionais independentes e pequenas empresas que desejam automatizar seus primeiros canais.', features: ['1 Bot de IA Ativo', 'Canais: WhatsApp + Instagram', 'Base de Conhecimento própria (RAG)', 'Suporte padrão por email'] },

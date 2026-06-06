@@ -405,7 +405,7 @@ const buildToken = async (user) => {
             email,
             plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
             role: finalRole
-        }, getJwtSecret(), { expiresIn: '7d' }),
+        }, getJwtSecret(), { expiresIn: '24h' }),
         tenantId,
         role: finalRole
     };
@@ -600,28 +600,7 @@ app.get('/socket-test', (req, res) => {
 
 
 
-// WIZARD + CREACIÓN DE BOT (LEGACY/FALLBACK)
-app.post("/save-bot", async (req, res) => {
-  const { config, prompt } = req.body;
-  const { data, error } = await supabase
-    .from("bots")
-    .insert({ name: config.botName || 'Nuevo Bot', prompt })
-    .select();
-
-  if (error) return res.status(500).json(error);
-  res.json(data);
-});
-
-// GLOBAL CONTROL SYSTEM
-app.get("/system-status", async (req, res) => {
-  const bots = await supabase.from("bots").select("*");
-  res.json({
-    ai: "ok",
-    db: "ok",
-    bots: bots.data ? bots.data.length : 0,
-    whatsapp: "ready"
-  });
-});
+// LEGACY ENDPOINTS REMOVED — use /api/saas routes instead
 
 // ============================================
 // SUPER ADMIN API
@@ -736,11 +715,12 @@ app.get('/api/status', (req, res) => {
     });
 });
 
-// GET MESSAGES (For Compliance/Audit)
-app.get('/api/saas/messages', async (req, res) => {
+// GET MESSAGES (For Compliance/Audit) — protected, tenant-isolated
+app.get('/api/saas/messages', authenticateTenant, async (req, res) => {
   try {
     const { instance_id, limit = 50 } = req.query;
-    
+    const tenantId = req.tenant.id;
+
     let query = supabase
       .from('messages')
       .select(`
@@ -753,8 +733,9 @@ app.get('/api/saas/messages', async (req, res) => {
         content,
         created_at
       `)
+      .eq('tenant_id', tenantId)
       .order('created_at', { ascending: false })
-      .limit(Number(limit));
+      .limit(Math.min(Number(limit), 200));
 
     if (instance_id) query = query.eq('instance_id', instance_id);
     if (req.query.remote_jid) query = query.eq('remote_jid', req.query.remote_jid);
@@ -764,7 +745,8 @@ app.get('/api/saas/messages', async (req, res) => {
 
     res.json({ success: true, messages: data });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(500).json({ error: isProd ? 'Error al obtener mensajes' : error.message });
   }
 });
 
@@ -808,19 +790,20 @@ app.post('/api/saas/profile', async (req, res) => {
 });
 
 // GET SUBSCRIPTION USAGE
-app.get('/api/saas/subscription/usage', async (req, res) => {
+app.get('/api/saas/subscription/usage', authenticateTenant, async (req, res) => {
   try {
-    // In a real multi-tenant app, we'd get user_id from JWT
-    // For now, we'll fetch global or first user for demo
+    const tenantId = req.tenant.id;
     const { data: profile } = await supabase
       .from('profiles')
       .select('*, plans(*)')
+      .eq('id', tenantId)
       .limit(1)
       .single();
 
     const { count: botCount } = await supabase
       .from('bots')
-      .select('*', { count: 'exact', head: true });
+      .select('*', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId);
 
     res.json({
       plan: profile?.plans || { name: 'Free', max_bots: 3, max_messages_monthly: 1000 },
@@ -930,22 +913,7 @@ app.post('/api/memories', async (req, res) => {
   }
 });
 
-// DEBUG
-app.get('/api/debug/system', async (req, res) => {
-  try {
-    const { data: bots } = await supabase.from('bots').select('*');
-    const { data: configs } = await supabase.from('bot_configs').select('*');
-    res.json({
-      status: 'ok',
-      timestamp: new Date().toISOString(),
-      v: 'V5-INLINE',
-      bots: bots?.length || 0,
-      configs: configs?.length || 0
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+// /api/debug/system REMOVED — security fix
 
 console.log('✅ SAAS API Routes registered inline (V5)');
 
@@ -959,14 +927,16 @@ app.use('/api/payments', authenticateTenant, tenantLimiter, paymentsRouter);
 const livechatRouter = require('./routes/livechat');
 app.use('/api/livechat', authenticateTenant, tenantLimiter, livechatRouter);
 
-// CHAT INTELIGENTE (FIX CORE)
-app.post('/api/chat', async (req, res) => {
+// CHAT INTELIGENTE (FIX CORE) — protected
+app.post('/api/chat', authenticateTenant, async (req, res) => {
   try {
     const { message, bot_id } = req.body;
+    const tenantId = req.tenant.id;
     const { data: bot } = await supabase
       .from('bots')
       .select('*')
       .eq('id', bot_id)
+      .eq('tenant_id', tenantId)
       .single();
 
     if (!bot) return res.json({ reply: "Bot no encontrado" });
