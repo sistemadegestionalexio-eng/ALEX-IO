@@ -19,7 +19,7 @@ function getBotEmail(tenantId) {
  * Ejemplo: bot-eaa787b2@alexio.online → eaa787b2... → tenantId
  */
 async function resolveTenantFromEmail(toEmail) {
-    const match = toEmail.match(/^bot-([a-f0-9]{8})@/i);
+    const match = toEmail.match(/bot-([a-f0-9]{8})@/i);
     if (!match) return null;
     const shortId = match[1];
 
