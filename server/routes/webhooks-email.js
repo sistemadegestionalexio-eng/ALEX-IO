@@ -61,6 +61,18 @@ router.post('/email', async (req, res) => {
             return;
         }
 
+        // 2.5 Obtener configuración del bot (para sacar el nombre real "LORENA")
+        const { supabaseAdmin } = require('../services/supabaseClient');
+        const { data: botConfigData } = await supabaseAdmin
+            .from('bot_configs')
+            .select('bot_name, company_name, system_prompt')
+            .eq('tenant_id', tenant.id)
+            .maybeSingle();
+
+        const finalBotName = botConfigData?.bot_name || 'ALEX';
+        const finalCompanyName = botConfigData?.company_name || tenant.company_name || 'tu empresa';
+        const finalPrompt = botConfigData?.system_prompt || session.custom_prompt || '';
+
         // 3. Guardar email entrante en messages
         await saveEmailMessage({
             tenantId:   tenant.id,
@@ -74,7 +86,6 @@ router.post('/email', async (req, res) => {
 
         // 3.5 Cargar historial de emails anteriores
         let history = [];
-        const { supabaseAdmin } = require('../services/supabaseClient');
         const { data: dbHistory, error: err } = await supabaseAdmin
             .from('messages')
             .select('content, direction')
@@ -98,8 +109,9 @@ router.post('/email', async (req, res) => {
             message:   bodyText,
             history:   history,
             botConfig: {
-                companyName:  tenant.company_name || 'ALEX IO',
-                customPrompt: session.custom_prompt || '',
+                bot_name:     finalBotName,
+                companyName:  finalCompanyName,
+                customPrompt: finalPrompt,
                 tenantId:     tenant.id,
                 instanceId:   session.instance_id,
                 channel:      'email'
@@ -115,7 +127,7 @@ router.post('/email', async (req, res) => {
             subject,
             text:     replyText,
             html:     `<div style="font-family:sans-serif;max-width:600px">${replyText.replace(/\n/g, '<br>')}</div>`,
-            fromName: tenant.company_name || 'ALEX IO',
+            fromName: finalBotName,
             tenantId: tenant.id
         });
 
