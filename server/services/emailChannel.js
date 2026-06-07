@@ -19,8 +19,16 @@ function getBotEmail(tenantId) {
  * Ejemplo: bot-eaa787b2@alexio.online → eaa787b2... → tenantId
  */
 async function resolveTenantFromEmail(toEmail) {
-    const match = toEmail.match(/bot-([a-f0-9]{8})@/i);
-    if (!match) return null;
+    // Extraer solo la dirección de email si viene con nombre display
+    const emailOnly = toEmail.match(/<([^>]+)>/)
+        ? toEmail.match(/<([^>]+)>/)[1]
+        : toEmail;
+
+    const match = emailOnly.match(/bot-([a-f0-9]{8})@/i);
+    if (!match) {
+        console.warn(`[EMAIL] Formato de email no reconocido: ${toEmail}`);
+        return null;
+    }
     const shortId = match[1];
 
     // Buscar tenant cuyo ID empiece con ese shortId

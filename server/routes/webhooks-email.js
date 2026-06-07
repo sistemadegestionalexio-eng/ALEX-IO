@@ -14,7 +14,7 @@ router.get('/email', (req, res) => {
 });
 
 // POST — Resend manda aquí cada email entrante
-router.post('/email', express.json(), async (req, res) => {
+router.post('/email', async (req, res) => {
     // Responder 200 inmediatamente para evitar reintentos de Resend
     res.status(200).json({ received: true });
 
