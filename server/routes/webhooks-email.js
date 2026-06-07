@@ -19,7 +19,7 @@ router.post('/email', express.json(), async (req, res) => {
     res.status(200).json({ received: true });
 
     try {
-        const payload = req.body;
+        const payload = req.body.data || req.body;
 
         // Resend Inbound payload structure:
         // { from, to, subject, text, html, headers, attachments }
