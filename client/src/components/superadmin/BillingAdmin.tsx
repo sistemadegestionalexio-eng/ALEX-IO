@@ -87,8 +87,8 @@ export default function BillingAdmin() {
     const filtered = tenants.filter((t: any) => {
         const matchFilter = filter === 'all' ? true
             : filter === 'paid'    ? ['pro', 'enterprise'].includes(t.plan)
-            : filter === 'at_risk' ? ['grace_period', 'expired'].includes(t.subscription_status)
-            : filter === 'free'    ? ['free', 'starter'].includes(t.plan || 'free')
+            : filter === 'at_risk' ? ['grace_period', 'expired'].includes(t?.subscription_status)
+            : filter === 'free'    ? ['free', 'starter'].includes(t?.plan || 'free')
             : true;
         const matchSearch = !search ||
             (t.email || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -172,9 +172,9 @@ export default function BillingAdmin() {
                                         </span>
                                     </td>
                                     <td className="px-4 py-3">
-                                        <div className={`flex items-center gap-1 text-[10px] font-bold ${STATUS_COLORS[t.subscription_status] || 'text-slate-400'}`}>
-                                            {STATUS_ICONS[t.subscription_status]}
-                                            {t.subscription_status || 'active'}
+                                        <div className={`flex items-center gap-1 text-[10px] font-bold ${STATUS_COLORS[t?.subscription_status] || 'text-slate-400'}`}>
+                                            {STATUS_ICONS[t?.subscription_status]}
+                                            {t?.subscription_status || 'active'}
                                         </div>
                                     </td>
                                     <td className="px-4 py-3">

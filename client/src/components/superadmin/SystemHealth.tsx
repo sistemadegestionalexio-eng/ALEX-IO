@@ -84,7 +84,7 @@ export default function SystemHealth() {
                 <div className="bg-slate-900 border border-emerald-900/50 p-4 rounded-xl flex items-center justify-between">
                     <div>
                         <p className="text-emerald-400 text-xs font-bold uppercase mb-1">Bots Activos</p>
-                        <p className="text-xl font-black text-white">{bots.active} / {bots.total}</p>
+                        <p className="text-xl font-black text-white">{bots?.active || 0} / {bots?.total || 0}</p>
                     </div>
                     <CheckCircle className="text-emerald-500 opacity-50" size={32} />
                 </div>
@@ -100,7 +100,7 @@ export default function SystemHealth() {
                 <div className="bg-slate-900 border border-slate-700 p-4 rounded-xl flex items-center justify-between">
                     <div>
                         <p className="text-slate-400 text-xs font-bold uppercase mb-1">Memoria (RSS)</p>
-                        <p className="text-xl font-black text-white">{memory.rss_mb} MB</p>
+                        <p className="text-xl font-black text-white">{memory?.rss_mb || 0} MB</p>
                     </div>
                     <Cpu className="text-blue-500 opacity-50" size={32} />
                 </div>
@@ -124,7 +124,7 @@ export default function SystemHealth() {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-800/50">
-                                {Object.entries(instances).map(([tenantId, data]) => (
+                                {Object.entries(instances || {}).map(([tenantId, data]) => (
                                     <tr key={tenantId}>
                                         <td className="px-4 py-3 font-mono text-xs text-white">{tenantId}</td>
                                         <td className="px-4 py-3">
@@ -136,7 +136,7 @@ export default function SystemHealth() {
                                         <td className="px-4 py-3 text-slate-500">{Math.floor(data.uptime / 60)}m</td>
                                     </tr>
                                 ))}
-                                {Object.keys(instances).length === 0 && (
+                                {Object.keys(instances || {}).length === 0 && (
                                     <tr><td colSpan="4" className="p-4 text-center">No hay instancias registradas en el isolator.</td></tr>
                                 )}
                             </tbody>
