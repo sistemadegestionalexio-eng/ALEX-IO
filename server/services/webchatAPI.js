@@ -7,14 +7,14 @@
  * - checkHealth() implementado
  */
 
-const { logError, logInfo } = require('../utils/logger');
+const logger = require('../utils/logger');
 
 // Socket.IO instance — injected at boot from server/index.js via setSocket()
 let _io = null;
 
 function setSocket(ioInstance) {
     _io = ioInstance;
-    logInfo('[WebchatAPI] Socket.IO instance registered');
+    logger.info('webchat', 'Socket.IO instance registered');
 }
 
 class WebchatAPI {
@@ -45,7 +45,7 @@ class WebchatAPI {
     async sendMessage(recipientId, text, options = {}) {
         try {
             if (!_io) {
-                logError('[WebchatAPI] Socket.IO not initialized — cannot push message', {});
+                logger.error('webchat', 'Socket.IO not initialized — cannot push message');
                 return false;
             }
 
@@ -70,10 +70,10 @@ class WebchatAPI {
                 });
             }
 
-            logInfo(`[WebchatAPI] Message pushed to ${recipientId}: ${text.substring(0, 40)}...`);
+            logger.info('webchat', `Message pushed to ${recipientId}: ${text.substring(0, 40)}...`);
             return true;
         } catch (error) {
-            logError(`[WebchatAPI] Error pushing message to ${recipientId}`, error);
+            logger.error('webchat', `Error pushing message to ${recipientId}`, { error: error.message });
             return false;
         }
     }
@@ -95,7 +95,7 @@ class WebchatAPI {
      * Init — nothing to connect for webchat (it's always-on via Socket.IO).
      */
     async init() {
-        logInfo(`[WebchatAPI] Instance ${this.instanceId} ready`);
+        logger.info('webchat', `Instance ${this.instanceId} ready`);
     }
 }
 

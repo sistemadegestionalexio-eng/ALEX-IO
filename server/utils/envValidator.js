@@ -1,10 +1,9 @@
 /**
- * EnvValidator
- * FASE 0: Asegura que el servidor no arranque en Producción si faltan variables críticas.
+ * envValidator.js
+ * FASE 0: Asegura que el servidor no arranque en producción si faltan variables críticas.
  */
 
 function validateEnv() {
-    // Si estamos en desarrollo, no forzamos todas las reglas estrictas (opcional)
     const isProd = process.env.NODE_ENV === 'production';
 
     const requiredKeys = [
@@ -14,9 +13,12 @@ function validateEnv() {
     ];
 
     if (isProd) {
-        // En producción necesitamos explícitamente las claves de orígenes y acceso privilegiado
         requiredKeys.push('ALLOWED_ORIGINS');
         requiredKeys.push('SUPABASE_SERVICE_ROLE_KEY');
+        requiredKeys.push('ADMIN_HEALTH_TOKEN');
+        requiredKeys.push('REDIS_URL');
+        requiredKeys.push('META_TOKEN_SECRET');
+        requiredKeys.push('SUPERADMIN_EMAILS');
     }
 
     const missing = [];
@@ -27,6 +29,17 @@ function validateEnv() {
         }
     }
 
+    // At least one AI provider required in production
+    const hasAiProvider = Boolean(
+        (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim() ||
+        (process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || process.env.GOOGLE_API_KEY || '').trim() ||
+        (process.env.DEEPSEEK_API_KEY || '').trim()
+    );
+
+    if (isProd && !hasAiProvider) {
+        missing.push('OPENAI_API_KEY or GEMINI_API_KEY or DEEPSEEK_API_KEY (at least one required)');
+    }
+
     if (missing.length > 0) {
         console.error('===========================================================');
         console.error('🚨 BOOT FAILURE: Faltan variables de entorno críticas.');
@@ -34,8 +47,6 @@ function validateEnv() {
         console.error('Agrega las siguientes variables en tu entorno/Render:');
         missing.forEach(m => console.error(`  - ${m}`));
         console.error('===========================================================');
-        
-        // Fail fast
         process.exit(1);
     }
 

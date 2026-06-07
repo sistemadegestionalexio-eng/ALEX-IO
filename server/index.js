@@ -26,6 +26,8 @@ const fs = require('fs');
 const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('./middleware/auth');
 
+const { isConfiguredAdminEmail, getConfiguredAdminEmails } = require('./utils/adminConfig');
+
 // --- CONFIGURATION ---
 // --- GLOBAL FEATURE FLAGS (BIC Architecture) ---
 global.FLAGS = {
@@ -146,7 +148,7 @@ io.use(async (socket, next) => {
         if (isSupabaseEnabled) {
             const { data: { user }, error } = await supabase.auth.getUser(token);
             if (!error && user) {
-                const isAdmin = ['visasytrabajos@gmail.com', 'admin@demo.com', 'admin@alex.io'].includes(user.email.toLowerCase());
+                const isAdmin = isConfiguredAdminEmail(user.email);
                 socket.tenant = {
                     id: isAdmin ? 'tenant_superadmin' : user.id,
                     role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER'),
@@ -375,7 +377,7 @@ global.responseCache = global.responseCache || new NodeCache({ stdTTL: 3600, che
 const bcrypt = require('bcryptjs');
 const { supabase, isSupabaseEnabled } = require('./services/supabaseClient');
 
-const ADMIN_EMAILS = ['visasytrabajos@gmail.com', 'admin@demo.com', 'admin@alex.io'];
+const ADMIN_EMAILS = getConfiguredAdminEmails();
 const TENANT_ID = '11111111-1111-1111-1111-111111111111';
 
 function generatePrompt(data) {
@@ -426,7 +428,12 @@ const buildToken = async (user) => {
             email,
             plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
             role: finalRole
-        }, getJwtSecret(), { expiresIn: '7d' }),
+        }, getJwtSecret(), { expiresIn: '24h' }), // reduced from 7d — compromised tokens expire sooner
+        refreshToken: jwt.sign({
+            tenantId,
+            email,
+            type: 'refresh'
+        }, getJwtSecret(), { expiresIn: '30d' }),
         tenantId,
         role: finalRole
     };

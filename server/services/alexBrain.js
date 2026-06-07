@@ -27,10 +27,7 @@ const { triggerAutomation } = (() => { try { return require('./automationService
 
 // --- CORE CONSTANTS (Moved to top to prevent ReferenceErrors) ---
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
-let GEMINI_KEY = (process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '').trim();
-if (!GEMINI_KEY.startsWith('AIza')) {
-    GEMINI_KEY = 'AIzaSyBMvWhsffeudV9aHI2mR_I-D4RmWKXWobw'; // Override: La key en Render estaba mal configurada (era de Anthropic)
-}
+const GEMINI_KEY = (process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '').trim();
 const DEEPSEEK_KEY = (process.env.DEEPSEEK_API_KEY || '').trim();
 const MINIMAX_KEY = (process.env.MINIMAX_API_KEY || '').trim();
 const MINIMAX_GROUP_ID = (process.env.MINIMAX_GROUP_ID || '').trim();

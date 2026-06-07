@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { supabase, isSupabaseEnabled } = require('../services/supabaseClient');
+const { isConfiguredAdminEmail } = require('../utils/adminConfig');
 
 const getJwtSecret = () => {
     const secret = process.env.JWT_SECRET;
@@ -98,7 +99,7 @@ const authenticateTenant = async (req, res, next) => {
                 throw new Error(`Supabase auth failed: ${detail}`);
             }
 
-            const isAdmin = ['visasytrabajos@gmail.com', 'admin@demo.com', 'admin@alex.io'].includes(user.email.toLowerCase());
+            const isAdmin = isConfiguredAdminEmail(user.email);
             req.tenant = {
                 id: isAdmin ? 'tenant_superadmin' : user.id, // Use Supabase UUID as immutable tenantId
                 plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
