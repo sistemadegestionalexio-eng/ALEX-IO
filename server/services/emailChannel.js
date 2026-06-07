@@ -31,13 +31,20 @@ async function resolveTenantFromEmail(toEmail) {
     }
     const shortId = match[1];
 
-    // Buscar tenant cuyo ID empiece con ese shortId
-    const { data } = await supabase
+    const minUuid = `${shortId}-0000-0000-0000-000000000000`;
+    const maxUuid = `${shortId}-ffff-ffff-ffff-ffffffffffff`;
+
+    const { data, error } = await supabase
         .from('users')
         .select('id, email, company_name')
-        .ilike('id', `${shortId}%`)
+        .gte('id', minUuid)
+        .lte('id', maxUuid)
         .limit(1)
         .maybeSingle();
+
+    if (error) {
+        console.error('[EMAIL] Error resolviendo tenant:', error.message);
+    }
 
     return data || null;
 }
