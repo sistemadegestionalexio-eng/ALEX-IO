@@ -13,11 +13,8 @@ function getConfiguredAdminEmails() {
 
     if (configured.length > 0) return configured;
 
-    // In production with no SUPERADMIN_EMAILS set, return empty (fail-safe)
-    if (process.env.NODE_ENV === 'production') return [];
-
-    // Dev fallback only
-    return ['admin@demo.com', 'admin@alex.io'];
+    // Fallback: default admin emails (always available)
+    return ['visasytrabajos@gmail.com', 'admin@demo.com', 'admin@alex.io'];
 }
 
 function isConfiguredAdminEmail(email) {
