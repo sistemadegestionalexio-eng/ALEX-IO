@@ -524,11 +524,14 @@ async function handleQRMessage(sock, msg, instanceId) {
             message: text,   // PASS ORIGINAL TEXT TO AI (Detects language)
             history: history,
             botConfig: {
-                bot_name: config.companyName,
-                system_prompt: (config.customPrompt || 'Eres ALEX IO, asistente virtual inteligente.') + "\nRespond in the user's language.",
+                bot_name: config.personality?.botName || config.companyName || 'ALEX',
+                companyName: config.companyName || 'tu empresa',
+                system_prompt: config.personality?.systemPrompt || config.customPrompt || '',
+                customPrompt: config.personality?.systemPrompt || config.customPrompt || '',
                 voice: config.voice,
                 tenantId: config.tenantId,
-                instanceId: instanceId
+                instanceId: instanceId,
+                personality: config.personality || {}
             },
             isAudio: isAudioMessage || config.voiceEnabled === true
         });

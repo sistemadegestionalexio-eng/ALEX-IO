@@ -76,6 +76,8 @@ const processMessageWithAI = async (msg) => {
 
     const botConfig = {
         bot_name: instanceConfig?.personality?.botName || 'ALEX IO',
+        companyName: instanceConfig?.companyName || 'tu empresa',
+        customPrompt: instanceConfig?.personality?.systemPrompt || '',
         personality: instanceConfig?.personality || { botName: 'ALEX IO' },
         tenantId,
         instanceId: instanceId,
