@@ -73,6 +73,8 @@ const io = new Server(server, {
             'https://www.whatsapp-fullstack-1-yjao.onrender.com',
             'https://whatsapp-fullstack-ylsx.onrender.com',
             'https://whatsapp-fullstack-y1sx.onrender.com',
+            'https://www.alexio.online',
+            'https://alexio.online',
             process.env.RENDER_EXTERNAL_URL
         ].filter(Boolean),
         credentials: true,
@@ -264,7 +266,9 @@ const getAllowedOrigins = () => {
         'https://whatsapp-fullstack-1-yjao.onrender.com',
         'https://www.whatsapp-fullstack-1-yjao.onrender.com',
         'https://whatsapp-fullstack-ylsx.onrender.com',
-        'https://whatsapp-fullstack-y1sx.onrender.com'
+        'https://whatsapp-fullstack-y1sx.onrender.com',
+        'https://www.alexio.online',
+        'https://alexio.online'
     ];
     if (process.env.RENDER_EXTERNAL_URL) list.push(process.env.RENDER_EXTERNAL_URL);
     if (process.env.ALLOWED_ORIGINS) {
