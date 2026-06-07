@@ -1,4 +1,4 @@
-import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
 import { AuthProvider } from './auth/AuthContext';
@@ -48,6 +48,23 @@ const FullPageLoader = ({ label = 'CARGANDO ALEX IO...' }) => (
     <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
   </div>
 );
+
+const BotManager = () => {
+  const location = useLocation();
+  
+  // Landing page: Bot de ventas
+  if (location.pathname === '/') {
+    return <WebChatWidget tenantId="tenant_superadmin" instanceId="bot_ventas_landing" />;
+  }
+  
+  // Dashboard y rutas internas: Bot de atención al cliente
+  if (location.pathname.startsWith('/dashboard') || location.pathname.startsWith('/settings') || location.pathname.startsWith('/onboarding')) {
+    return <WebChatWidget tenantId="tenant_superadmin" instanceId="bot_soporte_dashboard" />;
+  }
+
+  // No mostrar bot en login, registro, etc.
+  return null;
+};
 
 function App() {
   const [session, setSession] = useState(null);
@@ -258,7 +275,7 @@ function App() {
               <Route path="/" element={<LandingPage />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
-            <WebChatWidget tenantId="demo-testing" instanceId="AQUI_VA_EL_INSTANCE_ID" />
+            <BotManager />
             <WhatsAppFloat phoneNumber="541151043050" />
           </Suspense>
         </div>
