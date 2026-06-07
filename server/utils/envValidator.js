@@ -15,13 +15,23 @@ function validateEnv() {
     if (isProd) {
         requiredKeys.push('ALLOWED_ORIGINS');
         requiredKeys.push('SUPABASE_SERVICE_ROLE_KEY');
-        requiredKeys.push('ADMIN_HEALTH_TOKEN');
-        requiredKeys.push('REDIS_URL');
-        requiredKeys.push('META_TOKEN_SECRET');
-        requiredKeys.push('SUPERADMIN_EMAILS');
     }
 
+    const recommendedKeys = [
+        'ADMIN_HEALTH_TOKEN',
+        'REDIS_URL',
+        'META_TOKEN_SECRET',
+        'SUPERADMIN_EMAILS'
+    ];
+
     const missing = [];
+    const missingRecommended = [];
+
+    for (const key of recommendedKeys) {
+        if (isProd && (!process.env[key] || process.env[key].trim() === '')) {
+            missingRecommended.push(key);
+        }
+    }
 
     for (const key of requiredKeys) {
         if (!process.env[key] || process.env[key].trim() === '') {
@@ -48,6 +58,13 @@ function validateEnv() {
         missing.forEach(m => console.error(`  - ${m}`));
         console.error('===========================================================');
         process.exit(1);
+    }
+
+    if (missingRecommended.length > 0) {
+        console.warn('===========================================================');
+        console.warn('⚠️ BOOT WARNING: Faltan variables de entorno recomendadas.');
+        missingRecommended.forEach(m => console.warn(`  - ${m}`));
+        console.warn('===========================================================');
     }
 
     console.log('✅ [BOOT VALIDATION] Variables críticas verificadas con éxito.');
