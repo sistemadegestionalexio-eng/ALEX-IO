@@ -1,0 +1,301 @@
+import React, { useState, useEffect } from 'react';
+import { DollarSign, TrendingUp, AlertCircle, CheckCircle, Clock, RefreshCw, ChevronDown, ChevronUp, CreditCard, Zap } from 'lucide-react';
+import api from '../../api';
+
+const PLAN_COLORS = {
+    pro:        'text-indigo-400 bg-indigo-900/30',
+    enterprise: 'text-amber-400 bg-amber-900/30',
+    starter:    'text-blue-400 bg-blue-900/30',
+    free:       'text-slate-400 bg-slate-800'
+};
+
+const STATUS_COLORS = {
+    active:       'text-emerald-400',
+    grace_period: 'text-amber-400',
+    expired:      'text-red-400',
+    cancelled:    'text-slate-400',
+    suspended:    'text-red-500'
+};
+
+const STATUS_ICONS = {
+    active:       <CheckCircle size={14} />,
+    grace_period: <Clock size={14} />,
+    expired:      <AlertCircle size={14} />,
+    cancelled:    <AlertCircle size={14} />,
+    suspended:    <AlertCircle size={14} />
+};
+
+export default function BillingAdmin() {
+    const [data,       setData]       = useState<any>(null);
+    const [loading,    setLoading]    = useState(true);
+    const [error,      setError]      = useState('');
+    const [expanded,   setExpanded]   = useState<string | null>(null);
+    const [actionMsg,  setActionMsg]  = useState('');
+    const [filter,     setFilter]     = useState('all');
+    const [search,     setSearch]     = useState('');
+
+    const fetchData = async () => {
+        setLoading(true);
+        setError('');
+        try {
+            const res = await api.get('/api/superadmin/billing-overview');
+            setData(res.data);
+        } catch (e: any) {
+            setError(e.response?.data?.error || 'Error cargando datos de billing');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => { fetchData(); }, []);
+
+    const setPlan = async (tenantId: string, plan: string, months = 1) => {
+        try {
+            await api.post('/api/superadmin/set-plan', { tenantId, plan, months });
+            setActionMsg(`✅ Plan ${plan} activado correctamente`);
+            await fetchData();
+            setTimeout(() => setActionMsg(''), 3000);
+        } catch (e: any) {
+            setActionMsg('❌ Error: ' + (e.response?.data?.error || e.message));
+        }
+    };
+
+    const addCredits = async (tenantId: string, credits: number) => {
+        try {
+            await api.post('/api/superadmin/add-credits', { tenantId, credits });
+            setActionMsg(`✅ ${credits} créditos agregados`);
+            await fetchData();
+            setTimeout(() => setActionMsg(''), 3000);
+        } catch (e: any) {
+            setActionMsg('❌ Error: ' + (e.response?.data?.error || e.message));
+        }
+    };
+
+    if (loading) return (
+        <div className="flex items-center justify-center py-20">
+            <RefreshCw className="animate-spin text-amber-500" size={32} />
+        </div>
+    );
+
+    if (error) return (
+        <div className="p-6 text-center text-red-400">{error}</div>
+    );
+
+    const tenants = data?.tenants || [];
+    const stats   = data?.stats   || {};
+
+    const filtered = tenants.filter((t: any) => {
+        const matchFilter = filter === 'all' ? true
+            : filter === 'paid'    ? ['pro', 'enterprise'].includes(t.plan)
+            : filter === 'at_risk' ? ['grace_period', 'expired'].includes(t.subscription_status)
+            : filter === 'free'    ? ['free', 'starter'].includes(t.plan || 'free')
+            : true;
+        const matchSearch = !search ||
+            (t.email || '').toLowerCase().includes(search.toLowerCase()) ||
+            (t.company_name || '').toLowerCase().includes(search.toLowerCase());
+        return matchFilter && matchSearch;
+    });
+
+    return (
+        <div className="space-y-6">
+
+            {/* Stats Cards */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {[
+                    { label: 'MRR',          value: `$${stats.mrr_usd || 0}`,  icon: DollarSign, color: 'text-emerald-400' },
+                    { label: 'Clientes Pago', value: stats.paid || 0,           icon: CreditCard, color: 'text-indigo-400' },
+                    { label: 'En Riesgo',    value: (stats.grace || 0) + (stats.expired || 0), icon: AlertCircle, color: 'text-amber-400' },
+                    { label: 'Total',        value: stats.total || 0,           icon: TrendingUp, color: 'text-slate-400' }
+                ].map((s, i) => (
+                    <div key={i} className="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                        <div className={`flex items-center gap-2 mb-2 ${s.color}`}>
+                            <s.icon size={16} />
+                            <span className="text-xs font-bold uppercase tracking-widest text-slate-500">{s.label}</span>
+                        </div>
+                        <div className={`text-2xl font-black ${s.color}`}>{s.value}</div>
+                    </div>
+                ))}
+            </div>
+
+            {/* Action Message */}
+            {actionMsg && (
+                <div className={`p-3 rounded-lg text-sm font-bold ${actionMsg.startsWith('✅') ? 'bg-emerald-900/30 text-emerald-400' : 'bg-red-900/30 text-red-400'}`}>
+                    {actionMsg}
+                </div>
+            )}
+
+            {/* Filters */}
+            <div className="flex flex-wrap gap-2 items-center">
+                {['all', 'paid', 'at_risk', 'free'].map(f => (
+                    <button key={f} onClick={() => setFilter(f)}
+                        className={`px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all
+                            ${filter === f ? 'bg-amber-500 text-black' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>
+                        {f === 'all' ? 'Todos' : f === 'paid' ? 'Pagos' : f === 'at_risk' ? '⚠️ En Riesgo' : 'Free'}
+                    </button>
+                ))}
+                <input
+                    type="text"
+                    placeholder="Buscar email o empresa..."
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    className="ml-auto px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 w-48"
+                />
+                <button onClick={fetchData} className="p-1.5 bg-slate-800 rounded-lg text-slate-400 hover:text-white">
+                    <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+                </button>
+            </div>
+
+            {/* Tenant Billing Table */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+                <table className="w-full">
+                    <thead className="bg-black/30">
+                        <tr>
+                            {['Cliente', 'Plan', 'Estado', 'Uso Mensajes', 'Créditos', 'Último Pago', 'Acciones'].map(h => (
+                                <th key={h} className="px-4 py-3 text-left text-[10px] font-black text-slate-500 uppercase tracking-widest">{h}</th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800">
+                        {filtered.map((t: any) => (
+                            <React.Fragment key={t.id}>
+                                <tr className="hover:bg-white/5 transition-all cursor-pointer"
+                                    onClick={() => setExpanded(expanded === t.id ? null : t.id)}>
+                                    <td className="px-4 py-3">
+                                        <div className="text-sm font-bold text-white truncate max-w-[160px]">
+                                            {t.company_name || t.email?.split('@')[0]}
+                                        </div>
+                                        <div className="text-[10px] text-slate-500 truncate max-w-[160px]">{t.email}</div>
+                                    </td>
+                                    <td className="px-4 py-3">
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${PLAN_COLORS[t.plan] || PLAN_COLORS.free}`}>
+                                            {t.plan || 'free'}
+                                        </span>
+                                    </td>
+                                    <td className="px-4 py-3">
+                                        <div className={`flex items-center gap-1 text-[10px] font-bold ${STATUS_COLORS[t.subscription_status] || 'text-slate-400'}`}>
+                                            {STATUS_ICONS[t.subscription_status]}
+                                            {t.subscription_status || 'active'}
+                                        </div>
+                                    </td>
+                                    <td className="px-4 py-3">
+                                        <div className="flex items-center gap-2">
+                                            <div className="w-20 h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                                                <div
+                                                    className={`h-full rounded-full ${(t.usage_pct || 0) > 90 ? 'bg-red-500' : (t.usage_pct || 0) > 70 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                                                    style={{ width: `${Math.min(t.usage_pct || 0, 100)}%` }}
+                                                />
+                                            </div>
+                                            <span className="text-[10px] text-slate-400 font-mono">
+                                                {(t.monthly_messages_used || 0).toLocaleString()}/{(t.monthly_message_limit || 0).toLocaleString()}
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td className="px-4 py-3">
+                                        <div className="flex items-center gap-1 text-xs text-slate-300">
+                                            <Zap size={12} className="text-amber-400" />
+                                            {(t.campaign_credits_balance || 0).toLocaleString()}
+                                        </div>
+                                    </td>
+                                    <td className="px-4 py-3">
+                                        <div className="text-[10px] text-slate-400">
+                                            {t.last_payment_at
+                                                ? new Date(t.last_payment_at).toLocaleDateString('es-AR')
+                                                : '—'}
+                                        </div>
+                                        {t.payment_provider && (
+                                            <div className="text-[9px] text-slate-600 uppercase">{t.payment_provider}</div>
+                                        )}
+                                    </td>
+                                    <td className="px-4 py-3">
+                                        <div className="flex items-center gap-1">
+                                            {expanded === t.id
+                                                ? <ChevronUp size={14} className="text-amber-400" />
+                                                : <ChevronDown size={14} className="text-slate-400" />}
+                                        </div>
+                                    </td>
+                                </tr>
+
+                                {/* Expanded row */}
+                                {expanded === t.id && (
+                                    <tr className="bg-slate-950">
+                                        <td colSpan={7} className="px-6 py-4">
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+                                                {/* Plan management */}
+                                                <div>
+                                                    <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3">Cambiar Plan</h4>
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {['free', 'starter', 'pro', 'enterprise'].map(p => (
+                                                            <button key={p}
+                                                                onClick={() => setPlan(t.id, p)}
+                                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all
+                                                                    ${t.plan === p
+                                                                        ? 'bg-amber-500 text-black'
+                                                                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
+                                                                {p.charAt(0).toUpperCase() + p.slice(1)}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                    <div className="mt-3 flex items-center gap-2">
+                                                        <button onClick={() => setPlan(t.id, t.plan, 1)}
+                                                            className="px-3 py-1.5 bg-indigo-800 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg">
+                                                            +1 mes
+                                                        </button>
+                                                        <button onClick={() => setPlan(t.id, t.plan, 3)}
+                                                            className="px-3 py-1.5 bg-indigo-800 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg">
+                                                            +3 meses
+                                                        </button>
+                                                        <button onClick={() => setPlan(t.id, t.plan, 12)}
+                                                            className="px-3 py-1.5 bg-indigo-800 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg">
+                                                            +12 meses
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {/* Credits */}
+                                                <div>
+                                                    <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3">
+                                                        Créditos de Campaña — Balance actual: {(t.campaign_credits_balance || 0).toLocaleString()}
+                                                    </h4>
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {[100, 500, 1000, 5000].map(c => (
+                                                            <button key={c}
+                                                                onClick={() => addCredits(t.id, c)}
+                                                                className="px-3 py-1.5 bg-emerald-900 hover:bg-emerald-800 text-emerald-300 text-xs font-bold rounded-lg">
+                                                                +{c.toLocaleString()}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+
+                                                {/* Recent payments */}
+                                                {t.recent_payments?.length > 0 && (
+                                                    <div className="md:col-span-2">
+                                                        <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-2">Últimos Pagos</h4>
+                                                        <div className="space-y-1">
+                                                            {t.recent_payments.map((p: any, i: number) => (
+                                                                <div key={i} className="flex items-center gap-4 text-xs text-slate-400 bg-slate-900 px-3 py-2 rounded-lg">
+                                                                    <span className="text-emerald-400 font-bold">${p.amount_usd}</span>
+                                                                    <span className="uppercase text-slate-500">{p.provider}</span>
+                                                                    <span>{p.type}</span>
+                                                                    <span className="ml-auto">{new Date(p.created_at).toLocaleDateString('es-AR')}</span>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                )}
+                            </React.Fragment>
+                        ))}
+                    </tbody>
+                </table>
+                {filtered.length === 0 && (
+                    <div className="py-12 text-center text-slate-500 text-sm">No hay clientes que coincidan</div>
+                )}
+            </div>
+        </div>
+    );
+}

@@ -4,6 +4,7 @@ import api from '../api';
 
 // Nuevos componentes modulares
 import MetricsOverview from './superadmin/MetricsOverview';
+import BillingAdmin from './superadmin/BillingAdmin';
 import WorkerManager from './superadmin/WorkerManager';
 import TenantManager from './superadmin/TenantManager';
 import BotStatus from './superadmin/BotStatus';
@@ -26,28 +27,48 @@ export default function SuperAdminDashboard() {
 
   // Fetch functions
   const fetchWorkers = async () => {
-    const { data } = await api.get('/api/admin/workers');
-    setWorkers(data.data || []);
+    try {
+      const { data } = await api.get('/api/superadmin/workers');
+      setWorkers(data.workers || data.data || []);
+    } catch (err) {
+      console.warn('[SuperAdmin] fetchWorkers failed:', err.message);
+    }
   };
 
   const fetchTenants = async () => {
-    const { data } = await api.get('/api/admin/tenants');
-    setTenants(data.data || []);
+    try {
+      const { data } = await api.get('/api/superadmin/tenants');
+      setTenants(data.tenants || data.data || []);
+    } catch (err) {
+      console.warn('[SuperAdmin] fetchTenants failed:', err.message);
+    }
   };
 
   const fetchSessions = async () => {
-    const { data } = await api.get('/api/admin/sessions');
-    setSessions(data.data || []);
+    try {
+      const { data } = await api.get('/api/superadmin/bots-health');
+      setSessions(data.bots || data.data || []);
+    } catch (err) {
+      console.warn('[SuperAdmin] fetchSessions failed:', err.message);
+    }
   };
 
   const fetchAiCosts = async () => {
-    const { data } = await api.get('/api/admin/ai-costs');
-    setAiCosts(data.data || []);
+    try {
+      const { data } = await api.get('/api/superadmin/ai-costs');
+      setAiCosts(data.costs || data.data || []);
+    } catch (err) {
+      console.warn('[SuperAdmin] fetchAiCosts failed:', err.message);
+    }
   };
 
   const fetchCampaigns = async () => {
-    const { data } = await api.get('/api/admin/campaigns');
-    setCampaigns(data.data || []);
+    try {
+      const { data } = await api.get('/api/superadmin/campaigns');
+      setCampaigns(data.campaigns || data.data || []);
+    } catch (err) {
+      console.warn('[SuperAdmin] fetchCampaigns failed:', err.message);
+    }
   };
 
   const loadAll = useCallback(async () => {
@@ -74,14 +95,15 @@ export default function SuperAdminDashboard() {
 
   // Sidebar navigation items
   const navItems = [
-    { id: 'metrics', label: 'Resumen', icon: Activity },
-    { id: 'workers', label: 'Infraestructura', icon: Server },
-    { id: 'tenants', label: 'Clientes', icon: Users },
-    { id: 'bots', label: 'Bots en Vivo', icon: Activity },
-    { id: 'costs', label: 'Costos IA', icon: DollarSign },
-    { id: 'campaigns', label: 'Campañas', icon: Megaphone },
-    { id: 'meta', label: 'Enterprise / Meta', icon: Shield },
-    { id: 'health', label: 'Errores / Salud', icon: Activity }
+    { id: 'metrics',  label: 'Resumen',         icon: Activity },
+    { id: 'billing',  label: '💰 Billing',       icon: DollarSign },
+    { id: 'workers',  label: 'Infraestructura',  icon: Server },
+    { id: 'tenants',  label: 'Clientes',         icon: Users },
+    { id: 'bots',     label: 'Bots en Vivo',     icon: Activity },
+    { id: 'costs',    label: 'Costos IA',        icon: DollarSign },
+    { id: 'campaigns',label: 'Campañas',         icon: Megaphone },
+    { id: 'meta',     label: 'Enterprise / Meta',icon: Shield },
+    { id: 'health',   label: 'Errores / Salud',  icon: Activity }
   ];
 
   if (loading && tenants.length === 0) {
@@ -143,8 +165,9 @@ export default function SuperAdminDashboard() {
         )}
 
         <div className="max-w-6xl mx-auto space-y-6">
-          {activeTab === 'metrics' && <MetricsOverview tenants={tenants} workers={workers} aiCosts={aiCosts} />}
-          {activeTab === 'workers' && <WorkerManager workers={workers} fetchWorkers={fetchWorkers} />}
+          {activeTab === 'metrics'  && <MetricsOverview tenants={tenants} workers={workers} aiCosts={aiCosts} />}
+          {activeTab === 'billing'  && <BillingAdmin />}
+          {activeTab === 'workers'  && <WorkerManager workers={workers} fetchWorkers={fetchWorkers} />}
           {activeTab === 'tenants' && <TenantManager tenants={tenants} workers={workers} fetchTenants={fetchTenants} />}
           {activeTab === 'bots' && <BotStatus sessions={sessions} fetchSessions={fetchSessions} />}
           {activeTab === 'costs' && <AICostTracker aiCosts={aiCosts} />}

@@ -65,7 +65,7 @@ async function runExpirationJob() {
             .update({
                 plan:                  'free',
                 subscription_status:   'expired',
-                monthly_message_limit: 500,
+                monthly_message_limit: 0,  // fix: was 500, expired users get 0
                 updated_at:            now,
             })
             .eq('subscription_status', 'grace_period')
@@ -145,8 +145,8 @@ function startCronJobs() {
 const cronRouter = express.Router();
 
 cronRouter.post('/run', async (req, res) => {
-    const masterKey = process.env.ALEX_BRAIN_KEY || 'ALEX_BRAIN_SECRET_2026';
-    if (req.headers['x-master-key'] !== masterKey) {
+    const masterKey = process.env.CRON_MASTER_KEY || process.env.ADMIN_HEALTH_TOKEN;
+    if (!masterKey || req.headers['x-master-key'] !== masterKey) {
         return res.status(401).json({ error: 'Unauthorized' });
     }
 

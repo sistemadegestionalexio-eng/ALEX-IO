@@ -254,4 +254,262 @@ router.post('/tenant-action', async (req, res) => {
     }
 });
 
+// ── POST /api/superadmin/reset-password ──────────────────────
+// Reset a single tenant's password via Supabase Admin API
+router.post('/reset-password', async (req, res) => {
+    const { tenantId, newPassword } = req.body;
+
+    if (!tenantId) return res.status(400).json({ error: 'tenantId requerido' });
+    if (!newPassword || newPassword.length < 8) {
+        return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
+    }
+
+    const adminClient = supabaseAdmin;
+    if (!adminClient) {
+        return res.status(503).json({ error: 'Se requiere SUPABASE_SERVICE_ROLE_KEY para esta operación' });
+    }
+
+    try {
+        const { error } = await adminClient.auth.admin.updateUserById(tenantId, {
+            password: newPassword
+        });
+
+        if (error) throw error;
+
+        console.log(`🔐 [SUPERADMIN] Password reset for tenant ${tenantId} by ${req.tenant.email}`);
+        res.json({ success: true, message: `Contraseña actualizada para tenant ${tenantId}` });
+    } catch (e) {
+        console.error('[SUPERADMIN] reset-password error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/send-reset-email ─────────────────────
+// Send password reset email via Supabase to a specific tenant
+router.post('/send-reset-email', async (req, res) => {
+    const { email } = req.body;
+    if (!email) return res.status(400).json({ error: 'email requerido' });
+
+    try {
+        const { error } = await db.auth.resetPasswordForEmail(email, {
+            redirectTo: `${process.env.ALLOWED_ORIGINS?.split(',')[0] || 'https://app.alexio.online'}/reset-password`
+        });
+
+        if (error) throw error;
+
+        console.log(`📧 [SUPERADMIN] Password reset email sent to ${email} by ${req.tenant.email}`);
+        res.json({ success: true, message: `Email de reseteo enviado a ${email}` });
+    } catch (e) {
+        console.error('[SUPERADMIN] send-reset-email error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/bulk-reset-passwords ─────────────────
+// Send password reset emails to ALL tenants (nuclear option)
+// Requires explicit confirmation header
+router.post('/bulk-reset-passwords', async (req, res) => {
+    const confirm = req.headers['x-confirm-bulk-reset'];
+    if (confirm !== 'RESET_ALL_CONFIRMED') {
+        return res.status(400).json({
+            error: 'Operación peligrosa. Incluye el header: x-confirm-bulk-reset: RESET_ALL_CONFIRMED',
+            code: 'MISSING_CONFIRMATION'
+        });
+    }
+
+    const adminClient = supabaseAdmin;
+    if (!adminClient) {
+        return res.status(503).json({ error: 'Se requiere SUPABASE_SERVICE_ROLE_KEY para esta operación' });
+    }
+
+    try {
+        // Get all users from Supabase auth
+        const { data: { users }, error: listErr } = await adminClient.auth.admin.listUsers({ perPage: 1000 });
+        if (listErr) throw listErr;
+
+        const results = { sent: [], failed: [] };
+        const redirectUrl = `${process.env.ALLOWED_ORIGINS?.split(',')[0] || 'https://app.alexio.online'}/reset-password`;
+
+        for (const user of users) {
+            if (!user.email) continue;
+            // Skip superadmin emails
+            const adminEmails = ['visasytrabajos@gmail.com', 'admin@alex.io', 'admin@demo.com'];
+            if (adminEmails.includes(user.email.toLowerCase())) {
+                results.failed.push({ email: user.email, reason: 'SuperAdmin — skipped' });
+                continue;
+            }
+
+            try {
+                const { error } = await db.auth.resetPasswordForEmail(user.email, { redirectTo: redirectUrl });
+                if (error) throw error;
+                results.sent.push(user.email);
+                // Rate limit: 1 email per 200ms to avoid Supabase limits
+                await new Promise(r => setTimeout(r, 200));
+            } catch (emailErr) {
+                results.failed.push({ email: user.email, reason: emailErr.message });
+            }
+        }
+
+        console.warn(`🚨 [SUPERADMIN] BULK PASSWORD RESET executed by ${req.tenant.email}. Sent: ${results.sent.length}, Failed: ${results.failed.length}`);
+        res.json({
+            success: true,
+            sent:    results.sent.length,
+            failed:  results.failed.length,
+            details: results
+        });
+
+    } catch (e) {
+        console.error('[SUPERADMIN] bulk-reset-passwords error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── GET /api/superadmin/list-auth-users ──────────────────────
+// List all Supabase auth users with their metadata
+router.get('/list-auth-users', async (req, res) => {
+    const adminClient = supabaseAdmin;
+    if (!adminClient) {
+        return res.status(503).json({ error: 'Se requiere SUPABASE_SERVICE_ROLE_KEY' });
+    }
+
+    try {
+        const page = parseInt(req.query.page) || 1;
+        const perPage = Math.min(parseInt(req.query.per_page) || 50, 100);
+
+        const { data: { users }, error } = await adminClient.auth.admin.listUsers({ page, perPage });
+        if (error) throw error;
+
+        // Return safe subset — no tokens or secrets
+        const safeUsers = users.map(u => ({
+            id:           u.id,
+            email:        u.email,
+            created_at:   u.created_at,
+            last_sign_in: u.last_sign_in_at,
+            confirmed:    !!u.email_confirmed_at,
+            role:         u.user_metadata?.role || 'USER',
+            plan:         u.user_metadata?.plan || 'FREE'
+        }));
+
+        res.json({ users: safeUsers, count: safeUsers.length, page, perPage });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── GET /api/superadmin/billing-overview ──────────────────────
+// Returns billing status for ALL tenants — the SuperAdmin billing dashboard
+router.get('/billing-overview', async (req, res) => {
+    try {
+        const { data, error } = await db
+            .from('users')
+            .select(`
+                id, email, company_name, plan,
+                subscription_status, subscription_ends_at,
+                monthly_message_limit, monthly_messages_used,
+                campaign_credits_balance, webchat_enabled,
+                last_payment_at, payment_provider,
+                stripe_customer_id, mp_subscription_id,
+                created_at
+            `)
+            .order('created_at', { ascending: false });
+
+        if (error) throw error;
+
+        // Enrich with payment history
+        const tenantIds = (data || []).map(u => u.id);
+        const { data: payments } = await db
+            .from('payments')
+            .select('tenant_id, amount_usd, status, created_at, provider, type')
+            .in('tenant_id', tenantIds)
+            .order('created_at', { ascending: false });
+
+        const paymentsByTenant = {};
+        for (const p of payments || []) {
+            if (!paymentsByTenant[p.tenant_id]) paymentsByTenant[p.tenant_id] = [];
+            if (paymentsByTenant[p.tenant_id].length < 3) paymentsByTenant[p.tenant_id].push(p);
+        }
+
+        const enriched = (data || []).map(u => ({
+            ...u,
+            usage_pct: u.monthly_message_limit > 0
+                ? Math.round((u.monthly_messages_used / u.monthly_message_limit) * 100)
+                : 0,
+            recent_payments: paymentsByTenant[u.id] || []
+        }));
+
+        // Summary stats
+        const stats = {
+            total:       enriched.length,
+            paid:        enriched.filter(u => ['pro', 'enterprise'].includes(u.plan)).length,
+            free:        enriched.filter(u => !u.plan || u.plan === 'free' || u.plan === 'starter').length,
+            expired:     enriched.filter(u => u.subscription_status === 'expired').length,
+            grace:       enriched.filter(u => u.subscription_status === 'grace_period').length,
+            mrr_usd:     enriched.filter(u => u.plan === 'pro').length * 147 +
+                         enriched.filter(u => u.plan === 'enterprise').length * 297
+        };
+
+        res.json({ tenants: enriched, stats });
+    } catch (e) {
+        console.error('[SUPERADMIN] billing-overview error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/set-plan ─────────────────────────────
+// Manually override a tenant's plan
+router.post('/set-plan', async (req, res) => {
+    const { tenantId, plan, months = 1 } = req.body;
+    const VALID_PLANS = ['free', 'starter', 'pro', 'enterprise'];
+    const PLAN_LIMITS = { free: 0, starter: 1500, pro: 15000, enterprise: 40000 };
+
+    if (!tenantId || !VALID_PLANS.includes(plan)) {
+        return res.status(400).json({ error: 'tenantId y plan válido requeridos' });
+    }
+
+    const endsAt = new Date();
+    endsAt.setMonth(endsAt.getMonth() + months);
+
+    try {
+        const { error } = await db.from('users').update({
+            plan,
+            subscription_status:   plan === 'free' ? 'expired' : 'active',
+            monthly_message_limit: PLAN_LIMITS[plan] || 0,
+            subscription_ends_at:  plan === 'free' ? null : endsAt.toISOString(),
+            updated_at:            new Date().toISOString()
+        }).eq('id', tenantId);
+
+        if (error) throw error;
+
+        console.log(`🔧 [SUPERADMIN] Plan ${plan} set for tenant ${tenantId} by ${req.tenant.email}`);
+        res.json({ success: true, message: `Plan ${plan} activado para tenant ${tenantId}` });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/add-credits ──────────────────────────
+// Manually add campaign credits to a tenant
+router.post('/add-credits', async (req, res) => {
+    const { tenantId, credits } = req.body;
+    if (!tenantId || !credits || credits <= 0) {
+        return res.status(400).json({ error: 'tenantId y credits > 0 requeridos' });
+    }
+
+    try {
+        const { data: user } = await db.from('users').select('campaign_credits_balance').eq('id', tenantId).single();
+        const newBalance = (user?.campaign_credits_balance || 0) + parseInt(credits);
+
+        const { error } = await db.from('users')
+            .update({ campaign_credits_balance: newBalance })
+            .eq('id', tenantId);
+
+        if (error) throw error;
+
+        console.log(`💰 [SUPERADMIN] Added ${credits} credits to tenant ${tenantId} by ${req.tenant.email}`);
+        res.json({ success: true, new_balance: newBalance });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 module.exports = router;
