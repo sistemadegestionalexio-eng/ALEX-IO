@@ -67,15 +67,14 @@ Add-on listo para embeberse en Shopify/WordPress con márgenes del 100% (cero co
 ## 🎯 EL ÚLTIMO 15% PARA ESTAR 100% LIVE (Prioridad Inmediata)
 Para abrir oficialmente al público y comenzar a cobrar, se deben finalizar estos puntos críticos:
 
-1. **Memoria RAG y CRM (Base de Datos):** 
-   - Ejecutar en Supabase los scripts `rag_memory_schema.sql` y `crm_schema.sql`.
-   - Esto habilita la memoria a largo plazo de los bots y la gestión de leads en el pipeline B2B.
-2. **Refinamiento de la Landing Page:**
-   - Modificar copys, diseño o llamadas a la acción en `alexio.online` para optimizar la conversión de venta.
-3. **Variables de Producción en Render:**
-   - Configurar variables faltantes (ej. `VITE_SUPABASE_URL`, claves de producción) para limpiar advertencias en consola y asegurar estabilidad.
-4. **Validación del Flujo de Pagos (Billing):**
-   - Testing End-to-End de un pago real/sandbox con Stripe o MercadoPago para asegurar que el sistema cambie el `plan` del usuario a PRO/ENTERPRISE al recibir el webhook.
+1. ✅ **Memoria RAG y CRM (Base de Datos):** 
+   - *COMPLETADO:* Ejecutados en Supabase los scripts `rag_memory_schema.sql` y `crm_schema.sql`. La memoria a largo plazo y la gestión de leads en el pipeline B2B están habilitadas.
+2. ✅ **Refinamiento de la Landing Page:**
+   - *COMPLETADO:* Modificados los copys, diseño (precios invertidos), y reemplazo de ALEX TRANSLATE por ALEX PREDICTIVO. Frontend compilado y listo para `alexio.online`.
+3. 🔴 **Variables de Producción en Render:**
+   - *PENDIENTE:* Configurar variables faltantes directamente en el dashboard de Render (ej. `SUPABASE_SERVICE_ROLE_KEY`) para reemplazar los *fallbacks* hardcodeados del código y ganar máxima seguridad.
+4. 🔴 **Validación del Flujo de Pagos (Billing):**
+   - *PENDIENTE:* Testing End-to-End de un pago real/sandbox con Stripe o MercadoPago para asegurar que el sistema cambie el `plan` del usuario a PRO/ENTERPRISE al recibir el webhook.
 
 ---
 
