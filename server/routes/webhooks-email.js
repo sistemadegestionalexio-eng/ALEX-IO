@@ -23,10 +23,22 @@ router.post('/email', async (req, res) => {
 
         // Resend Inbound payload structure:
         // { from, to, subject, text, html, headers, attachments }
+        
+        console.log('[EMAIL DEBUG] payload keys:', Object.keys(payload));
+        console.log('[EMAIL DEBUG] payload.text:', payload.text?.slice ? payload.text.slice(0,100) : payload.text);
+        console.log('[EMAIL DEBUG] payload.plain_text:', payload.plain_text?.slice ? payload.plain_text.slice(0,100) : payload.plain_text);
+        console.log('[EMAIL DEBUG] payload.body:', payload.body?.slice ? payload.body.slice(0,100) : payload.body);
+        console.log('[EMAIL DEBUG] payload.html present:', !!payload.html);
         const fromEmail = payload.from || '';
         const toEmail   = Array.isArray(payload.to) ? payload.to[0] : (payload.to || '');
         const subject   = payload.subject || '(sin asunto)';
-        const bodyText  = payload.text || payload.html?.replace(/<[^>]+>/g, '') || '';
+        const bodyText = payload.text 
+            || payload.plain_text
+            || payload.body 
+            || (payload.html && typeof payload.html === 'string' ? payload.html.replace(/<[^>]+>/g, '') : '')
+            || payload.data?.text
+            || payload.data?.plain_text
+            || '';
 
         console.log(`[EMAIL] 📩 Entrante: ${fromEmail} → ${toEmail} | ${subject}`);
 
