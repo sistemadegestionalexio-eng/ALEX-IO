@@ -46,11 +46,11 @@ const LandingPage = () => {
       ],
       btns: ['HABLAR CON ALEX AHORA', 'Ver demo en vivo'],
       kicker1: 'Visión de producto · 2025–2026',
-      secH1: ['Tres productos.', 'Un solo cerebro.'],
+      secH1: ['Un solo cerebro.', 'Tres productos.'],
       products: [
         { ghost: 'IO', status: '● En Producción', title: 'ALEX IO', sub: 'Automatización comercial · Ventas · CRM', tag: 'El primer asistente de IA que responde, califica y cierra clientes en WhatsApp, Instagram y Email sin que toques nada.', feat: ['Inteligencia con redundancia automática — nunca se cae', 'Todos tus canales, un solo cerebro (WhatsApp, Instagram, Facebook, TikTok, Email)', 'CRM nativo con lead scoring automático', 'Auditoría inteligente en segundo plano', 'Responde con el conocimiento de tu negocio, no con inventos', 'Habla el idioma de cada cliente, solo'], pct: '100%' },
         { ghost: 'IN', status: '⬡ Próximamente', title: 'ALEX INCLUSIVE', sub: 'Accesibilidad universal · AIO Engine', tag: 'La primera plataforma de IA que detecta automáticamente cómo puede comunicarse cada persona y se adapta — sin configurar nada.', feat: ['Visual First: modo texto para usuarios sordos', 'Audio First: TTS con ElevenLabs + detección de idioma', 'Low Input: quick replies IA para motricidad reducida', 'Avatar en lengua de señas (Hand Talk SDK)', 'Perfil adaptativo que aprende en silencio', 'LSA en desarrollo'], pct: '35%' },
-        { ghost: 'NP', status: '⬡ Próximamente', title: 'NUEVO PRODUCTO', sub: 'En desarrollo', tag: 'Estamos construyendo el próximo nivel en automatización e IA. Próximamente revelaremos los detalles.', feat: ['Integración nativa con el ecosistema ALEX', 'Innovación continua', 'Nuevas capacidades cognitivas'], pct: '0%' }
+        { ghost: 'NP', status: '⬡ Próximamente', title: 'ALEX PREDICTIVO', sub: 'En desarrollo', tag: 'Estamos construyendo el próximo nivel en automatización e IA. Próximamente revelaremos los detalles.', feat: ['Integración nativa con el ecosistema ALEX', 'Innovación continua', 'Nuevas capacidades cognitivas'], pct: '0%' }
       ],
       demo: { kicker: 'Demo en vivo', h: 'Hablá con ALEX ahora.', p: 'Probá cómo ALEX califica leads en tiempo real. Respondé las preguntas y mirá cómo funciona el sistema de diagnóstico inteligente.', btn: 'Iniciar diagnóstico IA →' },
       roadmap: { h: 'Roadmap v2', date: 'En desarrollo', phases: [
@@ -62,9 +62,9 @@ const LandingPage = () => {
       cta: { h: '¿Cuántos clientes estás perdiendo hoy?', p: 'Cada día sin ALEX IO es dinero que no vuelve. Automatizá conversación, seguimiento y cierre con arquitectura lista para escalar.', btn: 'HABLAR CON ALEX AHORA' },
       access: 'ACCESO MASTER',
       pricing: {
-        promoBadge: '🔥 PRECIOS DE LANZAMIENTO — Últimos cupos con 50% de descuento',
-        title: 'PLANES — PRECIOS TRANSPARENTES',
-        sub: 'Elige el plan ideal para automatizar tus ventas y atención al cliente.',
+        promoBadge: '🔥 PRECIOS TRANSPARENTES',
+        title: 'PLANES — PRECIOS DE LANZAMIENTO',
+        sub: 'Últimos cupos con 50% de descuento. Elige el plan ideal para automatizar tus ventas y atención al cliente.',
         recommended: 'recomendado',
         perMonth: '/mes',
         limit: 'hasta',
@@ -125,11 +125,11 @@ const LandingPage = () => {
       ],
       btns: ['TALK TO ALEX NOW', 'Watch live demo'],
       kicker1: 'Product Vision · 2025–2026',
-      secH1: ['Three products.', 'One single brain.'],
+      secH1: ['One single brain.', 'Three products.'],
       products: [
         { ghost: 'IO', status: '● In Production', title: 'ALEX IO', sub: 'Commercial Automation · Sales · CRM', tag: 'The first AI assistant that answers, qualifies, and closes customers on WhatsApp, Instagram and Email without you touching anything.', feat: ['Intelligence with automatic redundancy — never goes down', 'All your channels, one single brain (WhatsApp, Instagram, Facebook, TikTok, Email)', 'Native CRM with automatic lead scoring', 'Intelligent background auditing', 'Answers with the knowledge of your business, not make-ups', 'Speaks the language of each customer, naturally'], pct: '100%' },
         { ghost: 'IN', status: '⬡ Coming Soon', title: 'ALEX INCLUSIVE', sub: 'Universal Accessibility · AIO Engine', tag: 'The first AI platform that automatically detects how each person can communicate and adapts — without configuring anything.', feat: ['Visual First: text mode for deaf users', 'Audio First: TTS with ElevenLabs + language detection', 'Low Input: AI quick replies for reduced motor skills', 'Sign language avatar (Hand Talk SDK)', 'Adaptive profile that learns in silence', 'LSA in development'], pct: '35%' },
-        { ghost: 'NP', status: '⬡ Coming Soon', title: 'NEW PRODUCT', sub: 'In development', tag: 'We are building the next level in automation and AI. Details will be revealed soon.', feat: ['Native integration with ALEX ecosystem', 'Continuous innovation', 'New cognitive capabilities'], pct: '0%' }
+        { ghost: 'NP', status: '⬡ Coming Soon', title: 'ALEX PREDICTIVE', sub: 'In development', tag: 'We are building the next level in automation and AI. Details will be revealed soon.', feat: ['Native integration with ALEX ecosystem', 'Continuous innovation', 'New cognitive capabilities'], pct: '0%' }
       ],
       demo: { kicker: 'Live Demo', h: 'Talk with ALEX now.', p: 'Test how ALEX qualifies leads in real-time. Answer the questions and see how the intelligent diagnostic system works.', btn: 'Start AI Diagnostic →' },
       roadmap: { h: 'Roadmap v2', date: 'In development', phases: [
@@ -141,9 +141,9 @@ const LandingPage = () => {
       cta: { h: 'How many customers are you losing today?', p: 'Every day without ALEX IO is money that doesnt return. Automate conversation, follow-up and closing with architecture ready to scale.', btn: 'TALK TO ALEX NOW' },
       access: 'MASTER ACCESS',
       pricing: {
-        promoBadge: '🔥 LAUNCH PRICING — Last spots with 50% discount',
-        title: 'PLANS — TRANSPARENT PRICING',
-        sub: 'Choose the ideal plan to automate your sales and customer service.',
+        promoBadge: '🔥 TRANSPARENT PRICING',
+        title: 'PLANS — LAUNCH PRICING',
+        sub: 'Last spots with 50% discount. Choose the ideal plan to automate your sales and customer service.',
         recommended: 'recommended',
         perMonth: '/mo',
         limit: 'up to',
