@@ -102,11 +102,11 @@ Antes de escalar masivamente, se ejecutarán las siguientes validaciones y confi
 ---
 
 ## 🐞 BUGS CRÍTICOS A RESOLVER (Bloqueantes)
-1. **Fuga de Personalidad (Cross-Prompting):** Todos los bots nuevos (ej. "Lorena", coach de PNL) ignoran su *System Prompt* personalizado y tratan de vender "ALEX IO". Hay un "hardcodeo" o sobreescritura global del prompt principal en el orquestador de IA.
-2. **Bots de Webchat sin Respuesta:** El bot de la landing (`bot_ventas_landing`) y el bot del dashboard (`bot_soporte_dashboard`) siguen sin funcionar. Hay que revisar la instanciación de Supabase y el enrutador en producción.
-3. **Registro de Usuarios y Correos:** Al registrar nuevos usuarios con email, no llega el correo de validación. Además, hay que arreglar la redirección de Supabase para que no envíe a una "página en blanco" cuando se hace clic en el link de confirmación.
-4. **Login con Google:** Falta configurar credenciales de Google Cloud y probar el flujo completo.
-5. **Visibilidad en SuperAdmin:** Los nuevos usuarios registrados no aparecen en la sección "Clientes" del SuperAdmin. El SuperAdmin no puede ver qué plan tienen, ni sus tenants, ni auditar errores.
+1. **Registro de Usuarios y Correos (PRIORIDAD LOGIN):** Al registrar nuevos usuarios con email, no llega el correo de validación. Además, hay que arreglar la redirección de Supabase para que no envíe a una "página en blanco" cuando se hace clic en el link de confirmación.
+2. **Login con Google (PRIORIDAD LOGIN):** Falta configurar credenciales de Google Cloud y probar el flujo completo.
+3. **Bots de Webchat sin Respuesta (PRIORIDAD BOTS):** El bot de la landing (`bot_ventas_landing`) y el bot del dashboard (`bot_soporte_dashboard`) siguen sin funcionar. Hay que revisar la instanciación de Supabase y el enrutador en producción.
+4. **Fuga de Personalidad / Cross-Prompting (PRIORIDAD BOTS):** Todos los bots nuevos (ej. "Lorena", coach de PNL) ignoran su *System Prompt* personalizado y tratan de vender "ALEX IO". Hay un "hardcodeo" o sobreescritura global del prompt principal en el orquestador de IA.
+5. **Visibilidad en SuperAdmin (PRIORIDAD SUPERADMIN):** Los nuevos usuarios registrados no aparecen en la sección "Clientes" del SuperAdmin. El SuperAdmin no puede ver qué plan tienen, ni sus tenants, ni auditar errores.
 
 ---
 
