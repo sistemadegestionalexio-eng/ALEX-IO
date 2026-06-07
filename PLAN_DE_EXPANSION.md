@@ -98,3 +98,24 @@ Antes de escalar masivamente, se ejecutarán las siguientes validaciones y confi
   - Simular 10.000 mensajes concurrentes (K6/Artillery) hacia el servidor de Render para monitorear el comportamiento de Redis y la CPU.
 - **Simulación de Disaster Recovery (DR):** 
   - Apagar/Bloquear intencionalmente la conexión a la base de datos y medir el tiempo real de recuperación y comportamiento del "modo degradado" del backend.
+
+---
+
+## 🐞 BUGS CRÍTICOS A RESOLVER (Bloqueantes)
+1. **Bots de Webchat sin Respuesta:** El bot de la landing (`bot_ventas_landing`) y el bot del dashboard (`bot_soporte_dashboard`) siguen sin funcionar. Hay que revisar la instanciación de Supabase y el enrutador en producción.
+2. **Registro de Usuarios y Correos:** Al registrar nuevos usuarios con email, no llega el correo de validación. Además, hay que arreglar la redirección de Supabase para que no envíe a una "página en blanco" cuando se hace clic en el link de confirmación.
+3. **Login con Google:** Falta configurar credenciales de Google Cloud y probar el flujo completo.
+4. **Visibilidad en SuperAdmin:** Los nuevos usuarios registrados no aparecen en la sección "Clientes" del SuperAdmin. El SuperAdmin no puede ver qué plan tienen, ni sus tenants, ni auditar errores.
+
+---
+
+## 🛠️ MEJORAS DEL SUPER ADMIN (Operaciones)
+1. **Auditoría de Costos IA y Balances:** Registro detallado de consumo (tokens/dinero) de la IA por bot y por worker. Añadir función para ingresar saldo manualmente y programar alertas de "Bajo Saldo" en las APIs antes de que se agoten.
+2. **Salud de Workers (Health Check):** Dashboard de monitoreo en vivo para los workers. (Arquitectura objetivo: 1 Principal de Producción, 1 Secundario para escalado/picos, 1 para Staging/Cambios).
+3. **Gestión Dinámica de Precios:** Permitir modificar los precios de los planes directamente desde el SuperAdmin para ofertas en llamadas Enterprise o ajustes de mercado sin tocar el código.
+
+---
+
+## 🧪 QA Y NUEVOS MÓDULOS
+1. **Testeo Destructivo de Campañas:** Probar intensamente el módulo de Campañas en QA e intentar romperlo para garantizar resiliencia.
+2. **Arquitectura del Módulo B2B (Webchat Flotante):** Rehacer y optimizar la arquitectura del módulo del icono flotante para clientes, asegurando que sea un producto robusto y escalable para vender como Add-on.
