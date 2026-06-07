@@ -76,17 +76,23 @@ async function sendEmailReply({ to, subject, html, text, fromName, tenantId }) {
             throw new Error('La API de Resend no está configurada (Falta RESEND_API_KEY en variables de entorno).');
         }
 
-        const result = await resend.emails.send({
+        const { data, error } = await resend.emails.send({
             from:    `${fromName || 'ALEX IO'} <${fromEmail}>`,
             to:      [to],
             subject: subject.startsWith('Re:') ? subject : `Re: ${subject}`,
             html:    html || `<p>${text}</p>`,
             text:    text,
         });
-        console.log(`[EMAIL] ✅ Reply enviado a ${to} desde ${fromEmail}`);
-        return { success: true, id: result.id };
+        
+        if (error) {
+            console.error('[EMAIL] ❌ Error de la API de Resend:', error.message || error);
+            return { success: false, error: error.message };
+        }
+
+        console.log(`[EMAIL] ✅ Reply enviado a ${to} desde ${fromEmail} (ID: ${data?.id})`);
+        return { success: true, id: data?.id };
     } catch (err) {
-        console.error('[EMAIL] ❌ Error enviando reply:', err.message);
+        console.error('[EMAIL] ❌ Excepción enviando reply:', err.message);
         return { success: false, error: err.message };
     }
 }

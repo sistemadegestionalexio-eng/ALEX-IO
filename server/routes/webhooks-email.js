@@ -38,8 +38,7 @@ router.post('/email', async (req, res) => {
             || (payload.html && typeof payload.html === 'string' ? payload.html.replace(/<[^>]+>/g, '') : '')
             || payload.data?.text
             || payload.data?.plain_text
-            || payload.subject
-            || '(mensaje sin texto)';
+            || subject; // usar el asunto como mensaje si no hay body
 
         console.log(`[EMAIL] 📩 Entrante: ${fromEmail} → ${toEmail} | ${subject}`);
 
