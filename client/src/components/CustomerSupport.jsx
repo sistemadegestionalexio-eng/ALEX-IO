@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { HelpCircle, MessageSquare, AlertCircle, PhoneCall, Bot, Send } from 'lucide-react';
+import { HelpCircle, MessageSquare, AlertCircle, Settings, Book, Bot, Send } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 
 const manualContent = `
@@ -90,9 +90,21 @@ const CustomerSupport = () => {
     setTimeout(() => {
       setChatHistory(prev => [...prev, { 
         role: 'bot', 
-        content: `Hemos recibido tu solicitud: "${currentMessage}". ¡Gracias por informarnos! Un humano de atención al cliente revisará tu caso en breve y te contactaremos a tu correo.` 
+        content: 'Hemos recibido tu solicitud: "' + currentMessage + '". ¡Gracias por informarnos! Un humano de atención al cliente revisará tu caso en breve y te contactaremos a tu correo.' 
       }]);
     }, 1000);
+  };
+
+  const getMsgContainerClass = (role) => {
+    return 'flex ' + (role === 'user' ? 'justify-end' : 'justify-start');
+  };
+
+  const getMsgBubbleClass = (role) => {
+    const base = 'max-w-[80%] rounded-2xl p-4 ';
+    if (role === 'user') {
+      return base + 'bg-indigo-600 text-white rounded-tr-none';
+    }
+    return base + 'bg-white/5 border border-white/10 text-slate-300 rounded-tl-none';
   };
 
   return (
@@ -147,12 +159,8 @@ const CustomerSupport = () => {
             <div className="lg:col-span-2 bg-slate-900/60 border border-white/5 rounded-[3rem] p-6 flex flex-col h-[600px]">
               <div className="flex-1 overflow-y-auto space-y-4 mb-6 pr-4 custom-scrollbar">
                 {chatHistory.map((msg, idx) => (
-                  <div key={idx} className={\`flex \${msg.role === 'user' ? 'justify-end' : 'justify-start'}\`}>
-                    <div className={\`max-w-[80%] rounded-2xl p-4 \${
-                      msg.role === 'user' 
-                        ? 'bg-indigo-600 text-white rounded-tr-none' 
-                        : 'bg-white/5 border border-white/10 text-slate-300 rounded-tl-none'
-                    }\`}>
+                  <div key={idx} className={getMsgContainerClass(msg.role)}>
+                    <div className={getMsgBubbleClass(msg.role)}>
                       <div className="flex items-center gap-2 mb-2 opacity-60">
                         {msg.role === 'bot' ? <Bot size={14} /> : <span className="text-[10px] uppercase font-black tracking-widest">TÚ</span>}
                       </div>
