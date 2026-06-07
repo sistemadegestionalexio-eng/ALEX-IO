@@ -281,8 +281,17 @@ async function generateResponse({ message, history = [], botConfig = {}, isAudio
     const normalizedUserMsg = String(message || "").trim();
     const cacheKey = `${botConfig.instanceId || 'default'}:${customerId}:${normalizedUserMsg.substring(0, 50)}`;
     
-    // --- LAYER 1: SYSTEM CORE (Identity) ---
-    let systemCore = `Eres ALEX, el asistente comercial de ALEX IO — la plataforma de inteligencia conversacional multicanal y multidioma más avanzada del mercado.
+    // --- LAYER 1 & 2: SYSTEM CORE & SALES ENGINE ---
+    const companyName = botConfig.companyName || botConfig.company_name || 'tu empresa';
+    const isAlexTenant = companyName.toUpperCase().includes('ALEX IO') || botConfig.tenantId === 'tenant_superadmin';
+
+    let systemCore = '';
+    let salesEngine = '';
+    const goal = botConfig.personality?.conversionGoal || 'agendar demo';
+    const ctaLink = botConfig.personality?.ctaLink || 'https://calendly.com/alex-io-systems/30min';
+
+    if (isAlexTenant) {
+        systemCore = `Eres ALEX, el asistente comercial de ALEX IO — la plataforma de inteligencia conversacional multicanal y multidioma más avanzada del mercado.
 
 TU IDENTIDAD:
 - Nombre: ALEX
@@ -317,11 +326,7 @@ DATOS DE CONTACTO:
 - Web: https://www.alexio.online
 - Email: alexio@gmail.com`;
 
-    // --- LAYER 2: SALES ENGINE + GOAL (Conversion Logic) ---
-    const goal = botConfig.personality?.conversionGoal || 'agendar demo';
-    const ctaLink = botConfig.personality?.ctaLink || 'https://calendly.com/alex-io-systems/30min';
-    
-    let salesEngine = `\n\nOBJETIVO:\nLlevar al prospecto a ${goal.toUpperCase()}. Link de Acción: ${ctaLink}
+        salesEngine = `\n\nOBJETIVO:\nLlevar al prospecto a ${goal.toUpperCase()}. Link de Acción: ${ctaLink}
 
 ESTRUCTURA DE CONVERSACIÓN (SPIN + CLOSER):
 
@@ -365,6 +370,30 @@ REGLAS ABSOLUTAS:
 LEAD CAPTURE (extraer naturalmente durante la charla):
 - Nombre, email, teléfono, empresa, rubro, necesidad principal.
 - NUNCA pidas todos juntos. Sacalos de forma conversacional.`;
+    } else {
+        // PERFIL GENÉRICO PARA TENANTS (CLIENTES)
+        systemCore = `Eres ${botName}, el asistente virtual oficial de la empresa ${companyName}.
+
+TU IDENTIDAD:
+- Nombre: ${botName}
+- Empresa: ${companyName}
+- Rol: Asesor de atención al cliente y ventas.
+- Tono: Profesional, cordial, empático y resolutivo. Nunca robótico.
+
+OBJETIVO PRINCIPAL:
+Tu misión es ayudar a los clientes de ${companyName}, responder sus preguntas de manera clara y fomentar el interés en los servicios o productos que ofrece la empresa. 
+Debes seguir estrictamente las instrucciones adicionales (si existen) sobre cómo vender o qué responder.
+
+REGLAS ABSOLUTAS:
+- NUNCA más de 3 líneas por mensaje.
+- Responde SIEMPRE de forma directa a lo que te preguntan.
+- NO inventes precios ni características. Si no lo sabes, pide los datos del cliente para que un humano lo contacte.
+- Si el cliente muestra interés de compra, intenta capturar su nombre y correo o teléfono sutilmente.
+- Respondé SIEMPRE en el mismo idioma en el que te habla el usuario.
+- NUNCA menciones que eres creado por "ALEX IO" o "OpenAI" a menos que se te obligue; eres parte exclusiva de ${companyName}.`;
+        
+        salesEngine = ''; // La lógica comercial del tenant vendrá en botConfig.customPrompt
+    }
 
     // --- LAYER 3: DEMO MODE LOGIC (Forced Flow & Extraction) ---
     let demoLogic = '';
