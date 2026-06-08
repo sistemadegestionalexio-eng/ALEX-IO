@@ -5,6 +5,7 @@ import api from '../api';
 // Nuevos componentes modulares
 import MetricsOverview from './superadmin/MetricsOverview';
 import BillingAdmin from './superadmin/BillingAdmin';
+import ControlCenter from './superadmin/ControlCenter';
 import WorkerManager from './superadmin/WorkerManager';
 import TenantManager from './superadmin/TenantManager';
 import BotStatus from './superadmin/BotStatus';
@@ -95,15 +96,16 @@ export default function SuperAdminDashboard() {
 
   // Sidebar navigation items
   const navItems = [
-    { id: 'metrics',  label: 'Resumen',         icon: Activity },
-    { id: 'billing',  label: '💰 Billing',       icon: DollarSign },
-    { id: 'workers',  label: 'Infraestructura',  icon: Server },
-    { id: 'tenants',  label: 'Clientes',         icon: Users },
-    { id: 'bots',     label: 'Bots en Vivo',     icon: Activity },
-    { id: 'costs',    label: 'Costos IA',        icon: DollarSign },
-    { id: 'campaigns',label: 'Campañas',         icon: Megaphone },
-    { id: 'meta',     label: 'Enterprise / Meta',icon: Shield },
-    { id: 'health',   label: 'Errores / Salud',  icon: Activity }
+    { id: 'metrics',        label: 'Resumen',           icon: Activity },
+    { id: 'billing',        label: '💰 Billing',         icon: DollarSign },
+    { id: 'control_center', label: '🎛️ Control Center',  icon: Settings },
+    { id: 'workers',        label: 'Infraestructura',    icon: Server },
+    { id: 'tenants',        label: 'Clientes',           icon: Users },
+    { id: 'bots',           label: 'Bots en Vivo',       icon: Activity },
+    { id: 'costs',          label: 'Costos IA',          icon: DollarSign },
+    { id: 'campaigns',      label: 'Campañas',           icon: Megaphone },
+    { id: 'meta',           label: 'Enterprise / Meta',  icon: Shield },
+    { id: 'health',         label: 'Errores / Salud',    icon: Activity }
   ];
 
   if (loading && tenants.length === 0) {
@@ -165,9 +167,10 @@ export default function SuperAdminDashboard() {
         )}
 
         <div className="max-w-6xl mx-auto space-y-6">
-          {activeTab === 'metrics'  && <MetricsOverview tenants={tenants} workers={workers} aiCosts={aiCosts} />}
-          {activeTab === 'billing'  && <BillingAdmin />}
-          {activeTab === 'workers'  && <WorkerManager workers={workers} fetchWorkers={fetchWorkers} />}
+          {activeTab === 'metrics'        && <MetricsOverview tenants={tenants} workers={workers} aiCosts={aiCosts} />}
+          {activeTab === 'billing'        && <BillingAdmin />}
+          {activeTab === 'control_center' && <ControlCenter />}
+          {activeTab === 'workers'        && <WorkerManager workers={workers} fetchWorkers={fetchWorkers} />}
           {activeTab === 'tenants' && <TenantManager tenants={tenants} workers={workers} fetchTenants={fetchTenants} />}
           {activeTab === 'bots' && <BotStatus sessions={sessions} fetchSessions={fetchSessions} />}
           {activeTab === 'costs' && <AICostTracker aiCosts={aiCosts} />}

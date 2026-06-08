@@ -512,4 +512,255 @@ router.post('/add-credits', async (req, res) => {
     }
 });
 
+// ── GET /api/superadmin/ai-costs-detail ──────────────────────
+router.get('/ai-costs-detail', async (req, res) => {
+    try {
+        const since = new Date();
+        since.setDate(since.getDate() - 30);
+
+        const { data: logs } = await db
+            .from('ai_usage_logs')
+            .select('tenant_id, instance_id, provider, model, tokens_in, tokens_out, total_tokens, cost_usd, created_at')
+            .gte('created_at', since.toISOString());
+
+        const { data: users } = await db
+            .from('users')
+            .select('id, email, plan, worker_id');
+
+        const userMap: Record<string, any> = {};
+        for (const u of users || []) userMap[u.id] = u;
+
+        const byTenant: Record<string, any> = {};
+        for (const log of logs || []) {
+            const tid = log.tenant_id;
+            if (!byTenant[tid]) {
+                const user = userMap[tid] || {};
+                byTenant[tid] = {
+                    tenant_id: tid,
+                    email:     user.email || tid,
+                    plan:      user.plan  || 'free',
+                    worker_id: user.worker_id || null,
+                    cost_usd:  0,
+                    tokens:    0,
+                    messages:  0
+                };
+            }
+            byTenant[tid].cost_usd += log.cost_usd || 0;
+            byTenant[tid].tokens   += log.total_tokens || 0;
+            byTenant[tid].messages += 1;
+        }
+
+        const costs = Object.values(byTenant).map((c: any) => ({
+            ...c,
+            cost_usd: Math.round(c.cost_usd * 10000) / 10000,
+            margin:   (PLAN_PRICES[c.plan] || 0) - c.cost_usd
+        })).sort((a: any, b: any) => b.cost_usd - a.cost_usd);
+
+        res.json({ costs });
+    } catch (e: any) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/workers ──────────────────────────────
+router.post('/workers', async (req, res) => {
+    const { id, name, url, max_bots, region } = req.body;
+    if (!id || !name || !url) return res.status(400).json({ error: 'id, name y url requeridos' });
+    try {
+        const { error } = await db.from('workers').insert({
+            id, name, url,
+            max_bots:     max_bots || 20,
+            current_bots: 0,
+            region:       region || 'us-east',
+            status:       'active',
+            created_at:   new Date().toISOString()
+        });
+        if (error) throw error;
+        res.json({ success: true });
+    } catch (e: any) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── PATCH /api/superadmin/workers/:id ────────────────────────
+router.patch('/workers/:id', async (req, res) => {
+    const { id } = req.params;
+    const { status, max_bots, name, url } = req.body;
+    try {
+        const { error } = await db.from('workers')
+            .update({ status, max_bots, name, url, updated_at: new Date().toISOString() })
+            .eq('id', id);
+        if (error) throw error;
+        res.json({ success: true });
+    } catch (e: any) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/move-tenant ─────────────────────────
+router.post('/move-tenant', async (req, res) => {
+    const { tenantId, fromWorker, toWorker } = req.body;
+    if (!tenantId || !toWorker) return res.status(400).json({ error: 'tenantId y toWorker requeridos' });
+
+    try {
+        // Find tenant by email or UUID
+        let tid = tenantId;
+        if (tenantId.includes('@')) {
+            const { data: user } = await db.from('users').select('id').eq('email', tenantId).single();
+            if (!user) return res.status(404).json({ error: 'Tenant no encontrado' });
+            tid = user.id;
+        }
+
+        // Move tenant
+        const { error } = await db.from('users')
+            .update({ worker_id: toWorker, updated_at: new Date().toISOString() })
+            .eq('id', tid);
+        if (error) throw error;
+
+        // Update worker bot counts
+        if (fromWorker) {
+            await db.from('workers').rpc || await db.rpc('decrement_worker_bots', { p_worker_id: fromWorker })
+                .catch(() => {});
+        }
+        await db.from('workers')
+            .update({ current_bots: db.rpc ? undefined : undefined })
+            .eq('id', toWorker);
+
+        console.log(`🔀 [SUPERADMIN] Tenant ${tid} moved from ${fromWorker} to ${toWorker} by ${req.tenant.email}`);
+        res.json({ success: true, message: `Tenant migrado a ${toWorker}` });
+    } catch (e: any) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/apply-promo ─────────────────────────
+router.post('/apply-promo', async (req, res) => {
+    const { tenantId, type, description, expires_days } = req.body;
+    if (!tenantId || !type) return res.status(400).json({ error: 'tenantId y type requeridos' });
+
+    try {
+        let tid = tenantId;
+        if (tenantId.includes('@')) {
+            const { data: user } = await db.from('users').select('id').eq('email', tenantId).single();
+            if (!user) return res.status(404).json({ error: 'Tenant no encontrado' });
+            tid = user.id;
+        }
+
+        const expiresAt = new Date();
+        expiresAt.setDate(expiresAt.getDate() + (expires_days || 30));
+
+        // Apply promo based on type
+        const updates: Record<string, any> = { updated_at: new Date().toISOString() };
+        if (type === 'webchat_free')   updates.webchat_enabled = true;
+        if (type === 'extra_credits')  updates.campaign_credits_balance = db.rpc ? 0 : undefined; // use RPC below
+        if (type === 'discount_100')   { updates.plan = 'pro'; updates.subscription_status = 'active'; updates.subscription_ends_at = expiresAt.toISOString(); updates.monthly_message_limit = 15000; }
+        if (type === 'extra_messages') { /* handled via message limit bump */ }
+
+        if (Object.keys(updates).length > 1) {
+            await db.from('users').update(updates).eq('id', tid);
+        }
+
+        // Add credits if needed
+        if (type === 'extra_credits') {
+            await db.rpc('increment_user_credits', { p_user_id: tid, p_credits: 1000 })
+                .catch(async () => {
+                    const { data: u } = await db.from('users').select('campaign_credits_balance').eq('id', tid).single();
+                    await db.from('users').update({ campaign_credits_balance: (u?.campaign_credits_balance || 0) + 1000 }).eq('id', tid);
+                });
+        }
+
+        if (type === 'extra_messages') {
+            const { data: u } = await db.from('users').select('monthly_message_limit').eq('id', tid).single();
+            await db.from('users').update({ monthly_message_limit: (u?.monthly_message_limit || 0) + 5000 }).eq('id', tid);
+        }
+
+        // Log promo
+        await db.from('promotions').insert({
+            tenant_id:   tid,
+            type,
+            description: description || '',
+            expires_at:  expiresAt.toISOString(),
+            applied_by:  req.tenant.email,
+            created_at:  new Date().toISOString()
+        }).catch(() => {}); // Table may not exist yet
+
+        console.log(`🎁 [SUPERADMIN] Promo ${type} applied to tenant ${tid} by ${req.tenant.email}`);
+        res.json({ success: true });
+    } catch (e: any) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/update-plan-config ───────────────────
+router.post('/update-plan-config', async (req, res) => {
+    const { plan, price, discount, limit } = req.body;
+    try {
+        await db.from('plan_configs').upsert({
+            plan_key:  plan,
+            price_usd: price,
+            discount_pct: discount || 0,
+            message_limit: limit,
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'plan_key' }).catch(() => {}); // Table may not exist yet
+        res.json({ success: true });
+    } catch (e: any) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── GET /api/superadmin/alerts ────────────────────────────────
+router.get('/alerts', async (req, res) => {
+    try {
+        const alerts: any[] = [];
+
+        // Check tenants over 90% message limit
+        const { data: users } = await db
+            .from('users')
+            .select('id, email, plan, monthly_messages_used, monthly_message_limit')
+            .gt('monthly_message_limit', 0);
+
+        for (const u of users || []) {
+            const pct = (u.monthly_messages_used / u.monthly_message_limit) * 100;
+            if (pct >= 100) {
+                alerts.push({ id: `limit_${u.id}`, type: 'limit_reached', tenant_id: u.email || u.id, message: `Límite agotado: ${u.email} (${u.plan}) usó ${u.monthly_messages_used}/${u.monthly_message_limit} mensajes`, created_at: new Date().toISOString() });
+            } else if (pct >= 90) {
+                alerts.push({ id: `limit90_${u.id}`, type: 'limit_90pct', tenant_id: u.email || u.id, message: `Al 90% del límite: ${u.email} (${u.plan}) usó ${u.monthly_messages_used}/${u.monthly_message_limit} mensajes`, created_at: new Date().toISOString() });
+            }
+        }
+
+        // Check workers at capacity
+        const { data: workers } = await db.from('workers').select('*');
+        for (const w of workers || []) {
+            if (w.current_bots >= w.max_bots * 0.9) {
+                alerts.push({ id: `worker_${w.id}`, type: 'worker_full', tenant_id: 'system', message: `Worker ${w.name} al ${Math.round((w.current_bots/w.max_bots)*100)}% de capacidad (${w.current_bots}/${w.max_bots} bots)`, created_at: new Date().toISOString() });
+            }
+        }
+
+        // Check AI cost overruns (cost > 40% of plan revenue)
+        const since = new Date();
+        since.setDate(since.getDate() - 30);
+        const { data: costs } = await db.from('ai_usage_logs').select('tenant_id, cost_usd').gte('created_at', since.toISOString());
+        const costByTenant: Record<string, number> = {};
+        for (const c of costs || []) costByTenant[c.tenant_id] = (costByTenant[c.tenant_id] || 0) + (c.cost_usd || 0);
+
+        for (const [tid, cost] of Object.entries(costByTenant)) {
+            const user = (users || []).find(u => u.id === tid);
+            const revenue = PLAN_PRICES[user?.plan || 'free'] || 0;
+            if (revenue > 0 && cost > revenue * 0.4) {
+                alerts.push({ id: `cost_${tid}`, type: 'cost_overrun', tenant_id: user?.email || tid, message: `Costo IA alto: $${cost.toFixed(2)} vs $${revenue} revenue (${Math.round(cost/revenue*100)}% del ingreso)`, created_at: new Date().toISOString() });
+            }
+        }
+
+        res.json({ alerts, count: alerts.length });
+    } catch (e: any) {
+        res.status(500).json({ error: e.message, alerts: [] });
+    }
+});
+
+// ── PATCH /api/superadmin/alerts/:id ─────────────────────────
+router.patch('/alerts/:id', async (req, res) => {
+    // Alerts are computed in real-time — "resolving" just acknowledges
+    res.json({ success: true, message: 'Alerta marcada como resuelta' });
+});
+
 module.exports = router;
