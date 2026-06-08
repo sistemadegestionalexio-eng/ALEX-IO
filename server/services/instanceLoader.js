@@ -28,72 +28,86 @@ const loadInstanceConfig = async (instanceId) => {
             .eq('instance_id', instanceId)
             .single();
 
-        if (error || !data) {
-            // Suppress error for transient multi-channel instances (WebChat, Discord, etc.)
+        let sessionData = data;
+        if (error || !sessionData) {
             if (error?.code !== 'PGRST116' && !instanceId.startsWith('multi_') && !instanceId.startsWith('web_')) {
                 logError(`[InstanceLoader] Error loading instance ${instanceId}:`, error?.message);
             }
-            
-            // Return a default config for instances without a session record
-            return {
-                instanceId,
-                tenantId: 'default',
-                personality: {
-                    botName: 'ALEX IO',
-                    demoMode: false
-                }
+            sessionData = {
+                instance_id: instanceId,
+                tenant_id: 'tenant_superadmin',
+                company_name: 'ALEX IO',
+                status: 'active',
+                provider: 'web'
             };
         }
 
         // Base configuration (Connection info)
         const config = {
-            instanceId: data.instance_id,
-            tenantId: data.tenant_id,
-            companyName: data.company_name,
-            ownerEmail: data.owner_email,
-            provider: data.provider || 'baileys',
-            status: data.status,
+            instanceId: sessionData.instance_id,
+            tenantId: sessionData.tenant_id,
+            companyName: sessionData.company_name,
+            ownerEmail: sessionData.owner_email,
+            provider: sessionData.provider || 'baileys',
+            status: sessionData.status,
             credentials: {},
             personality: {} // New: behavior/sales info
         };
 
-        // Load personality from bot_configs (Join or follow mapping)
-        // Note: In V5, we try to find the bot_config linked to this instance
-        const { data: botData, error: botError } = await supabase
+        // Load personality from bot_configs AND bots table
+        const { data: botData } = await supabase
             .from('bot_configs')
             .select('*')
-            .eq('instance_id', instanceId) // Assuming direct instance_id mapping for simplicity in V5
+            .eq('instance_id', instanceId)
             .single();
+
+        // Also check bots table directly for the prompt field
+        const { data: botRecord } = await supabase
+            .from('bots')
+            .select('prompt, name, industry, objective')
+            .eq('id', instanceId)
+            .single();
+
+        // Cross-prompting fix: customPrompt at TOP LEVEL config for easy access
+        // Priority: bot_configs.system_prompt > bots.prompt > null (no fallback to ALEX IO)
+        config.customPrompt = botData?.system_prompt || botRecord?.prompt || null;
+        config.prompt       = config.customPrompt;
 
         if (botData) {
             config.personality = {
-                botName: botData.bot_name,
-                systemPrompt: botData.system_prompt,
-                constitution: botData.constitution,
+                botName:               botData.bot_name || botRecord?.name || sessionData.company_name,
+                systemPrompt:          config.customPrompt,
+                constitution:          botData.constitution,
                 conversationStructure: botData.conversation_structure,
-                conversionGoal: botData.conversion_goal,
-                ctaLink: botData.cta_link,
-                demoMode: botData.demo_mode
+                conversionGoal:        botData.conversion_goal,
+                ctaLink:               botData.cta_link,
+                demoMode:              botData.demo_mode
+            };
+        } else if (botRecord) {
+            config.personality = {
+                botName:      botRecord.name || sessionData.company_name || 'Asistente',
+                systemPrompt: config.customPrompt,
+                demoMode:     false
             };
         } else {
-            // Fallback for legacy instances without explicit bot_config yet
+            // No bot config found — will use ALEX IO demo mode in alexBrain
             config.personality = {
-                botName: data.company_name || 'ALEX IO',
-                systemPrompt: 'Eres ALEX IO, asistente virtual inteligente.',
-                demoMode: false
+                botName:      sessionData.company_name || 'Asistente',
+                systemPrompt: null,
+                demoMode:     false
             };
         }
 
         // Decrypt credentials
-        if (data.credentials_encrypted) {
+        if (sessionData.credentials_encrypted) {
             try {
-                if (typeof data.credentials_encrypted === 'string') {
+                if (typeof sessionData.credentials_encrypted === 'string') {
                     // Modern V5 format: One encrypted JSON string
-                    const decrypted = JSON.parse(decrypt(data.credentials_encrypted));
+                    const decrypted = JSON.parse(decrypt(sessionData.credentials_encrypted));
                     config.credentials = { ...config.credentials, ...decrypted };
-                } else if (typeof data.credentials_encrypted === 'object') {
+                } else if (typeof sessionData.credentials_encrypted === 'object') {
                     // Legacy/Alternative format: Individual encrypted fields
-                    for (const [key, value] of Object.entries(data.credentials_encrypted)) {
+                    for (const [key, value] of Object.entries(sessionData.credentials_encrypted)) {
                         config.credentials[key] = decrypt(value);
                     }
                 }
@@ -102,18 +116,18 @@ const loadInstanceConfig = async (instanceId) => {
             }
         }
 
-        if (data.meta_access_token && !config.credentials.metaAccessToken) {
-            const metaAccessToken = decrypt(data.meta_access_token);
+        if (sessionData.meta_access_token && !config.credentials.metaAccessToken) {
+            const metaAccessToken = decrypt(sessionData.meta_access_token);
             config.credentials.metaAccessToken = metaAccessToken;
             config.credentials.pageAccessToken = config.credentials.pageAccessToken || metaAccessToken;
             config.credentials.accessToken = config.credentials.accessToken || metaAccessToken;
         }
 
-        if (data.external_mapping_key) {
+        if (sessionData.external_mapping_key) {
             if (config.provider === 'instagram') {
-                config.credentials.instagramBusinessAccountId = config.credentials.instagramBusinessAccountId || data.external_mapping_key;
+                config.credentials.instagramBusinessAccountId = config.credentials.instagramBusinessAccountId || sessionData.external_mapping_key;
             } else if (config.provider === 'messenger' || config.provider === 'facebook') {
-                config.credentials.pageId = config.credentials.pageId || data.external_mapping_key;
+                config.credentials.pageId = config.credentials.pageId || sessionData.external_mapping_key;
             }
         }
 

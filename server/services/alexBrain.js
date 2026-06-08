@@ -15,6 +15,7 @@ const personas = require('../config/personas');
 const ragService = require('./ragService');
 const { sendPagerAlert } = require('../utils/pager');
 const { supabase } = require('./supabaseClient');
+const { trackAIUsage } = require('./aiCostTracker');
 const circuitBreaker = require('./circuitBreaker');
 const { withTrace } = require('./observability');
 const memoryService = (() => { try { return require('./memoryService'); } catch(e) { return { getMemories: async () => [], saveMemory: async () => {} }; } })();
@@ -276,21 +277,54 @@ console.log(`   - Anthropic/Claude: ${mask(ANTHROPIC_KEY)} (AUDITORÍA DE COMPLI
  */
 async function generateResponse({ message, history = [], botConfig = {}, isAudio = false }) {
   try {
-    const botName = botConfig.personality?.botName || botConfig.bot_name || 'ALEX IO';
-    const customerId = botConfig.customerId || botConfig.remoteJid || 'unknown';
+    const botName     = botConfig.personality?.botName || botConfig.bot_name || botConfig.companyName || 'Asistente';
+    const customerId  = botConfig.customerId || botConfig.remoteJid || 'unknown';
     const normalizedUserMsg = String(message || "").trim();
     const cacheKey = `${botConfig.instanceId || 'default'}:${customerId}:${normalizedUserMsg.substring(0, 50)}`;
-    
-    // --- LAYER 1 & 2: SYSTEM CORE & SALES ENGINE ---
-    const companyName = botConfig.companyName || botConfig.company_name || 'tu empresa';
-    const isAlexTenant = companyName.toUpperCase().includes('ALEX IO') || botConfig.tenantId === 'tenant_superadmin';
 
-    let systemCore = '';
-    let salesEngine = '';
-    const goal = botConfig.personality?.conversionGoal || 'agendar demo';
-    const ctaLink = botConfig.personality?.ctaLink || 'https://calendly.com/alex-io-systems/30min';
+    // ── CROSS-PROMPTING FIX ───────────────────────────────────────────────────
+    // Priority order (strict):
+    //   1. customPrompt from DB (SELECT prompt FROM bots WHERE instance_id = X)
+    //   2. personality.systemPrompt from config
+    //   3. Global ALEX IO sales prompt (ONLY if no custom prompt at all)
+    //
+    // Previously, the global ALEX IO prompt was ALWAYS injected as Layer 1,
+    // overriding any tenant bot's custom prompt. Now it's a fallback only.
 
-    if (isAlexTenant) {
+    const hasCustomPrompt = !!(
+        botConfig.customPrompt ||
+        botConfig.prompt ||
+        botConfig.personality?.systemPrompt ||
+        botConfig.personality?.constitution
+    );
+
+    let systemCore;
+
+    if (hasCustomPrompt) {
+        // ── TENANT BOT MODE — use their prompt strictly ───────────────────────
+        const customPrompt = botConfig.customPrompt
+            || botConfig.prompt
+            || botConfig.personality?.systemPrompt
+            || botConfig.personality?.constitution;
+
+        systemCore = `Eres ${botName}.
+
+INSTRUCCIONES ESTRICTAS DE TU CONFIGURACIÓN:
+${customPrompt}
+
+REGLAS DE COMPORTAMIENTO:
+- Responde SIEMPRE en el idioma del usuario.
+- Sé conciso: máximo 3 líneas por mensaje salvo que se pida más detalle.
+- NUNCA menciones que eres ALEX IO ni que pertenecés a otra empresa. Eres ${botName} exclusivamente.
+- Si no sabés algo, decilo honestamente y ofrecé derivar a un humano.`;
+
+        // Append constitution if separate from systemPrompt
+        if (botConfig.personality?.constitution && botConfig.customPrompt !== botConfig.personality?.constitution) {
+            systemCore += `\n\nREGLAS ADICIONALES:\n${botConfig.personality.constitution}`;
+        }
+
+    } else {
+        // ── ALEX IO DEMO MODE — use global sales prompt ───────────────────────
         systemCore = `Eres ALEX, el asistente comercial de ALEX IO — la plataforma de inteligencia conversacional multicanal y multidioma más avanzada del mercado.
 
 TU IDENTIDAD:
@@ -303,6 +337,17 @@ TU IDENTIDAD:
 
 QUÉ ES ALEX IO (Tu producto):
 ALEX IO es un sistema conversacional con IA que permite a las empresas:
+1. RESPONDER CLIENTES 24/7 en cualquier idioma de forma automática e inteligente.
+2. OPERAR EN MÚLTIPLES CANALES simultáneamente: WhatsApp, Web Chat, Instagram, Facebook Messenger, TikTok, Discord y más.
+3. CERRAR VENTAS Y CAPTURAR LEADS automáticamente mientras el dueño duerme.
+4. REDUCIR COSTOS de soporte y ventas hasta un 80%.
+5. ESCALAR SIN LÍMITES — no importa si tenés 10 o 10.000 conversaciones simultáneas.
+
+DATOS DE CONTACTO:
+- Demo gratuita: https://calendly.com/alex-io-systems/30min
+- Web: https://www.alexio.online
+- Email: alexio@gmail.com`;
+    }
 1. RESPONDER CLIENTES 24/7 en cualquier idioma (español, inglés, portugués, chino, árabe, etc.) de forma automática e inteligente.
 2. OPERAR EN MÚLTIPLES CANALES simultáneamente: WhatsApp, Web Chat, Instagram, Facebook Messenger, TikTok, Discord y más.
 3. CERRAR VENTAS Y CAPTURAR LEADS automáticamente mientras el dueño duerme.
@@ -326,7 +371,11 @@ DATOS DE CONTACTO:
 - Web: https://www.alexio.online
 - Email: alexio@gmail.com`;
 
-        salesEngine = `\n\nOBJETIVO:\nLlevar al prospecto a ${goal.toUpperCase()}. Link de Acción: ${ctaLink}
+    // --- LAYER 2: SALES ENGINE + GOAL (Conversion Logic) ---
+    const goal = botConfig.personality?.conversionGoal || 'agendar demo';
+    const ctaLink = botConfig.personality?.ctaLink || 'https://calendly.com/alex-io-systems/30min';
+    
+    let salesEngine = `\n\nOBJETIVO:\nLlevar al prospecto a ${goal.toUpperCase()}. Link de Acción: ${ctaLink}
 
 ESTRUCTURA DE CONVERSACIÓN (SPIN + CLOSER):
 
@@ -370,30 +419,6 @@ REGLAS ABSOLUTAS:
 LEAD CAPTURE (extraer naturalmente durante la charla):
 - Nombre, email, teléfono, empresa, rubro, necesidad principal.
 - NUNCA pidas todos juntos. Sacalos de forma conversacional.`;
-    } else {
-        // PERFIL GENÉRICO PARA TENANTS (CLIENTES)
-        systemCore = `Eres ${botName}, el asistente virtual oficial de la empresa ${companyName}.
-
-TU IDENTIDAD:
-- Nombre: ${botName}
-- Empresa: ${companyName}
-- Rol: Asesor de atención al cliente y ventas.
-- Tono: Profesional, cordial, empático y resolutivo. Nunca robótico.
-
-OBJETIVO PRINCIPAL:
-Tu misión es ayudar a los clientes de ${companyName}, responder sus preguntas de manera clara y fomentar el interés en los servicios o productos que ofrece la empresa. 
-Debes seguir estrictamente las instrucciones adicionales (si existen) sobre cómo vender o qué responder.
-
-REGLAS ABSOLUTAS:
-- NUNCA más de 3 líneas por mensaje.
-- Responde SIEMPRE de forma directa a lo que te preguntan.
-- NO inventes precios ni características. Si no lo sabes, pide los datos del cliente para que un humano lo contacte.
-- Si el cliente muestra interés de compra, intenta capturar su nombre y correo o teléfono sutilmente.
-- Respondé SIEMPRE en el mismo idioma en el que te habla el usuario.
-- NUNCA menciones que eres creado por "ALEX IO" o "OpenAI" a menos que se te obligue; eres parte exclusiva de ${companyName}.`;
-        
-        salesEngine = ''; // La lógica comercial del tenant vendrá en botConfig.customPrompt
-    }
 
     // --- LAYER 3: DEMO MODE LOGIC (Forced Flow & Extraction) ---
     let demoLogic = '';
@@ -414,15 +439,19 @@ REGLAS ABSOLUTAS:
     }
 
     // --- LAYER 4: BOT CONFIG (Constitution) ---
+    // Only inject if NOT already using a custom prompt (avoid duplication)
     let botConfigSection = `\n\n--- CONFIGURACIÓN DEL BOT ---\n`;
     botConfigSection += `Nombre: ${botName}\n`;
-    if (botConfig.personality?.constitution) {
-        botConfigSection += `Constitución/Leyes: ${botConfig.personality.constitution}\n`;
+    if (!hasCustomPrompt) {
+        // Only add these in ALEX IO demo mode — in custom prompt mode they're already in systemCore
+        if (botConfig.personality?.constitution) {
+            botConfigSection += `Constitución/Leyes: ${botConfig.personality.constitution}\n`;
+        }
+        if (botConfig.personality?.systemPrompt) {
+            botConfigSection += `Instrucciones adicionales: ${botConfig.personality.systemPrompt}\n`;
+        }
     }
-    if (botConfig.personality?.systemPrompt) {
-        botConfigSection += `Instrucciones adicionales: ${botConfig.personality.systemPrompt}\n`;
-    }
-    
+
     // Tracking context (Visible for AI context only)
     if (botConfig.metadata?.ip) {
         botConfigSection += `Contexto del Visitante: El usuario consulta desde la IP ${botConfig.metadata.ip}. Úsalo sólo si es necesario para generar confianza.\n`;
@@ -601,6 +630,9 @@ REGLAS ABSOLUTAS:
             const text = completion.data.choices[0].message.content;
             if (!text) throw new Error('OPENAI_EMPTY_RESPONSE');
             circuitBreaker.recordSuccess('OPENAI');
+            // Track cost — fire and forget
+            const usage = completion.data.usage;
+            trackAIUsage({ tenantId: botConfig.tenantId, instanceId: botConfig.instanceId, provider: 'openai', model: 'gpt-4o-mini', tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 });
             return { text, model: 'gpt-4o-mini' };
         }
 

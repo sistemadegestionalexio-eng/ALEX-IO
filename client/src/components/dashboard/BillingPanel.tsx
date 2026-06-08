@@ -14,7 +14,7 @@ export default function BillingPanel() {
 
     const loadBilling = async () => {
         try {
-            const { data } = await api.get('/billing/status');
+            const { data } = await api.get('/api/billing/status');
             setBillingData(data);
         } catch (err) {
             console.error('Error cargando billing', err);

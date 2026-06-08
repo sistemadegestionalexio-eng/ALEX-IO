@@ -73,8 +73,6 @@ const io = new Server(server, {
             'https://www.whatsapp-fullstack-1-yjao.onrender.com',
             'https://whatsapp-fullstack-ylsx.onrender.com',
             'https://whatsapp-fullstack-y1sx.onrender.com',
-            'https://www.alexio.online',
-            'https://alexio.online',
             process.env.RENDER_EXTERNAL_URL
         ].filter(Boolean),
         credentials: true,
@@ -266,9 +264,7 @@ const getAllowedOrigins = () => {
         'https://whatsapp-fullstack-1-yjao.onrender.com',
         'https://www.whatsapp-fullstack-1-yjao.onrender.com',
         'https://whatsapp-fullstack-ylsx.onrender.com',
-        'https://whatsapp-fullstack-y1sx.onrender.com',
-        'https://www.alexio.online',
-        'https://alexio.online'
+        'https://whatsapp-fullstack-y1sx.onrender.com'
     ];
     if (process.env.RENDER_EXTERNAL_URL) list.push(process.env.RENDER_EXTERNAL_URL);
     if (process.env.ALLOWED_ORIGINS) {
@@ -371,7 +367,47 @@ app.use((req, res, next) => {
   next();
 });
 
-// Legacy mock generate-prompt removed. Handled by saasRouter.
+// ── Serve B2B Widget Script ────────────────────────────────────────────────
+// Clients embed: <script src="https://tuservidor.onrender.com/widget.js" data-tenant="..."></script>
+app.get('/widget.js', (req, res) => {
+    const widgetPath = path.join(__dirname, '../client/dist/widget.js');
+    const publicPath = path.join(__dirname, '../client/public/widget.js');
+    const filePath   = fs.existsSync(widgetPath) ? widgetPath : publicPath;
+
+    if (!fs.existsSync(filePath)) {
+        return res.status(404).send('// Widget not found');
+    }
+
+    res.setHeader('Content-Type', 'application/javascript');
+    res.setHeader('Cache-Control', 'public, max-age=300'); // 5 min cache
+    res.setHeader('Access-Control-Allow-Origin', '*'); // Required for cross-origin embedding
+    res.sendFile(filePath);
+});
+
+// ── Serve Widget iframe page (optional standalone) ────────────────────────────
+app.get('/webchat', (req, res) => {
+    const { tenant, instance, color } = req.query;
+    res.setHeader('X-Frame-Options', 'ALLOWALL');
+    res.setHeader('Content-Security-Policy', "frame-ancestors *");
+    res.send(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ALEX IO Chat</title>
+  <style>body{margin:0;background:#0f172a;height:100vh;display:flex;flex-direction:column}</style>
+</head>
+<body>
+  <script
+    src="/widget.js"
+    data-tenant="${tenant || ''}"
+    data-instance="${instance || ''}"
+    data-color="${color || '#6366f1'}"
+    data-position="right"
+  ></script>
+</body>
+</html>`);
+});
 
 // In-Memory Cache Fallback
 const NodeCache = require('node-cache');

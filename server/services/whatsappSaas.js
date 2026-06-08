@@ -521,17 +521,28 @@ async function handleQRMessage(sock, msg, instanceId) {
         }
 
         const result = await alexBrain.generateResponse({
-            message: text,   // PASS ORIGINAL TEXT TO AI (Detects language)
+            message: text,
             history: history,
             botConfig: {
-                bot_name: config.personality?.botName || config.companyName || 'ALEX',
-                companyName: config.companyName || 'tu empresa',
-                system_prompt: config.personality?.systemPrompt || config.customPrompt || '',
-                customPrompt: config.personality?.systemPrompt || config.customPrompt || '',
-                voice: config.voice,
-                tenantId: config.tenantId,
+                bot_name:     config.companyName,
+                companyName:  config.companyName,
+                // Cross-prompting fix: pass customPrompt directly so alexBrain
+                // uses it as primary identity, not as "additional instructions"
+                customPrompt: config.customPrompt || config.prompt || null,
+                prompt:       config.customPrompt || config.prompt || null,
+                personality: {
+                    botName:      config.companyName,
+                    systemPrompt: config.customPrompt || config.prompt || null,
+                    constitution: config.personality?.constitution || null,
+                    demoMode:     config.personality?.demoMode || false,
+                    conversionGoal: config.personality?.conversionGoal || null,
+                    ctaLink:      config.personality?.ctaLink || null,
+                },
+                voice:      config.voice,
+                tenantId:   config.tenantId,
                 instanceId: instanceId,
-                personality: config.personality || {}
+                customerId: remoteJid,
+                remoteJid:  remoteJid,
             },
             isAudio: isAudioMessage || config.voiceEnabled === true
         });
@@ -570,11 +581,11 @@ async function handleQRMessage(sock, msg, instanceId) {
                         const scoreResult = scoreLead(history, lead.temperature);
                         console.log(`🏆 [${config.companyName}] Lead Score: ${scoreResult.score}/100 (${scoreResult.grade}) — Señales: ${scoreResult.signals.join(', ')}`);
 
-                        let enrichedLead = {
-                            ...lead,
-                            phone: phoneStr,
-                            instanceId,
-                            tenantId,
+                        let enrichedLead = { 
+                            ...lead, 
+                            phone: phoneStr, 
+                            instanceId, 
+                            tenantId, 
                             email_status: "unverified",
                             score: scoreResult.score,
                             score_grade: scoreResult.grade,
@@ -2264,17 +2275,7 @@ router.post('/superadmin/bot-action', async (req, res) => {
 });
 
 // --- GENERATE PROMPT VIA AI ---
-const _promptRateLimit = new Map(); // tenantId -> lastRequestTimestamp
 router.post('/generate-prompt', async (req, res) => {
-    // Rate limit: 1 request per 10 seconds per tenant
-    const rateTenantId = req.tenant?.id || req.ip;
-    const rateNow = Date.now();
-    const lastRequest = _promptRateLimit.get(rateTenantId) || 0;
-    if (rateNow - lastRequest < 10000) {
-        return res.status(429).json({ error: 'Espera unos segundos antes de generar otro prompt.', retryAfterMs: 10000 - (rateNow - lastRequest) });
-    }
-    _promptRateLimit.set(rateTenantId, rateNow);
-
     const {
         businessType,
         objective,

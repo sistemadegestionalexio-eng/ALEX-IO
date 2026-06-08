@@ -19,7 +19,7 @@ export default function MetaConnect() {
 
     const loadStatus = async () => {
         try {
-            const { data } = await api.get('/billing/status');
+            const { data } = await api.get('/api/billing/status');
             setBillingData(data);
             // Si el backend reporta meta_connected en el user (si expusimos el flag)
             // o si queremos chequear si tiene cuenta:

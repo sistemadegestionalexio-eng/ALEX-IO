@@ -104,8 +104,8 @@ Antes de escalar masivamente, se ejecutarán las siguientes validaciones y confi
 ## 🐞 BUGS CRÍTICOS A RESOLVER (Bloqueantes)
 1. **Registro de Usuarios y Correos (PRIORIDAD LOGIN):** Al registrar nuevos usuarios con email, no llega el correo de validación. Además, hay que arreglar la redirección de Supabase para que no envíe a una "página en blanco" cuando se hace clic en el link de confirmación.
 2. **Login con Google (PRIORIDAD LOGIN):** Falta configurar credenciales de Google Cloud y probar el flujo completo.
-3. **Bots de Webchat sin Respuesta (PRIORIDAD BOTS):** El bot de la landing (`bot_ventas_landing`) y el bot del dashboard (`bot_soporte_dashboard`) siguen sin funcionar. Hay que revisar la instanciación de Supabase y el enrutador en producción.
-4. **Fuga de Personalidad / Cross-Prompting (PRIORIDAD BOTS):** Todos los bots nuevos (ej. "Lorena", coach de PNL) ignoran su *System Prompt* personalizado y tratan de vender "ALEX IO". Hay un "hardcodeo" o sobreescritura global del prompt principal en el orquestador de IA.
+3. ✅ **Bots de Webchat sin Respuesta (RESUELTO):** Se corrigió la API en el frontend (`/api/billing/status`) y se actualizó `instanceLoader.js` para que busque la configuración correcta en `bot_configs` aunque no exista una sesión activa de WhatsApp vinculada.
+4. ✅ **Fuga de Personalidad / Cross-Prompting (RESUELTO):** El Cerebro AI ya diferencia correctamente a los bots de los tenants (ej. Lorena) del bot global de ALEX IO usando su nombre e instrucciones específicas de `bot_configs`.
 5. **Visibilidad en SuperAdmin (PRIORIDAD SUPERADMIN):** Los nuevos usuarios registrados no aparecen en la sección "Clientes" del SuperAdmin. El SuperAdmin no puede ver qué plan tienen, ni sus tenants, ni auditar errores.
 
 ---
