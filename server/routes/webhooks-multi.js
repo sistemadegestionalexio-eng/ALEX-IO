@@ -175,7 +175,7 @@ const handleWebchatMessage = async (req, res) => {
             .select('voice_enabled, voice')
             .or(`tenant_id.eq.${tenantId},id.eq.${enrichedMetadata.instanceId}`)
             .limit(1)
-            .single();
+            .maybeSingle();
 
         if (bot && bot.voice_enabled && replyText) {
             const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
