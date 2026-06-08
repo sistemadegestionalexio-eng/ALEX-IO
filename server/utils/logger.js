@@ -28,4 +28,8 @@ module.exports = {
   info:  (ctx, msg, data) => log('info',  ctx, msg, data),
   warn:  (ctx, msg, data) => log('warn',  ctx, msg, data),
   error: (ctx, msg, data) => log('error', ctx, msg, data),
+  // Aliases for compatibility with the rest of the app:
+  logInfo: (msg, data) => log('info', 'system', msg, data),
+  logError: (msg, data) => log('error', 'system', msg, data),
+  logWarn: (msg, data) => log('warn', 'system', msg, data),
 };
