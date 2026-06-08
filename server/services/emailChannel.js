@@ -61,7 +61,15 @@ async function resolveInstanceForTenant(tenantId) {
         .order('updated_at', { ascending: false })
         .limit(1)
         .maybeSingle();
-    return data || null;
+        
+    if (data) return data;
+    
+    // Fallback para tenants que solo usan correo/webchat y no tienen WhatsApp activo
+    return {
+        instance_id: `multi_email_${tenantId}`,
+        company_name: 'ALEX IO',
+        custom_prompt: ''
+    };
 }
 
 /**
