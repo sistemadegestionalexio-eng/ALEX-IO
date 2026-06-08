@@ -59,14 +59,14 @@ const loadInstanceConfig = async (instanceId) => {
             .from('bot_configs')
             .select('*')
             .eq('instance_id', instanceId)
-            .single();
+            .maybeSingle();
 
         // Also check bots table directly for the prompt field
         const { data: botRecord } = await supabase
             .from('bots')
             .select('prompt, name, industry, objective')
             .eq('id', instanceId)
-            .single();
+            .maybeSingle();
 
         // Cross-prompting fix: customPrompt at TOP LEVEL config for easy access
         // Priority: bot_configs.system_prompt > bots.prompt > null (no fallback to ALEX IO)
