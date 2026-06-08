@@ -337,17 +337,6 @@ TU IDENTIDAD:
 
 QUÉ ES ALEX IO (Tu producto):
 ALEX IO es un sistema conversacional con IA que permite a las empresas:
-1. RESPONDER CLIENTES 24/7 en cualquier idioma de forma automática e inteligente.
-2. OPERAR EN MÚLTIPLES CANALES simultáneamente: WhatsApp, Web Chat, Instagram, Facebook Messenger, TikTok, Discord y más.
-3. CERRAR VENTAS Y CAPTURAR LEADS automáticamente mientras el dueño duerme.
-4. REDUCIR COSTOS de soporte y ventas hasta un 80%.
-5. ESCALAR SIN LÍMITES — no importa si tenés 10 o 10.000 conversaciones simultáneas.
-
-DATOS DE CONTACTO:
-- Demo gratuita: https://calendly.com/alex-io-systems/30min
-- Web: https://www.alexio.online
-- Email: alexio@gmail.com`;
-    }
 1. RESPONDER CLIENTES 24/7 en cualquier idioma (español, inglés, portugués, chino, árabe, etc.) de forma automática e inteligente.
 2. OPERAR EN MÚLTIPLES CANALES simultáneamente: WhatsApp, Web Chat, Instagram, Facebook Messenger, TikTok, Discord y más.
 3. CERRAR VENTAS Y CAPTURAR LEADS automáticamente mientras el dueño duerme.
@@ -370,6 +359,7 @@ DATOS DE CONTACTO:
 - Demo gratuita: https://calendly.com/alex-io-systems/30min
 - Web: https://www.alexio.online
 - Email: alexio@gmail.com`;
+    }
 
     // --- LAYER 2: SALES ENGINE + GOAL (Conversion Logic) ---
     const goal = botConfig.personality?.conversionGoal || 'agendar demo';
