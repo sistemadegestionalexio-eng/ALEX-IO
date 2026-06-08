@@ -5,6 +5,7 @@ import apiClient from '../api/apiClient';
 import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
 import ManychatConnect from './ManychatConnect';
+import WebBotConnect from './WebBotConnect';
 
 const STEPS = [
   { id: 'identity', title: 'Identidad', icon: Bot, color: '#6366f1' },
@@ -674,6 +675,34 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                                         <div className="p-4 bg-black/20">
                                             <ManychatConnect />
                                         </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
+
+                    {/* WebChat (Bot en tu Web) */}
+                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('webbot')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                            <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-lg bg-indigo-500/20 text-indigo-400"><GlobeIcon size={18} /></div>
+                                <div>
+                                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                                        Bot en tu Web
+                                        {data.botName ? (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Listo</span>
+                                        ) : (
+                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1 h-1 rounded-full border border-slate-500" /> No configurado</span>
+                                        )}
+                                    </h4>
+                                    <p className="text-[10px] text-slate-400 mt-0.5">Instalá tu asistente IA en cualquier web. Sin costos de API.</p>
+                                </div>
+                            </div>
+                            {expandedCard === 'webbot' ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
+                        </button>
+                        <AnimatePresence>
+                            {expandedCard === 'webbot' && (
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                    <div className="p-4 bg-black/20"><WebBotConnect instanceId={config?.instance_id || config?.id} botName={data.botName} /></div>
                                 </motion.div>
                             )}
                         </AnimatePresence>
