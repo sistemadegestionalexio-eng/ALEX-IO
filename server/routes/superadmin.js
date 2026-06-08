@@ -527,10 +527,10 @@ router.get('/ai-costs-detail', async (req, res) => {
             .from('users')
             .select('id, email, plan, worker_id');
 
-        const userMap: Record<string, any> = {};
+        const userMap = {};
         for (const u of users || []) userMap[u.id] = u;
 
-        const byTenant: Record<string, any> = {};
+        const byTenant = {};
         for (const log of logs || []) {
             const tid = log.tenant_id;
             if (!byTenant[tid]) {
@@ -550,14 +550,14 @@ router.get('/ai-costs-detail', async (req, res) => {
             byTenant[tid].messages += 1;
         }
 
-        const costs = Object.values(byTenant).map((c: any) => ({
+        const costs = Object.values(byTenant).map((c) => ({
             ...c,
             cost_usd: Math.round(c.cost_usd * 10000) / 10000,
             margin:   (PLAN_PRICES[c.plan] || 0) - c.cost_usd
-        })).sort((a: any, b: any) => b.cost_usd - a.cost_usd);
+        })).sort((a, b) => b.cost_usd - a.cost_usd);
 
         res.json({ costs });
-    } catch (e: any) {
+    } catch (e) {
         res.status(500).json({ error: e.message });
     }
 });
@@ -577,7 +577,7 @@ router.post('/workers', async (req, res) => {
         });
         if (error) throw error;
         res.json({ success: true });
-    } catch (e: any) {
+    } catch (e) {
         res.status(500).json({ error: e.message });
     }
 });
@@ -592,7 +592,7 @@ router.patch('/workers/:id', async (req, res) => {
             .eq('id', id);
         if (error) throw error;
         res.json({ success: true });
-    } catch (e: any) {
+    } catch (e) {
         res.status(500).json({ error: e.message });
     }
 });
@@ -628,7 +628,7 @@ router.post('/move-tenant', async (req, res) => {
 
         console.log(`🔀 [SUPERADMIN] Tenant ${tid} moved from ${fromWorker} to ${toWorker} by ${req.tenant.email}`);
         res.json({ success: true, message: `Tenant migrado a ${toWorker}` });
-    } catch (e: any) {
+    } catch (e) {
         res.status(500).json({ error: e.message });
     }
 });
@@ -650,7 +650,7 @@ router.post('/apply-promo', async (req, res) => {
         expiresAt.setDate(expiresAt.getDate() + (expires_days || 30));
 
         // Apply promo based on type
-        const updates: Record<string, any> = { updated_at: new Date().toISOString() };
+        const updates = { updated_at: new Date().toISOString() };
         if (type === 'webchat_free')   updates.webchat_enabled = true;
         if (type === 'extra_credits')  updates.campaign_credits_balance = db.rpc ? 0 : undefined; // use RPC below
         if (type === 'discount_100')   { updates.plan = 'pro'; updates.subscription_status = 'active'; updates.subscription_ends_at = expiresAt.toISOString(); updates.monthly_message_limit = 15000; }
@@ -686,7 +686,7 @@ router.post('/apply-promo', async (req, res) => {
 
         console.log(`🎁 [SUPERADMIN] Promo ${type} applied to tenant ${tid} by ${req.tenant.email}`);
         res.json({ success: true });
-    } catch (e: any) {
+    } catch (e) {
         res.status(500).json({ error: e.message });
     }
 });
@@ -703,7 +703,7 @@ router.post('/update-plan-config', async (req, res) => {
             updated_at: new Date().toISOString()
         }, { onConflict: 'plan_key' }).catch(() => {}); // Table may not exist yet
         res.json({ success: true });
-    } catch (e: any) {
+    } catch (e) {
         res.status(500).json({ error: e.message });
     }
 });
@@ -711,7 +711,7 @@ router.post('/update-plan-config', async (req, res) => {
 // ── GET /api/superadmin/alerts ────────────────────────────────
 router.get('/alerts', async (req, res) => {
     try {
-        const alerts: any[] = [];
+        const alerts = [];
 
         // Check tenants over 90% message limit
         const { data: users } = await db
@@ -740,7 +740,7 @@ router.get('/alerts', async (req, res) => {
         const since = new Date();
         since.setDate(since.getDate() - 30);
         const { data: costs } = await db.from('ai_usage_logs').select('tenant_id, cost_usd').gte('created_at', since.toISOString());
-        const costByTenant: Record<string, number> = {};
+        const costByTenant = {};
         for (const c of costs || []) costByTenant[c.tenant_id] = (costByTenant[c.tenant_id] || 0) + (c.cost_usd || 0);
 
         for (const [tid, cost] of Object.entries(costByTenant)) {
@@ -752,7 +752,7 @@ router.get('/alerts', async (req, res) => {
         }
 
         res.json({ alerts, count: alerts.length });
-    } catch (e: any) {
+    } catch (e) {
         res.status(500).json({ error: e.message, alerts: [] });
     }
 });
