@@ -84,3 +84,6 @@ $$;
 ALTER TABLE promotions   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE plan_configs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workers      ENABLE ROW LEVEL SECURITY;
+
+-- webchat_config column for storing widget customization per tenant
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS webchat_config JSONB DEFAULT '{}';

@@ -367,7 +367,42 @@ app.use((req, res, next) => {
   next();
 });
 
-// ── Serve B2B Widget Script ────────────────────────────────────────────────
+// ── WebBot Connector endpoints ────────────────────────────────────────────────
+
+// POST /api/saas/webchat-activate — activate webchat module for tenant
+app.post('/api/saas/webchat-activate', authenticateTenant, async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const { error } = await supabase
+            .from('users')
+            .update({ webchat_enabled: true, updated_at: new Date().toISOString() })
+            .eq('id', tenantId);
+        if (error) throw error;
+        console.log(`🌐 [WebBot] Activated for tenant ${tenantId}`);
+        res.json({ success: true });
+    } catch (e) {
+        const isProd = process.env.NODE_ENV === 'production';
+        res.status(500).json({ error: isProd ? 'Error activando módulo' : e.message });
+    }
+});
+
+// POST /api/saas/webchat-config — save webchat widget config
+app.post('/api/saas/webchat-config', authenticateTenant, async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const { config } = req.body;
+        if (!config) return res.status(400).json({ error: 'config requerido' });
+        const { error } = await supabase
+            .from('users')
+            .update({ webchat_config: config, updated_at: new Date().toISOString() })
+            .eq('id', tenantId);
+        if (error) throw error;
+        res.json({ success: true });
+    } catch (e) {
+        const isProd = process.env.NODE_ENV === 'production';
+        res.status(500).json({ error: isProd ? 'Error guardando configuración' : e.message });
+    }
+});
 // Clients embed: <script src="https://tuservidor.onrender.com/widget.js" data-tenant="..."></script>
 app.get('/widget.js', (req, res) => {
     const widgetPath = path.join(__dirname, '../client/dist/widget.js');
@@ -1059,6 +1094,59 @@ app.use('/api/payments', authenticateTenant, tenantLimiter, paymentsRouter);
 // Live Chat Routes
 const livechatRouter = require('./routes/livechat');
 app.use('/api/livechat', authenticateTenant, tenantLimiter, livechatRouter);
+
+// ── PUBLIC widget endpoint (no JWT — used by external widget.js on client sites) ──
+// Validates tenant by tenantId in body + rate limits by IP
+app.post('/api/widget/message', async (req, res) => {
+    try {
+        const { text, senderId, tenantId, instanceId, history = [] } = req.body;
+        if (!text || !text.trim()) return res.status(400).json({ error: 'text requerido' });
+        if (!tenantId) return res.status(400).json({ error: 'tenantId requerido' });
+
+        // Verify tenant exists and has webchat enabled
+        const { data: user, error: userErr } = await supabase
+            .from('users')
+            .select('id, plan, webchat_enabled, monthly_messages_used, monthly_message_limit')
+            .eq('id', tenantId)
+            .single();
+
+        if (userErr || !user) return res.status(404).json({ error: 'Tenant no encontrado' });
+        if (!user.webchat_enabled) return res.status(403).json({ error: 'Módulo WebChat no activado' });
+
+        // Check message limit
+        if (user.monthly_message_limit > 0 && user.monthly_messages_used >= user.monthly_message_limit) {
+            return res.status(429).json({ reply: 'Lo siento, el servicio está temporalmente no disponible.' });
+        }
+
+        // Call alexBrain
+        const alexBrain = require('./services/alexBrain');
+        const config = await require('./services/instanceLoader').loadInstanceConfig(instanceId || `webchat_${tenantId}`, tenantId).catch(() => null);
+
+        const result = await alexBrain.generateResponse({
+            message:   text,
+            history:   history.slice(-10),
+            botConfig: {
+                ...(config || {}),
+                tenantId,
+                instanceId: instanceId || `webchat_${tenantId}`,
+                customerId: senderId || 'web_anon',
+                platform:   'webchat'
+            }
+        });
+
+        const reply = result?.reply || result?.response || result?.text || 'Lo siento, no pude procesar tu mensaje.';
+
+        // Increment message counter (fire and forget)
+        supabase.from('users').update({
+            monthly_messages_used: (user.monthly_messages_used || 0) + 1
+        }).eq('id', tenantId).then(() => {}).catch(() => {});
+
+        res.json({ reply, senderId });
+    } catch (e) {
+        console.error('[Widget] Error:', e.message);
+        res.status(500).json({ reply: 'Lo siento, hubo un error. Intentá de nuevo.' });
+    }
+});
 
 // CHAT INTELIGENTE (FIX CORE)
 app.post('/api/chat', async (req, res) => {

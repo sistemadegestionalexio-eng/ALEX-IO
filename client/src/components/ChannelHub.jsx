@@ -7,6 +7,7 @@ import MetaConnect from './MetaConnect';
 import TikTokConnect from './TikTokConnect';
 import DiscordConnect from './DiscordConnect';
 import Dialog360Connect from './Dialog360Connect';
+import WebBotConnect from './WebBotConnect';
 
 const CHANNELS = [
   {
@@ -17,6 +18,16 @@ const CHANNELS = [
     color: '#25D366',
     status: 'available',
     tag: 'Core',
+  },
+  {
+    id: 'webbot',
+    name: 'Bot en tu Web',
+    desc: 'Instalá tu asistente IA en cualquier web. Sin costos de API. Código listo en 2 minutos.',
+    icon: '🌐',
+    color: '#6366f1',
+    status: 'available',
+    tag: '🎁 Gratis con Pro',
+    highlight: true,
   },
   {
     id: '360dialog',
@@ -102,6 +113,15 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
         <WhatsAppConnect instanceId={instanceId} initialCompanyName={initialCompanyName} />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'webbot') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <WebBotConnect instanceId={instanceId} botName={initialCompanyName} />
       </div>
     );
   }

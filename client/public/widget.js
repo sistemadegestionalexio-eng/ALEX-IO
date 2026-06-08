@@ -29,6 +29,7 @@
     title:      scriptTag?.getAttribute('data-title')    || '¡Hola! 👋',
     subtitle:   scriptTag?.getAttribute('data-subtitle') || '¿En qué te puedo ayudar?',
     position:   scriptTag?.getAttribute('data-position') || 'right',
+    welcome:    scriptTag?.getAttribute('data-welcome')  || '¡Hola! 👋 Soy tu asistente virtual. ¿En qué te puedo ayudar hoy?',
     apiUrl:     scriptTag?.getAttribute('data-api-url')  ||
                 (scriptTag?.src ? new URL(scriptTag.src).origin : window.location.origin),
   };
@@ -232,14 +233,14 @@
     setTyping(true);
 
     try {
-      const res = await fetch(`${CONFIG.apiUrl}/api/livechat/message`, {
+      const res = await fetch(`${CONFIG.apiUrl}/api/widget/message`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text,
           senderId,
-          instanceId: CONFIG.instanceId,
           tenantId:   CONFIG.tenantId,
+          instanceId: CONFIG.instanceId,
           history:    history.slice(-10)
         })
       });
@@ -266,7 +267,7 @@
   // ── Welcome message ─────────────────────────────────────────────────────────
   function showWelcome() {
     if (messagesEl.children.length === 0) {
-      addMessage('¡Hola! 👋 Soy tu asistente virtual. ¿En qué te puedo ayudar hoy?', 'bot');
+      addMessage(CONFIG.welcome, 'bot');
     }
   }
 
