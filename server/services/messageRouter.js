@@ -71,7 +71,7 @@ const processMessageWithAI = async (msg) => {
     const userLang = detectUserLanguage(msg.text);
 
     // Load dynamic configuration (includes Sales Engine, Constitution, Demo Mode)
-    const instanceConfig = await loadInstanceConfig(instanceId) || {};
+    const instanceConfig = await loadInstanceConfig(instanceId, metadataTenantId) || {};
     const tenantId = instanceConfig?.tenantId || metadataTenantId;
 
     const botConfig = {

@@ -69,9 +69,15 @@ router.post('/email', async (req, res) => {
             .eq('tenant_id', tenant.id)
             .maybeSingle();
 
-        const finalBotName = botConfigData?.bot_name || 'ALEX';
+        const { data: botRecord } = await supabaseAdmin
+            .from('bots')
+            .select('name, prompt')
+            .eq('tenant_id', tenant.id)
+            .maybeSingle();
+
+        const finalBotName = botConfigData?.bot_name || botRecord?.name || 'ALEX';
         const finalCompanyName = botConfigData?.company_name || tenant.company_name || 'tu empresa';
-        const finalPrompt = botConfigData?.system_prompt || session.custom_prompt || '';
+        const finalPrompt = botConfigData?.system_prompt || botRecord?.prompt || session.custom_prompt || '';
 
         // 3. Guardar email entrante en messages
         await saveEmailMessage({

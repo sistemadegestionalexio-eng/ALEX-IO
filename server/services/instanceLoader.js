@@ -13,7 +13,7 @@ const { logError } = require('../utils/logger');
  * @param {string} instanceId 
  * @returns {Promise<Object|null>}
  */
-const loadInstanceConfig = async (instanceId) => {
+const loadInstanceConfig = async (instanceId, tenantIdHint = null) => {
     if (!instanceId) return null;
 
     try {
@@ -35,7 +35,7 @@ const loadInstanceConfig = async (instanceId) => {
             }
             sessionData = {
                 instance_id: instanceId,
-                tenant_id: 'tenant_superadmin',
+                tenant_id: tenantIdHint || 'tenant_superadmin',
                 company_name: 'ALEX IO',
                 status: 'active',
                 provider: 'web'
@@ -55,18 +55,16 @@ const loadInstanceConfig = async (instanceId) => {
         };
 
         // Load personality from bot_configs AND bots table
-        const { data: botData } = await supabase
-            .from('bot_configs')
-            .select('*')
-            .eq('instance_id', instanceId)
-            .maybeSingle();
+        let botDataQ = supabase.from('bot_configs').select('*');
+        if (tenantIdHint && instanceId.startsWith('multi_')) botDataQ = botDataQ.eq('tenant_id', tenantIdHint);
+        else botDataQ = botDataQ.eq('instance_id', instanceId);
+        const { data: botData } = await botDataQ.maybeSingle();
 
         // Also check bots table directly for the prompt field
-        const { data: botRecord } = await supabase
-            .from('bots')
-            .select('prompt, name, industry, objective')
-            .eq('id', instanceId)
-            .maybeSingle();
+        let botRecordQ = supabase.from('bots').select('prompt, name, industry, objective');
+        if (tenantIdHint && instanceId.startsWith('multi_')) botRecordQ = botRecordQ.eq('tenant_id', tenantIdHint);
+        else botRecordQ = botRecordQ.eq('id', instanceId);
+        const { data: botRecord } = await botRecordQ.maybeSingle();
 
         // Cross-prompting fix: customPrompt at TOP LEVEL config for easy access
         // Priority: bot_configs.system_prompt > bots.prompt > null (no fallback to ALEX IO)
