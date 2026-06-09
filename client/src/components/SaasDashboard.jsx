@@ -449,7 +449,7 @@ const SaasDashboard = () => {
                   onChange={(e) => handleLanguageChange(e.target.value)}
                   className="bg-transparent border-none text-[10px] font-black uppercase tracking-widest text-[var(--text-primary)] focus:ring-0 outline-none cursor-pointer"
                 >
-                  {Object.entries(supportedLanguages).map(([code, name]) => (
+                  {supportedLanguages.map(({code, name}) => (
                     <option key={code} value={code} className="bg-[var(--bg-primary)]">
                       {code.toUpperCase()} - {name.split(' ')[0]}
                     </option>
