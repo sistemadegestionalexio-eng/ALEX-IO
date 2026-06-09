@@ -348,7 +348,7 @@ const SaasDashboard = () => {
   };
 
   return (
-    <div className="flex h-screen bg-[#08080D] text-white overflow-hidden font-['Instrument_Sans']">
+    <div className="flex h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden font-['Instrument_Sans']">
       <style>{`
         .glass-sidebar {
           background: rgba(13, 13, 20, 0.95);
@@ -369,8 +369,8 @@ const SaasDashboard = () => {
       <div className="w-72 glass-sidebar flex flex-col z-20">
         <div className="p-8 mb-4">
           <div className="flex items-center gap-3 mb-10 group cursor-pointer">
-            <div className="w-12 h-12 bg-[#C5A028] rounded-2xl flex items-center justify-center shadow-lg shadow-gold-600/20 group-hover:scale-110 transition-transform">
-              <Cpu size={28} className="text-[#08080D]" />
+            <div className="w-12 h-12 bg-[#FF6B00] rounded-2xl flex items-center justify-center shadow-lg shadow-orange-600/20 group-hover:scale-110 transition-transform">
+              <Bot size={28} className="text-black" />
             </div>
             <div>
               <h2 className="text-2xl font-black tracking-tighter italic">
@@ -416,8 +416,8 @@ const SaasDashboard = () => {
         <div className="max-w-[1600px] mx-auto min-h-full p-10">
           <header className="flex justify-between items-center mb-12">
             <div>
-              <h1 className="text-4xl font-black italic tracking-tighter flex items-center gap-4 text-white uppercase">
-                <Cpu size={36} className="text-[#C5A028]" />
+              <h1 className="text-4xl font-black italic tracking-tighter flex items-center gap-4 text-[var(--text-primary)] uppercase">
+                <Bot size={36} className="text-[#FF6B00]" />
                 Neural Command Center
               </h1>
               <p className="text-slate-500 text-xs font-black uppercase tracking-[0.4em] mt-2 flex items-center gap-2">
@@ -428,31 +428,59 @@ const SaasDashboard = () => {
             
             <div className="flex items-center gap-6">
               {/* Bot Selector */}
-              <div className="flex items-center gap-3 bg-white/5 px-5 py-3 rounded-2xl border border-white/10 hover:border-[#C5A028]/30 transition-all">
+              <div className="flex items-center gap-3 bg-[var(--bg-card)] px-5 py-3 rounded-2xl border border-[var(--border)] hover:border-[#C5A028]/30 transition-all">
                 <Bot size={18} className="text-[#C5A028]" />
                 <select
                   value={selectedBotId || ''}
                   onChange={(e) => setSelectedBotId(e.target.value)}
-                  className="bg-transparent border-none text-[10px] font-black uppercase tracking-widest text-white focus:ring-0 outline-none cursor-pointer"
+                  className="bg-transparent border-none text-[10px] font-black uppercase tracking-widest text-[var(--text-primary)] focus:ring-0 outline-none cursor-pointer"
                 >
-                  <option value="" className="bg-[#08080D]">Seleccionar Agente...</option>
+                  <option value="" className="bg-[var(--bg-primary)]">Seleccionar Agente...</option>
                   {bots.map((b) => (
-                    <option key={b.id} value={b.instance_id || b.id} className="bg-[#08080D]">{b.name}</option>
+                    <option key={b.id} value={b.instance_id || b.id} className="bg-[var(--bg-primary)]">{b.name}</option>
                   ))}
                 </select>
               </div>
               
-              <button className="p-4 bg-white/5 rounded-2xl border border-white/10 hover:bg-white/10 transition-colors relative group">
-                <Bell size={22} className="text-slate-400 group-hover:text-white" />
+              {/* Language Selector */}
+              <div className="flex items-center bg-[var(--bg-card)] px-4 py-3 rounded-2xl border border-[var(--border)] transition-all">
+                <select
+                  value={lang}
+                  onChange={(e) => handleLanguageChange(e.target.value)}
+                  className="bg-transparent border-none text-[10px] font-black uppercase tracking-widest text-[var(--text-primary)] focus:ring-0 outline-none cursor-pointer"
+                >
+                  {Object.entries(supportedLanguages).map(([code, name]) => (
+                    <option key={code} value={code} className="bg-[var(--bg-primary)]">
+                      {code.toUpperCase()} - {name.split(' ')[0]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Theme Toggle */}
+              <button 
+                onClick={toggleTheme}
+                className="p-3.5 bg-[var(--bg-card)] rounded-2xl border border-[var(--border)] hover:bg-[var(--bg-secondary)] transition-colors group"
+                title={theme === 'onyx' ? 'Cambiar a Modo Día' : 'Cambiar a Modo Noche'}
+              >
+                {theme === 'onyx' ? (
+                  <Sun size={22} className="text-slate-400 group-hover:text-amber-400" />
+                ) : (
+                  <Moon size={22} className="text-slate-400 group-hover:text-indigo-400" />
+                )}
+              </button>
+              
+              <button className="p-4 bg-[var(--bg-card)] rounded-2xl border border-[var(--border)] hover:bg-[var(--bg-secondary)] transition-colors relative group">
+                <Bell size={22} className="text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]" />
                 <span className="absolute top-3 right-3 w-2.5 h-2.5 bg-[#C5A028] rounded-full gold-glow animate-pulse"></span>
               </button>
               
-              <div className="flex items-center gap-5 bg-white/5 pl-2 pr-5 py-2 rounded-3xl border border-white/10">
+              <div className="flex items-center gap-5 bg-[var(--bg-card)] pl-2 pr-5 py-2 rounded-3xl border border-[var(--border)]">
                 <div className="w-12 h-12 bg-gradient-to-br from-[#C5A028] to-[#E8C84A] rounded-2xl flex items-center justify-center font-black italic text-[#08080D] text-xl shadow-lg shadow-gold-500/20">
                   {userEmail?.charAt(0).toUpperCase()}
                 </div>
                 <div className="flex flex-col">
-                  <span className="text-xs font-black tracking-widest uppercase truncate max-w-[140px] text-white">
+                  <span className="text-xs font-black tracking-widest uppercase truncate max-w-[140px] text-[var(--text-primary)]">
                     {userEmail?.split('@')[0]}
                   </span>
                   <span className="text-[9px] font-black text-[#C5A028] uppercase tracking-[0.2em]">Master Operator</span>
