@@ -293,14 +293,14 @@ const SaasDashboard = () => {
                     { label: 'Leads', value: '428', icon: Target, color: 'text-rose-400', sub: 'Intent' },
                     { label: 'Uptime', value: '100%', icon: Shield, color: 'text-emerald-400', sub: 'SRE' }
                 ].map((stat, i) => (
-                    <div key={i} className="p-5 rounded-[2rem] bg-slate-900/40 border border-white/5 backdrop-blur-xl hover:border-indigo-500/30 transition-all">
+                    <div key={i} className="p-5 rounded-[2rem] bg-[var(--bg-card)] border border-[var(--border)] backdrop-blur-xl hover:border-indigo-500/30 transition-all">
                         <div className="flex items-center gap-3 mb-3">
                             <div className={`p-2 rounded-xl bg-white/5 ${stat.color}`}>
                                 <stat.icon size={18} />
                             </div>
-                            <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">{stat.label}</span>
+                            <span className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest">{stat.label}</span>
                         </div>
-                        <div className="text-2xl font-black text-white">{stat.value}</div>
+                        <div className="text-2xl font-black text-[var(--text-primary)]">{stat.value}</div>
                     </div>
                 ))}
             </div>
@@ -308,11 +308,11 @@ const SaasDashboard = () => {
             {loading ? (
               <div className="flex flex-col items-center justify-center py-20">
                 <RefreshCw className="animate-spin text-indigo-500 mb-4" size={48} />
-                <p className="text-slate-500 font-black uppercase tracking-widest text-xs">Sincronizando...</p>
+                <p className="text-[var(--text-secondary)] font-black uppercase tracking-widest text-xs">Sincronizando...</p>
               </div>
             ) : bots.length === 0 ? (
-              <div className="text-center py-20 bg-slate-900/30 rounded-[3rem] border border-white/5">
-                <p className="text-slate-500 mb-6">{t('dashboard.noBots')}</p>
+              <div className="text-center py-20 bg-[var(--bg-card)] rounded-[3rem] border border-[var(--border)]">
+                <p className="text-[var(--text-secondary)] mb-6">{t('dashboard.noBots')}</p>
                 <button onClick={() => setShowWizard(true)} className="px-8 py-3 bg-indigo-600 text-white rounded-xl font-bold">{t('dashboard.initAgent')}</button>
               </div>
             ) : (
@@ -321,22 +321,22 @@ const SaasDashboard = () => {
                   <div 
                     key={bot.id} 
                     onClick={() => setSelectedBotId(bot.instance_id || bot.id)}
-                    className={`group bg-slate-900/60 border-2 ${selectedBotId === (bot.instance_id || bot.id) ? 'border-indigo-500' : 'border-white/5'} rounded-[3rem] p-8 hover:border-indigo-500/40 transition-all cursor-pointer relative`}
+                    className={`group bg-[var(--bg-card)] border-2 ${selectedBotId === (bot.instance_id || bot.id) ? 'border-indigo-500' : 'border-[var(--border)]'} rounded-[3rem] p-8 hover:border-indigo-500/40 transition-all cursor-pointer relative`}
                   >
                     <div className="flex justify-between items-start mb-8">
                       <div className="flex items-center gap-5">
-                        <div className="w-16 h-16 rounded-[1.5rem] bg-slate-800 flex items-center justify-center text-indigo-400 border border-white/5">
+                        <div className="w-16 h-16 rounded-[1.5rem] bg-[var(--bg-secondary)] flex items-center justify-center text-indigo-400 border border-[var(--border)]">
                           <Bot size={32} />
                         </div>
                         <div>
-                          <h3 className="text-xl font-black text-white tracking-tighter uppercase italic">{bot.name}</h3>
-                          <span className="text-[10px] text-slate-500 uppercase font-bold tracking-widest">{bot.industry}</span>
+                          <h3 className="text-xl font-black text-[var(--text-primary)] tracking-tighter uppercase italic">{bot.name}</h3>
+                          <span className="text-[10px] text-[var(--text-secondary)] uppercase font-bold tracking-widest">{bot.industry}</span>
                         </div>
                       </div>
                     </div>
                     <div className="flex gap-4">
                       <button onClick={() => setActiveTab('config')} className="flex-1 py-4 bg-indigo-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest">{t('nav.manage')}</button>
-                      <button onClick={() => handleDeleteBot(bot.id)} className="p-4 bg-white/5 text-slate-500 hover:text-rose-500 rounded-2xl border border-white/5"><Trash2 size={20} /></button>
+                      <button onClick={() => handleDeleteBot(bot.id)} className="p-4 bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-rose-500 rounded-2xl border border-[var(--border)]"><Trash2 size={20} /></button>
                     </div>
                   </div>
                 ))}
@@ -351,7 +351,7 @@ const SaasDashboard = () => {
     <div className="flex h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden font-['Instrument_Sans']">
       <style>{`
         .glass-sidebar {
-          background: rgba(13, 13, 20, 0.95);
+          background: var(--bg-card);
           backdrop-filter: blur(30px);
           border-right: 1px solid rgba(197, 160, 40, 0.1);
         }
@@ -412,7 +412,7 @@ const SaasDashboard = () => {
       </div>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto bg-[#08080D]">
+      <main className="flex-1 overflow-y-auto bg-[var(--bg-primary)]">
         <div className="max-w-[1600px] mx-auto min-h-full p-10">
           <header className="flex justify-between items-center mb-12">
             <div>
@@ -568,8 +568,8 @@ const NoBotSelected = ({ onAction }) => (
     <div className="w-24 h-24 bg-indigo-500/10 rounded-[2.5rem] flex items-center justify-center mb-8 border border-indigo-500/20 shadow-2xl shadow-indigo-500/10">
       <Bot size={48} className="text-indigo-400" />
     </div>
-    <h2 className="text-3xl font-black text-white uppercase tracking-tighter mb-4">Módulo en espera de comando</h2>
-    <p className="text-slate-500 max-w-md mx-auto mb-10 text-lg leading-relaxed">Este módulo requiere un agente activo para operar. Selecciona un cerebro en el menú superior o inicializa uno nuevo para continuar.</p>
+    <h2 className="text-3xl font-black text-[var(--text-primary)] uppercase tracking-tighter mb-4">Módulo en espera de comando</h2>
+    <p className="text-[var(--text-secondary)] max-w-md mx-auto mb-10 text-lg leading-relaxed">Este módulo requiere un agente activo para operar. Selecciona un cerebro en el menú superior o inicializa uno nuevo para continuar.</p>
     <button 
       onClick={onAction}
       className="px-10 py-5 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white rounded-3xl font-black uppercase tracking-widest transition-all shadow-xl shadow-indigo-600/20 active:scale-95"
