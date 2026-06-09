@@ -3,7 +3,7 @@ const router = express.Router();
 const { logInfo, logError } = require('../utils/logger');
 const messageRouter = require('../services/messageRouter');
 const { checkMessageLimit } = require('../middleware/messageLimit');
-const supabase = require('../supabaseClient');
+const { supabase } = require('../services/supabaseClient');
 
 // POST /: recibe webhooks de Telnyx
 router.post('/', async (req, res) => {

@@ -3,7 +3,7 @@ const router = express.Router();
 const { logInfo, logError } = require('../utils/logger');
 const { processMessageLocally } = require('../services/messageRouter');
 const { checkMessageLimit } = require('../middleware/messageLimit');
-const supabase = require('../supabaseClient');
+const { supabase } = require('../services/supabaseClient');
 
 // POST /: KakaoTalk Skill Callback
 // Puede incluir el ID del bot en la URL para enrutamiento multi-tenant.

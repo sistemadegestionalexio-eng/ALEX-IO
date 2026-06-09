@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { logInfo, logError } = require('../utils/logger');
 const messageRouter = require('../services/messageRouter');
 const { checkMessageLimit } = require('../middleware/messageLimit');
-const supabase = require('../supabaseClient');
+const { supabase } = require('../services/supabaseClient');
 
 // POST /: recibe webhooks de LINE. Puede incluir el ID del bot en la URL para enrutamiento multi-tenant.
 router.post('/:botId?', async (req, res) => {

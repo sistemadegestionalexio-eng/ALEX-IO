@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { logInfo, logError } = require('../utils/logger');
 const messageRouter = require('../services/messageRouter');
 const { checkMessageLimit } = require('../middleware/messageLimit');
-const supabase = require('../supabaseClient');
+const { supabase } = require('../services/supabaseClient');
 
 // POST /set-webhook: registra el webhook en la API de Telegram
 router.post('/set-webhook', async (req, res) => {

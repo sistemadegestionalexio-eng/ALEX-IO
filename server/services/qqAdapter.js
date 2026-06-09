@@ -3,7 +3,7 @@ const { MessageAdapter } = require('./messageAdapter');
 const { logError, logInfo } = require('../utils/logger');
 const { trackEvent } = require('./observability');
 const crypto = require('crypto');
-const supabase = require('../supabaseClient');
+
 
 class QQAdapter extends MessageAdapter {
     constructor(instanceId, config = {}) {
