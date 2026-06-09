@@ -56,3 +56,5 @@ server/tunnel.log
 sessions/
 *.key
 dist/
+
+*.zip

@@ -12,6 +12,7 @@ import TelegramConnect from './TelegramConnect';
 import TelnyxConnect from './TelnyxConnect';
 import LineConnect from './LineConnect';
 import KakaoConnect from './KakaoConnect';
+import QQConnect from './QQConnect';
 
 const CHANNELS = [
   {
@@ -132,6 +133,15 @@ const CHANNELS = [
     desc: 'Esencial para el mercado en Corea del Sur. Requiere Kakao Business.',
     icon: '💬',
     color: '#FEE500',
+    status: 'available',
+    tag: 'Bot API',
+  },
+  {
+    id: 'qq',
+    name: 'Tencent QQ',
+    desc: 'Esencial para el mercado chino (junto con WeChat). Soporta grupos y C2C.',
+    icon: '🐧',
+    color: '#12B7F5',
     status: 'available',
     tag: 'Bot API',
   },
@@ -263,6 +273,17 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
         <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
            <KakaoConnect instanceId={instanceId} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeChannel === 'qq') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+           <QQConnect instanceId={instanceId} />
         </div>
       </div>
     );

@@ -1,0 +1,4 @@
+-- sql/qq_schema.sql
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS qq_app_id TEXT;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS qq_app_secret TEXT;
+ALTER TABLE bots ADD COLUMN IF NOT EXISTS qq_token TEXT;

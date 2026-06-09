@@ -13,6 +13,7 @@ const TelegramAdapter     = require('./telegramAdapter');
 const TelnyxAdapter       = require('./telnyxAdapter');
 const LineAdapter         = require('./lineAdapter');
 const KakaoAdapter        = require('./kakaoAdapter');
+const QQAdapter           = require('./qqAdapter');
 const RedditAPI           = require('./redditAPI');
 const Dialog360Service    = require('./dialog360Service');
 const { loadInstanceConfig } = require('./instanceLoader');
@@ -166,6 +167,11 @@ function getAdapter(config, socketMap = null, hooks = {}) {
             case 'kakao':
                 logInfo(`[AdapterFactory] Creating Kakao adapter for ${config.instanceId}`);
                 instance = new KakaoAdapter(config.instanceId, config, hooks);
+                break;
+
+            case 'qq':
+                logInfo(`[AdapterFactory] Creating QQ adapter for ${config.instanceId}`);
+                instance = new QQAdapter(config.instanceId, config, hooks);
                 break;
 
             case 'reddit':
