@@ -79,20 +79,51 @@ const CustomerSupport = () => {
     { role: 'bot', content: '¡Hola! Soy el bot de soporte técnico de ALEX IO. ¿En qué te puedo ayudar hoy? Si encontraste un error o necesitas una modificación a tu bot, escríbelo aquí y yo abriré un ticket con el equipo de humanos.' }
   ]);
 
-  const handleSendMessage = (e) => {
+  const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!chatMessage.trim()) return;
+    const text = chatMessage.trim();
+    if (!text || isLoading) return;
 
-    setChatHistory([...chatHistory, { role: 'user', content: chatMessage }]);
-    const currentMessage = chatMessage;
+    const userMsg = { role: 'user', content: text };
+    const updatedHistory = [...chatHistory, userMsg];
+    setChatHistory(updatedHistory);
     setChatMessage('');
+    setIsLoading(true);
 
-    setTimeout(() => {
-      setChatHistory(prev => [...prev, { 
-        role: 'bot', 
-        content: 'Hemos recibido tu solicitud: "' + currentMessage + '". ¡Gracias por informarnos! Un humano de atención al cliente revisará tu caso en breve y te contactaremos a tu correo.' 
+    try {
+      const token = localStorage.getItem('alex_io_token')
+        || localStorage.getItem('alex_token')
+        || sessionStorage.getItem('alex_io_token')
+        || '';
+
+      const res = await fetch('/api/saas/support-chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          message: text,
+          history: updatedHistory.slice(-10).map(m => ({ role: m.role, content: m.content }))
+        })
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+
+      setChatHistory(prev => [...prev, {
+        role: 'bot',
+        content: data.reply || data.response || data.text || 'Lo siento, no pude procesar tu consulta. Intentá de nuevo.'
       }]);
-    }, 1000);
+    } catch (err) {
+      console.error('[Support Chat]', err.message);
+      setChatHistory(prev => [...prev, {
+        role: 'bot',
+        content: 'Hubo un error al conectar con el soporte. Por favor escribinos a alexio@gmail.com o intentá de nuevo.'
+      }]);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const getMsgContainerClass = (role) => {
@@ -168,6 +199,15 @@ const CustomerSupport = () => {
                     </div>
                   </div>
                 ))}
+                {isLoading && (
+                  <div className="flex justify-start">
+                    <div className="flex items-center gap-1.5 px-4 py-3 bg-slate-800 rounded-2xl rounded-bl-sm">
+                      <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{animationDelay:'0ms'}} />
+                      <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{animationDelay:'150ms'}} />
+                      <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{animationDelay:'300ms'}} />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <form onSubmit={handleSendMessage} className="relative mt-auto">
@@ -180,7 +220,7 @@ const CustomerSupport = () => {
                 />
                 <button 
                   type="submit"
-                  disabled={!chatMessage.trim()}
+                  disabled={!chatMessage.trim() || isLoading}
                   className="absolute right-2 top-2 bottom-2 aspect-square bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 text-white rounded-xl flex items-center justify-center transition-colors"
                 >
                   <Send size={18} />

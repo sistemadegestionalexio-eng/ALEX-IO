@@ -93,18 +93,24 @@ export default function WebBotConnect({ instanceId, botName }) {
     // Load current config
     useEffect(() => {
         const load = async () => {
-            try {
-                const { data } = await api.get('/api/billing/status');
-                setEnabled(!!data.webchat_enabled);
-                if (data.webchat_config) {
-                    setConfig(prev => ({ ...prev, ...data.webchat_config }));
-                }
-            } catch (e) {
-                console.warn('WebBotConnect: could not load billing status');
-            } finally {
-                setLoading(false);
+        try {
+            const { data } = await api.get('/api/billing/status');
+            setEnabled(!!data.webchat_enabled);
+            // Auto-enable for Pro/Enterprise tenants who haven't activated yet
+            if (!data.webchat_enabled && ['pro', 'enterprise'].includes(data.plan)) {
+                setEnabled(true); // Show as enabled — they're entitled to it
             }
-        };
+            if (data.webchat_config) {
+                setConfig(prev => ({ ...prev, ...data.webchat_config }));
+            }
+        } catch (e) {
+            console.warn('WebBotConnect: could not load billing status');
+            // Default to enabled so dashboard doesn't block Pro users
+            setEnabled(true);
+        } finally {
+            setLoading(false);
+        }
+    };
         load();
     }, []);
 
