@@ -1,6 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const { supabaseAdmin: supabase } = require('../services/supabaseClient');
+const multer = require('multer');
+const pdfParse = require('pdf-parse');
+const fs = require('fs');
+const os = require('os');
+const upload = multer({ dest: os.tmpdir() });
+const ragService = require('../services/ragService');
+
 
 // ============================================
 // GET ALL BOTS
@@ -449,6 +456,82 @@ router.post('/channel-credentials', async (req, res) => {
   } catch (err) {
     console.error('[CHANNEL-CREDS] Error:', err.message);
     res.status(500).json({ error: 'Error interno' });
+  }
+});
+
+// ============================================
+// KNOWLEDGE BASE (RAG)
+// ============================================
+
+// List documents
+router.get('/knowledge/:instanceId', async (req, res) => {
+  try {
+    const tenantId = req.tenant.id;
+    const { instanceId } = req.params;
+    const docs = await ragService.listDocuments(tenantId, instanceId);
+    res.json({ success: true, documents: docs });
+  } catch (error) {
+    console.error('[RAG] Error listing docs:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Upload document (PDF or TXT)
+router.post('/knowledge/:instanceId/upload', upload.single('file'), async (req, res) => {
+  try {
+    const tenantId = req.tenant.id;
+    const { instanceId } = req.params;
+    const file = req.file;
+
+    if (!file) return res.status(400).json({ error: 'No file uploaded' });
+
+    let text = '';
+    const documentName = file.originalname;
+
+    if (file.mimetype === 'application/pdf') {
+      const dataBuffer = fs.readFileSync(file.path);
+      const pdfData = await pdfParse(dataBuffer);
+      text = pdfData.text;
+    } else if (file.mimetype === 'text/plain') {
+      text = fs.readFileSync(file.path, 'utf8');
+    } else {
+      fs.unlinkSync(file.path);
+      return res.status(400).json({ error: 'Formato no soportado. Usa PDF o TXT.' });
+    }
+
+    // Clean up temp file
+    fs.unlinkSync(file.path);
+
+    if (!text || text.trim().length === 0) {
+      return res.status(400).json({ error: 'El archivo está vacío o no se pudo extraer texto.' });
+    }
+
+    const result = await ragService.ingestDocument(tenantId, instanceId, documentName, text);
+    
+    res.json({ 
+      success: true, 
+      document: result.document, 
+      savedChunks: result.savedChunks 
+    });
+  } catch (error) {
+    console.error('[RAG] Error uploading doc:', error);
+    res.status(500).json({ error: error.message || 'Error procesando archivo' });
+  }
+});
+
+// Delete document
+router.delete('/knowledge/:instanceId/:documentName', async (req, res) => {
+  try {
+    const tenantId = req.tenant.id;
+    const { instanceId, documentName } = req.params;
+    
+    const success = await ragService.deleteDocument(tenantId, instanceId, documentName);
+    if (!success) throw new Error('No se pudo eliminar de la base de datos');
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error('[RAG] Error deleting doc:', error);
+    res.status(500).json({ error: error.message });
   }
 });
 
