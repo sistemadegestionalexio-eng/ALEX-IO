@@ -759,9 +759,20 @@ app.get('/api/sre/logs', authenticateTenant, async (req, res) => {
     }
 });
 
-// Multi-Platform Webhooks (Public endpoints for providers)
 const webhooksMulti = require('./routes/webhooks-multi');
 app.use('/api/webhooks', webhooksMulti);
+
+const telegramWebhookRouter = require('./routes/telegramWebhook');
+app.use('/api/telegram/webhook', telegramWebhookRouter);
+
+const telnyxWebhookRouter = require('./routes/telnyxWebhook');
+app.use('/api/telnyx/webhook', telnyxWebhookRouter);
+
+const lineWebhookRouter = require('./routes/lineWebhook');
+app.use('/api/line/webhook', lineWebhookRouter);
+
+const kakaoWebhookRouter = require('./routes/kakaoWebhook');
+app.use('/api/kakao/webhook', kakaoWebhookRouter);
 
 // ── BILLING WEBHOOKS (public — no auth) ──────────────────────────────────────
 // NOTE: req.rawBody is captured globally by express.json({ verify }) above,

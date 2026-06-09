@@ -9,6 +9,10 @@ const WebchatAPI          = require('./webchatAPI');
 const FacebookMessengerAPI = require('./facebookMessengerAPI');
 const InstagramDirectAPI  = require('./instagramDirectAPI');
 const DiscordAdapter      = require('./discordAdapter');      // renamed from DiscordAPI for clarity
+const TelegramAdapter     = require('./telegramAdapter');
+const TelnyxAdapter       = require('./telnyxAdapter');
+const LineAdapter         = require('./lineAdapter');
+const KakaoAdapter        = require('./kakaoAdapter');
 const RedditAPI           = require('./redditAPI');
 const Dialog360Service    = require('./dialog360Service');
 const { loadInstanceConfig } = require('./instanceLoader');
@@ -142,6 +146,26 @@ function getAdapter(config, socketMap = null, hooks = {}) {
             case 'discord':
                 logInfo(`[AdapterFactory] Creating Discord adapter for ${config.instanceId}`);
                 instance = new DiscordAdapter(config.instanceId, config, hooks);
+                break;
+
+            case 'telegram':
+                logInfo(`[AdapterFactory] Creating Telegram adapter for ${config.instanceId}`);
+                instance = new TelegramAdapter(config.instanceId, config, hooks);
+                break;
+
+            case 'telnyx':
+                logInfo(`[AdapterFactory] Creating Telnyx adapter for ${config.instanceId}`);
+                instance = new TelnyxAdapter(config.instanceId, config, hooks);
+                break;
+
+            case 'line':
+                logInfo(`[AdapterFactory] Creating LINE adapter for ${config.instanceId}`);
+                instance = new LineAdapter(config.instanceId, config, hooks);
+                break;
+
+            case 'kakao':
+                logInfo(`[AdapterFactory] Creating Kakao adapter for ${config.instanceId}`);
+                instance = new KakaoAdapter(config.instanceId, config, hooks);
                 break;
 
             case 'reddit':

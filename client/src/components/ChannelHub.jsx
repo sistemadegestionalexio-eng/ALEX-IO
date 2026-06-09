@@ -8,6 +8,10 @@ import TikTokConnect from './TikTokConnect';
 import DiscordConnect from './DiscordConnect';
 import Dialog360Connect from './Dialog360Connect';
 import WebBotConnect from './WebBotConnect';
+import TelegramConnect from './TelegramConnect';
+import TelnyxConnect from './TelnyxConnect';
+import LineConnect from './LineConnect';
+import KakaoConnect from './KakaoConnect';
 
 const CHANNELS = [
   {
@@ -92,6 +96,42 @@ const CHANNELS = [
     desc: 'Respuestas automáticas en servidores y DMs de Discord vía slash commands.',
     icon: '🎮',
     color: '#5865F2',
+    status: 'available',
+    tag: 'Bot API',
+  },
+  {
+    id: 'telegram',
+    name: 'Telegram Bot',
+    desc: 'El mensajero más rápido. Integración oficial vía BotFather.',
+    icon: '✈️',
+    color: '#0088cc',
+    status: 'available',
+    tag: 'Bot API',
+  },
+  {
+    id: 'telnyx',
+    name: 'Telnyx SMS',
+    desc: 'Comunicaciones B2B vía SMS y RCS usando tu propia línea.',
+    icon: '💬',
+    color: '#00E396',
+    status: 'available',
+    tag: 'Cloud API',
+  },
+  {
+    id: 'line',
+    name: 'LINE',
+    desc: 'El mensajero principal en Japón, Tailandia y Taiwán. Soporta templates.',
+    icon: '💬',
+    color: '#00B900',
+    status: 'available',
+    tag: 'Bot API',
+  },
+  {
+    id: 'kakao',
+    name: 'KakaoTalk',
+    desc: 'Esencial para el mercado en Corea del Sur. Requiere Kakao Business.',
+    icon: '💬',
+    color: '#FEE500',
     status: 'available',
     tag: 'Bot API',
   },
@@ -180,6 +220,61 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
         <Dialog360Connect />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'telegram') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+           <TelegramConnect instanceId={instanceId} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeChannel === 'telnyx') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+           <TelnyxConnect instanceId={instanceId} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeChannel === 'line') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+           <LineConnect instanceId={instanceId} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeChannel === 'kakao') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+           <KakaoConnect instanceId={instanceId} />
+        </div>
+      </div>
+    );
+  }
+
+  if (activeChannel === 'webbot') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+           <WebBotConnect instanceId={instanceId} />
+        </div>
       </div>
     );
   }
