@@ -34,6 +34,22 @@ export default function CrmProTab() {
     fetchLeads();
   }, []);
 
+  const handleStageChange = async (leadId, newStage) => {
+    try {
+      const res = await fetchJsonWithApiFallback(`/api/crm/leads/${leadId}/stage`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ stage: newStage })
+      });
+      if (res.response.ok) {
+        setLeads(prev => prev.map(l => l.id === leadId ? { ...l, stage: newStage } : l));
+      }
+    } catch (err) {
+      console.error('Error updating stage:', err);
+    }
+  };
+
+
   const stats = [
     { label: 'Leads Totales', value: leads.length.toString(), change: '+0%', icon: Users, color: 'text-blue-400' },
     { label: 'Tasa de Conversión', value: '18.4%', change: '+0%', icon: Target, color: 'text-emerald-400' },
@@ -144,10 +160,18 @@ export default function CrmProTab() {
                   </td>
                   <td className="px-6 py-5">
                     <div className="flex items-center gap-2">
-                        <div className={`w-2 h-2 rounded-full ${STAGES.find(s => s.id === lead.stage)?.color || 'bg-slate-500'}`} />
-                        <span className="text-[10px] font-black text-white uppercase tracking-wider">
-                            {STAGES.find(s => s.id === (lead.stage || 'new'))?.label}
-                        </span>
+                        <div className={`w-2 h-2 rounded-full ${STAGES.find(s => s.id === (lead.stage || 'new'))?.color || 'bg-slate-500'}`} />
+                        <select 
+                          value={lead.stage || 'new'}
+                          onChange={(e) => handleStageChange(lead.id, e.target.value)}
+                          className="bg-transparent text-[10px] font-black text-white uppercase tracking-wider focus:outline-none cursor-pointer hover:text-indigo-400 transition-colors"
+                        >
+                          {STAGES.map(s => (
+                            <option key={s.id} value={s.id} className="bg-slate-900 text-white">
+                              {s.label}
+                            </option>
+                          ))}
+                        </select>
                     </div>
                   </td>
                   <td className="px-6 py-5">
