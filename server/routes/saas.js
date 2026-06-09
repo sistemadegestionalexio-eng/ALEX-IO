@@ -25,7 +25,35 @@ router.get('/bots', async (req, res) => {
     }
 
     console.log(`✅ [GET BOTS] Found ${data?.length || 0} bots`);
-    res.json(data || []);
+
+    // DTO: Filtrar campos sensibles para no exponer credenciales al Frontend
+    const safeBots = (data || []).map(bot => {
+      const safeBot = { ...bot };
+      
+      // Limpiar campos de la tabla bots
+      delete safeBot.telegram_bot_token;
+      delete safeBot.telnyx_api_key;
+      delete safeBot.line_channel_secret;
+      delete safeBot.kakao_admin_key;
+      delete safeBot.qq_app_secret;
+      if (safeBot.credentials) delete safeBot.credentials;
+      if (safeBot.config?.credentials) delete safeBot.config.credentials;
+
+      // Limpiar config_bots
+      if (Array.isArray(safeBot.bot_configs)) {
+        safeBot.bot_configs = safeBot.bot_configs.map(cfg => {
+          const safeCfg = { ...cfg };
+          delete safeCfg.discord_token;
+          delete safeCfg.tiktok_token;
+          delete safeCfg.manychat_token;
+          return safeCfg;
+        });
+      }
+
+      return safeBot;
+    });
+
+    res.json(safeBots);
 
   } catch (error) {
     console.error('💥 [GET BOTS] Fatal error:', error);
@@ -162,7 +190,15 @@ router.get('/leads', async (req, res) => {
     if (tenantId) query = query.eq('tenant_id', tenantId);
     if (temp && temp !== 'all') query = query.eq('temperature', temp.toUpperCase());
     if (status && status !== 'all') query = query.eq('status', status.toUpperCase());
-    const { data, error } = await query.order('updated_at', { ascending: false });
+    
+    // Paginación estricta para evitar bloqueos por sobrecarga
+    const limit = parseInt(req.query.limit) || 50;
+    const boundedLimit = Math.min(limit, 100); // Nunca devolver más de 100
+    
+    const { data, error } = await query
+        .order('updated_at', { ascending: false })
+        .limit(boundedLimit);
+        
     if (error) throw error;
     const leads = (data || []).map(l => ({
       ...l,
