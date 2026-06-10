@@ -3,7 +3,7 @@ import { supabase, diagnostics } from '../supabaseClient';
 import { Link, useNavigate } from 'react-router-dom';
 import { Loader2, ArrowLeft, Globe as GlobeIcon, Mail, Key } from 'lucide-react';
 import { motion } from 'framer-motion';
-import Turnstile from '@marsidev/react-turnstile';
+import { Turnstile } from '@marsidev/react-turnstile';
 
 export default function Login() {
     const navigate = useNavigate();
@@ -94,7 +94,7 @@ export default function Login() {
                 showMsg('✅ ¡Contraseña actualizada exitosamente! Iniciando sesión...', 'success');
                 setIsUpdatingPassword(false);
                 // Proceed to login normally below
-                isSignUp = false;
+                setIsSignUp(false);
             }
 
             if (isSignUp) {
