@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
+import { supabase } from '../supabaseClient';
 
 const STAGES = [
   { id: 'new', label: 'Nuevos', color: 'bg-blue-500' },
@@ -30,8 +31,42 @@ export default function CrmProTab() {
     }
   };
 
+  const [newLeadAlert, setNewLeadAlert] = useState(null);
+
   useEffect(() => {
     fetchLeads();
+
+    // Realtime listener for NEW clients
+    const tenantId = localStorage.getItem('alex_io_tenant') || '';
+    if (!tenantId || !supabase) return;
+
+    const channel = supabase.channel('public:leads_crm')
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'leads',
+        filter: `tenant_id=eq.${tenantId}`
+      }, (payload) => {
+        const newLead = payload.new;
+        // Play notification sound
+        try {
+          const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
+          audio.volume = 0.5;
+          audio.play().catch(e => console.log('Audio autoplay blocked', e));
+        } catch (e) {}
+
+        // Show visual alert
+        setNewLeadAlert(newLead);
+        setTimeout(() => setNewLeadAlert(null), 5000);
+
+        // Update table immediately
+        setLeads(prev => [newLead, ...prev]);
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   const handleStageChange = async (leadId, newStage) => {
@@ -90,6 +125,26 @@ export default function CrmProTab() {
           </div>
         ))}
       </div>
+
+      {/* New Lead Alert Toast */}
+      <AnimatePresence>
+        {newLeadAlert && (
+          <motion.div 
+            initial={{ opacity: 0, y: -50 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -50 }}
+            className="fixed top-10 right-10 bg-gradient-to-r from-emerald-600 to-teal-500 text-white p-6 rounded-2xl shadow-2xl z-50 flex items-center gap-4 border border-emerald-400"
+          >
+            <div className="bg-white/20 p-3 rounded-full animate-pulse">
+              <UserPlus size={24} />
+            </div>
+            <div>
+              <h4 className="font-black text-lg uppercase tracking-wider">¡Nuevo Cliente Detectado!</h4>
+              <p className="text-sm font-medium">{newLeadAlert.name || 'Desconocido'} (+{newLeadAlert.phone}) ha iniciado un chat.</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Main Pipeline Area */}
       <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl overflow-hidden">
