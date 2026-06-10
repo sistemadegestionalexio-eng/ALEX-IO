@@ -294,7 +294,7 @@ export default function Login() {
                         <div className="flex justify-between items-center mb-2">
                             <label className="block text-white/40 text-xs font-bold uppercase tracking-wider">Contraseña</label>
                             {!isSignUp && !isUpdatingPassword && (
-                                <button type="button" onClick={() => { setIsResetting(true); setMessage(''); }} className="text-cyan-400 text-xs hover:text-cyan-300 font-medium">
+                                <button type="button" onClick={() => { setIsResetting(true); setMessage(''); }} className="text-xs font-semibold underline decoration-1 underline-offset-2" style={{ color: '#22d3ee', textShadow: '0 0 8px rgba(34,211,238,0.4)' }}>
                                     ¿Olvidaste tu clave?
                                 </button>
                             )}
@@ -326,11 +326,11 @@ export default function Login() {
                         </motion.div>
                     )}
 
-                    <div className="flex justify-center my-4">
+                    <div style={{ display: 'flex', justifyContent: 'center', margin: '16px 0', padding: '12px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.03)' }}>
                         <Turnstile 
                             siteKey={turnstileSiteKey} 
                             onSuccess={(token) => setCaptchaToken(token)}
-                            options={{ theme: 'dark' }}
+                            options={{ theme: 'light', size: 'normal' }}
                         />
                     </div>
 
