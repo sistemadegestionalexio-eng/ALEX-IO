@@ -398,6 +398,7 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
                             style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', fontSize: '20px' }}
                         >
                             ✕
+                        </button>
                     </div>
                     {/* Messages Area */}
                     <div style={{
