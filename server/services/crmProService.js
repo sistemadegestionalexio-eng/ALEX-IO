@@ -5,6 +5,9 @@
  */
 
 const { supabase } = require('./supabaseClient');
+const { Resend } = require('resend');
+
+const resend = new Resend(process.env.RESEND_API_KEY || 're_dummy_key');
 
 const VALID_STAGES = ['new', 'qualified', 'engaged', 'converted', 'lost'];
 
@@ -79,6 +82,17 @@ async function upsertLeadPro({ tenant_id, remote_jid, instance_id, name, email, 
 
     const resolvedStage = stage || mapTempToStage(temperature);
 
+    // 1. Verificar si el lead ya existe para saber si es NUEVO
+    const { data: existing } = await supabase
+        .from('leads')
+        .select('id')
+        .eq('tenant_id', tenant_id)
+        .eq('remote_jid', remote_jid)
+        .single();
+
+    const isNew = !existing;
+
+    // 2. Insertar o actualizar el lead
     const { data, error } = await supabase
         .from('leads')
         .upsert({
@@ -99,6 +113,40 @@ async function upsertLeadPro({ tenant_id, remote_jid, instance_id, name, email, 
         .single();
 
     if (error) throw new Error(safeError(error));
+
+    // 3. Disparar alerta por Email si es NUEVO CLIENTE
+    if (isNew && process.env.RESEND_API_KEY) {
+        try {
+            // Intentar obtener el email del dueño de la cuenta (tenant)
+            const { data: user } = await supabase
+                .from('users')
+                .select('email')
+                .eq('tenant_id', tenant_id)
+                .limit(1)
+                .single();
+
+            const targetEmail = user?.email || process.env.ADMIN_EMAIL || 'alexio@gmail.com';
+
+            await resend.emails.send({
+                from: 'ALEX IO CRM <crm@alexio.online>',
+                to: targetEmail,
+                subject: '🔥 ¡Tienes un nuevo Lead!',
+                html: `
+                    <h2>¡Un nuevo cliente ha iniciado una conversación!</h2>
+                    <p><strong>Nombre:</strong> ${name || 'Desconocido'}</p>
+                    <p><strong>Teléfono:</strong> +${phone || (remote_jid || '').split('@')[0]}</p>
+                    <p><strong>Canal:</strong> ${instance_id?.split('_')[0]?.toUpperCase() || 'WhatsApp'}</p>
+                    <p><strong>Estado AI:</strong> ${temperature || 'COLD'}</p>
+                    <br/>
+                    <a href="https://alexio.online/dashboard">Abre tu CRM para responderle</a>
+                `
+            });
+            console.log(`📧 [ALERTA] Email enviado a ${targetEmail} por nuevo lead: ${name || phone}`);
+        } catch (emailErr) {
+            console.error('❌ [ALERTA] No se pudo enviar el email:', emailErr.message);
+        }
+    }
+
     return data;
 }
 
