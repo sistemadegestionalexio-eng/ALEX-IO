@@ -660,46 +660,8 @@ app.get('/api/status', (req, res) => {
     });
 });
 
-// AI Diagnostics Endpoint (PROTECTED — shows which keys are configured/dead)
-app.get('/api/diagnostics/ai', authenticateTenant, (req, res) => {
-    try {
-        const { getAiDiagnostics } = require('./services/alexBrain');
-        const aiDiag = typeof getAiDiagnostics === 'function' ? getAiDiagnostics() : {};
-        res.json({
-            providers: {
-                gemini: aiDiag?.gemini?.configured || false,
-                openai: aiDiag?.openai?.configured || false,
-                deepseek: aiDiag?.deepseek?.configured || false
-            },
-            whatsapp: {
-                status: 'READY'
-            }
-        });
-    } catch (error) {
-        console.error('❌ [AI DIAGNOSTICS] Error:', error.message);
-        res.status(200).json({
-            providers: {
-                gemini: false,
-                openai: false,
-                deepseek: false
-            },
-            whatsapp: {
-                status: 'UNKNOWN'
-            },
-            warning: 'Diagnostics fallback response'
-        });
-    }
-});
+// AI Diagnostics + Socket Test — REMOVED (security audit: exposed internal config)
 
-// ENDPOINT DE DIAGNÓSTICO DE SOCKETS
-app.get('/socket-test', (req, res) => {
-    res.json({ 
-        status: 'Express is alive', 
-        io_mounted: !!io,
-        engine_clients: io?.engine?.clientsCount || 0,
-        path_expected: '/socket.io'
-    });
-});
 
 
 
@@ -873,6 +835,10 @@ app.get('/api/saas/messages', authenticateTenant, async (req, res) => {
       .order('created_at', { ascending: false })
       .limit(Number(limit));
 
+    // SECURITY: Always filter by tenant
+    const tenantId = req.tenant?.id || req.tenantId;
+    if (tenantId) query = query.eq('tenant_id', tenantId);
+
     if (instance_id) query = query.eq('instance_id', instance_id);
     if (req.query.remote_jid) query = query.eq('remote_jid', req.query.remote_jid);
 
@@ -894,9 +860,10 @@ app.get('/api/saas/feedback', authenticateTenant, async (req, res) => {
 app.post('/api/saas/feedback', authenticateTenant, async (req, res) => {
   try {
     const { message, category } = req.body;
+    const tenantId = req.tenant?.id || req.tenantId;
     const { data, error } = await supabase
       .from('feedback')
-      .insert([{ user_id: req.user?.id, message, category }]);
+      .insert([{ user_id: req.user?.id, tenant_id: tenantId, message, category }]);
     
     if (error) throw error;
     res.json({ success: true });
@@ -1080,22 +1047,8 @@ app.delete('/api/memories/:id', authenticateTenant, async (req, res) => {
   }
 });
 
-// DEBUG (PROTECTED — admin only)
-app.get('/api/debug/system', authenticateTenant, async (req, res) => {
-  try {
-    const { data: bots } = await supabase.from('bots').select('*');
-    const { data: configs } = await supabase.from('bot_configs').select('*');
-    res.json({
-      status: 'ok',
-      timestamp: new Date().toISOString(),
-      v: 'V5-INLINE',
-      bots: bots?.length || 0,
-      configs: configs?.length || 0
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
+// DEBUG endpoint — REMOVED (security audit: exposed internal system data)
+
 
 console.log('✅ SAAS API Routes registered inline (V5)');
 

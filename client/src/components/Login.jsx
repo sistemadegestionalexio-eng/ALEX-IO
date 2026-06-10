@@ -1,9 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase, diagnostics } from '../supabaseClient';
 import { Link, useNavigate } from 'react-router-dom';
 import { Loader2, ArrowLeft, Globe as GlobeIcon, Mail, Key } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { Turnstile } from '@marsidev/react-turnstile';
 
 export default function Login() {
     const navigate = useNavigate();
@@ -37,6 +36,39 @@ export default function Login() {
         return () => {
             authListener.subscription.unsubscribe();
         };
+    }, []);
+
+    // Native Cloudflare Turnstile
+    const turnstileRef = useRef(null);
+    useEffect(() => {
+        // Load Turnstile script if not already loaded
+        if (!document.getElementById('cf-turnstile-script')) {
+            const script = document.createElement('script');
+            script.id = 'cf-turnstile-script';
+            script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad';
+            script.async = true;
+            document.head.appendChild(script);
+        }
+
+        // Callback when Turnstile is ready
+        window.onTurnstileLoad = () => {
+            if (turnstileRef.current && window.turnstile) {
+                window.turnstile.render(turnstileRef.current, {
+                    sitekey: turnstileSiteKey,
+                    theme: 'dark',
+                    callback: (token) => setCaptchaToken(token),
+                });
+            }
+        };
+
+        // If script already loaded, render immediately
+        if (window.turnstile && turnstileRef.current) {
+            window.turnstile.render(turnstileRef.current, {
+                sitekey: turnstileSiteKey,
+                theme: 'dark',
+                callback: (token) => setCaptchaToken(token),
+            });
+        }
     }, []);
 
     const handleGoogleLogin = async () => {
@@ -326,12 +358,8 @@ export default function Login() {
                         </motion.div>
                     )}
 
-                    <div style={{ display: 'flex', justifyContent: 'center', margin: '16px 0', padding: '12px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.03)' }}>
-                        <Turnstile 
-                            siteKey={turnstileSiteKey} 
-                            onSuccess={(token) => setCaptchaToken(token)}
-                            options={{ theme: 'light', size: 'normal' }}
-                        />
+                    <div style={{ display: 'flex', justifyContent: 'center', margin: '16px 0', padding: '12px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.05)' }}>
+                        <div ref={turnstileRef}></div>
                     </div>
 
                     <button
