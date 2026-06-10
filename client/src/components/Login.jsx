@@ -3,6 +3,7 @@ import { supabase, diagnostics } from '../supabaseClient';
 import { Link, useNavigate } from 'react-router-dom';
 import { Loader2, ArrowLeft, Globe as GlobeIcon, Mail } from 'lucide-react';
 import { motion } from 'framer-motion';
+import Turnstile from '@marsidev/react-turnstile';
 
 export default function Login() {
     const navigate = useNavigate();
@@ -13,6 +14,8 @@ export default function Login() {
     const [rememberSession, setRememberSession] = useState(true);
     const [message, setMessage] = useState('');
     const [messageType, setMessageType] = useState('error');
+    const [captchaToken, setCaptchaToken] = useState(null);
+    const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
 
     const showMsg = (text, type = 'error') => {
         setMessage(text);
@@ -46,6 +49,12 @@ export default function Login() {
             console.error('Supabase client is null. Diagnostics:', diagnostics);
             return;
         }
+
+        if (!captchaToken) {
+            showMsg('Por favor, verifica que eres humano con el Captcha.');
+            return;
+        }
+
         setLoading(true);
         setMessage('');
 
@@ -260,6 +269,14 @@ export default function Login() {
                             <span>{message}</span>
                         </motion.div>
                     )}
+
+                    <div className="flex justify-center my-4">
+                        <Turnstile 
+                            siteKey={turnstileSiteKey} 
+                            onSuccess={(token) => setCaptchaToken(token)}
+                            options={{ theme: 'dark' }}
+                        />
+                    </div>
 
                     <button
                         type="submit"
