@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { getPreferredApiBase } from '../api';
+import { Turnstile } from '@marsidev/react-turnstile';
 
 const G = '#6366F1';
 const GH = '#818CF8';
@@ -29,10 +30,13 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
     const [isLoading, setIsLoading] = useState(false);
     const [isRecording, setIsRecording] = useState(false);
     const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+    const [captchaToken, setCaptchaToken] = useState(null);
     const messagesEndRef = useRef(null);
     const mediaRecorderRef = useRef(null);
     const audioChunksRef = useRef([]);
     const audioPlayerRef = useRef(null);
+
+    const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA'; // Test key by default
 
     // Persist senderId across page reloads using sessionStorage
     const senderId = useRef((() => {
@@ -87,7 +91,8 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
                 senderId: senderId.current,
                 text: userMsg.text,
                 history: chatHistory,
-                metadata: { tenantId, instanceId, platform: 'web', source: 'widget_flotante' }
+                metadata: { tenantId, instanceId, platform: 'web', source: 'widget_flotante' },
+                captchaToken
             })
         });
 
@@ -107,6 +112,10 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
     const handleSendMessage = async (e) => {
         e.preventDefault();
         if (!inputText.trim()) return;
+        if (!captchaToken) {
+            alert("Por favor, verifica que eres humano con el Captcha antes de enviar mensajes.");
+            return;
+        }
 
         const userMsg = { id: Date.now(), text: inputText, sender: 'user' };
         setMessages(prev => [...prev, userMsg]);
@@ -389,9 +398,7 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
                             style={{ background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer', fontSize: '20px' }}
                         >
                             ✕
-                        </button>
                     </div>
-
                     {/* Messages Area */}
                     <div style={{
                         flex: 1,
@@ -402,6 +409,15 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
                         flexDirection: 'column',
                         gap: '10px'
                     }}>
+                        {!captchaToken && (
+                            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '10px' }}>
+                                <Turnstile 
+                                    siteKey={turnstileSiteKey} 
+                                    onSuccess={(token) => setCaptchaToken(token)}
+                                    options={{ theme: 'dark' }}
+                                />
+                            </div>
+                        )}
                         {messages.map(msg => (
                             <div key={msg.id} style={{ display: 'flex', width: '100%' }}>
                                 <div
