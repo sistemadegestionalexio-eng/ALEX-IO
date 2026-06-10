@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { supabase, diagnostics } from '../supabaseClient';
 import { Link, useNavigate } from 'react-router-dom';
-import { Loader2, ArrowLeft, Globe as GlobeIcon, Mail } from 'lucide-react';
+import { Loader2, ArrowLeft, Globe as GlobeIcon, Mail, Key } from 'lucide-react';
 import { motion } from 'framer-motion';
 import Turnstile from '@marsidev/react-turnstile';
 
@@ -11,6 +11,8 @@ export default function Login() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [isSignUp, setIsSignUp] = useState(false);
+    const [isResetting, setIsResetting] = useState(false);
+    const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
     const [rememberSession, setRememberSession] = useState(true);
     const [message, setMessage] = useState('');
     const [messageType, setMessageType] = useState('error');
@@ -21,6 +23,21 @@ export default function Login() {
         setMessage(text);
         setMessageType(type);
     };
+
+    useEffect(() => {
+        if (!supabase) return;
+        const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+            if (event === 'PASSWORD_RECOVERY') {
+                setIsUpdatingPassword(true);
+                setIsResetting(false);
+                setIsSignUp(false);
+                showMsg('Ingresá tu nueva contraseña.', 'success');
+            }
+        });
+        return () => {
+            authListener.subscription.unsubscribe();
+        };
+    }, []);
 
     const handleGoogleLogin = async () => {
         if (!supabase) {
@@ -59,6 +76,27 @@ export default function Login() {
         setMessage('');
 
         try {
+            if (isResetting) {
+                const normalizedEmail = email.trim().toLowerCase();
+                const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+                    redirectTo: window.location.origin + '/#/login',
+                });
+                if (error) throw error;
+                showMsg('✅ ¡Link de recuperación enviado! Revisá tu casilla de email.', 'success');
+                setIsResetting(false);
+                setLoading(false);
+                return;
+            }
+
+            if (isUpdatingPassword) {
+                const { error } = await supabase.auth.updateUser({ password });
+                if (error) throw error;
+                showMsg('✅ ¡Contraseña actualizada exitosamente! Iniciando sesión...', 'success');
+                setIsUpdatingPassword(false);
+                // Proceed to login normally below
+                isSignUp = false;
+            }
+
             if (isSignUp) {
                 const normalizedEmail = email.trim().toLowerCase();
                 const refCode = localStorage.getItem('alex_io_ref');
@@ -185,29 +223,32 @@ export default function Login() {
                 </div>
 
                 <h1 className="text-3xl font-bold text-white mb-2 text-center tracking-tight">
-                    {isSignUp ? 'Crear Cuenta' : 'Bienvenido'}
+                    {isUpdatingPassword ? 'Nueva Contraseña' : isResetting ? 'Recuperar Acceso' : isSignUp ? 'Crear Cuenta' : 'Bienvenido'}
                 </h1>
                 <p className="text-white/30 text-sm text-center mb-7">
-                    {isSignUp ? 'Registrate para empezar' : 'Ingresá a tu cuenta'}
+                    {isUpdatingPassword ? 'Ingresá tu nueva clave segura' : isResetting ? 'Te enviaremos un link a tu email' : isSignUp ? 'Registrate para empezar' : 'Ingresá a tu cuenta'}
                 </p>
 
                 {/* Toggle Tabs */}
-                <div className="flex gap-1 mb-7 p-1 rounded-xl glass" style={{ background: 'rgba(255,255,255,0.02)' }}>
-                    <button
-                        onClick={() => { setIsSignUp(false); setMessage(''); }}
-                        className={`flex-1 py-2.5 rounded-lg text-sm font-semibold transition-all duration-300 ${!isSignUp ? 'bg-white/10 text-white shadow-lg' : 'text-white/30 hover:text-white/60'}`}
-                    >
-                        Iniciar Sesión
-                    </button>
-                    <button
-                        onClick={() => { setIsSignUp(true); setMessage(''); }}
-                        className={`flex-1 py-2.5 rounded-lg text-sm font-semibold transition-all duration-300 ${isSignUp ? 'bg-white/10 text-white shadow-lg' : 'text-white/30 hover:text-white/60'}`}
-                    >
-                        Registrarse
-                    </button>
-                </div>
+                {!isResetting && !isUpdatingPassword && (
+                    <div className="flex gap-1 mb-7 p-1 rounded-xl glass" style={{ background: 'rgba(255,255,255,0.02)' }}>
+                        <button
+                            onClick={() => { setIsSignUp(false); setMessage(''); }}
+                            className={`flex-1 py-2.5 rounded-lg text-sm font-semibold transition-all duration-300 ${!isSignUp ? 'bg-white/10 text-white shadow-lg' : 'text-white/30 hover:text-white/60'}`}
+                        >
+                            Iniciar Sesión
+                        </button>
+                        <button
+                            onClick={() => { setIsSignUp(true); setMessage(''); }}
+                            className={`flex-1 py-2.5 rounded-lg text-sm font-semibold transition-all duration-300 ${isSignUp ? 'bg-white/10 text-white shadow-lg' : 'text-white/30 hover:text-white/60'}`}
+                        >
+                            Registrarse
+                        </button>
+                    </div>
+                )}
 
                 {/* Google Button */}
+                {!isResetting && !isUpdatingPassword && (
                 <button
                     onClick={handleGoogleLogin}
                     disabled={loading}
@@ -222,15 +263,19 @@ export default function Login() {
                     </svg>
                     Continuar con Google
                 </button>
+                )}
 
+                {!isResetting && !isUpdatingPassword && (
                 <div className="flex items-center gap-3 mb-5">
                     <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.06)' }} />
                     <span className="text-white/20 text-xs">o con email</span>
                     <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.06)' }} />
                 </div>
+                )}
 
                 {/* Email Form */}
                 <form onSubmit={handleAuth} className="space-y-4">
+                    {!isUpdatingPassword && (
                     <div>
                         <label className="block text-white/40 text-xs font-bold mb-2 uppercase tracking-wider">Email</label>
                         <input
@@ -242,8 +287,18 @@ export default function Login() {
                             required
                         />
                     </div>
+                    )}
+                    
+                    {!isResetting && (
                     <div>
-                        <label className="block text-white/40 text-xs font-bold mb-2 uppercase tracking-wider">Contraseña</label>
+                        <div className="flex justify-between items-center mb-2">
+                            <label className="block text-white/40 text-xs font-bold uppercase tracking-wider">Contraseña</label>
+                            {!isSignUp && !isUpdatingPassword && (
+                                <button type="button" onClick={() => { setIsResetting(true); setMessage(''); }} className="text-cyan-400 text-xs hover:text-cyan-300 font-medium">
+                                    ¿Olvidaste tu clave?
+                                </button>
+                            )}
+                        </div>
                         <input
                             type="password"
                             value={password}
@@ -254,6 +309,7 @@ export default function Login() {
                             minLength={6}
                         />
                     </div>
+                    )}
 
                     {message && (
                         <motion.div
@@ -284,18 +340,26 @@ export default function Login() {
                         className="w-full glass-btn py-4 text-base flex items-center justify-center gap-2 disabled:opacity-50"
                     >
                         {loading && <Loader2 className="animate-spin" size={20} />}
-                        <span>{isSignUp ? 'Crear Cuenta' : 'Entrar'}</span>
+                        <span>{isUpdatingPassword ? 'Actualizar Contraseña' : isResetting ? 'Enviar Recuperación' : isSignUp ? 'Crear Cuenta' : 'Entrar'}</span>
                     </button>
                 </form>
 
                 <div className="mt-7 text-center text-sm text-white/25">
-                    {isSignUp ? '¿Ya tenés cuenta?' : '¿No tenés cuenta?'}
-                    <button
-                        onClick={() => { setIsSignUp(!isSignUp); setMessage(''); }}
-                        className="ml-2 text-cyan-400 font-bold hover:text-cyan-300 transition-colors"
-                    >
-                        {isSignUp ? 'Ingresá aquí' : 'Registrate gratis'}
-                    </button>
+                    {isResetting ? (
+                        <button onClick={() => { setIsResetting(false); setMessage(''); }} className="text-white/50 hover:text-white transition-colors">
+                            Volver al inicio de sesión
+                        </button>
+                    ) : (
+                        <>
+                            {isSignUp ? '¿Ya tenés cuenta?' : '¿No tenés cuenta?'}
+                            <button
+                                onClick={() => { setIsSignUp(!isSignUp); setMessage(''); }}
+                                className="ml-2 text-cyan-400 font-bold hover:text-cyan-300 transition-colors"
+                            >
+                                {isSignUp ? 'Ingresá aquí' : 'Registrate gratis'}
+                            </button>
+                        </>
+                    )}
                 </div>
 
                 {/* Diagnostic Footer */}
