@@ -277,29 +277,6 @@ router.post('/api/memories', async (req, res) => {
 });
 
 // ============================================
-// DEBUG ENDPOINT
-// ============================================
-router.get('/api/debug/system', async (req, res) => {
-  try {
-    const { data: bots } = await supabase.from('bots').select('*');
-    const { data: configs } = await supabase.from('bot_configs').select('*');
-    const { data: leads } = await supabase.from('leads').select('*');
-
-    res.json({
-      status: 'ok',
-      timestamp: new Date().toISOString(),
-      database: {
-        bots: bots?.length || 0,
-        configs: configs?.length || 0,
-        leads: leads?.length || 0
-      }
-    });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-// ============================================
 // TRANSLATE MESSAGE (On-demand for Live Chat)
 // ============================================
 router.post('/translate', async (req, res) => {

@@ -660,8 +660,8 @@ app.get('/api/status', (req, res) => {
     });
 });
 
-// AI Diagnostics Endpoint (shows which keys are configured/dead)
-app.get('/api/diagnostics/ai', (req, res) => {
+// AI Diagnostics Endpoint (PROTECTED — shows which keys are configured/dead)
+app.get('/api/diagnostics/ai', authenticateTenant, (req, res) => {
     try {
         const { getAiDiagnostics } = require('./services/alexBrain');
         const aiDiag = typeof getAiDiagnostics === 'function' ? getAiDiagnostics() : {};
@@ -703,8 +703,8 @@ app.get('/socket-test', (req, res) => {
 
 
 
-// WIZARD + CREACIÓN DE BOT (LEGACY/FALLBACK)
-app.post("/save-bot", async (req, res) => {
+// WIZARD + CREACIÓN DE BOT (LEGACY/FALLBACK — PROTECTED)
+app.post("/save-bot", authenticateTenant, async (req, res) => {
   const { config, prompt } = req.body;
   const { data, error } = await supabase
     .from("bots")
@@ -853,8 +853,8 @@ app.get('/api/status', (req, res) => {
     });
 });
 
-// GET MESSAGES (For Compliance/Audit)
-app.get('/api/saas/messages', async (req, res) => {
+// GET MESSAGES (For Compliance/Audit — PROTECTED)
+app.get('/api/saas/messages', authenticateTenant, async (req, res) => {
   try {
     const { instance_id, limit = 50 } = req.query;
     
@@ -885,13 +885,13 @@ app.get('/api/saas/messages', async (req, res) => {
   }
 });
 
-// POST FEEDBACK
-app.get('/api/saas/feedback', async (req, res) => {
+// POST FEEDBACK (PROTECTED)
+app.get('/api/saas/feedback', authenticateTenant, async (req, res) => {
     // Only superadmin or internal audit should see this
     res.status(403).json({ error: 'Unauthorized' });
 });
 
-app.post('/api/saas/feedback', async (req, res) => {
+app.post('/api/saas/feedback', authenticateTenant, async (req, res) => {
   try {
     const { message, category } = req.body;
     const { data, error } = await supabase
@@ -905,8 +905,8 @@ app.post('/api/saas/feedback', async (req, res) => {
   }
 });
 
-// POST PROFILE
-app.post('/api/saas/profile', async (req, res) => {
+// POST PROFILE (PROTECTED)
+app.post('/api/saas/profile', authenticateTenant, async (req, res) => {
   try {
     const profile = req.body;
     const { data, error } = await supabase
@@ -1080,8 +1080,8 @@ app.delete('/api/memories/:id', authenticateTenant, async (req, res) => {
   }
 });
 
-// DEBUG
-app.get('/api/debug/system', async (req, res) => {
+// DEBUG (PROTECTED — admin only)
+app.get('/api/debug/system', authenticateTenant, async (req, res) => {
   try {
     const { data: bots } = await supabase.from('bots').select('*');
     const { data: configs } = await supabase.from('bot_configs').select('*');
@@ -1162,8 +1162,8 @@ app.post('/api/widget/message', async (req, res) => {
     }
 });
 
-// CHAT INTELIGENTE (FIX CORE)
-app.post('/api/chat', async (req, res) => {
+// CHAT INTELIGENTE (FIX CORE — PROTECTED)
+app.post('/api/chat', authenticateTenant, async (req, res) => {
   try {
     const { message, bot_id } = req.body;
     const { data: bot } = await supabase
@@ -1189,8 +1189,8 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
-// RAG (FUNCIONAL REAL)
-app.post('/api/rag/upload', async (req, res) => {
+// RAG (FUNCIONAL REAL — PROTECTED)
+app.post('/api/rag/upload', authenticateTenant, async (req, res) => {
   const { name, content } = req.body;
   const { data, error } = await supabase
     .from('rag_sources')
