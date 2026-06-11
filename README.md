@@ -40,14 +40,24 @@ El proyecto está diseñado para funcionar con **dos entornos estrictamente sepa
 ### Cómo hacer deploy a Producción (Proceso Manual)
 1. Asegúrate de que los cambios estén corriendo bien en la URL de Staging.
 2. Ejecuta el script de despliegue desde tu terminal:
-   \`\`\`bash
+   ```bash
    ./scripts_admin/deploy-to-production.sh
-   \`\`\`
-3. Escribe \`y\` para confirmar.
+   ```
+3. Escribe `y` para confirmar.
 4. Monitorea el progreso en el Dashboard de Render.
 
-## Base de Datos (Supabase)
-Todos los scripts de migración necesarios se encuentran en \`scripts_admin/migrations/\`. Son idempotentes y pueden ejecutarse en cualquier orden.
+## 🗄️ Base de Datos y Sistema de Backups (Disaster Recovery)
+Todos los scripts de migración necesarios se encuentran en `scripts_admin/migrations/`. Son idempotentes y pueden ejecutarse en cualquier orden.
+
+Nuestro **Sistema de Backup y Disaster Recovery** se apoya en:
+1. **Supabase PITR (Point-in-Time Recovery):** Respaldos automáticos continuos de la base de datos para restaurar a cualquier segundo exacto en caso de corrupción de datos.
+2. **Auditoría de Vulnerabilidades en Backups (SecOps):** 
+   - Integramos **Trivy** para analizar que las imágenes de Docker desplegadas no contengan vulnerabilidades ni secrets expuestos.
+   - Usamos **Snyk** en el pipeline de CI/CD para escanear `package.json` y dependencias de terceros.
+3. **Validación Continua de Producción (Live SecOps):** 
+   - **OWASP ZAP** es utilizado en staging para ejecutar pruebas DAST asegurando que los endpoints estén sellados.
+   - **Grafana** está conectado al entorno live para monitorear anomalías en la base de datos o latencias inusuales.
+   - **Locust & Gatling** se utilizan para realizar pruebas de estrés a la infraestructura (simulando miles de webhooks y mensajes) garantizando que nuestros sistemas de escalado y recuperación (Redis queues) soporten ataques DDoS o tráfico masivo.
 
 ## Roadmap (Próximos 6 meses)
 - Escalado horizontal a VPS Dedicados (DigitalOcean/AWS).

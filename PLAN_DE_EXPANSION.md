@@ -89,13 +89,21 @@ Antes de escalar masivamente, se ejecutarán las siguientes validaciones y confi
 - **Secret Manager:** Limpieza de código completada, operando vía variables de entorno.
 - **Logs Centralizados:** Pino Logger estructurado y capturado por Render.
 
-### 🔴 Pruebas y Configuraciones Pendientes:
+### 🔴 Pruebas y Configuraciones Pendientes (Camino al Go-Live):
 - ✅ **Configuración de Cloudflare:** 
   - *COMPLETADO:* Pasar el dominio `alexio.online` por la red de Cloudflare para activar el Firewall (WAF) y protección Anti-DDoS a nivel DNS.
+- 🔴 **SecOps y Análisis Estático (Snyk & Trivy):**
+  - Implementar **Snyk** en el pipeline de GitHub para escanear `package.json` en busca de vulnerabilidades conocidas (CVEs) en las dependencias.
+  - Pasar **Trivy** sobre los Dockerfiles (`Dockerfile.backend`, `Dockerfile.frontend`) para auditar la seguridad de las imágenes y evitar secrets hardcodeados.
+- 🔴 **Pruebas de Penetración Dinámica (OWASP ZAP):**
+  - Ejecutar **ZAP** contra el entorno de Staging para auditar en vivo vulnerabilidades como XSS, SQLi y fallas de autenticación en los endpoints (DAST).
+- 🔴 **Stress Test y Pruebas de Carga Extrema (Locust & Gatling):**
+  - **Locust:** Simular enjambres de tráfico contra los endpoints de webhooks (WhatsApp/Telegram) y el WebChat widget para establecer la capacidad base.
+  - **Gatling:** Simular la ejecución de Campañas / Broadcasts masivas (5,000+ msjs/min) para validar el comportamiento del servidor de Redis, la cola de tareas y la CPU del worker bajo extremo estrés.
+- 🔴 **Observabilidad Avanzada (Grafana):**
+  - Conectar el backend de Node.js y la base de datos Supabase a **Grafana** (con Prometheus) para visualizar en tiempo real el consumo de memoria, latencia de `alexBrain` y la salud de los websockets.
 - **Simulación de Prompt Injection:** 
   - Envolver el System Prompt global con un marco de seguridad estricto anti-jailbreak y realizar 100 intentos reales de evasión.
-- **Stress Test (Carga Extrema):** 
-  - Simular 10.000 mensajes concurrentes (K6/Artillery) hacia el servidor de Render para monitorear el comportamiento de Redis y la CPU.
 - **Simulación de Disaster Recovery (DR):** 
   - Apagar/Bloquear intencionalmente la conexión a la base de datos y medir el tiempo real de recuperación y comportamiento del "modo degradado" del backend.
 
