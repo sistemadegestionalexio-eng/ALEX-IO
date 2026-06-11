@@ -19,7 +19,7 @@ export default function TelegramConnect({ instanceId }) {
             });
 
             // Registrar Webhook
-            const webhookUrl = `${window.location.origin}/api/telegram/webhook`;
+            const webhookUrl = `${window.location.origin}/api/telegram/webhook/${instanceId}`;
             const { data } = await apiClient.post('/api/telegram/webhook/set-webhook', {
                 botToken: token,
                 webhookUrl

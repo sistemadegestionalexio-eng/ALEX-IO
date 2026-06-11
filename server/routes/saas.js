@@ -393,6 +393,47 @@ router.put('/bots/:id', async (req, res) => {
 });
 
 // ============================================
+// SAVE BOT CREDENTIALS
+// ============================================
+router.post('/bots/:id/credentials', async (req, res) => {
+  try {
+    const tenantId = req.tenant.id;
+    const botId = req.params.id;
+    const { provider, credentials } = req.body;
+
+    if (!provider || !credentials) {
+      return res.status(400).json({ error: 'provider and credentials are required' });
+    }
+
+    console.log(`[BOTS] 🔄 Saving credentials for bot ${botId} / provider ${provider}`);
+
+    const configUpdate = {};
+    if (provider === 'telegram' && credentials.telegram_bot_token) {
+        configUpdate.telegram_bot_token = credentials.telegram_bot_token;
+    }
+
+    if (Object.keys(configUpdate).length > 0) {
+        // First try bots table
+        const { error: botErr } = await supabase
+            .from('bots')
+            .update(configUpdate)
+            .eq('id', botId) // Try by id first
+            .eq('tenant_id', tenantId);
+
+        if (botErr) {
+            // fallback by instance_id
+            await supabase.from('bots').update(configUpdate).eq('instance_id', botId).eq('tenant_id', tenantId);
+        }
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[BOT-CREDS] Error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
+// ============================================
 // SAVE CHANNEL CREDENTIALS (Generic — used by TikTok, Discord, 360Dialog UIs)
 // ============================================
 router.post('/channel-credentials', async (req, res) => {

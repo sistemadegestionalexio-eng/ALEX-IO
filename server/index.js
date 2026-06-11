@@ -892,7 +892,7 @@ app.post('/api/saas/profile', authenticateTenant, async (req, res) => {
 });
 
 // GET SUBSCRIPTION USAGE
-app.get('/api/saas/subscription/usage', async (req, res) => {
+app.get('/api/saas/subscription/usage', authenticateTenant, async (req, res) => {
   try {
     // In a real multi-tenant app, we'd get user_id from JWT
     // For now, we'll fetch global or first user for demo

@@ -60,11 +60,15 @@ const loadInstanceConfig = async (instanceId, tenantIdHint = null) => {
         else botDataQ = botDataQ.eq('instance_id', instanceId);
         const { data: botData } = await botDataQ.maybeSingle();
 
-        // Also check bots table directly for the prompt field
-        let botRecordQ = supabase.from('bots').select('prompt, name, industry, objective');
+        // Also check bots table directly for the prompt field and credentials
+        let botRecordQ = supabase.from('bots').select('prompt, name, industry, objective, telegram_bot_token');
         if (tenantIdHint && instanceId.startsWith('multi_')) botRecordQ = botRecordQ.eq('tenant_id', tenantIdHint);
         else botRecordQ = botRecordQ.eq('id', instanceId);
         const { data: botRecord } = await botRecordQ.maybeSingle();
+
+        if (botRecord && botRecord.telegram_bot_token) {
+            config.credentials.telegram_bot_token = botRecord.telegram_bot_token;
+        }
 
         // Cross-prompting fix: customPrompt at TOP LEVEL config for easy access
         // Priority: bot_configs.system_prompt > bots.prompt > null (no fallback to ALEX IO)

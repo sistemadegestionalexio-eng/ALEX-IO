@@ -39,8 +39,8 @@ router.get('/verify', (req, res) => {
     return res.status(403).send('Forbidden');
 });
 
-// POST /: recibe updates de Telegram
-router.post('/', async (req, res) => {
+// POST /:instanceId: recibe updates de Telegram
+router.post('/:instanceId', async (req, res) => {
     // 1. Responder 200 OK inmediatamente (Telegram requiere respuesta rápida)
     res.status(200).send('OK');
 
@@ -59,34 +59,31 @@ router.post('/', async (req, res) => {
 
         logInfo(`[Telegram] Recibido mensaje de ${userId} en chat ${chatId}`);
 
-        // Busca el bot en Supabase
-        // (Buscamos por telegram_chat_id como se solicitó, aunque en multi-tenant suele usarse el secret token o ruta)
+        const instanceId = req.params.instanceId;
+
+        // Busca el bot en Supabase por instance_id
         let { data: botData, error } = await supabase
             .from('bots')
             .select('tenant_id, id, config')
-            .eq('provider', 'telegram')
-            .eq('telegram_chat_id', chatId)
+            .eq('id', instanceId)
             .single();
 
-        // Si no se encuentra por chat_id explícito, intentamos buscar el primer bot de telegram (fallback para dev)
-        // O si usamos un webhook con parámetro /:tenantId
+        // Si no se encuentra por id, buscar por instance_id
         if (error || !botData) {
-            const { data: altBot } = await supabase
+            const { data: altBot, error: altError } = await supabase
                 .from('bots')
                 .select('tenant_id, id, config')
-                .eq('provider', 'telegram')
-                .limit(1)
+                .eq('instance_id', instanceId)
                 .single();
             if (altBot) {
                 botData = altBot;
             } else {
-                logError(`[Telegram] Bot no encontrado para chat_id: ${chatId}`);
+                logError(`[Telegram] Bot no encontrado para instanceId: ${instanceId}`);
                 return;
             }
         }
 
         const tenantId = botData.tenant_id;
-        const instanceId = botData.id;
 
         // Verificar límites
         const limitCheck = await checkMessageLimit(tenantId);
