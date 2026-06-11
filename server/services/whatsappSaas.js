@@ -463,7 +463,8 @@ async function handleQRMessage(sock, msg, instanceId) {
             message_type: 'text',
             content: processedText,
             content_original: translationResult.original,
-            translation_model: translationResult.model || 'none'
+            translation_model: translationResult.model || 'none',
+            intent: classifyInboundIntent(processedText)
         }).then(({ error }) => {
             if (error) console.warn(`⚠️ [${instanceId}] Error logging inbound message:`, error.message);
         });
