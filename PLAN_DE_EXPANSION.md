@@ -71,8 +71,8 @@ Para abrir oficialmente al público y comenzar a cobrar, se deben finalizar esto
    - *COMPLETADO:* Ejecutados en Supabase los scripts `rag_memory_schema.sql` y `crm_schema.sql`. La memoria a largo plazo y la gestión de leads en el pipeline B2B están habilitadas.
 2. ✅ **Refinamiento de la Landing Page:**
    - *COMPLETADO:* Modificados los copys, diseño (precios invertidos), y reemplazo de ALEX TRANSLATE por ALEX PREDICTIVO. Frontend compilado y listo para `alexio.online`.
-3. 🔴 **Variables de Producción en Render:**
-   - *PENDIENTE:* Configurar variables faltantes directamente en el dashboard de Render (ej. `SUPABASE_SERVICE_ROLE_KEY`) para reemplazar los *fallbacks* hardcodeados del código y ganar máxima seguridad.
+3. ✅ **Variables de Producción en Render:**
+   - *COMPLETADO (LISTO PARA PRUEBAS):* Configurar variables faltantes directamente en el dashboard de Render (ej. `SUPABASE_SERVICE_ROLE_KEY`) para reemplazar los *fallbacks* hardcodeados del código y ganar máxima seguridad.
 4. 🔴 **Validación del Flujo de Pagos (Billing):**
    - *PENDIENTE:* Testing End-to-End de un pago real/sandbox con Stripe o MercadoPago para asegurar que el sistema cambie el `plan` del usuario a PRO/ENTERPRISE al recibir el webhook.
 
@@ -90,8 +90,8 @@ Antes de escalar masivamente, se ejecutarán las siguientes validaciones y confi
 - **Logs Centralizados:** Pino Logger estructurado y capturado por Render.
 
 ### 🔴 Pruebas y Configuraciones Pendientes:
-- **Configuración de Cloudflare:** 
-  - Pasar el dominio `alexio.online` por la red de Cloudflare para activar el Firewall (WAF) y protección Anti-DDoS a nivel DNS.
+- ✅ **Configuración de Cloudflare:** 
+  - *COMPLETADO:* Pasar el dominio `alexio.online` por la red de Cloudflare para activar el Firewall (WAF) y protección Anti-DDoS a nivel DNS.
 - **Simulación de Prompt Injection:** 
   - Envolver el System Prompt global con un marco de seguridad estricto anti-jailbreak y realizar 100 intentos reales de evasión.
 - **Stress Test (Carga Extrema):** 
@@ -102,11 +102,11 @@ Antes de escalar masivamente, se ejecutarán las siguientes validaciones y confi
 ---
 
 ## 🐞 BUGS CRÍTICOS A RESOLVER (Bloqueantes)
-1. **Registro de Usuarios y Correos (PRIORIDAD LOGIN):** Al registrar nuevos usuarios con email, no llega el correo de validación. Además, hay que arreglar la redirección de Supabase para que no envíe a una "página en blanco" cuando se hace clic en el link de confirmación.
+1. ✅ **Registro de Usuarios y Correos (RESUELTO):** Al registrar nuevos usuarios con email, no llega el correo de validación. Además, hay que arreglar la redirección de Supabase para que no envíe a una "página en blanco" cuando se hace clic en el link de confirmación.
 2. **Login con Google (PRIORIDAD LOGIN):** Falta configurar credenciales de Google Cloud y probar el flujo completo.
 3. ✅ **Bots de Webchat sin Respuesta (RESUELTO):** Se corrigió la API en el frontend (`/api/billing/status`) y se actualizó `instanceLoader.js` para que busque la configuración correcta en `bot_configs` aunque no exista una sesión activa de WhatsApp vinculada.
 4. ✅ **Fuga de Personalidad / Cross-Prompting (RESUELTO):** El Cerebro AI ya diferencia correctamente a los bots de los tenants (ej. Lorena) del bot global de ALEX IO usando su nombre e instrucciones específicas de `bot_configs`.
-5. **Visibilidad en SuperAdmin (PRIORIDAD SUPERADMIN):** Los nuevos usuarios registrados no aparecen en la sección "Clientes" del SuperAdmin. El SuperAdmin no puede ver qué plan tienen, ni sus tenants, ni auditar errores.
+5. ✅ **Visibilidad en SuperAdmin (RESUELTO):** Los nuevos usuarios registrados no aparecen en la sección "Clientes" del SuperAdmin. El SuperAdmin no puede ver qué plan tienen, ni sus tenants, ni auditar errores.
 
 ---
 

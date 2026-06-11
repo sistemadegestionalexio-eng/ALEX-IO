@@ -15,6 +15,15 @@ const PAIN_TERMS = [
     'desbordados', 'saturados', 'sin tiempo', 'sin respuesta', 'me preocupa'
 ];
 
+const FRUSTRATION_TERMS = [
+    'harto', 'cansado', 'no entiendo', 'pesimo', 'horrible', 'estafa', 
+    'no sirve', 'malo', 'malisimo', 'inutil', 'basura', 'estafadores',
+    'me voy', 'quiero cancelar', 'dar de baja', 'decepcion', 'decepcionado',
+    'nadie responde', 'humano', 'persona real', 'hablar con alguien',
+    'quiero un asesor', 'me rindo', 'es una broma', 'que falta de respeto',
+    'no ayudan', 'solucion ya'
+];
+
 const HIGH_INTENT_TERMS = [
     'comprar', 'contratar', 'pagar', 'agendar', 'quiero empezar', 'listo para',
     'cuando podemos', 'me interesa', 'nos interesa', 'cuanto sale', 'precio'
@@ -104,4 +113,15 @@ function scoreLead(history = [], temperature = 'COLD') {
     return { score, signals, grade };
 }
 
-module.exports = { scoreLead };
+/**
+ * Radar de Sentimiento (Alarma Antifugas).
+ * Analiza el texto para detectar frustración o enojo extremo.
+ * @param {string} text - Último mensaje del usuario
+ * @returns {boolean} - true si está frustrado
+ */
+function detectFrustration(text = '') {
+    const norm = normalize(text);
+    return FRUSTRATION_TERMS.some(t => norm.includes(t));
+}
+
+module.exports = { scoreLead, detectFrustration };

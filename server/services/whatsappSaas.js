@@ -723,12 +723,22 @@ async function handleQRMessage(sock, msg, instanceId) {
             const adapter = activeSessions.get(instanceId);
             if (!adapter) {
                 console.warn(`⚠️ [${instanceId}] No adapter found for background response. Attempting fallback with direct sock.`);
+                if (result.quotePdfBuffer) {
+                    await sock.sendMessage(remoteJid, { document: result.quotePdfBuffer, mimetype: 'application/pdf', fileName: 'Cotizacion.pdf' });
+                }
                 if (result.audioBuffer) {
                     await sock.sendMessage(remoteJid, { audio: result.audioBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: true });
-                } else {
+                } else if (result.text) {
                     await sock.sendMessage(remoteJid, { text: result.text });
                 }
             } else {
+                if (result.quotePdfBuffer) {
+                    if (typeof adapter.sendDocument === 'function') {
+                        await adapter.sendDocument(remoteJid, result.quotePdfBuffer, 'Cotizacion.pdf');
+                    } else if (adapter.sock) {
+                        await adapter.sock.sendMessage(remoteJid, { document: result.quotePdfBuffer, mimetype: 'application/pdf', fileName: 'Cotizacion.pdf' });
+                    }
+                }
                 if (result.audioBuffer) {
                     // Send voice note if audio was generated
                     await new Promise(resolve => setTimeout(resolve, 500));

@@ -4,6 +4,54 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Loader2, ArrowLeft, Globe as GlobeIcon, Mail, Key } from 'lucide-react';
 import { motion } from 'framer-motion';
 
+function TurnstileWidget({ onVerify }) {
+    const containerRef = useRef(null);
+    const widgetId     = useRef(null);
+    const siteKey      = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
+
+    useEffect(() => {
+        if (!siteKey || !containerRef.current) return;
+
+        const render = () => {
+            if (containerRef.current && window.turnstile && !widgetId.current) {
+                widgetId.current = window.turnstile.render(containerRef.current, {
+                    sitekey:  siteKey,
+                    theme:    'dark',
+                    callback: (token) => onVerify(token),
+                    'expired-callback': () => onVerify(null),
+                    'error-callback':   () => onVerify(null),
+                });
+            }
+        };
+
+        if (window.turnstile) {
+            render();
+        } else {
+            if (!document.getElementById('cf-turnstile-script')) {
+                const script    = document.createElement('script');
+                script.id       = 'cf-turnstile-script';
+                script.src      = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+                script.async    = true;
+                script.defer    = true;
+                script.onload   = render;
+                document.head.appendChild(script);
+            } else {
+                const interval = setInterval(() => {
+                    if (window.turnstile) { clearInterval(interval); render(); }
+                }, 200);
+            }
+        }
+
+        return () => {
+            if (widgetId.current && window.turnstile) {
+                window.turnstile.remove(widgetId.current);
+                widgetId.current = null;
+            }
+        };
+    }, [siteKey]);
+
+    return <div ref={containerRef} className="flex justify-center my-2" />;
+}
 export default function Login() {
     const navigate = useNavigate();
     const [loading, setLoading] = useState(false);
@@ -38,38 +86,7 @@ export default function Login() {
         };
     }, []);
 
-    // Native Cloudflare Turnstile
-    const turnstileRef = useRef(null);
-    useEffect(() => {
-        // Load Turnstile script if not already loaded
-        if (!document.getElementById('cf-turnstile-script')) {
-            const script = document.createElement('script');
-            script.id = 'cf-turnstile-script';
-            script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad';
-            script.async = true;
-            document.head.appendChild(script);
-        }
 
-        // Callback when Turnstile is ready
-        window.onTurnstileLoad = () => {
-            if (turnstileRef.current && window.turnstile) {
-                window.turnstile.render(turnstileRef.current, {
-                    sitekey: turnstileSiteKey,
-                    theme: 'dark',
-                    callback: (token) => setCaptchaToken(token),
-                });
-            }
-        };
-
-        // If script already loaded, render immediately
-        if (window.turnstile && turnstileRef.current) {
-            window.turnstile.render(turnstileRef.current, {
-                sitekey: turnstileSiteKey,
-                theme: 'dark',
-                callback: (token) => setCaptchaToken(token),
-            });
-        }
-    }, []);
 
     const handleGoogleLogin = async () => {
         if (!supabase) {
@@ -359,7 +376,7 @@ export default function Login() {
                     )}
 
                     <div style={{ display: 'flex', justifyContent: 'center', margin: '16px 0', padding: '12px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.05)' }}>
-                        <div ref={turnstileRef}></div>
+                        <TurnstileWidget onVerify={setCaptchaToken} />
                     </div>
 
                     <button

@@ -22,7 +22,8 @@ const memoryService = (() => { try { return require('./memoryService'); } catch(
 const contextAssembler = (() => { try { return require('./contextAssembler'); } catch(e) { return { assemble: async () => '' }; } })();
 const { upsertLeadPro } = (() => { try { return require('./crmProService'); } catch(e) { return { upsertLeadPro: async () => {} }; } })();
 const { logAnalytics } = (() => { try { return require('./analyticsService'); } catch(e) { return { logAnalytics: async () => {} }; } })();
-const { scoreLead } = (() => { try { return require('./scoringService'); } catch(e) { return { scoreLead: () => ({ score: 0 }) }; } })();
+const { scoreLead, detectFrustration } = (() => { try { return require('./scoringService'); } catch(e) { return { scoreLead: () => ({ score: 0 }), detectFrustration: () => false }; } })();
+const { sendAlert } = (() => { try { return require('./alertService'); } catch(e) { return { sendAlert: async () => {} }; } })();
 const { salesAgent, optimizerAgent, expansionAgent } = (() => { try { return require('./agentService'); } catch(e) { return { salesAgent: null, optimizerAgent: null, expansionAgent: null }; } })();
 const { triggerAutomation } = (() => { try { return require('./automationService'); } catch(e) { return { triggerAutomation: async () => {} }; } })();
 
@@ -450,6 +451,11 @@ LEAD CAPTURE (extraer naturalmente durante la charla):
     // Combine all layers
     let systemPrompt = `${systemCore}${salesEngine}${demoLogic}${botConfigSection}`;
 
+    // Módulo Premium: Generador Dinámico de Cotizaciones en PDF
+    systemPrompt += `\n[INSTRUCCIÓN ESPECIAL - COTIZACIÓN PDF]: Si el cliente pide explícitamente una cotización, presupuesto o precios detallados, AL FINAL de tu respuesta, debes incluir EXACTAMENTE la siguiente etiqueta mágica (y nada después de ella):
+[GENERATE_QUOTE_PDF: {"items":[{"description":"Servicio X","amount":100}], "totalAmount":100, "currency":"USD"}]
+Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema interceptará esta etiqueta y le enviará un PDF formal por WhatsApp.`;
+
     // --- LAYER 5: RAG (Knowledge Injection) ---
     if (botConfig.tenantId && botConfig.instanceId) {
         const knowledgeChunk = await ragService.queryKnowledgeBase(botConfig.tenantId, botConfig.instanceId, message);
@@ -547,6 +553,28 @@ LEAD CAPTURE (extraer naturalmente durante la charla):
         };
     }
     // ----------------------------------------------
+
+    // 0. RADAR DE SENTIMIENTO (Alarma Antifugas)
+      if (detectFrustration(normalizedUserMsg)) {
+          console.log(`🚨 [${botName}] FRUSTRACIÓN DETECTADA en ${customerId}. Pausando bot.`);
+          
+          // Enviar alerta a los humanos
+          sendAlert(
+              `Alarma Antifugas: Cliente Frustrado (${botName})`,
+              `El cliente ${customerId} mostró señales de enojo o frustración. El bot se ha pausado automáticamente.`,
+              'CRITICAL',
+              {
+                  Mensaje: normalizedUserMsg,
+                  Cliente: customerId
+              }
+          ).catch(e => console.error('Error enviando alerta de antifugas:', e));
+
+          return {
+              text: "Entiendo perfectamente tu frustración. Voy a transferir esta conversación a un asesor humano de inmediato para que te dé una solución urgente. Por favor, aguarda un instante.",
+              botPaused: true,
+              trace: { model: 'radar-antifugas', tokens: 0, timestamp: new Date().toISOString() }
+          };
+      }
 
     // --- SMART ROUTER DECISION ---
     const { complexity, hasPII, hasRAG, estimatedTokens } = await withTrace('brain.classify', { 'message.len': normalizedUserMsg.length }, () => classifyMessage(normalizedUserMsg, history));
@@ -731,6 +759,25 @@ Devuelve SOLO JSON:
         trace: { model: usedModel, tokens: tokensUsed, timestamp: new Date().toISOString() },
         botPaused: finalBotPaused
     };
+
+    // 3.B. Módulo Premium: Generación Dinámica de PDFs (Cotizaciones)
+    const quoteRegex = /\[GENERATE_QUOTE_PDF:\s*({.*?})\]/s;
+    const quoteMatch = result.text.match(quoteRegex);
+    if (quoteMatch) {
+        try {
+            const quoteData = JSON.parse(quoteMatch[1]);
+            const pdfService = require('./pdfService');
+            // Inject customer details if not provided by AI
+            if (!quoteData.clientName) quoteData.clientName = customerId;
+            if (!quoteData.companyName) quoteData.companyName = botName;
+            
+            result.quotePdfBuffer = await pdfService.generateQuotePDF(quoteData);
+            result.text = result.text.replace(quoteMatch[0], '').trim();
+            console.log(`📄 [${botName}] PDF de cotización generado dinámicamente.`);
+        } catch (e) {
+            console.error(`❌ [${botName}] Error al parsear o generar el PDF de cotización:`, e.message);
+        }
+    }
 
     // 4. VOZ (RE-ENABLED - Multi-Provider: OpenAI & MiniMax)
     if (isAudio && responseText) {
