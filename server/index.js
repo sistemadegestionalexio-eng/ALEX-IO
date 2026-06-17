@@ -339,9 +339,7 @@ app.use(helmet({
     }
 }));
 
-// Unified JSON parser with rawBody capture for HMAC verification (Meta, Stripe, TikTok)
-app.use('/api/webhooks/stripe', express.raw({ type: 'application/json' }));
-app.use('/api/webhooks/stripe', require('./routes/stripeWebhook'));
+// Unified JSON parser with rawBody capture for HMAC verification (Meta, TikTok, Binance)
 app.use('/api/webhooks/mercadopago', express.json(), require('./routes/mercadopagoWebhook'));
 
 app.use(express.json({

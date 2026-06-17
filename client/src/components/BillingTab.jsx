@@ -24,7 +24,7 @@ const BillingTab = () => {
 
   // Checkout State
   const [selectedPlan, setSelectedPlan] = useState('pro');
-  const [selectedProvider, setSelectedProvider] = useState('stripe');
+  const [selectedProvider, setSelectedProvider] = useState('astropay');
   const [currency, setCurrency] = useState('usd');
   const [couponCode, setCouponCode] = useState('');
   const [validatingCoupon, setValidatingCoupon] = useState(false);
@@ -357,7 +357,7 @@ const BillingTab = () => {
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   {[
-                    { id: 'stripe', name: 'Tarjeta / Stripe', icon: CreditCard },
+                    { id: 'astropay', name: 'AstroPay / Tarjeta', icon: CreditCard },
                     { id: 'mercadopago', name: 'MercadoPago (ARS)', icon: CreditCard },
                     { id: 'paypal', name: 'PayPal (USD)', icon: Globe },
                     { id: 'binance', name: 'Binance Pay (Crypto)', icon: Zap },

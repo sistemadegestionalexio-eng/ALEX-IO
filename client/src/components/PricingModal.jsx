@@ -50,8 +50,8 @@ const PricingModal = ({ isOpen, onClose }) => {
         setStatus(`Conectando con ${method}...`);
 
         try {
-            const endpoint = method === 'stripe'
-                ? '/api/payments/stripe/checkout'
+            const endpoint = method === 'astropay'
+                ? '/api/payments/astropay/checkout'
                 : '/api/payments/crypto/invoice';
 
             const { response, data } = await fetchWithApiFallback(endpoint, {
@@ -66,7 +66,7 @@ const PricingModal = ({ isOpen, onClose }) => {
                 })
             });
 
-            if (method === 'stripe' && data.url) {
+            if (method === 'astropay' && data.url) {
                 window.location.href = data.url;
             } else if (method === 'crypto') {
                 alert(`Factura Crypto Generada ID: ${data.id}. Por favor sigue las instrucciones enviadas a ${email}`);
@@ -217,7 +217,7 @@ const PricingModal = ({ isOpen, onClose }) => {
                                 <button
                                     disabled={loading || regionLoading}
                                     className="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-bold hover:shadow-lg hover:shadow-indigo-500/25 transition-all transform hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-50 flex items-center justify-center gap-2"
-                                    onClick={() => handlePayment(isLatam ? 'LATAM_PREMIUM' : 'BASIC', 'stripe')}
+                                    onClick={() => handlePayment(isLatam ? 'LATAM_PREMIUM' : 'BASIC', 'astropay')}
                                 >
                                     {loading ? <Loader2 className="animate-spin" size={20} /> : <CreditCard size={20} />}
                                     Pagar {isLatam ? '$49' : '$34'} USD con Tarjeta

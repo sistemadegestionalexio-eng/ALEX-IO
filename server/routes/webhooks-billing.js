@@ -22,11 +22,7 @@ const supabase = createClient(
     process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY
 );
 
-// ── Stripe SDK (already in package.json) ─────────────────────────────────────
-let stripe = null;
-if (process.env.STRIPE_SECRET_KEY) {
-    stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
-}
+const ASTROPAY_CLIENT_SECRET = process.env.ASTROPAY_CLIENT_SECRET || null;
 
 // ── Plan config ───────────────────────────────────────────────────────────────
 const PLAN_CONFIG = {
@@ -57,7 +53,7 @@ async function activatePlan(tenantId, planKey, provider, subscriptionId = null) 
         updated_at:            new Date().toISOString(),
     };
 
-    if (provider === 'stripe'       && subscriptionId) updateData.stripe_subscription_id = subscriptionId;
+    if (provider === 'astropay'     && subscriptionId) updateData.astropay_invoice_id = subscriptionId;
     if (provider === 'paypal'       && subscriptionId) updateData.paypal_subscription_id  = subscriptionId;
     if (provider === 'mercadopago'  && subscriptionId) updateData.mp_subscription_id       = subscriptionId;
     if (provider === 'binance'      && subscriptionId) updateData.binance_order_id          = subscriptionId;
@@ -150,86 +146,39 @@ async function getPayPalAccessToken() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// STRIPE WEBHOOK  POST /api/payments/stripe/webhook
+// ASTROPAY WEBHOOK  POST /api/webhooks/astropay/webhook
 // ─────────────────────────────────────────────────────────────────────────────
-router.post('/stripe/webhook', async (req, res) => {
-    if (!stripe) return res.status(503).json({ error: 'Stripe not configured' });
+router.post('/astropay/webhook', async (req, res) => {
+    if (!ASTROPAY_CLIENT_SECRET) return res.status(503).json({ error: 'AstroPay no configurado' });
 
-    const sig     = req.headers['stripe-signature'];
-    const rawBody = req.rawBody; // captured by global express.json verify
-
-    let event;
-    try {
-        event = stripe.webhooks.constructEvent(rawBody, sig, process.env.STRIPE_WEBHOOK_SECRET);
-    } catch (err) {
-        console.error('[STRIPE] Signature verification failed:', err.message);
-        return res.status(400).json({ error: `Webhook Error: ${err.message}` });
+    // Verificar firma HMAC si AstroPay la provee en headers (ej. x-astropay-signature)
+    const sigHeader = req.headers['x-astropay-signature'];
+    if (sigHeader) {
+        const rawBody = req.rawBody ? req.rawBody.toString() : JSON.stringify(req.body);
+        const computed = crypto.createHmac('sha256', ASTROPAY_CLIENT_SECRET).update(rawBody).digest('hex');
+        if (computed !== sigHeader) {
+            console.warn('[ASTROPAY] ❌ Firma inválida');
+            return res.status(401).json({ error: 'Invalid signature' });
+        }
     }
 
-    const obj = event.data.object;
+    const { merchant_invoice_id, status, amount, metadata } = req.body;
+    console.log(`[ASTROPAY] Webhook recibido | Invoice: ${merchant_invoice_id} | Status: ${status}`);
 
     try {
-        switch (event.type) {
-            case 'checkout.session.completed': {
-                const tenantId  = obj.metadata?.userId || obj.client_reference_id;
-                const planKey   = obj.metadata?.plan || 'starter';
-                const subId     = obj.subscription;
-                const custId    = obj.customer;
-                if (tenantId) {
-                    await activatePlan(tenantId, planKey, 'stripe', subId);
-                    if (custId) {
-                        await supabase.from('users').update({ stripe_customer_id: custId }).eq('id', tenantId);
-                    }
-                }
-                break;
-            }
+        if (status === 'APPROVED' || status === 'PAID') {
+            const tenantId = metadata?.tenant_id;
+            const planKey  = metadata?.plan || 'starter';
 
-            case 'invoice.payment_succeeded': {
-                const custId = obj.customer;
-                const subId  = obj.subscription;
-                if (custId) {
-                    const { data: tenant } = await supabase
-                        .from('users').select('id, plan').eq('stripe_customer_id', custId).single();
-                    if (tenant) {
-                        await activatePlan(tenant.id, tenant.plan || 'starter', 'stripe', subId);
-                    }
-                }
-                break;
+            if (tenantId) {
+                await activatePlan(tenantId, planKey, 'astropay', merchant_invoice_id);
             }
-
-            case 'invoice.payment_failed': {
-                const custId = obj.customer;
-                if (custId) {
-                    const { data: tenant } = await supabase
-                        .from('users').select('id').eq('stripe_customer_id', custId).single();
-                    if (tenant) {
-                        await setSubscriptionStatus(tenant.id, 'grace_period', {
-                            grace_period_ends_at: new Date(Date.now() + 3 * 86400_000).toISOString(),
-                        });
-                        console.log(`[STRIPE] ⚠️ Pago fallido para ${tenant.id} — grace period activado`);
-                    }
-                }
-                break;
-            }
-
-            case 'customer.subscription.deleted': {
-                const custId = obj.customer;
-                if (custId) {
-                    const { data: tenant } = await supabase
-                        .from('users').select('id').eq('stripe_customer_id', custId).single();
-                    if (tenant) {
-                        await setSubscriptionStatus(tenant.id, 'cancelled');
-                        console.log(`[STRIPE] ❌ Suscripción cancelada para ${tenant.id}`);
-                    }
-                }
-                break;
-            }
-
-            default:
-                console.log(`[STRIPE] Evento ignorado: ${event.type}`);
+        } else if (status === 'REJECTED' || status === 'CANCELLED') {
+            console.log(`[ASTROPAY] ⚠️ Pago fallido o cancelado para invoice ${merchant_invoice_id}`);
+            // Manejo de cancelación si es necesario
         }
     } catch (err) {
-        console.error('[STRIPE] Error procesando evento:', err.message);
+        console.error('[ASTROPAY] Error procesando evento:', err.message);
         return res.status(500).json({ error: 'Internal error processing webhook' });
     }
 

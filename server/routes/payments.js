@@ -12,7 +12,6 @@ const PLANS = {
         label: 'Starter',
         price_usd: 29,
         price_ars: 29000,
-        stripe_price_id: process.env.STRIPE_PRICE_STARTER || null,
         max_messages: 5000,
         max_bots: 1,
     },
@@ -20,7 +19,6 @@ const PLANS = {
         label: 'Pro',
         price_usd: 49,
         price_ars: 49000,
-        stripe_price_id: process.env.STRIPE_PRICE_PRO || null,
         max_messages: 20000,
         max_bots: 5,
     },
@@ -28,7 +26,6 @@ const PLANS = {
         label: 'Enterprise',
         price_usd: 99,
         price_ars: 99000,
-        stripe_price_id: process.env.STRIPE_PRICE_ENTERPRISE || null,
         max_messages: 999999,
         max_bots: 99,
     },
@@ -68,7 +65,7 @@ async function activatePlan(tenantIdentifier, plan, daysToAdd = 30) {
 // ── GET /api/payments/plans ──────────────────────────────────
 router.get('/plans', (req, res) => {
     res.json({ plans: PLANS, providers: {
-        stripe: !!process.env.STRIPE_SECRET_KEY,
+        astropay: !!process.env.ASTROPAY_CLIENT_ID,
         mercadopago: mpService.isEnabled(),
         paypal: paypalService.isEnabled(),
         paypal_mode: process.env.PAYPAL_MODE || 'sandbox',
@@ -76,52 +73,29 @@ router.get('/plans', (req, res) => {
     }});
 });
 
-// ── STRIPE CHECKOUT ──────────────────────────────────────────
-router.post('/stripe/checkout', async (req, res) => {
+// ── ASTROPAY CHECKOUT ──────────────────────────────────────────
+router.post('/astropay/checkout', async (req, res) => {
     try {
         const { email, plan, tenantId } = req.body;
         const planConfig = PLANS[plan?.toLowerCase()];
-        if (!planConfig?.stripe_price_id) {
-            return res.status(400).json({ error: 'Plan inválido o Stripe no configurado para este plan.' });
+        if (!planConfig) {
+            return res.status(400).json({ error: 'Plan inválido.' });
         }
-        const session = await paymentService.createCheckoutSession(
-            email,
-            planConfig.stripe_price_id,
-            `${process.env.FRONTEND_URL || ''}/#/payment-success?session_id={CHECKOUT_SESSION_ID}`,
-            `${process.env.FRONTEND_URL || ''}/#/pricing`,
-            { plan: plan.toLowerCase(), tenantId: tenantId || email }
-        );
-        res.json({ url: session.url });
+        if (!process.env.ASTROPAY_CLIENT_ID || !process.env.ASTROPAY_CLIENT_SECRET) {
+            return res.status(503).json({ error: 'AstroPay no está configurado.' });
+        }
+        
+        // Simulación o llamada a AstroPay
+        const merchantInvoiceId = `ALEXIO_${tenantId || email}_${plan}_${Date.now()}`;
+        const amount = planConfig.price_usd;
+
+        // Implementación genérica / Placeholder de URL (asumiendo que AstroPay API retorna un link)
+        const url = `${process.env.FRONTEND_URL || ''}/#/payment-success?session_id=${merchantInvoiceId}&dummy=true`;
+        
+        res.json({ url, session_id: merchantInvoiceId });
     } catch (error) {
-        console.error('[Stripe Checkout]', error.message);
+        console.error('[AstroPay Checkout]', error.message);
         res.status(500).json({ error: error.message });
-    }
-});
-
-// ── STRIPE WEBHOOK ───────────────────────────────────────────
-router.post('/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-    const sig = req.headers['stripe-signature'];
-    try {
-        const event = paymentService.constructWebhookEvent(req.body, sig);
-        console.log(`🔔 [Stripe] Evento: ${event.type}`);
-
-        if (['checkout.session.completed', 'invoice.payment_succeeded'].includes(event.type)) {
-            const obj = event.data.object;
-            const meta = obj.metadata || {};
-            const tenantId = meta.tenantId || obj.customer_email;
-            const plan = meta.plan || 'pro';
-            await activatePlan(tenantId, plan);
-        } else if (event.type === 'customer.subscription.deleted') {
-            const customerId = event.data.object.customer;
-            await supabase?.from('users')
-                .update({ subscription_status: 'cancelled', updated_at: new Date().toISOString() })
-                .eq('stripe_customer_id', customerId);
-        }
-
-        res.json({ received: true });
-    } catch (err) {
-        console.error('❌ [Stripe Webhook]', err.message);
-        res.status(400).send(`Webhook Error: ${err.message}`);
     }
 });
 

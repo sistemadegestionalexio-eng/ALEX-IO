@@ -5,7 +5,7 @@ import api from '../../api';
 export default function BillingPanel() {
     const [billingData, setBillingData] = useState(null);
     const [loading, setLoading] = useState(true);
-    const [provider, setProvider] = useState('stripe'); // 'stripe' or 'mercadopago'
+    const [provider, setProvider] = useState('astropay'); // 'astropay', 'mercadopago', 'paypal', 'binance'
     const [actionLoading, setActionLoading] = useState(false);
 
     useEffect(() => {
@@ -60,10 +60,22 @@ export default function BillingPanel() {
                 </div>
                 <div className="flex bg-slate-900 rounded-lg p-1 border border-slate-700">
                     <button 
-                        onClick={() => setProvider('stripe')} 
-                        className={`px-4 py-2 text-sm font-bold rounded-md transition-colors ${provider === 'stripe' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                        onClick={() => setProvider('astropay')} 
+                        className={`px-4 py-2 text-sm font-bold rounded-md transition-colors ${provider === 'astropay' ? 'bg-red-600 text-white' : 'text-slate-400 hover:text-white'}`}
                     >
-                        Tarjeta (Stripe)
+                        AstroPay
+                    </button>
+                    <button 
+                        onClick={() => setProvider('binance')} 
+                        className={`px-4 py-2 text-sm font-bold rounded-md transition-colors ${provider === 'binance' ? 'bg-yellow-500 text-white' : 'text-slate-400 hover:text-white'}`}
+                    >
+                        Binance Pay
+                    </button>
+                    <button 
+                        onClick={() => setProvider('paypal')} 
+                        className={`px-4 py-2 text-sm font-bold rounded-md transition-colors ${provider === 'paypal' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}
+                    >
+                        PayPal
                     </button>
                     <button 
                         onClick={() => setProvider('mercadopago')} 

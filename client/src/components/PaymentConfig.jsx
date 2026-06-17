@@ -87,11 +87,10 @@ export default function PaymentConfig() {
 
     // Env vars state (only shown, not editable via API — must be set in Render)
     const [envVars, setEnvVars] = useState({
-        STRIPE_SECRET_KEY: '',
-        STRIPE_WEBHOOK_SECRET: '',
-        STRIPE_PRICE_STARTER: '',
-        STRIPE_PRICE_PRO: '',
-        STRIPE_PRICE_ENTERPRISE: '',
+        ASTROPAY_CLIENT_ID: '',
+        ASTROPAY_CLIENT_SECRET: '',
+        BINANCE_API_KEY: '',
+        BINANCE_API_SECRET: '',
         MERCADOPAGO_ACCESS_TOKEN: '',
         MERCADOPAGO_WEBHOOK_SECRET: '',
         PAYPAL_CLIENT_ID: '',
@@ -158,24 +157,37 @@ export default function PaymentConfig() {
             {/* Provider Status */}
             <div className="grid grid-cols-1 gap-4">
 
-                {/* Stripe */}
+                {/* AstroPay */}
                 <ProviderCard
-                    name="Stripe"
+                    name="AstroPay"
                     icon={CreditCard}
-                    color="bg-indigo-600"
-                    enabled={providers?.stripe}
+                    color="bg-red-600"
+                    enabled={providers?.astropay}
                 >
-                    <p className="text-[11px] text-slate-500">Motor principal de pagos. Soporta tarjetas de crédito/débito internacionales y suscripciones recurrentes.</p>
+                    <p className="text-[11px] text-slate-500">Billetera virtual y tarjetas. Muy popular para pagos alternativos en todo el mundo.</p>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <EnvField label="STRIPE_SECRET_KEY" envKey="STRIPE_SECRET_KEY" value={envVars.STRIPE_SECRET_KEY} onChange={handleEnvChange} placeholder="sk_live_..." />
-                        <EnvField label="STRIPE_WEBHOOK_SECRET" envKey="STRIPE_WEBHOOK_SECRET" value={envVars.STRIPE_WEBHOOK_SECRET} onChange={handleEnvChange} placeholder="whsec_..." />
-                        <EnvField label="Price ID — Starter" envKey="STRIPE_PRICE_STARTER" value={envVars.STRIPE_PRICE_STARTER} onChange={handleEnvChange} placeholder="price_..." secret={false} />
-                        <EnvField label="Price ID — Pro" envKey="STRIPE_PRICE_PRO" value={envVars.STRIPE_PRICE_PRO} onChange={handleEnvChange} placeholder="price_..." secret={false} />
-                        <EnvField label="Price ID — Enterprise" envKey="STRIPE_PRICE_ENTERPRISE" value={envVars.STRIPE_PRICE_ENTERPRISE} onChange={handleEnvChange} placeholder="price_..." secret={false} />
+                        <EnvField label="ASTROPAY_CLIENT_ID" envKey="ASTROPAY_CLIENT_ID" value={envVars.ASTROPAY_CLIENT_ID} onChange={handleEnvChange} placeholder="Client ID..." secret={false} />
+                        <EnvField label="ASTROPAY_CLIENT_SECRET" envKey="ASTROPAY_CLIENT_SECRET" value={envVars.ASTROPAY_CLIENT_SECRET} onChange={handleEnvChange} placeholder="Client Secret..." />
                     </div>
                     <div className="bg-slate-800/50 rounded-lg p-3 text-[11px] text-slate-500 space-y-1">
-                        <p>📌 Webhook URL para Stripe: <code className="text-slate-400">/api/payments/stripe/webhook</code></p>
-                        <p>📌 Eventos requeridos: <code className="text-slate-400">checkout.session.completed, invoice.payment_succeeded, customer.subscription.deleted</code></p>
+                        <p>📌 Webhook URL para AstroPay: <code className="text-slate-400">/api/webhooks/astropay/webhook</code></p>
+                    </div>
+                </ProviderCard>
+
+                {/* Binance Pay */}
+                <ProviderCard
+                    name="Binance Pay"
+                    icon={Bitcoin}
+                    color="bg-yellow-500"
+                    enabled={providers?.binance}
+                >
+                    <p className="text-[11px] text-slate-500">Pagos instantáneos y sin comisiones con criptomonedas usando Binance.</p>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <EnvField label="BINANCE_API_KEY" envKey="BINANCE_API_KEY" value={envVars.BINANCE_API_KEY} onChange={handleEnvChange} placeholder="API Key..." secret={false} />
+                        <EnvField label="BINANCE_API_SECRET" envKey="BINANCE_API_SECRET" value={envVars.BINANCE_API_SECRET} onChange={handleEnvChange} placeholder="API Secret..." />
+                    </div>
+                    <div className="bg-slate-800/50 rounded-lg p-3 text-[11px] text-slate-500">
+                        <p>📌 Webhook URL: <code className="text-slate-400">/api/payments/binance/webhook</code></p>
                     </div>
                 </ProviderCard>
 
