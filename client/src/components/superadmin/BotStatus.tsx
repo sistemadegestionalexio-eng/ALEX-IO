@@ -4,14 +4,17 @@ import api from '../../api';
 const BotStatus = ({ sessions, fetchSessions }) => {
     const [reconnecting, setReconnecting] = useState(null);
 
-    const handleReconnect = async (instanceId) => {
+    const handleBotAction = async (instanceId, action) => {
+        if (action === 'delete' && !window.confirm(`¿Estás seguro de ELIMINAR el bot ${instanceId}? Esta acción es irreversible.`)) return;
+        if (action === 'disconnect' && !window.confirm(`¿Desconectar el bot ${instanceId}?`)) return;
+
         setReconnecting(instanceId);
         try {
-            await api.post(`/admin/reconnect/${instanceId}`);
-            alert('Reconexión iniciada localmente.');
+            await api.post(`/whatsapp/superadmin/bot-action`, { instanceId, action });
+            alert(`Acción '${action}' ejecutada con éxito.`);
             await fetchSessions();
         } catch (err) {
-            alert('Error al reconectar: ' + (err.response?.data?.error || err.message));
+            alert('Error en la acción: ' + (err.response?.data?.error || err.message));
         } finally {
             setReconnecting(null);
         }
@@ -70,13 +73,32 @@ const BotStatus = ({ sessions, fetchSessions }) => {
                                         </span>
                                     </td>
                                     <td className="px-4 py-2 text-right">
-                                        <button 
-                                            disabled={reconnecting === s.instance_id}
-                                            onClick={() => handleReconnect(s.instance_id)} 
-                                            className="text-xs px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded text-white disabled:opacity-50"
-                                        >
-                                            {reconnecting === s.instance_id ? '↻...' : 'Forzar Reconexión'}
-                                        </button>
+                                        <div className="flex justify-end gap-2">
+                                            <button 
+                                                disabled={reconnecting === s.instance_id}
+                                                onClick={() => handleBotAction(s.instance_id, 'reconnect')} 
+                                                className="text-xs px-2 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-white disabled:opacity-50"
+                                                title="Forzar Reconexión"
+                                            >
+                                                {reconnecting === s.instance_id ? '↻...' : 'Reconectar'}
+                                            </button>
+                                            <button 
+                                                disabled={reconnecting === s.instance_id}
+                                                onClick={() => handleBotAction(s.instance_id, 'disconnect')} 
+                                                className="text-xs px-2 py-1 bg-yellow-700 hover:bg-yellow-600 rounded text-white disabled:opacity-50"
+                                                title="Desconectar Bot"
+                                            >
+                                                Desconectar
+                                            </button>
+                                            <button 
+                                                disabled={reconnecting === s.instance_id}
+                                                onClick={() => handleBotAction(s.instance_id, 'delete')} 
+                                                className="text-xs px-2 py-1 bg-red-700 hover:bg-red-600 rounded text-white disabled:opacity-50"
+                                                title="Eliminar Bot Completamente"
+                                            >
+                                                Eliminar
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                             );
