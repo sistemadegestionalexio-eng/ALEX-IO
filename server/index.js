@@ -361,6 +361,7 @@ app.use('/api/meta/webhook', require('./routes/metaWebhookRoutes'));
 
 // --- HEALTH & OBSERVABILITY ---
 app.use('/health', require('./routes/healthRoutes'));
+app.get('/', (req, res) => res.status(200).send('ALEX IO Backend API is running'));
 
 app.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
