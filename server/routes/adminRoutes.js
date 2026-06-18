@@ -123,6 +123,24 @@ router.patch('/tenants/:tenantId', async (req, res) => {
     }
 });
 
+router.delete('/tenants/:tenantId', async (req, res) => {
+    const { tenantId } = req.params;
+    try {
+        // Delete related records manually just in case CASCADE isn't set
+        await supabaseAdmin.from('whatsapp_sessions').delete().eq('tenant_id', tenantId);
+        await supabaseAdmin.from('tenants').delete().eq('tenant_id', tenantId);
+        await supabaseAdmin.from('users').delete().eq('tenant_id', tenantId);
+        
+        // Delete the auth user
+        const { error } = await supabaseAdmin.auth.admin.deleteUser(tenantId);
+        if (error) console.warn('[SuperAdmin] Failed to delete auth user:', error.message);
+        
+        res.json({ success: true, message: 'Cliente eliminado correctamente' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // ==========================================
 // WHATSAPP SESSIONS (BOT STATUS)
 // ==========================================

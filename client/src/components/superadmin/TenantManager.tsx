@@ -33,6 +33,22 @@ const TenantManager = ({ tenants, workers, fetchTenants }) => {
         }
     };
 
+    const handleDelete = async (tenant) => {
+        const confirmName = prompt(`⚠️ PELIGRO: Vas a ELIMINAR permanentemente a ${tenant.email}.\nEsto borrará todos sus bots, configuraciones y usuarios.\n\nEscribe "ELIMINAR" para confirmar:`);
+        if (confirmName !== 'ELIMINAR') {
+            if (confirmName !== null) alert('Operación cancelada. El texto no coincide.');
+            return;
+        }
+
+        try {
+            await api.delete(`/admin/tenants/${tenant.tenant_id}`);
+            alert('Cliente eliminado correctamente.');
+            await fetchTenants();
+        } catch (err) {
+            alert('Error al eliminar cliente: ' + (err.response?.data?.error || err.message));
+        }
+    };
+
     return (
         <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">
             <div className="flex justify-between items-center mb-4">
@@ -81,6 +97,9 @@ const TenantManager = ({ tenants, workers, fetchTenants }) => {
                                     </button>
                                     <button onClick={() => setEditingTenant({...t})} className="text-xs px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-white">
                                         Editar
+                                    </button>
+                                    <button onClick={() => handleDelete(t)} className="text-xs px-2 py-1 bg-red-700 hover:bg-red-600 rounded text-white" title="Eliminar Cliente">
+                                        Eliminar
                                     </button>
                                 </td>
                             </tr>
