@@ -183,7 +183,8 @@ function App() {
   };
 
   const RoleRoute = ({ children, allowedRoles }) => {
-    const role = localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER';
+    const rawRole = localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER';
+    const role = String(rawRole).trim().toUpperCase();
     // STRICT SECURITY FIX: Si no está autenticado, no importa qué rol tenga en LocalStorage, debe ir a login
     // Demo mode bypasses this if handled specifically by session hydration above
     if (!isAuthenticated) return <Navigate to="/login" />;
@@ -192,7 +193,8 @@ function App() {
   };
 
   const defaultPath = (() => {
-    const role = localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER';
+    const rawRole = localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER';
+    const role = String(rawRole).trim().toUpperCase();
     if (role === 'SUPERADMIN') return '/superadmin';
     if (role === 'PARTNER')    return '/partners';
     return '/dashboard';
