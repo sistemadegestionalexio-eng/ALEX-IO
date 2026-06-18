@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Shield, Users, Server, Activity, DollarSign, Megaphone, Loader2 } from 'lucide-react';
+import { Shield, Users, Server, Activity, DollarSign, Megaphone, Loader2, Settings } from 'lucide-react';
 import api from '../api';
 
 // Nuevos componentes modulares
