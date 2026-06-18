@@ -763,4 +763,60 @@ router.patch('/alerts/:id', async (req, res) => {
     res.json({ success: true, message: 'Alerta marcada como resuelta' });
 });
 
+// ── GET /api/superadmin/partners ──────────────────────────────
+router.get('/partners', async (req, res) => {
+    try {
+        const { data, error } = await db
+            .from('partners')
+            .select('*')
+            .order('created_at', { ascending: false });
+
+        if (error) throw error;
+        res.json({ partners: data || [] });
+    } catch (e) {
+        console.error('[SUPERADMIN] /partners error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/partner-action ───────────────────────
+router.post('/partner-action', async (req, res) => {
+    const { partnerId, action, value } = req.body;
+    if (!partnerId || !action) return res.status(400).json({ error: 'Faltan parámetros' });
+
+    try {
+        let update = {};
+        if (action === 'set_type') update.type = value;
+        if (action === 'set_status') update.status = value;
+
+        if (Object.keys(update).length > 0) {
+            update.updated_at = new Date().toISOString();
+            const { error } = await db.from('partners').update(update).eq('id', partnerId);
+            if (error) throw error;
+        }
+
+        res.json({ success: true, message: `Partner ${partnerId} actualizado.` });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/purge-bots ───────────────────────────
+router.post('/purge-bots', async (req, res) => {
+    try {
+        // Delete all bots with status 'disconnected' or 'error'
+        const { data, error } = await db
+            .from('whatsapp_sessions')
+            .delete()
+            .in('status', ['disconnected', 'error', 'OFFLINE']);
+
+        if (error) throw error;
+        
+        res.json({ success: true, message: 'Bots inactivos/desconectados purgados exitosamente.' });
+    } catch (e) {
+        console.error('[SUPERADMIN] /purge-bots error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
 module.exports = router;

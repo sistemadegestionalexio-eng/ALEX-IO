@@ -20,13 +20,30 @@ const BotStatus = ({ sessions, fetchSessions }) => {
         }
     };
 
+    const handlePurge = async () => {
+        if (!window.confirm('¿Estás seguro de purgar (eliminar) TODOS los bots con estado desconectado, error u offline?')) return;
+        
+        try {
+            const { data } = await api.post('/api/superadmin/purge-bots');
+            alert(data.message || 'Bots purgados exitosamente.');
+            await fetchSessions();
+        } catch (err) {
+            alert('Error al purgar bots: ' + (err.response?.data?.error || err.message));
+        }
+    };
+
     return (
         <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">
             <div className="flex justify-between items-center mb-4">
                 <h3 className="text-lg font-bold text-white">Estado de Bots (Sesiones)</h3>
-                <button onClick={fetchSessions} className="text-sm px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-white flex items-center gap-2">
-                    <span>↻</span> Actualizar
-                </button>
+                <div className="flex gap-3">
+                    <button onClick={handlePurge} className="text-sm px-3 py-1 bg-red-900/50 hover:bg-red-800 border border-red-700 rounded text-red-200 flex items-center gap-2 font-bold shadow shadow-red-900/20">
+                        <span>🗑️</span> Purgar Bots Desconectados/Error
+                    </button>
+                    <button onClick={fetchSessions} className="text-sm px-3 py-1 bg-slate-700 hover:bg-slate-600 rounded text-white flex items-center gap-2">
+                        <span>↻</span> Actualizar
+                    </button>
+                </div>
             </div>
 
             <div className="overflow-x-auto">
