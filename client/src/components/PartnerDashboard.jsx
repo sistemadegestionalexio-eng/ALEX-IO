@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import AgencySubPanel from './AgencySubPanel';
 
 // ─── API Helper ───────────────────────────────────────────────────────────────
 const API = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
@@ -294,10 +295,19 @@ const PartnerDashboard = () => {
 
         {/* TABS */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 32, flexWrap: 'wrap' }}>
-          {[['overview','📊 Resumen'],['clients','👥 Clientes'],['commissions','💰 Comisiones'],['payouts','💸 Pagos'],['coupons','🏷️ Cupones (Descuentos)']].map(([k, l]) => (
+          {[
+            ['overview','📊 Resumen'],
+            ['clients','👥 Clientes'],
+            ['commissions','💰 Comisiones'],
+            ['payouts','💸 Pagos'],
+            ['coupons','🏷️ Cupones (Descuentos)'],
+            ...(partner.type === 'reseller' || partner.type === 'agency' ? [['agency', '🏢 Marca Blanca']] : [])
+          ].map(([k, l]) => (
             <button key={k} className={`pd-tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>
           ))}
         </div>
+
+        {tab === 'agency' && <AgencySubPanel partner={partner} />}
 
         {/* ── OVERVIEW ── */}
         {tab === 'overview' && (

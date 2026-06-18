@@ -121,8 +121,9 @@ const billingWebhookRouter = require('./routes/webhooks-billing');
 const billingPortalRouter  = require('./routes/billing-portal');
 const { startCronJobs, cronRouter } = require('./services/cron-billing');
 
-// --- PARTNERS ---
+// --- PARTNERS & AGENCY ---
 const partnersRouter = require('./routes/partners');
+const agencyRouter = require('./routes/agencyRoutes');
 
 // Redis Client (centralized service)
 const { redis, isRedisEnabled } = require('./services/redisService');
@@ -754,6 +755,7 @@ app.use('/api/cron', cronRouter);
 // Protected (own JWT): /api/partners/dashboard
 // Admin: /api/partners/admin/* (uses internal token check inside router)
 app.use('/api/partners', partnersRouter);
+app.use('/api/agency', agencyRouter);
 
 // ── MANYCHAT BRIDGE (semi-public — own token auth) ───────────────────────────
 // Public webhook: /api/manychat/respond (authenticated by ALEX_ token, not JWT)

@@ -65,6 +65,37 @@ export default function Login() {
     const [messageType, setMessageType] = useState('error');
     const [captchaToken, setCaptchaToken] = useState(null);
     const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
+    const [branding, setBranding] = useState({ isWhiteLabel: false });
+
+    useEffect(() => {
+        const fetchBranding = async () => {
+            try {
+                // Determine if we are under a White Label custom domain or have an ?agency=slug param
+                const urlParams = new URLSearchParams(window.location.search);
+                // Hash router fix: The search params might be empty if we're using /#/login?agency=...
+                const hashStr = window.location.hash;
+                const urlObj = new URL(window.location.href);
+                let slug = urlObj.searchParams.get('agency') || new URLSearchParams(hashStr.split('?')[1]).get('agency') || window.location.hostname;
+                
+                if (!slug || slug === 'localhost') return;
+                
+                const API = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+                const res = await fetch(`${API}/api/agency/branding/${slug}`);
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data.isWhiteLabel) {
+                        setBranding(data);
+                        if (data.branding?.brandColor) {
+                            document.documentElement.style.setProperty('--brand-color', data.branding.brandColor);
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error('Failed to load branding', e);
+            }
+        };
+        fetchBranding();
+    }, []);
 
     const showMsg = (text, type = 'error') => {
         setMessage(text);
@@ -266,13 +297,17 @@ export default function Login() {
             >
                 {/* Logo */}
                 <div className="flex justify-center mb-7">
-                    <div className="w-16 h-16 rounded-2xl flex items-center justify-center shimmer-border" style={{ background: 'linear-gradient(135deg, rgba(6,182,212,0.15), rgba(139,92,246,0.15))' }}>
-                        <GlobeIcon className="text-cyan-400 w-8 h-8" />
+                    <div className="w-16 h-16 rounded-2xl flex items-center justify-center shimmer-border" style={{ background: branding.isWhiteLabel ? 'transparent' : 'linear-gradient(135deg, rgba(6,182,212,0.15), rgba(139,92,246,0.15))' }}>
+                        {branding.isWhiteLabel && branding.branding?.logoUrl ? (
+                            <img src={branding.branding.logoUrl} alt="Agency Logo" className="w-14 h-14 object-contain" />
+                        ) : (
+                            <GlobeIcon className="w-8 h-8" style={{ color: branding.branding?.brandColor || '#22d3ee' }} />
+                        )}
                     </div>
                 </div>
 
                 <h1 className="text-3xl font-bold text-white mb-2 text-center tracking-tight">
-                    {isUpdatingPassword ? 'Nueva Contraseña' : isResetting ? 'Recuperar Acceso' : isSignUp ? 'Crear Cuenta' : 'Bienvenido'}
+                    {isUpdatingPassword ? 'Nueva Contraseña' : isResetting ? 'Recuperar Acceso' : isSignUp ? 'Crear Cuenta' : (branding.isWhiteLabel ? `Bienvenido a ${branding.branding.companyName}` : 'Bienvenido')}
                 </h1>
                 <p className="text-white/30 text-sm text-center mb-7">
                     {isUpdatingPassword ? 'Ingresá tu nueva clave segura' : isResetting ? 'Te enviaremos un link a tu email' : isSignUp ? 'Registrate para empezar' : 'Ingresá a tu cuenta'}
