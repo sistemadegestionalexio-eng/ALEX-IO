@@ -4,12 +4,12 @@
  */
 const { createClient } = require('@supabase/supabase-js');
 
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://euknjjnjcgdlksrcbkde.supabase.co';
+const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-if (!SUPABASE_SERVICE_KEY) {
-    console.error('❌ Falta SUPABASE_SERVICE_ROLE_KEY. Ejecutá así:');
-    console.error('   $env:SUPABASE_SERVICE_ROLE_KEY="tu-key-aqui"; node create-admin.js tu@email.com tuPassword123');
+if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
+    console.error('❌ Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY. Ejecutá así:');
+    console.error('   SUPABASE_URL="https://tu-proyecto.supabase.co" SUPABASE_SERVICE_ROLE_KEY="tu-key-aqui" node create-admin.js tu@email.com tuPassword123');
     process.exit(1);
 }
 

@@ -13,6 +13,7 @@ services:
       NODE_ENV: production
       WORKER_ID: worker-01
       MAX_BOTS: 100         # VPS aguanta más bots que Render
+      REDIS_URL: redis://redis:6379
     ports:
       - "3000:3000"
     volumes:

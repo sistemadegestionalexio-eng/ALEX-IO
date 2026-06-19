@@ -226,6 +226,8 @@ const globalLimiter = rateLimit({
     limit: 2000, // Incremented from 100 to 2000 to allow legitimate UI polling
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    passOnStoreError: true,
+    skip: (req) => req.path === '/health' || req.path.startsWith('/health/'),
     message: { error: 'Demasiadas peticiones. Por favor, intenta más tarde.', code: 'RATE_LIMIT_EXCEEDED' }
 });
 

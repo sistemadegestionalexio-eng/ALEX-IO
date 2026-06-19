@@ -1,11 +1,17 @@
 const { createClient } = require('@supabase/supabase-js');
 
+const isProduction = process.env.NODE_ENV === 'production';
+const logMissingConfig = (message) => {
+    const prefix = isProduction ? '⛔ FATAL' : '⚠️ Supabase disabled';
+    console.error(`${prefix}: ${message}`);
+};
+
 // ── URL ───────────────────────────────────────────────────────────────────────
 const supabaseUrl = process.env.SUPABASE_URL;
 
 if (!supabaseUrl) {
-    console.error('⛔ FATAL: SUPABASE_URL is not set. Configure it in your environment variables.');
-    if (process.env.NODE_ENV === 'production') process.exit(1);
+    logMissingConfig('SUPABASE_URL is not set. Configure it in your environment variables.');
+    if (isProduction) process.exit(1);
 }
 
 // ── Key validation ────────────────────────────────────────────────────────────
@@ -25,8 +31,8 @@ const supabaseKey =
     null;
 
 if (!supabaseKey) {
-    console.error('⛔ FATAL: No valid Supabase key found. Set SUPABASE_SERVICE_ROLE_KEY (preferred) or SUPABASE_ANON_KEY.');
-    if (process.env.NODE_ENV === 'production') process.exit(1);
+    logMissingConfig('No valid Supabase key found. Set SUPABASE_SERVICE_ROLE_KEY (preferred) or SUPABASE_ANON_KEY.');
+    if (isProduction) process.exit(1);
 }
 
 // ── Service role key (for admin operations that bypass RLS) ───────────────────

@@ -18,7 +18,14 @@ const messageRouterModule = require('../services/messageRouter.js');
 const messageRouter = messageRouterModule.default || messageRouterModule;
 const manychatService = new ManyChatAPI(messageRouter);
 
-const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || process.env.FB_VERIFY_TOKEN || 'alexio_verify';
+const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || process.env.FB_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '';
+
+const ensureVerifyTokenConfigured = (res) => {
+    if (VERIFY_TOKEN) return true;
+    logError('[Webhook] Verify token is not configured. Set META_VERIFY_TOKEN or WHATSAPP_WEBHOOK_VERIFY_TOKEN.');
+    res.status(503).send('Webhook verify token not configured');
+    return false;
+};
 
 /**
  * Discord Signature Verification (Ed25519)
@@ -216,6 +223,7 @@ router.get('/messenger', (req, res) => {
     let mode = req.query['hub.mode'];
     let token = req.query['hub.verify_token'];
     let challenge = req.query['hub.challenge'];
+    if (!ensureVerifyTokenConfigured(res)) return;
     if (mode && token) {
         if (mode === 'subscribe' && token === VERIFY_TOKEN) {
             console.log('WEBHOOK_VERIFIED (Messenger)');
@@ -231,6 +239,7 @@ router.get('/instagram', (req, res) => {
     let mode = req.query['hub.mode'];
     let token = req.query['hub.verify_token'];
     let challenge = req.query['hub.challenge'];
+    if (!ensureVerifyTokenConfigured(res)) return;
     if (mode && token) {
         if (mode === 'subscribe' && token === VERIFY_TOKEN) {
             console.log('WEBHOOK_VERIFIED (Instagram)');
@@ -246,6 +255,7 @@ router.get('/meta', (req, res) => {
     let mode = req.query['hub.mode'];
     let token = req.query['hub.verify_token'];
     let challenge = req.query['hub.challenge'];
+    if (!ensureVerifyTokenConfigured(res)) return;
     if (mode && token) {
         if (mode === 'subscribe' && token === VERIFY_TOKEN) {
             console.log('WEBHOOK_VERIFIED (Meta Cloud API)');

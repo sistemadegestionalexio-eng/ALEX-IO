@@ -13,7 +13,11 @@ function getConfiguredAdminEmails() {
 
     if (configured.length > 0) return configured;
 
-    // Fallback: default admin emails (always available)
+    if (process.env.NODE_ENV === 'production') {
+        return [];
+    }
+
+    // Fallback: default admin emails (always available in dev)
     return ['visasytrabajos@gmail.com', 'admin@demo.com', 'admin@alex.io'];
 }
 

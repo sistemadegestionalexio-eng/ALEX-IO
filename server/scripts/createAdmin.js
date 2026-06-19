@@ -18,8 +18,14 @@ const supabase = createClient(supabaseUrl, serviceRoleKey, {
 });
 
 async function createAdmin() {
-    const email = 'visasytrabajos@gmail.com';
-    const password = '12345678';
+    const email = process.env.ADMIN_EMAIL || process.argv[2];
+    const password = process.env.ADMIN_PASSWORD || process.argv[3];
+
+    if (!email || !password) {
+        console.error('❌ Usage: ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=secure-password node server/scripts/createAdmin.js');
+        console.error('   Or: node server/scripts/createAdmin.js admin@example.com secure-password');
+        process.exit(1);
+    }
 
     console.log(`🔧 Creating admin user: ${email}`);
 

@@ -9,7 +9,24 @@ const jwt = require('jsonwebtoken');
 const META_APP_ID = process.env.META_APP_ID;
 const META_APP_SECRET = process.env.META_APP_SECRET;
 const META_REDIRECT_URI = process.env.META_REDIRECT_URI;
-const META_TOKEN_SECRET = process.env.META_TOKEN_SECRET || 'fallback_secret_32_chars_long_1234';
+const META_TOKEN_SECRET = (process.env.META_TOKEN_SECRET || '').trim();
+
+const ensureMetaOAuthConfigured = (res) => {
+    const missing = [];
+    if (!META_APP_ID) missing.push('META_APP_ID');
+    if (!META_APP_SECRET) missing.push('META_APP_SECRET');
+    if (!META_REDIRECT_URI) missing.push('META_REDIRECT_URI');
+    if (!META_TOKEN_SECRET) missing.push('META_TOKEN_SECRET');
+
+    if (missing.length === 0) return true;
+
+    console.error(`[Meta OAuth] Missing required env vars: ${missing.join(', ')}`);
+    res.status(503).json({
+        error: 'Meta OAuth is not configured',
+        missing
+    });
+    return false;
+};
 
 // Helper to encrypt tokens
 const encrypt = (text) => {
@@ -22,6 +39,8 @@ const encrypt = (text) => {
 
 // 1. Generate Auth URL
 router.get('/url', authenticateTenant, (req, res) => {
+    if (!ensureMetaOAuthConfigured(res)) return;
+
     try {
         const tenantId = req.tenant.id;
         // Firmamos el tenantId como state para prevenir CSRF
@@ -52,6 +71,8 @@ router.get('/callback', async (req, res) => {
     if (error) {
         return res.redirect(`${process.env.FRONTEND_URL}/dashboard/enterprise?error=meta_auth_failed`);
     }
+
+    if (!ensureMetaOAuthConfigured(res)) return;
 
     try {
         // Verify state
