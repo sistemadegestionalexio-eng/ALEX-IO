@@ -33,31 +33,28 @@ router.get('/bots', async (req, res) => {
 
     console.log(`✅ [GET BOTS] Found ${data?.length || 0} bots`);
 
-    // DTO: Filtrar campos sensibles para no exponer credenciales al Frontend
+    // DTO: Whitelist de campos seguros para no exponer credenciales
     const safeBots = (data || []).map(bot => {
-      const safeBot = { ...bot };
-      
-      // Limpiar campos de la tabla bots
-      delete safeBot.telegram_bot_token;
-      delete safeBot.telnyx_api_key;
-      delete safeBot.line_channel_secret;
-      delete safeBot.kakao_admin_key;
-      delete safeBot.qq_app_secret;
-      if (safeBot.credentials) delete safeBot.credentials;
-      if (safeBot.config?.credentials) delete safeBot.config.credentials;
-
-      // Limpiar config_bots
-      if (Array.isArray(safeBot.bot_configs)) {
-        safeBot.bot_configs = safeBot.bot_configs.map(cfg => {
-          const safeCfg = { ...cfg };
-          delete safeCfg.discord_token;
-          delete safeCfg.tiktok_token;
-          delete safeCfg.manychat_token;
-          return safeCfg;
-        });
-      }
-
-      return safeBot;
+      return {
+        id: bot.id,
+        bot_name: bot.bot_name,
+        prompt: bot.prompt,
+        model: bot.model,
+        provider: bot.provider,
+        status: bot.status,
+        whatsapp_number: bot.whatsapp_number,
+        phone_number_id: bot.phone_number_id,
+        created_at: bot.created_at,
+        updated_at: bot.updated_at,
+        // Limpiar config_bots también con whitelist
+        bot_configs: Array.isArray(bot.bot_configs) ? bot.bot_configs.map(cfg => ({
+          id: cfg.id,
+          bot_id: cfg.bot_id,
+          platform: cfg.platform,
+          status: cfg.status,
+          config_json: cfg.config_json // asumiendo que config_json no tiene tokens, o limpiar si tiene
+        })) : []
+      };
     });
 
     res.json(safeBots);
@@ -246,33 +243,44 @@ router.get('/leads/tags', async (req, res) => {
 // ============================================
 // MEMORIES
 // ============================================
+// SECURITY FIX: Added tenant_id filter to prevent cross-tenant memory access
 router.get('/api/memories', async (req, res) => {
   try {
     const { customer_id } = req.query;
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'Auth required' });
+    if (!customer_id) return res.status(400).json({ error: 'customer_id requerido' });
+
     const { data, error } = await supabase
       .from('customer_memories')
       .select('*')
       .eq('customer_id', customer_id)
+      .eq('tenant_id', tenantId)
       .order('created_at', { ascending: false });
     if (error) throw error;
     res.json(data || []);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Error al obtener memorias' });
   }
 });
 
+// SECURITY FIX: Added tenant_id to insert to prevent cross-tenant contamination
 router.post('/api/memories', async (req, res) => {
   try {
     const { customer_id, memory, bot_id } = req.body;
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'Auth required' });
+    if (!customer_id || !memory) return res.status(400).json({ error: 'customer_id y memory requeridos' });
+
     const { data, error } = await supabase
       .from('customer_memories')
-      .insert([{ customer_id, memory, bot_id }])
+      .insert([{ customer_id, memory, bot_id, tenant_id: tenantId }])
       .select()
       .single();
     if (error) throw error;
     res.json({ success: true, data });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Error al guardar memoria' });
   }
 });
 

@@ -1,5 +1,5 @@
 const jwt = require('jsonwebtoken');
-const { supabase, isSupabaseEnabled } = require('../services/supabaseClient');
+const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../services/supabaseClient');
 const { isConfiguredAdminEmail } = require('../utils/adminConfig');
 
 const getJwtSecret = () => {
@@ -10,9 +10,50 @@ const getJwtSecret = () => {
     return secret || 'alex-io-dev-secret-2026';
 };
 
+/**
+ * Helper: Enrich auth object with White Label data from DB.
+ * SECURITY: This is the server-side source of truth for WL status.
+ * The frontend must NOT decide branding — only the backend via this lookup.
+ */
+const enrichWithWhiteLabelData = async (authObj) => {
+    if (!isSupabaseEnabled || !authObj.tenantId || authObj.role === 'SUPERADMIN') return;
+    try {
+        const db = supabaseAdmin || supabase;
+        const { data: userData } = await db
+            .from('users')
+            .select('managed_by_partner_id')
+            .eq('id', authObj.tenantId)
+            .single();
+
+        if (userData?.managed_by_partner_id) {
+            const { data: partner } = await db
+                .from('partners')
+                .select('id, is_white_label, white_label_brand_name, white_label_logo_url, white_label_primary_color, white_label_secondary_color, white_label_support_email')
+                .eq('id', userData.managed_by_partner_id)
+                .eq('is_white_label', true)
+                .single();
+
+            if (partner) {
+                authObj.isWhiteLabelUser = true;
+                authObj.whiteLabelBrand = {
+                    partnerId: partner.id,
+                    brandName: partner.white_label_brand_name,
+                    logoUrl: partner.white_label_logo_url,
+                    primaryColor: partner.white_label_primary_color,
+                    secondaryColor: partner.white_label_secondary_color,
+                    supportEmail: partner.white_label_support_email
+                };
+            }
+        }
+    } catch (err) {
+        // SECURITY: Fail open for WL enrichment only — user still gets authenticated
+        console.warn('[Auth] WL enrichment failed (non-blocking):', err.message);
+    }
+};
 
 /**
  * Middleware para validar el token JWT y extraer el tenantId.
+ * Populates req.auth (new unified contract) and req.tenant (legacy alias).
  */
 const authenticateTenant = async (req, res, next) => {
     const authHeader = req.headers.authorization;
@@ -34,8 +75,8 @@ const authenticateTenant = async (req, res, next) => {
         });
     }
 
-    // Diagnostic log for debugging (only in non-production or if special header present)
-    if (process.env.NODE_ENV !== 'production' || req.headers['x-debug-auth'] === 'true') {
+    // Diagnostic log for debugging (only in non-production)
+    if (process.env.NODE_ENV !== 'production') {
         console.log(`[Auth] Validating token: ${token.substring(0, 10)}...`);
     }
 
@@ -68,6 +109,33 @@ const authenticateTenant = async (req, res, next) => {
         return { reason, code, details: message };
     };
 
+    /**
+     * Helper: Populate both req.auth (new) and req.tenant (legacy) from a common source.
+     * SECURITY: req.auth is the canonical contract; req.tenant is a backwards-compatible alias.
+     */
+    const setAuthContext = async (source) => {
+        // Build the unified auth object
+        req.auth = {
+            tenantId: source.id,
+            email: source.email,
+            role: source.role,
+            plan: source.plan,
+            isWhiteLabelUser: false,
+            whiteLabelBrand: null
+        };
+
+        // Enrich with WL data from DB (server-side source of truth)
+        await enrichWithWhiteLabelData(req.auth);
+
+        // Legacy alias — existing code uses req.tenant.id, req.tenant.role, etc.
+        req.tenant = {
+            id: req.auth.tenantId,
+            plan: req.auth.plan,
+            email: req.auth.email,
+            role: req.auth.role
+        };
+    };
+
     try {
         const unverified = jwt.decode(token);
         console.log(`[Auth] Token decoded. aud=${unverified?.aud}, tenantId=${unverified?.tenantId}, exp=${unverified?.exp ? new Date(unverified.exp * 1000).toISOString() : 'none'}`);
@@ -80,12 +148,12 @@ const authenticateTenant = async (req, res, next) => {
                 return res.status(403).json({ error: 'Bypass tokens disabled in production.', code: 'BYPASS_DISABLED_PROD' });
             }
             console.warn('⚠️ SuperAdmin bypass token used (Desarrollo) — audit this access');
-            req.tenant = {
+            await setAuthContext({
                 id: 'tenant_superadmin',
                 plan: 'ENTERPRISE',
                 email: 'admin@alex.io',
                 role: 'SUPERADMIN'
-            };
+            });
             return next();
         }
 
@@ -100,38 +168,36 @@ const authenticateTenant = async (req, res, next) => {
             }
 
             const isAdmin = isConfiguredAdminEmail(user.email);
-            req.tenant = {
-                id: isAdmin ? 'tenant_superadmin' : user.id, // Use Supabase UUID as immutable tenantId
+            await setAuthContext({
+                id: isAdmin ? 'tenant_superadmin' : user.id,
                 plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
                 email: user.email,
                 role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER')
-            };
-            console.log(`[Auth] ✅ Supabase auth OK: tenant=${req.tenant.id}, role=${req.tenant.role}`);
+            });
+            console.log(`[Auth] ✅ Supabase auth OK: tenant=${req.auth.tenantId}, role=${req.auth.role}, wl=${req.auth.isWhiteLabelUser}`);
             return next();
         }
 
-        // 2. Fallback to Local JWT
+        // 3. Fallback to Local JWT
         console.log('[Auth] Validating as local JWT...');
         const decoded = jwt.verify(token, getJwtSecret());
 
-        // Inyectamos el tenant en el request para uso posterior
-        req.tenant = {
+        await setAuthContext({
             id: decoded.tenantId,
             plan: decoded.plan || 'FREE',
             email: decoded.email,
-            role: decoded.role || 'USER' // RBAC: USER, ADMIN, OWNER
-        };
+            role: decoded.role || 'USER'
+        });
 
-        console.log(`[Auth] ✅ Local JWT OK: tenant=${req.tenant.id}, role=${req.tenant.role}`);
+        console.log(`[Auth] ✅ Local JWT OK: tenant=${req.auth.tenantId}, role=${req.auth.role}, wl=${req.auth.isWhiteLabelUser}`);
         next();
     } catch (error) {
         const authError = buildAuthError(error);
-        console.error('❌ Auth FAILED:', authError.reason, '| details:', authError.details, '| Token preview:', token?.substring(0, 20));
+        console.error('❌ Auth FAILED:', authError.reason, '| Token preview:', token?.substring(0, 20));
         return res.status(403).json({
             error: 'Token inválido o expirado.',
             code: authError.code,
-            reason: authError.reason,
-            details: authError.details
+            reason: authError.reason
         });
     }
 };

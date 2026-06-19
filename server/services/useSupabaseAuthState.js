@@ -131,6 +131,44 @@ module.exports = async function useSupabaseAuthState(instanceId, supabase) {
             keys: {
                 get: async (type, ids) => {
                     const data = {};
+                    
+                    // Bulk load from Supabase to prevent connection pool exhaustion
+                    if (isTableAvailable && ids.length > 0) {
+                        try {
+                            const keyNames = ids.map(id => `${type}-${id}`);
+                            const { data: results, error } = await supabase
+                                .from(tableName)
+                                .select('key_name, data')
+                                .eq('instance_id', instanceId)
+                                .in('key_name', keyNames);
+                            
+                            if (!error && results) {
+                                // Create lookup map
+                                const fetchedMap = new Map();
+                                results.forEach(row => {
+                                    if (row.data) {
+                                        const parsed = JSON.parse(JSON.stringify(row.data), BufferJSON.reviver);
+                                        fetchedMap.set(row.key_name, parsed);
+                                    }
+                                });
+
+                                // Assign back to requested IDs
+                                for (const id of ids) {
+                                    const keyName = `${type}-${id}`;
+                                    let value = fetchedMap.get(keyName) || null;
+                                    if (type === 'app-state-sync-key' && value) {
+                                        value = baileys.proto.Message.AppStateSyncKeyData.fromObject(value);
+                                    }
+                                    data[id] = value;
+                                }
+                                return data;
+                            }
+                        } catch (e) {
+                            console.warn(`[AuthState] Bulk read error for ${type}, falling back to single reads:`, e.message);
+                        }
+                    }
+
+                    // Fallback to memory or single reads if bulk fails
                     await Promise.all(
                         ids.map(async id => {
                             let value = await readData(`${type}-${id}`);

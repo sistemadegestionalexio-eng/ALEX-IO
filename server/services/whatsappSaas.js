@@ -119,7 +119,12 @@ const logBotEvent = (instanceId, level, message, meta = {}) => {
     if (logs.length > BOT_LOG_MAX) logs.shift(); // ring buffer
 
     if (ioInstance) {
-        ioInstance.emit('wa_log', { instanceId, log: { timestamp: new Date().toISOString(), level, message } });
+        // SECURITY FIX: Emit to tenant room only, not globally
+        const tenantId = clientConfigs.get(instanceId)?.tenantId;
+        if (tenantId) {
+            ioInstance.to('tenant:' + tenantId).emit('wa_log', { instanceId, log: { timestamp: new Date().toISOString(), level, message } });
+            ioInstance.to('superadmin').emit('wa_log', { instanceId, log: { timestamp: new Date().toISOString(), level, message } });
+        }
     }
 
     // Persist critical events to Supabase (async, non-blocking)
@@ -215,9 +220,15 @@ const updateSessionStatus = async (instanceId, status, extra = {}) => {
     });
 
     if (ioInstance) {
-        ioInstance.emit('wa_status', { instanceId, status, companyName: payload.company_name });
-        if (payload.qr_code) {
-            ioInstance.emit('wa_qr', { instanceId, qr: payload.qr_code });
+        // SECURITY FIX: Emit to tenant room only — prevents cross-tenant QR/status leakage
+        const tenantId = clientConfigs.get(instanceId)?.tenantId || extra.tenantId;
+        if (tenantId) {
+            ioInstance.to('tenant:' + tenantId).emit('wa_status', { instanceId, status, companyName: payload.company_name });
+            ioInstance.to('superadmin').emit('wa_status', { instanceId, status, companyName: payload.company_name });
+            if (payload.qr_code) {
+                ioInstance.to('tenant:' + tenantId).emit('wa_qr', { instanceId, qr: payload.qr_code });
+                ioInstance.to('superadmin').emit('wa_qr', { instanceId, qr: payload.qr_code });
+            }
         }
     }
 
@@ -1435,7 +1446,12 @@ router.post('/support-chat', async (req, res) => {
 
         // Guardar logs de soporte interno para análisis de producto
         if (isSupabaseEnabled) {
-            const tenantId = req.tenant?.tenantId || req.tenant?.email || 'unknown_tenant';
+            // SECURITY FIX: Use req.tenant.id (correct property), not req.tenant.tenantId (doesn't exist)
+        // Reject if no authenticated tenant to avoid polluting messages with unknown_tenant
+        const tenantId = req.tenant?.id;
+        if (!tenantId) {
+            return res.status(401).json({ error: 'Autenticación requerida' });
+        }
             const logId = crypto.randomUUID(); // Optional deduplication or grouping id
 
             await supabase.from('messages').insert([

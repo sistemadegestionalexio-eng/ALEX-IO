@@ -38,10 +38,10 @@ function verifyWebhookSignature(appSecret) {
             .digest('hex');
 
         // Constant-time comparison to prevent timing attacks
-        const isValid = crypto.timingSafeEqual(
-            Buffer.from(signature),
-            Buffer.from(expectedSignature)
-        );
+        // SECURITY FIX: Check length first — timingSafeEqual throws on length mismatch
+        const sigBuf = Buffer.from(signature);
+        const expBuf = Buffer.from(expectedSignature);
+        const isValid = sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
 
         if (!isValid) {
             console.error('❌ Invalid webhook signature');

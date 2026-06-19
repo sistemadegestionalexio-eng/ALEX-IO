@@ -70,6 +70,36 @@ const BotManager = () => {
 function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
+  // SECURITY FIX: Server-validated claims from /api/auth/me — NOT from localStorage
+  const [serverClaims, setServerClaims] = useState(null);
+
+  // Fetch validated claims from backend
+  const fetchServerClaims = async () => {
+    const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
+    if (!token) return null;
+    try {
+      const API = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+      const res = await fetch(`${API}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) {
+        // Token invalid/expired — clear session
+        if (res.status === 401 || res.status === 403) {
+          localStorage.removeItem('alex_io_token');
+          sessionStorage.removeItem('alex_io_token');
+          localStorage.removeItem('alex_io_role');
+          localStorage.removeItem('alex_io_is_white_label');
+          localStorage.removeItem('alex_io_tenant');
+          localStorage.removeItem('demo_mode');
+          return null;
+        }
+        return null;
+      }
+      return await res.json();
+    } catch {
+      return null;
+    }
+  };
 
   useEffect(() => {
     let didCancel = false;
@@ -99,7 +129,8 @@ function App() {
       }
     };
 
-    if (localStorage.getItem('demo_mode') === 'true') {
+    // SECURITY FIX: Demo mode isolated — only works if no production token exists
+    if (localStorage.getItem('demo_mode') === 'true' && !localStorage.getItem('alex_io_token')) {
       finishLoading({ user: { id: 'demo', email: 'admin@demo.com', role: 'SUPERADMIN' } });
       return;
     }
@@ -117,16 +148,19 @@ function App() {
     try {
       supabase.auth
         .getSession()
-        .then(({ data }) => {
+        .then(async ({ data }) => {
           clearTimeout(safetyTimer);
           const s = data?.session;
-          if (s) {
-            // Favor our custom backend JWT if it exists
-            const jwtSess = buildJwtSession();
-            finishLoading(jwtSess || s);
-          } else {
-            finishLoading(buildJwtSession());
+          const jwtSess = buildJwtSession();
+          const sess = jwtSess || s;
+          
+          // SECURITY FIX: Fetch server-validated claims BEFORE finishing load
+          if (sess) {
+            const claims = await fetchServerClaims();
+            if (!didCancel) setServerClaims(claims);
           }
+          
+          finishLoading(sess);
         })
         .catch(() => {
           clearTimeout(safetyTimer);
@@ -141,8 +175,6 @@ function App() {
     try {
       const result = supabase.auth.onAuthStateChange((_event, newSession) => {
         if (newSession) {
-          // Verify if we have our backend token; if not, and we are not in Login, we might need exchange
-          // For now, just ensure we don't overwrite our good token with raw Supabase token
           const jwtSess = buildJwtSession();
           setSession(jwtSess || newSession);
         } else {
@@ -156,6 +188,7 @@ function App() {
 
     const handleAuthExpired = () => {
       setSession(null);
+      setServerClaims(null);
     };
     window.addEventListener('auth_expired', handleAuthExpired);
 
@@ -178,38 +211,46 @@ function App() {
   const isDemoMode = localStorage.getItem('demo_mode') === 'true';
   const isAuthenticated = isDemoMode ? !!session : (!!session && !!backendToken);
 
+  // SECURITY FIX: Use server-validated claims for route guards.
+  // Falls back to localStorage hints ONLY for initial render before /api/auth/me responds.
+  const getValidatedRole = () => {
+    if (serverClaims?.role) return String(serverClaims.role).trim().toUpperCase();
+    return String(localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER').trim().toUpperCase();
+  };
+
+  const getValidatedIsWL = () => {
+    if (serverClaims !== null) return !!serverClaims.isWhiteLabelUser;
+    return localStorage.getItem('alex_io_is_white_label') === 'true';
+  };
+
   const ProtectedRoute = ({ children }) => {
     if (!isAuthenticated) return <Navigate to="/login" />;
     return children;
   };
 
   const WhiteLabelRoute = ({ children }) => {
-    const isWL = session?.user?.isWhiteLabelUser || 
-                 localStorage.getItem('alex_io_is_white_label') === 'true';
-    if (!isWL) return <Navigate to="/dashboard" />;
+    // SECURITY FIX: Use server-validated WL status, not localStorage
+    if (!getValidatedIsWL()) return <Navigate to="/dashboard" />;
     return children;
   };
 
   const NormalDashboardRoute = ({ children }) => {
-    const isWL = localStorage.getItem('alex_io_is_white_label') === 'true';
-    if (isWL) return <Navigate to="/whitelabel" />;
+    // SECURITY FIX: Use server-validated WL status, not localStorage
+    if (getValidatedIsWL()) return <Navigate to="/whitelabel" />;
     return children;
   };
 
   const RoleRoute = ({ children, allowedRoles }) => {
-    const rawRole = localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER';
-    const role = String(rawRole).trim().toUpperCase();
-    // STRICT SECURITY FIX: Si no está autenticado, no importa qué rol tenga en LocalStorage, debe ir a login
-    // Demo mode bypasses this if handled specifically by session hydration above
+    // SECURITY FIX: Use server-validated role, not localStorage
+    const role = getValidatedRole();
     if (!isAuthenticated) return <Navigate to="/login" />;
     if (!allowedRoles.includes(role)) return <Navigate to="/dashboard" />;
     return children;
   };
 
   const defaultPath = (() => {
-    const rawRole = localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER';
-    const role = String(rawRole).trim().toUpperCase();
-    const isWL = localStorage.getItem('alex_io_is_white_label') === 'true';
+    const role = getValidatedRole();
+    const isWL = getValidatedIsWL();
     if (role === 'SUPERADMIN') return '/superadmin';
     if (role === 'PARTNER')    return '/partners';
     if (isWL)                  return '/whitelabel';

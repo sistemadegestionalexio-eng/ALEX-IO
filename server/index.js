@@ -175,6 +175,10 @@ io.on('connection', (socket) => {
     // Join tenant room for dashboard monitoring
     if (socket.tenant?.id) {
         socket.join(`tenant:${socket.tenant.id}`);
+        // SECURITY FIX: SuperAdmin joins dedicated room for global monitoring
+        if (socket.tenant.role === 'SUPERADMIN') {
+            socket.join('superadmin');
+        }
     }
 
     // WebChat widget room — client sends their senderId to join their private room
@@ -587,6 +591,20 @@ app.post('/api/auth/session-exchange', sessionExchangeLimiter, async (req, res) 
 
 // /api/auth/debug-keys REMOVED — was exposing key metadata publicly (security fix)
 
+// SECURITY FIX: /api/auth/me — Server-validated claims endpoint.
+// Frontend guards (RoleRoute, WhiteLabelRoute) MUST validate claims from this endpoint,
+// not from localStorage which is user-tamperable.
+app.get('/api/auth/me', authenticateTenant, (req, res) => {
+    res.json({
+        tenantId: req.auth.tenantId,
+        email: req.auth.email,
+        role: req.auth.role,
+        plan: req.auth.plan,
+        isWhiteLabelUser: req.auth.isWhiteLabelUser,
+        whiteLabelBrand: req.auth.whiteLabelBrand
+    });
+});
+
 // /api/auth/seed-admin REMOVED — bootstrap endpoint dangerous in production (security fix)
 // To create/reset admin, use Supabase Dashboard directly.
 // DISABLED app.get('/api/auth/seed-admin', async (req, res) => {
@@ -815,12 +833,12 @@ const saasRouter = require('./routes/saas');
 const enterpriseRouter = require('./routes/leadsAndBroadcast');
 const { router: whatsappRouter, restoreSessions } = require('./services/whatsappSaas');
 
+// SECURITY FIX: Use req.auth (server-validated) instead of broken req.user reference
 app.get('/api/saas/white-label-config', authenticateTenant, (req, res) => {
-    // req.user in authenticateTenant has the decoded token
-    if (req.user?.isWhiteLabelUser) {
+    if (req.auth?.isWhiteLabelUser) {
         return res.json({
             isWhiteLabel: true,
-            brand: req.user.whiteLabelBrand
+            brand: req.auth.whiteLabelBrand
         });
     }
     return res.json({ isWhiteLabel: false });
@@ -1113,11 +1131,34 @@ app.use('/api/livechat', authenticateTenant, tenantLimiter, livechatRouter);
 
 // ── PUBLIC widget endpoint (no JWT — used by external widget.js on client sites) ──
 // Validates tenant by tenantId in body + rate limits by IP
+// SECURITY FIX: Rate limit for public widget endpoint (in-memory, per tenantId+IP)
+const widgetRateLimits = new Map();
+const WIDGET_RATE_LIMIT_WINDOW_MS = 60000; // 1 minute
+const WIDGET_RATE_LIMIT_MAX = 20; // max 20 requests per minute per key
+const WIDGET_MAX_TEXT_LENGTH = 2000;
+const WIDGET_MAX_HISTORY_LENGTH = 10;
+
 app.post('/api/widget/message', async (req, res) => {
     try {
         const { text, senderId, tenantId, instanceId, history = [] } = req.body;
         if (!text || !text.trim()) return res.status(400).json({ error: 'text requerido' });
         if (!tenantId) return res.status(400).json({ error: 'tenantId requerido' });
+        // SECURITY: Validate input lengths to prevent abuse
+        if (text.length > WIDGET_MAX_TEXT_LENGTH) return res.status(400).json({ error: 'Texto demasiado largo' });
+
+        // SECURITY: Rate limit by tenantId + IP
+        const rateLimitKey = `${tenantId}:${req.ip}`;
+        const now = Date.now();
+        const bucket = widgetRateLimits.get(rateLimitKey) || { count: 0, windowStart: now };
+        if (now - bucket.windowStart > WIDGET_RATE_LIMIT_WINDOW_MS) {
+            bucket.count = 0;
+            bucket.windowStart = now;
+        }
+        bucket.count++;
+        widgetRateLimits.set(rateLimitKey, bucket);
+        if (bucket.count > WIDGET_RATE_LIMIT_MAX) {
+            return res.status(429).json({ error: 'Demasiadas solicitudes, intentá en un momento.' });
+        }
 
         // Verify tenant exists and has webchat enabled
         const { data: user, error: userErr } = await supabase
@@ -1138,9 +1179,12 @@ app.post('/api/widget/message', async (req, res) => {
         const alexBrain = require('./services/alexBrain');
         const config = await require('./services/instanceLoader').loadInstanceConfig(instanceId || `webchat_${tenantId}`, tenantId).catch(() => null);
 
+        // SECURITY: Limit history length to prevent token injection
+        const safeHistory = Array.isArray(history) ? history.slice(-WIDGET_MAX_HISTORY_LENGTH) : [];
+
         const result = await alexBrain.generateResponse({
-            message:   text,
-            history:   history.slice(-10),
+            message:   text.substring(0, WIDGET_MAX_TEXT_LENGTH),
+            history:   safeHistory,
             botConfig: {
                 ...(config || {}),
                 tenantId,
@@ -1153,6 +1197,7 @@ app.post('/api/widget/message', async (req, res) => {
         const reply = result?.reply || result?.response || result?.text || 'Lo siento, no pude procesar tu mensaje.';
 
         // Increment message counter (fire and forget)
+        // TODO: Replace with atomic RPC `increment_message_counter(tenant_id)` to prevent race conditions
         supabase.from('users').update({
             monthly_messages_used: (user.monthly_messages_used || 0) + 1
         }).eq('id', tenantId).then(() => {}).catch(() => {});
@@ -1165,40 +1210,52 @@ app.post('/api/widget/message', async (req, res) => {
 });
 
 // CHAT INTELIGENTE (FIX CORE — PROTECTED)
+// SECURITY FIX: /api/chat — Add mandatory tenant_id filter to prevent cross-tenant bot access
 app.post('/api/chat', authenticateTenant, async (req, res) => {
   try {
     const { message, bot_id } = req.body;
+    if (!message || !bot_id) return res.status(400).json({ error: 'message y bot_id requeridos' });
+
+    const tenantId = req.auth.tenantId;
+    // SECURITY: Filter by tenant_id to prevent Tenant A from using Tenant B's bots
     const { data: bot } = await supabase
       .from('bots')
-      .select('*')
+      .select('id, prompt, bot_name, model')
       .eq('id', bot_id)
+      .eq('tenant_id', tenantId)
       .single();
 
-    if (!bot) return res.json({ reply: "Bot no encontrado" });
+    if (!bot) return res.status(404).json({ error: 'Bot no encontrado o no pertenece a tu cuenta.' });
 
     const finalPrompt = `${bot.prompt}\n\nUSER: ${message}\nAI:`;
 
     const { OpenAI } = require('openai');
     const openai = new OpenAI();
     const response = await openai.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [{ role: "user", content: finalPrompt }]
+      model: bot.model || 'gpt-4o-mini',
+      messages: [{ role: 'user', content: finalPrompt }]
     });
 
     res.json({ reply: response.choices[0].message.content });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('[Chat] Error:', err.message);
+    res.status(500).json({ error: 'Error procesando chat' });
   }
 });
 
 // RAG (FUNCIONAL REAL — PROTECTED)
+// SECURITY FIX: Add tenant_id to rag_sources insert to prevent cross-tenant RAG contamination
 app.post('/api/rag/upload', authenticateTenant, async (req, res) => {
-  const { name, content } = req.body;
+  const { name, content, bot_id, instance_id } = req.body;
+  if (!name || !content) return res.status(400).json({ error: 'name y content requeridos' });
+  if (content.length > 500000) return res.status(413).json({ error: 'Contenido demasiado largo (máx 500KB)' });
+
+  const tenantId = req.auth.tenantId;
   const { data, error } = await supabase
     .from('rag_sources')
-    .insert([{ name, content, type: 'text' }]);
+    .insert([{ name, content, type: 'text', tenant_id: tenantId, bot_id: bot_id || null, instance_id: instance_id || null }]);
 
-  if (error) return res.status(500).json({ error });
+  if (error) return res.status(500).json({ error: 'Error al guardar documento RAG' });
   res.json({ success: true });
 });
 
@@ -1461,13 +1518,24 @@ process.on('SIGTERM', async () => {
     process.exit(0);
 });
 
-// Global Error Handlers (Evitan que un bug de un bot tire todo el Worker)
+// SECURITY FIX: Global Error Handlers — Graceful shutdown in production
+// Node.js docs warn against continuing after uncaughtException (corrupted state risk)
 process.on('uncaughtException', (error) => {
   const logger = require('./utils/logger');
-  logger.error('system', 'uncaughtException (NO se reinicia el proceso)', { error: error.message, stack: error.stack });
+  logger.error('system', 'uncaughtException', { error: error.message, stack: error.stack });
+  if (process.env.NODE_ENV === 'production') {
+    console.error('🛑 [FATAL] uncaughtException in production — initiating graceful shutdown');
+    try { server.close(); } catch(e) { /* ignore */ }
+    setTimeout(() => process.exit(1), 3000); // Give 3s for connections to drain
+  }
 });
 
 process.on('unhandledRejection', (reason) => {
   const logger = require('./utils/logger');
-  logger.error('system', 'unhandledRejection (NO se reinicia el proceso)', { reason });
+  logger.error('system', 'unhandledRejection', { reason: String(reason) });
+  if (process.env.NODE_ENV === 'production') {
+    console.error('🛑 [FATAL] unhandledRejection in production — initiating graceful shutdown');
+    try { server.close(); } catch(e) { /* ignore */ }
+    setTimeout(() => process.exit(1), 3000);
+  }
 });

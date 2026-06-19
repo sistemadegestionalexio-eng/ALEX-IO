@@ -34,7 +34,10 @@ router.post('/', (req, res) => {
         .update(req.rawBody)
         .digest('hex');
 
-    if (signature !== expectedSignature) {
+    // SECURITY FIX: Use timing-safe comparison to prevent timing attacks
+    const sigBuf = Buffer.from(signature);
+    const expBuf = Buffer.from(expectedSignature);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
         console.error('❌ Meta Webhook: Firma inválida');
         return res.sendStatus(401);
     }
