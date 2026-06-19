@@ -180,11 +180,12 @@ export default function Login() {
             if (isSignUp) {
                 const normalizedEmail = email.trim().toLowerCase();
                 const refCode = localStorage.getItem('alex_io_ref');
+                const agencyId = localStorage.getItem('alex_io_agency');
                 try {
                     const { fetchJsonWithApiFallback } = await import('../api.js');
                     const { response } = await fetchJsonWithApiFallback('/api/auth/register', {
                         method: 'POST',
-                        body: JSON.stringify({ email: normalizedEmail, password, referralCode: refCode })
+                        body: JSON.stringify({ email: normalizedEmail, password, referralCode: refCode, agencyId: agencyId })
                     });
                     if (response.ok) {
                         showMsg('✅ ¡Cuenta creada exitosamente! Ingresá tu contraseña para iniciar sesión.', 'success');
@@ -202,7 +203,7 @@ export default function Login() {
                     password,
                     options: { 
                         emailRedirectTo: window.location.origin + '/#/login',
-                        data: { referral_code: refCode }
+                        data: { referral_code: refCode, agency_id: agencyId }
                     }
                 });
                 if (error) throw error;

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import AgencySubPanel from './AgencySubPanel';
+import WhiteLabelSettings from './WhiteLabelSettings';
 
 // ─── API Helper ───────────────────────────────────────────────────────────────
 const API = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
@@ -299,9 +300,9 @@ const PartnerDashboard = () => {
             ['overview','📊 Resumen'],
             ['clients','👥 Clientes'],
             ['commissions','💰 Comisiones'],
-            ['payouts','💸 Pagos'],
+            ['payments','💸 Pagos y Retiros'],
             ['coupons','🏷️ Cupones (Descuentos)'],
-            ...(partner.type === 'reseller' || partner.type === 'agency' ? [['agency', '🏢 Marca Blanca']] : [])
+            ...(partner.is_white_label ? [['whitelabel', '🏢 Mi Marca (White Label)']] : [])
           ].map(([k, l]) => (
             <button key={k} className={`pd-tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>
           ))}
@@ -546,6 +547,10 @@ const PartnerDashboard = () => {
               </div>
             )}
           </div>
+        )}
+
+        {tab === 'whitelabel' && partner.is_white_label && (
+          <WhiteLabelSettings />
         )}
       </div>
     </div>

@@ -13,9 +13,11 @@ const LandingPage = () => {
     };
     window.addEventListener('scroll', handleScroll);
 
-    // Track referral clicks
+    // Track referral clicks and agency IDs
     const searchParams = new URLSearchParams(window.location.search);
     const refCode = searchParams.get('ref');
+    const agencyId = searchParams.get('agency');
+
     if (refCode) {
       localStorage.setItem('alex_io_ref', refCode);
       fetch((import.meta.env.VITE_API_URL || '') + '/api/partners/click', {
@@ -23,6 +25,10 @@ const LandingPage = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ referralCode: refCode })
       }).catch(err => console.warn('Referral click tracking failed', err));
+    }
+
+    if (agencyId) {
+      localStorage.setItem('alex_io_agency', agencyId);
     }
 
     return () => window.removeEventListener('scroll', handleScroll);
