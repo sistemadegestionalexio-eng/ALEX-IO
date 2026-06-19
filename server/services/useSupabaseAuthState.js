@@ -181,19 +181,69 @@ module.exports = async function useSupabaseAuthState(instanceId, supabase) {
                     return data;
                 },
                 set: async (data) => {
-                    const tasks = [];
+                    const writeRows = [];
+                    const deleteKeys = [];
+                    const memStore = getMemoryStore();
+
                     for (const category in data) {
                         for (const id in data[category]) {
                             const value = data[category][id];
-                            const key = `${category}-${id}`;
+                            const keyName = `${category}-${id}`;
                             if (value) {
-                                tasks.push(writeData(value, key));
+                                if (!isTableAvailable) {
+                                    memStore.set(keyName, value);
+                                } else {
+                                    writeRows.push({
+                                        instance_id: instanceId,
+                                        key_name: keyName,
+                                        data: JSON.parse(JSON.stringify(value, BufferJSON.replacer)),
+                                        updated_at: new Date().toISOString()
+                                    });
+                                }
                             } else {
-                                tasks.push(removeData(key));
+                                if (!isTableAvailable) {
+                                    memStore.delete(keyName);
+                                } else {
+                                    deleteKeys.push(keyName);
+                                }
                             }
                         }
                     }
-                    await Promise.all(tasks);
+
+                    if (isTableAvailable) {
+                        const bulkTasks = [];
+                        if (writeRows.length > 0) {
+                            bulkTasks.push(
+                                supabase.from(tableName).upsert(writeRows, { onConflict: 'instance_id, key_name' })
+                                .then(({ error }) => {
+                                    if (error) {
+                                        if (isSchemaMissingError(error)) markTableUnavailable(error, 'bulk-upsert');
+                                        else console.error(`[AuthState] Bulk write error:`, error.message);
+                                    }
+                                })
+                            );
+                        }
+                        if (deleteKeys.length > 0) {
+                            // Split into chunks of 100 just in case
+                            for (let i = 0; i < deleteKeys.length; i += 100) {
+                                const chunk = deleteKeys.slice(i, i + 100);
+                                bulkTasks.push(
+                                    supabase.from(tableName).delete()
+                                    .eq('instance_id', instanceId)
+                                    .in('key_name', chunk)
+                                    .then(({ error }) => {
+                                        if (error) {
+                                            if (isSchemaMissingError(error)) markTableUnavailable(error, 'bulk-delete');
+                                            else console.error(`[AuthState] Bulk delete error:`, error.message);
+                                        }
+                                    })
+                                );
+                            }
+                        }
+                        if (bulkTasks.length > 0) {
+                            await Promise.all(bulkTasks);
+                        }
+                    }
                 }
             }
         },

@@ -183,9 +183,12 @@ io.on('connection', (socket) => {
 
     // WebChat widget room — client sends their senderId to join their private room
     socket.on('webchat:join', ({ senderId, tenantId }) => {
-        if (senderId) {
-            socket.join(`webchat:${senderId}`);
-            console.log(`💬 [WebChat] ${senderId} joined room webchat:${senderId}`);
+        // SECURITY FIX: Ensure webchat rooms are tenant-isolated
+        const effectiveTenant = socket.tenant?.id || tenantId;
+        if (senderId && effectiveTenant) {
+            const roomName = `webchat:${effectiveTenant}:${senderId}`;
+            socket.join(roomName);
+            console.log(`💬 [WebChat] ${senderId} joined room ${roomName}`);
         }
     });
     
@@ -1251,6 +1254,21 @@ app.post('/api/rag/upload', authenticateTenant, async (req, res) => {
   if (content.length > 500000) return res.status(413).json({ error: 'Contenido demasiado largo (máx 500KB)' });
 
   const tenantId = req.auth.tenantId;
+
+  // SECURITY FIX: Validate ownership of bot_id/instance_id
+  if (bot_id) {
+    // If bots table uses id, or we check bot_configs (usually instance_id maps to bot_configs)
+    // Here we'll check whatsapp_sessions for instance_id and bot_configs for bot_id
+    // Wait, bot_id actually usually means instance_id in this context, or it's a separate entity.
+    // Let's check both if provided.
+    const { data: bData } = await supabase.from('bot_configs').select('id').eq('bot_id', bot_id).eq('tenant_id', tenantId).maybeSingle();
+    if (!bData) return res.status(403).json({ error: 'No tienes permiso para este bot_id' });
+  }
+
+  if (instance_id) {
+    const { data: iData } = await supabase.from('whatsapp_sessions').select('id').eq('instance_id', instance_id).eq('tenant_id', tenantId).maybeSingle();
+    if (!iData) return res.status(403).json({ error: 'No tienes permiso para este instance_id' });
+  }
   const { data, error } = await supabase
     .from('rag_sources')
     .insert([{ name, content, type: 'text', tenant_id: tenantId, bot_id: bot_id || null, instance_id: instance_id || null }]);

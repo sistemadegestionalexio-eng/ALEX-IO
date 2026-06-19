@@ -132,7 +132,8 @@ const authenticateTenant = async (req, res, next) => {
             id: req.auth.tenantId,
             plan: req.auth.plan,
             email: req.auth.email,
-            role: req.auth.role
+            role: req.auth.role,
+            isWhiteLabelUser: req.auth.isWhiteLabelUser
         };
     };
 

@@ -59,7 +59,8 @@ class WebchatAPI {
             };
 
             // Emit to the specific sender's room
-            _io.to(`webchat:${recipientId}`).emit('webchat:message', payload);
+            const effectiveTenant = this.tenantId || 'tenant_superadmin'; // Fallback if not provided
+            _io.to(`webchat:${effectiveTenant}:${recipientId}`).emit('webchat:message', payload);
 
             // Also emit to tenant room for dashboard LiveChat monitoring
             if (this.tenantId) {

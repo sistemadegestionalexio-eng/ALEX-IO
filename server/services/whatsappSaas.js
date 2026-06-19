@@ -227,7 +227,8 @@ const updateSessionStatus = async (instanceId, status, extra = {}) => {
             ioInstance.to('superadmin').emit('wa_status', { instanceId, status, companyName: payload.company_name });
             if (payload.qr_code) {
                 ioInstance.to('tenant:' + tenantId).emit('wa_qr', { instanceId, qr: payload.qr_code });
-                ioInstance.to('superadmin').emit('wa_qr', { instanceId, qr: payload.qr_code });
+                // SECURITY FIX: Do not emit full QR to superadmin, only metadata
+                ioInstance.to('superadmin').emit('wa_qr', { instanceId, tenantId, status: 'qr_ready' });
             }
         }
     }
@@ -1433,11 +1434,26 @@ router.post('/support-chat', async (req, res) => {
     try {
         const { message, history } = req.body;
 
+        // SECURITY FIX: Validar payload
+        if (!message || typeof message !== 'string') {
+            return res.status(400).json({ error: 'Mensaje requerido y debe ser texto' });
+        }
+        if (message.length > 4000) {
+            return res.status(413).json({ error: 'Mensaje demasiado largo (max 4000 caracteres)' });
+        }
+
+        let safeHistory = Array.isArray(history) ? history.slice(-20) : []; // Limitar history a últimos 20
+
+        const tenantId = req.tenant?.id;
+        if (!tenantId) {
+            return res.status(401).json({ error: 'Autenticación requerida' });
+        }
+
         const systemPrompt = `Eres Alex Support, el asistente virtual interno para los dueños de negocios de ALEX IO SaaS. Tu objetivo fundamental es asistir a los usuarios a la hora de GENERAR UN BOT y EXPLICAR CÓMO ES LA CONFIGURACIÓN. Debes resolver todas sus preguntas sobre canales (Baileys, Meta, 360Dialog), conexión de códigos QR, redacción de prompts personalizados, elección de voces de IA y vinculación con CRM (HubSpot/Copper). Responde de forma breve, experta, didáctica y al grano impulsado por Gemini Flash. Mantén un tono muy paciente y enfocado en que el usuario logre configurar su bot con éxito.`;
 
         const result = await alexBrain.generateResponse({
             message,
-            history: history || [],
+            history: safeHistory,
             botConfig: {
                 system_prompt: systemPrompt,
                 bot_name: 'Alex Support'
@@ -1446,16 +1462,11 @@ router.post('/support-chat', async (req, res) => {
 
         // Guardar logs de soporte interno para análisis de producto
         if (isSupabaseEnabled) {
-            // SECURITY FIX: Use req.tenant.id (correct property), not req.tenant.tenantId (doesn't exist)
-        // Reject if no authenticated tenant to avoid polluting messages with unknown_tenant
-        const tenantId = req.tenant?.id;
-        if (!tenantId) {
-            return res.status(401).json({ error: 'Autenticación requerida' });
-        }
             const logId = crypto.randomUUID(); // Optional deduplication or grouping id
 
             await supabase.from('messages').insert([
                 {
+                    id: logId, // Usar logId como ID o correlation_id. La BD autogenera uuid si no se pasa, pasarlo como id
                     instance_id: 'ALEX_SUPPORT_INTERNAL',
                     tenant_id: tenantId,
                     remote_jid: tenantId, // Map tenant as the remote entity
@@ -1483,44 +1494,8 @@ router.post('/support-chat', async (req, res) => {
     }
 });
 
-router.get('/webhook', (req, res) => {
-    const mode = req.query['hub.mode'];
-    const token = req.query['hub.verify_token'];
-    const challenge = req.query['hub.challenge'];
-
-    if (mode === 'subscribe' && token === process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN) {
-        res.status(200).send(challenge);
-    } else {
-        res.sendStatus(403);
-    }
-});
-
-router.post('/webhook', async (req, res) => {
-    const body = req.body;
-    if (body.object) {
-        const entry = body.entry?.[0];
-        const changes = entry?.changes?.[0];
-        const messages = changes?.value?.messages;
-
-        if (messages && messages[0]) {
-            const msg = messages[0];
-            const from = msg.from;
-            const text = msg.text?.body;
-
-            if (text) {
-                const result = await alexBrain.generateResponse({
-                    message: text,
-                    botConfig: { bot_name: 'ALEX IO SaaS', system_prompt: 'Eres ALEX IO.' }
-                });
-
-                console.log(`📩 [Cloud] ${from}: ${text} -> ${result.text.substring(0, 30)}...`);
-            }
-        }
-        res.sendStatus(200);
-    } else {
-        res.sendStatus(404);
-    }
-});
+// Se ha eliminado el endpoint legacy /webhook (GET y POST) por razones de seguridad.
+// Los webhooks de Meta se manejan de manera segura en server/routes/metaWebhookRoutes.js
 
 // --- LIVE CHAT & MANUAL CONTROL ---
 router.post('/messages/send', async (req, res) => {
@@ -2956,14 +2931,16 @@ const restoreSessions = async () => {
 
         console.log(`📡 [RECOVERY] Encontradas ${restoreable.length} sesiones únicas para restaurar (de ${rawRestoreable.length} candidatas en las últimas 24h).`);
 
-        // 4. Stagger reconnections (5 seconds between each bot)
-        for (let i = 0; i < restoreable.length; i++) {
-            const session = restoreable[i];
-            const instanceId = session.instance_id;
-            const delay = i * 5000; // 5s between each bot
+        // 4. Concurrency-controlled reconnections (Max 5 concurrent)
+        const CONCURRENCY_LIMIT = 5;
+        let completedCount = 0;
 
-            setTimeout(() => {
-                console.log(`✅ [RECOVERY] Restaurando bot ${i + 1}/${restoreable.length}: ${session.company_name} (${instanceId})`);
+        for (let i = 0; i < restoreable.length; i += CONCURRENCY_LIMIT) {
+            const chunk = restoreable.slice(i, i + CONCURRENCY_LIMIT);
+            
+            await Promise.all(chunk.map(async (session, index) => {
+                const instanceId = session.instance_id;
+                console.log(`✅ [RECOVERY] Restaurando bot ${i + index + 1}/${restoreable.length}: ${session.company_name} (${instanceId})`);
                 logBotEvent(instanceId, 'connection', `Auto-restore after server restart`);
 
                 const config = {
@@ -2977,17 +2954,25 @@ const restoreSessions = async () => {
                     targetLanguage: session.target_language || 'es'
                 };
                 
-                // Use unified connection engine
-                startBotInstance(instanceId, config).catch(e => {
+                try {
+                    // Use unified connection engine
+                    await startBotInstance(instanceId, config);
+                } catch (e) {
                     console.error(`❌ [RECOVERY] Falló restauración de ${instanceId}:`, e.message);
                     logBotEvent(instanceId, 'error', `Auto-restore failed: ${e.message}`);
-                });
-            }, delay);
+                } finally {
+                    completedCount++;
+                }
+            }));
+            
+            // Add a small 2-second delay between chunks to let connections settle
+            if (i + CONCURRENCY_LIMIT < restoreable.length) {
+                await new Promise(resolve => setTimeout(resolve, 2000));
+            }
         }
 
         if (restoreable.length > 0) {
-            const totalTime = (restoreable.length - 1) * 5;
-            console.log(`⏱️ [RECOVERY] Restauración escalonada: ${restoreable.length} bots en ~${totalTime}s`);
+            console.log(`⏱️ [RECOVERY] Restauración completada: ${completedCount}/${restoreable.length} bots procesados.`);
         }
     } catch (err) {
         console.error('❌ [RECOVERY] Error crítico en restauración:', err.message);

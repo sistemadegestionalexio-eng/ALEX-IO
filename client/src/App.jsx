@@ -116,12 +116,7 @@ function App() {
         const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
         if (!token) return null;
         return {
-          user: {
-            id: 'jwt-user',
-            email: localStorage.getItem('demo_email') || 'user@app.com',
-            role: localStorage.getItem('alex_io_role') || 'OWNER',
-            tenantId: localStorage.getItem('alex_io_tenant') || '',
-          },
+          user: null, // SECURITY FIX: Only trust backend /api/auth/me for user claims
           access_token: token,
         };
       } catch {
@@ -155,16 +150,22 @@ function App() {
           const sess = jwtSess || s;
           
           // SECURITY FIX: Fetch server-validated claims BEFORE finishing load
-          if (sess) {
+          if (sess && !isDemoMode) {
             const claims = await fetchServerClaims();
             if (!didCancel) setServerClaims(claims);
+            if (!claims) {
+               // Fail-closed: si no hay claims, invalidar sesion
+               localStorage.removeItem('alex_io_token');
+               sessionStorage.removeItem('alex_io_token');
+               sess = null;
+            }
           }
           
           finishLoading(sess);
         })
         .catch(() => {
           clearTimeout(safetyTimer);
-          finishLoading(buildJwtSession());
+          finishLoading(null);
         });
     } catch {
       clearTimeout(safetyTimer);
@@ -209,19 +210,16 @@ function App() {
 
   const backendToken = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
   const isDemoMode = localStorage.getItem('demo_mode') === 'true';
-  const isAuthenticated = isDemoMode ? !!session : (!!session && !!backendToken);
+  const claimsReady = serverClaims !== null;
+  const isAuthenticated = isDemoMode ? !!session : (!!session && !!backendToken && !!serverClaims);
 
-  // SECURITY FIX: Use server-validated claims for route guards.
-  // Falls back to localStorage hints ONLY for initial render before /api/auth/me responds.
+  // SECURITY FIX: Use server-validated claims EXCLUSIVELY for route guards.
   const getValidatedRole = () => {
-    if (serverClaims?.role) return String(serverClaims.role).trim().toUpperCase();
-    return String(localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER').trim().toUpperCase();
+    if (!serverClaims?.role) return 'OWNER';
+    return String(serverClaims.role).trim().toUpperCase();
   };
 
-  const getValidatedIsWL = () => {
-    if (serverClaims !== null) return !!serverClaims.isWhiteLabelUser;
-    return localStorage.getItem('alex_io_is_white_label') === 'true';
-  };
+  const getValidatedIsWL = () => !!serverClaims?.isWhiteLabelUser;
 
   const ProtectedRoute = ({ children }) => {
     if (!isAuthenticated) return <Navigate to="/login" />;

@@ -801,6 +801,60 @@ router.post('/partner-action', async (req, res) => {
     }
 });
 
+// ── POST /api/superadmin/partners/create ──────────────────────
+router.post('/partners/create', async (req, res) => {
+    try {
+        const { user_id, company_name, type } = req.body;
+        if (!user_id || !company_name) return res.status(400).json({ error: 'Faltan parámetros user_id o company_name' });
+
+        const baseCode = company_name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
+        const suffix = Math.random().toString(36).substring(2, 6).toUpperCase();
+        const referralCode = `${baseCode}${suffix}`;
+        const referralSlug = referralCode.toLowerCase();
+
+        const { data: partner, error } = await db
+            .from('partners')
+            .insert({
+                user_id: user_id,
+                type: type || 'reseller',
+                referral_code: referralCode,
+                referral_slug: referralSlug,
+                company_name: company_name,
+                status: 'approved',
+                is_white_label: (type === 'reseller'),
+                payout_email: 'payout@example.com' // Dummy, they can update later
+            })
+            .select()
+            .single();
+
+        if (error) throw error;
+        
+        // Asignar el rol PARTNER al usuario si no lo tiene (opcional, o confiar en claims)
+        // Ya que la tabla auth.users es de supabase, quizas req.auth deba manejar el rol, 
+        // pero vamos a setear raw_user_meta_data si es posible:
+        try {
+            if (supabaseAdmin) {
+                const { data: userObj } = await supabaseAdmin.auth.admin.getUserById(user_id);
+                if (userObj && userObj.user) {
+                    let meta = userObj.user.user_metadata || {};
+                    if (meta.role !== 'SUPERADMIN') {
+                        meta.role = 'PARTNER';
+                        await supabaseAdmin.auth.admin.updateUserById(user_id, { user_metadata: meta });
+                    }
+                }
+            }
+        } catch (authErr) {
+            console.warn('[SUPERADMIN] No se pudo actualizar el rol del usuario en auth.users', authErr.message);
+        }
+
+        res.status(201).json({ success: true, partner });
+    } catch (e) {
+        console.error('[SUPERADMIN] /partners/create error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+
 // ── POST /api/superadmin/purge-bots ───────────────────────────
 router.post('/purge-bots', async (req, res) => {
     try {

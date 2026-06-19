@@ -19,8 +19,8 @@ router.get('/bots', async (req, res) => {
     const { data, error } = await supabase
       .from('bots')
       .select(`
-        *,
-        bot_configs (*)
+        id, bot_name, prompt, model, provider, status, whatsapp_number, phone_number_id, created_at, updated_at,
+        bot_configs (id, bot_id, platform, status, config_json)
       `)
       .eq('tenant_id', req.tenant.id)
       .eq('status', 'active')
@@ -47,13 +47,23 @@ router.get('/bots', async (req, res) => {
         created_at: bot.created_at,
         updated_at: bot.updated_at,
         // Limpiar config_bots también con whitelist
-        bot_configs: Array.isArray(bot.bot_configs) ? bot.bot_configs.map(cfg => ({
-          id: cfg.id,
-          bot_id: cfg.bot_id,
-          platform: cfg.platform,
-          status: cfg.status,
-          config_json: cfg.config_json // asumiendo que config_json no tiene tokens, o limpiar si tiene
-        })) : []
+        bot_configs: Array.isArray(bot.bot_configs) ? bot.bot_configs.map(cfg => {
+          // SECURITY FIX: Sanitizar config_json de forma que no exponga API keys ni Access Tokens
+          let safeConfigJson = {};
+          if (cfg.config_json) {
+              safeConfigJson = { ...cfg.config_json };
+              delete safeConfigJson.api_key;
+              delete safeConfigJson.access_token;
+              delete safeConfigJson.verify_token;
+          }
+          return {
+            id: cfg.id,
+            bot_id: cfg.bot_id,
+            platform: cfg.platform,
+            status: cfg.status,
+            config_json: safeConfigJson
+          };
+        }) : []
       };
     });
 

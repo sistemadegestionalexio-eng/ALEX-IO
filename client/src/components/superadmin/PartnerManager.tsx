@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../api';
+import CreatePartnerModal from './CreatePartnerModal';
 
 const PartnerManager = () => {
     const [partners, setPartners] = useState([]);
     const [loading, setLoading] = useState(true);
     const [actionLoading, setActionLoading] = useState(null);
+    const [showCreateModal, setShowCreateModal] = useState(false);
 
     const fetchPartners = async () => {
         setLoading(true);
@@ -41,9 +43,14 @@ const PartnerManager = () => {
                     <h2 className="text-xl font-bold text-white">Gestión de Partners y Agencias</h2>
                     <p className="text-sm text-slate-400">Aprueba solicitudes y asigna roles de Marca Blanca (Reseller).</p>
                 </div>
-                <button onClick={fetchPartners} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded text-white flex items-center gap-2">
-                    <span>↻</span> Actualizar
-                </button>
+                <div className="flex gap-3">
+                    <button onClick={() => setShowCreateModal(true)} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded text-white flex items-center gap-2 text-sm font-medium">
+                        <span>+</span> Crear Partner
+                    </button>
+                    <button onClick={fetchPartners} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded text-white flex items-center gap-2 text-sm">
+                        <span>↻</span> Actualizar
+                    </button>
+                </div>
             </div>
 
             {loading ? (
@@ -100,6 +107,17 @@ const PartnerManager = () => {
                         </tbody>
                     </table>
                 </div>
+            )}
+
+            {showCreateModal && (
+                <CreatePartnerModal 
+                    onClose={() => setShowCreateModal(false)}
+                    onSuccess={() => {
+                        setShowCreateModal(false);
+                        fetchPartners();
+                    }}
+                    defaultType="agency"
+                />
             )}
         </div>
     );
