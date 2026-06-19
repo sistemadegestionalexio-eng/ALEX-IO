@@ -217,6 +217,7 @@ export default function Login() {
                 let backendToken = null;
                 let backendRole = data.user?.user_metadata?.role || 'OWNER';
                 let backendTenant = data.user?.id;
+                let backendIsWhiteLabel = false;
 
                 try {
                     const { fetchJsonWithApiFallback } = await import('../api.js');
@@ -229,6 +230,7 @@ export default function Login() {
                         backendToken = backendData.token;
                         backendRole = backendData.role || backendRole;
                         backendTenant = backendData.tenantId || backendTenant;
+                        backendIsWhiteLabel = backendData.isWhiteLabelUser || false;
                     } else {
                         throw new Error(`Detalle: ${JSON.stringify(backendData)}`);
                     }
@@ -241,7 +243,7 @@ export default function Login() {
                 localStorage.setItem('demo_email', data.user.email);
                 localStorage.setItem('alex_io_role', backendRole);
                 localStorage.setItem('alex_io_tenant', backendTenant);
-                localStorage.setItem('alex_io_is_white_label', String(backendData.isWhiteLabelUser || false));
+                localStorage.setItem('alex_io_is_white_label', String(backendIsWhiteLabel));
 
                 if (!rememberSession) {
                     sessionStorage.setItem('alex_io_token', backendToken);
