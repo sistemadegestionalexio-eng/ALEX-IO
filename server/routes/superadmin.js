@@ -819,4 +819,46 @@ router.post('/purge-bots', async (req, res) => {
     }
 });
 
+// --- WHITE LABEL MANAGEMENT ---
+router.get('/white-label-partners', async (req, res) => {
+    try {
+        const { data, error } = await supabase
+            .from('partners')
+            .select(`
+                id, user_id, status, is_white_label,
+                white_label_brand_name, white_label_logo_url,
+                white_label_primary_color, white_label_secondary_color,
+                custom_domain, white_label_support_email,
+                users:users!managed_by_partner_id (count)
+            `)
+            .order('created_at', { ascending: false });
+
+        if (error) throw error;
+        res.json(data);
+    } catch (err) {
+        console.error('[SuperAdmin] Get White Label Partners Error:', err.message);
+        res.status(500).json({ error: 'Failed to fetch white label partners' });
+    }
+});
+
+router.patch('/white-label-partners/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { is_white_label } = req.body;
+        
+        const { data, error } = await supabase
+            .from('partners')
+            .update({ is_white_label })
+            .eq('id', id)
+            .select()
+            .single();
+
+        if (error) throw error;
+        res.json({ success: true, partner: data });
+    } catch (err) {
+        console.error('[SuperAdmin] Update White Label Partner Error:', err.message);
+        res.status(500).json({ error: 'Failed to update white label status' });
+    }
+});
+
 module.exports = router;

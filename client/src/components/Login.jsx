@@ -240,6 +240,7 @@ export default function Login() {
                 localStorage.setItem('demo_email', data.user.email);
                 localStorage.setItem('alex_io_role', backendRole);
                 localStorage.setItem('alex_io_tenant', backendTenant);
+                localStorage.setItem('alex_io_is_white_label', String(backendData.isWhiteLabelUser || false));
 
                 if (!rememberSession) {
                     sessionStorage.setItem('alex_io_token', backendToken);

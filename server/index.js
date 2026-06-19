@@ -483,6 +483,9 @@ const buildToken = async (user) => {
 
     // Check if user is a registered partner (active or pending)
     let finalRole = isAdmin ? 'SUPERADMIN' : userRole;
+    let isWhiteLabelUser = false;
+    let whiteLabelBrand = null;
+
     if (!isAdmin && isSupabaseEnabled) {
         try {
             const { data: partner } = await supabase
@@ -495,6 +498,36 @@ const buildToken = async (user) => {
                 console.log(`[Auth] User ${email} identified as PARTNER (status: ${partner.status})`);
             }
         } catch (_) { /* not a partner — continue as OWNER */ }
+
+        try {
+            // Check if user is managed by a white label partner
+            const { data: dbUser } = await supabase
+                .from('users')
+                .select('managed_by_partner_id')
+                .eq('id', user.id)
+                .single();
+
+            if (dbUser?.managed_by_partner_id) {
+                const { data: wlPartner } = await supabase
+                    .from('partners')
+                    .select('is_white_label, white_label_brand_name, white_label_logo_url, white_label_primary_color, white_label_secondary_color')
+                    .eq('id', dbUser.managed_by_partner_id)
+                    .single();
+
+                if (wlPartner?.is_white_label) {
+                    isWhiteLabelUser = true;
+                    whiteLabelBrand = {
+                        name: wlPartner.white_label_brand_name,
+                        logoUrl: wlPartner.white_label_logo_url,
+                        primaryColor: wlPartner.white_label_primary_color,
+                        secondaryColor: wlPartner.white_label_secondary_color
+                    };
+                    console.log(`[Auth] User ${email} is white-labeled by partner ${dbUser.managed_by_partner_id}`);
+                }
+            }
+        } catch (err) {
+            console.error('[Auth] Error fetching white label status:', err.message);
+        }
     }
 
     return {
@@ -502,7 +535,9 @@ const buildToken = async (user) => {
             tenantId,
             email,
             plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
-            role: finalRole
+            role: finalRole,
+            isWhiteLabelUser,
+            whiteLabelBrand
         }, getJwtSecret(), { expiresIn: '24h' }), // reduced from 7d — compromised tokens expire sooner
         refreshToken: jwt.sign({
             tenantId,
@@ -510,7 +545,9 @@ const buildToken = async (user) => {
             type: 'refresh'
         }, getJwtSecret(), { expiresIn: '30d' }),
         tenantId,
-        role: finalRole
+        role: finalRole,
+        isWhiteLabelUser,
+        whiteLabelBrand
     };
 };
 
@@ -777,6 +814,17 @@ app.use('/api/saas/manychat', authenticateTenant, manychatAdminRouter);
 const saasRouter = require('./routes/saas');
 const enterpriseRouter = require('./routes/leadsAndBroadcast');
 const { router: whatsappRouter, restoreSessions } = require('./services/whatsappSaas');
+
+app.get('/api/saas/white-label-config', authenticateTenant, (req, res) => {
+    // req.user in authenticateTenant has the decoded token
+    if (req.user?.isWhiteLabelUser) {
+        return res.json({
+            isWhiteLabel: true,
+            brand: req.user.whiteLabelBrand
+        });
+    }
+    return res.json({ isWhiteLabel: false });
+});
 
 app.use('/api/saas', authenticateTenant, tenantLimiter, enterpriseRouter); // Prioritize Leads and Broadcast (NEW v5 system)
 app.use('/api/saas', authenticateTenant, tenantLimiter, whatsappRouter);   // Prioritize WhatsApp SaaS

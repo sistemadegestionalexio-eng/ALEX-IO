@@ -25,3 +25,16 @@ Si una instancia se desconecta, el manejador de eventos `connection.update` eval
 - Si es por fallos de red (`connectionClosed`, `connectionLost`), el sistema intenta reconectar automáticamente con backoff exponencial.
 
 *Fin de la documentación técnica de Baileys.*
+
+## Development Commands
+* Run Backend (`cd server`): `npm run dev`
+* Run Frontend (`cd client`): `npm run dev`
+* Environment: Use `.env` file for API keys, DB URL, and other configuration variables.
+
+## White Label — Cómo funciona
+
+- Partner con is_white_label=true puede gestionar marca propia (nombre, logo, colores)
+- Tenants con managed_by_partner_id → ven /whitelabel en vez de /dashboard
+- Guard de ruta en App.jsx impide cruce manual entre dashboards
+- Distinto del sistema de afiliados (comisiones) — son features independientes
+- custom_domain preparado en SQL para futura Opción 3 (dominios personalizados)

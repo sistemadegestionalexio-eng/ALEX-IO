@@ -14,6 +14,7 @@ import CampaignAudit from './superadmin/CampaignAudit';
 import EnterpriseMeta from './superadmin/EnterpriseMeta';
 import SystemHealth from './superadmin/SystemHealth';
 import PartnerManager from './superadmin/PartnerManager';
+import WhiteLabelManager from './superadmin/WhiteLabelManager';
 
 export default function SuperAdminDashboard() {
   const [activeTab, setActiveTab] = useState('metrics');
@@ -103,6 +104,7 @@ export default function SuperAdminDashboard() {
     { id: 'workers',        label: 'Infraestructura',    icon: Server },
     { id: 'tenants',        label: 'Clientes',           icon: Users },
     { id: 'partners',       label: '🤝 Partners / Agencias', icon: Users },
+    { id: 'whitelabel',     label: '🏢 White Label',     icon: Users },
     { id: 'bots',           label: 'Bots en Vivo',       icon: Activity },
     { id: 'costs',          label: 'Costos IA',          icon: DollarSign },
     { id: 'campaigns',      label: 'Campañas',           icon: Megaphone },
@@ -173,13 +175,14 @@ export default function SuperAdminDashboard() {
           {activeTab === 'billing'        && <BillingAdmin />}
           {activeTab === 'control_center' && <ControlCenter />}
           {activeTab === 'workers'        && <WorkerManager workers={workers} fetchWorkers={fetchWorkers} />}
-          {activeTab === 'tenants' && <TenantManager tenants={tenants} workers={workers} fetchTenants={fetchTenants} />}
-          {activeTab === 'partners' && <PartnerManager />}
-          {activeTab === 'bots' && <BotStatus sessions={sessions} fetchSessions={fetchSessions} />}
-          {activeTab === 'costs' && <AICostTracker aiCosts={aiCosts} />}
-          {activeTab === 'campaigns' && <CampaignAudit campaigns={campaigns} fetchCampaigns={fetchCampaigns} />}
-          {activeTab === 'meta' && <EnterpriseMeta tenants={tenants} />}
-          {activeTab === 'health' && <SystemHealth />}
+          {activeTab === 'tenants'        && <TenantManager tenants={tenants} workers={workers} fetchTenants={fetchTenants} />}
+          {activeTab === 'partners'       && <PartnerManager />}
+          {activeTab === 'whitelabel'     && <WhiteLabelManager />}
+          {activeTab === 'bots'           && <BotStatus sessions={sessions} fetchSessions={fetchSessions} />}
+          {activeTab === 'costs'          && <AICostTracker aiCosts={aiCosts} />}
+          {activeTab === 'campaigns'      && <CampaignAudit campaigns={campaigns} fetchCampaigns={fetchCampaigns} />}
+          {activeTab === 'meta'           && <EnterpriseMeta tenants={tenants} />}
+          {activeTab === 'health'         && <SystemHealth />}
         </div>
       </main>
     </div>

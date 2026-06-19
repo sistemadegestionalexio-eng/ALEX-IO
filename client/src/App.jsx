@@ -9,6 +9,7 @@ const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const OnboardingWizard = lazy(() => import('./components/Onboarding/OnboardingWizard'));
 const PaymentSetup = lazy(() => import('./components/PaymentSetup'));
 const SaasDashboard = lazy(() => import('./components/SaasDashboard'));
+const WhiteLabelDashboard = lazy(() => import('./components/WhiteLabelDashboard'));
 const SuperAdminDashboard = lazy(() => import('./components/SuperAdminDashboard'));
 const SuperAdminLogin = lazy(() => import('./components/SuperAdminLogin'));
 const MemoryManager = lazy(() => import('./components/MemoryManager'));
@@ -182,6 +183,19 @@ function App() {
     return children;
   };
 
+  const WhiteLabelRoute = ({ children }) => {
+    const isWL = session?.user?.isWhiteLabelUser || 
+                 localStorage.getItem('alex_io_is_white_label') === 'true';
+    if (!isWL) return <Navigate to="/dashboard" />;
+    return children;
+  };
+
+  const NormalDashboardRoute = ({ children }) => {
+    const isWL = localStorage.getItem('alex_io_is_white_label') === 'true';
+    if (isWL) return <Navigate to="/whitelabel" />;
+    return children;
+  };
+
   const RoleRoute = ({ children, allowedRoles }) => {
     const rawRole = localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER';
     const role = String(rawRole).trim().toUpperCase();
@@ -195,8 +209,10 @@ function App() {
   const defaultPath = (() => {
     const rawRole = localStorage.getItem('alex_io_role') || session?.user?.user_metadata?.role || 'OWNER';
     const role = String(rawRole).trim().toUpperCase();
+    const isWL = localStorage.getItem('alex_io_is_white_label') === 'true';
     if (role === 'SUPERADMIN') return '/superadmin';
     if (role === 'PARTNER')    return '/partners';
+    if (isWL)                  return '/whitelabel';
     return '/dashboard';
   })();
 
@@ -213,7 +229,19 @@ function App() {
                 path="/dashboard"
                 element={
                   <ProtectedRoute>
-                    <SaasDashboard />
+                    <NormalDashboardRoute>
+                      <SaasDashboard />
+                    </NormalDashboardRoute>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/whitelabel"
+                element={
+                  <ProtectedRoute>
+                    <WhiteLabelRoute>
+                      <WhiteLabelDashboard />
+                    </WhiteLabelRoute>
                   </ProtectedRoute>
                 }
               />
