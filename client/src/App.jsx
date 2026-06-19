@@ -147,7 +147,7 @@ function App() {
           clearTimeout(safetyTimer);
           const s = data?.session;
           const jwtSess = buildJwtSession();
-          const sess = jwtSess || s;
+          let sess = jwtSess || s;
           
           // SECURITY FIX: Fetch server-validated claims BEFORE finishing load
           if (sess && !isDemoMode) {
