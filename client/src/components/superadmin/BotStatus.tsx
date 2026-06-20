@@ -10,7 +10,7 @@ const BotStatus = ({ sessions, fetchSessions }) => {
 
         setReconnecting(instanceId);
         try {
-            await api.post(`/whatsapp/superadmin/bot-action`, { instanceId, action });
+            await api.post(`/api/saas/superadmin/bot-action`, { instanceId, action });
             alert(`Acción '${action}' ejecutada con éxito.`);
             await fetchSessions();
         } catch (err) {

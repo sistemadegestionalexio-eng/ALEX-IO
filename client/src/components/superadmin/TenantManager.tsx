@@ -13,7 +13,7 @@ const TenantManager = ({ tenants, workers, fetchTenants }) => {
     const handleSave = async (e) => {
         e.preventDefault();
         try {
-            await api.patch(`/admin/tenants/${editingTenant.tenant_id}`, editingTenant);
+            await api.patch(`/api/admin/tenants/${editingTenant.tenant_id}`, editingTenant);
             await fetchTenants();
             setEditingTenant(null);
             alert('Cliente actualizado');
@@ -26,7 +26,7 @@ const TenantManager = ({ tenants, workers, fetchTenants }) => {
         const newStatus = currentStatus === 'active' ? 'blocked' : 'active';
         if (!confirm(`¿Seguro que quieres cambiar el estado a ${newStatus}?`)) return;
         try {
-            await api.patch(`/admin/tenants/${tenant.tenant_id}`, { status: newStatus });
+            await api.patch(`/api/admin/tenants/${tenant.tenant_id}`, { status: newStatus });
             await fetchTenants();
         } catch (err) {
             alert('Error al cambiar estado');
@@ -41,7 +41,7 @@ const TenantManager = ({ tenants, workers, fetchTenants }) => {
         }
 
         try {
-            await api.delete(`/admin/tenants/${tenant.tenant_id}`);
+            await api.delete(`/api/admin/tenants/${tenant.tenant_id}`);
             alert('Cliente eliminado correctamente.');
             await fetchTenants();
         } catch (err) {

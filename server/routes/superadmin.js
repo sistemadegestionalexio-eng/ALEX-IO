@@ -869,7 +869,7 @@ router.post('/partners/create-full', async (req, res) => {
                 referral_slug: referralSlug,
                 company_name: company_name,
                 custom_domain: website || null,
-                status: 'approved',
+                status: 'active',
                 is_white_label: (type === 'reseller'),
                 payout_email: email
             })
@@ -904,7 +904,7 @@ router.post('/partners/create', async (req, res) => {
                 referral_code: referralCode,
                 referral_slug: referralSlug,
                 company_name: company_name,
-                status: 'approved',
+                status: 'active',
                 is_white_label: (type === 'reseller'),
                 payout_email: 'payout@example.com' // Dummy, they can update later
             })

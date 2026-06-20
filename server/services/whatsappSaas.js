@@ -2263,6 +2263,15 @@ router.post('/superadmin/bot-action', async (req, res) => {
             botAiUsage.delete(instanceId);
             await safeDeletePersistentSession(instanceId);
             await purgeBotData(instanceId);
+            // Eliminar también el registro de la tabla core 'bots' — 
+            // sin esto queda huérfano y reaparece en listados
+            try {
+                const db = supabaseAdmin || supabase;
+                await db.from('bots').delete().eq('id', instanceId);
+                console.log(`[SuperAdmin] ✅ Bot row eliminado de tabla bots: ${instanceId}`);
+            } catch (e) {
+                console.warn(`[SuperAdmin] No se pudo eliminar de tabla bots (no crítico):`, e.message);
+            }
             // Delete session folder
             const sessionPath = `${sessionsDir}/${instanceId}`;
             if (fs.existsSync(sessionPath)) fs.rmSync(sessionPath, { recursive: true, force: true });
