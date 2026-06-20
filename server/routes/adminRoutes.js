@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const { supabase, isSupabaseEnabled } = require('../services/supabaseClient');
+// SECURITY FIX (ISSUE-013): Import centralized supabaseAdmin instead of creating a new instance
+// that would silently fall back to the anon key when SERVICE_ROLE_KEY is missing.
+const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../services/supabaseClient');
 const { authenticateTenant, requireRole } = require('../middleware/auth');
 const axios = require('axios'); // for calling localhost endpoints if needed
 
@@ -13,16 +15,12 @@ router.use((req, res, next) => {
     if (!isSupabaseEnabled) {
         return res.status(503).json({ error: 'Supabase is required for admin operations' });
     }
+    if (!supabaseAdmin) {
+        return res.status(503).json({ error: 'SUPABASE_SERVICE_ROLE_KEY is required for admin operations' });
+    }
     next();
 });
 
-// Helper: Use service_role key to bypass RLS
-const { createClient } = require('@supabase/supabase-js');
-const supabaseAdmin = createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-);
 
 // ==========================================
 // WORKERS (RENDER SERVERS)

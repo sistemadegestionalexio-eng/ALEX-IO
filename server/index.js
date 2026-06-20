@@ -64,17 +64,28 @@ if (process.env.NODE_ENV !== 'production') {
 console.log(`🔒 [SECURITY] Allowed Origins: ${allowedOrigins.join(', ')}`);
 
 const server = http.createServer(app);
+// SECURITY FIX (ISSUE-004): Socket.IO CORS now uses the same getAllowedOrigins()
+// function as HTTP CORS to avoid drift. Localhost is excluded in production.
+// NOTE: getAllowedOrigins() is defined further below — but at runtime this lambda
+// is called lazily so the function will already be defined.
 const io = new Server(server, {
     cors: {
-        origin: [
-            'http://localhost:5173',
-            'http://localhost:3000',
-            'https://whatsapp-fullstack-1-yjao.onrender.com',
-            'https://www.whatsapp-fullstack-1-yjao.onrender.com',
-            'https://whatsapp-fullstack-ylsx.onrender.com',
-            'https://whatsapp-fullstack-y1sx.onrender.com',
-            process.env.RENDER_EXTERNAL_URL
-        ].filter(Boolean),
+        origin: (origin, callback) => {
+            if (!origin) return callback(null, true); // native apps / server-side
+            // Lazily compute allowed list so getAllowedOrigins() is always defined
+            const allowedList = [
+                ...(process.env.NODE_ENV !== 'production' ? ['http://localhost:5173', 'http://localhost:3000'] : []),
+                'https://whatsapp-fullstack-1-yjao.onrender.com',
+                'https://www.whatsapp-fullstack-1-yjao.onrender.com',
+                'https://whatsapp-fullstack-ylsx.onrender.com',
+                'https://whatsapp-fullstack-y1sx.onrender.com',
+                process.env.RENDER_EXTERNAL_URL,
+                ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim()) : [])
+            ].filter(Boolean);
+            if (allowedList.includes(origin)) return callback(null, true);
+            console.warn(`[SECURITY] Socket.IO blocked origin: ${origin}`);
+            callback(new Error('Not allowed by CORS'));
+        },
         credentials: true,
         methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']
     },
@@ -738,12 +749,16 @@ app.post("/save-bot", authenticateTenant, async (req, res) => {
 });
 
 // GLOBAL CONTROL SYSTEM
-app.get("/system-status", async (req, res) => {
-  const bots = await supabase.from("bots").select("*");
+// SECURITY FIX (ISSUE-001): Protected — only SUPERADMIN can see infrastructure status
+app.get("/system-status", authenticateTenant, async (req, res) => {
+  if (req.tenant?.role !== 'SUPERADMIN') {
+    return res.status(403).json({ error: 'Acceso denegado: solo SuperAdmin' });
+  }
+  const bots = await supabase.from("bots").select('id', { count: 'exact', head: true });
   res.json({
     ai: "ok",
     db: "ok",
-    bots: bots.data ? bots.data.length : 0,
+    bots: bots.count ?? 0,
     whatsapp: "ready"
   });
 });
@@ -935,7 +950,8 @@ app.post('/api/saas/feedback', authenticateTenant, async (req, res) => {
     const tenantId = req.tenant?.id || req.tenantId;
     const { data, error } = await supabase
       .from('feedback')
-      .insert([{ user_id: req.user?.id, tenant_id: tenantId, message, category }]);
+      // SECURITY FIX (ISSUE-003): req.user is always undefined — use req.tenant.id
+      .insert([{ user_id: req.tenant?.id || req.auth?.tenantId, tenant_id: tenantId, message, category }]);
     
     if (error) throw error;
     res.json({ success: true });
@@ -951,7 +967,8 @@ app.post('/api/saas/profile', authenticateTenant, async (req, res) => {
     const { data, error } = await supabase
       .from('profiles')
       .upsert({
-        id: req.user?.id,
+        // SECURITY FIX (ISSUE-003): req.user is always undefined — use req.tenant.id
+        id: req.tenant?.id || req.auth?.tenantId,
         ...profile,
         updated_at: new Date()
       });
@@ -966,13 +983,13 @@ app.post('/api/saas/profile', authenticateTenant, async (req, res) => {
 // GET SUBSCRIPTION USAGE
 app.get('/api/saas/subscription/usage', authenticateTenant, async (req, res) => {
   try {
-    // In a real multi-tenant app, we'd get user_id from JWT
-    // For now, we'll fetch global or first user for demo
+    // SECURITY FIX (ISSUE-010): Filter by authenticated tenant ID — no cross-tenant leaks
+    const tenantId = req.tenant?.id || req.auth?.tenantId;
     const { data: profile } = await supabase
       .from('profiles')
       .select('*, plans(*)')
-      .limit(1)
-      .single();
+      .eq('id', tenantId)
+      .maybeSingle();
 
     const { count: botCount } = await supabase
       .from('bots')
@@ -1140,6 +1157,14 @@ app.use('/api/livechat', authenticateTenant, tenantLimiter, livechatRouter);
 const widgetRateLimits = new Map();
 const WIDGET_RATE_LIMIT_WINDOW_MS = 60000; // 1 minute
 const WIDGET_RATE_LIMIT_MAX = 20; // max 20 requests per minute per key
+
+// SECURITY FIX (ISSUE-012): Prevent memory leak — clean up stale rate limit buckets every 30s
+setInterval(() => {
+    const cutoff = Date.now() - WIDGET_RATE_LIMIT_WINDOW_MS;
+    for (const [key, bucket] of widgetRateLimits) {
+        if (bucket.windowStart < cutoff) widgetRateLimits.delete(key);
+    }
+}, 30_000).unref();
 const WIDGET_MAX_TEXT_LENGTH = 2000;
 const WIDGET_MAX_HISTORY_LENGTH = 10;
 

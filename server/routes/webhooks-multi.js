@@ -271,7 +271,31 @@ router.get('/meta', (req, res) => {
 // RECEPCIÓN DE MENSAJES (POST)
 // ============================================
 
+// SECURITY FIX (ISSUE-006): verifyMetaSignature moved here so it can be applied
+// to ALL Meta webhook POST handlers (messenger, instagram, meta).
+// Previously only /meta was protected — /messenger and /instagram were open.
+const crypto = require('crypto');
+const verifyMetaSignature = (req) => {
+  const signature = req.headers['x-hub-signature-256'];
+  const appSecret = process.env.META_APP_SECRET || process.env.FB_APP_SECRET;
+  if (!signature || !appSecret) return false;
+
+  const digest = 'sha256=' + crypto
+    .createHmac('sha256', appSecret)
+    .update(req.rawBody || Buffer.from(JSON.stringify(req.body)))
+    .digest('hex');
+
+  const signatureBuffer = Buffer.from(signature);
+  const digestBuffer = Buffer.from(digest);
+  return signatureBuffer.length === digestBuffer.length && crypto.timingSafeEqual(signatureBuffer, digestBuffer);
+};
+
 router.post('/messenger', async (req, res) => {
+    // SECURITY FIX (ISSUE-006): Verify HMAC signature before processing
+    if (!verifyMetaSignature(req)) {
+        console.warn('[Webhook] Messenger: invalid signature — request rejected');
+        return res.status(403).send('Invalid signature');
+    }
     try {
         const body = req.body;
         if (body.object === 'page') {
@@ -300,6 +324,11 @@ router.post('/messenger', async (req, res) => {
 });
 
 router.post('/instagram', async (req, res) => {
+    // SECURITY FIX (ISSUE-006): Verify HMAC signature before processing
+    if (!verifyMetaSignature(req)) {
+        console.warn('[Webhook] Instagram: invalid signature — request rejected');
+        return res.status(403).send('Invalid signature');
+    }
     try {
         const body = req.body;
         if (body.object === 'instagram') {
@@ -330,22 +359,8 @@ router.post('/instagram', async (req, res) => {
     res.status(200).send('EVENT_RECEIVED');
 });
 
-const crypto = require('crypto');
-
-const verifyMetaSignature = (req) => {
-  const signature = req.headers['x-hub-signature-256'];
-  const appSecret = process.env.META_APP_SECRET || process.env.FB_APP_SECRET;
-  if (!signature || !appSecret) return false;
-
-  const digest = 'sha256=' + crypto
-    .createHmac('sha256', appSecret)
-    .update(req.rawBody || Buffer.from(JSON.stringify(req.body)))
-    .digest('hex');
-
-  const signatureBuffer = Buffer.from(signature);
-  const digestBuffer = Buffer.from(digest);
-  return signatureBuffer.length === digestBuffer.length && crypto.timingSafeEqual(signatureBuffer, digestBuffer);
-};
+// verifyMetaSignature is now defined above (ISSUE-006 fix — removed duplicate definition here)
+// Keeping /meta handler below which already used it
 
 router.post('/meta', async (req, res) => {
   // ACK inmediato para evitar reintentos de Meta (20s limit)

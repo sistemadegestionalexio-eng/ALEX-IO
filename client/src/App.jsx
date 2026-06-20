@@ -70,6 +70,9 @@ const BotManager = () => {
 function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
+  // SECURITY FIX (ISSUE-005): isDemoMode must be declared BEFORE useEffect so the
+  // closure captures the correct value. Previously declared after the hook at line 212.
+  const isDemoMode = localStorage.getItem('demo_mode') === 'true';
   // SECURITY FIX: Server-validated claims from /api/auth/me — NOT from localStorage
   const [serverClaims, setServerClaims] = useState(null);
 
@@ -209,7 +212,7 @@ function App() {
   }
 
   const backendToken = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
-  const isDemoMode = localStorage.getItem('demo_mode') === 'true';
+  // isDemoMode is declared at the top of App() — removed duplicate here (ISSUE-005 fix)
   const claimsReady = serverClaims !== null;
   const isAuthenticated = isDemoMode ? !!session : (!!session && !!backendToken && !!serverClaims);
 

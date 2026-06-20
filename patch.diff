@@ -1,0 +1,1178 @@
+diff --git a/.env.example b/.env.example
+index 7f51524ed2a890cabf4f36ac28d426cf418324e4..d868dc7037b80c10aa41e7dcb436c8238343025b 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,69 +1,71 @@
+ # ============================================================
+ # ALEX IO v5 — Variables de Entorno
+ # Copia este archivo como .env para desarrollo local.
+ # En Render/VPS: configura cada variable en el panel de entorno.
+ # ============================================================
+ 
+ # ── Supabase ──────────────────────────────────────────────────
+ SUPABASE_URL=https://tu-proyecto.supabase.co
+ SUPABASE_SERVICE_ROLE_KEY=eyJ...   # service_role key (NUNCA en el frontend)
+ SUPABASE_ANON_KEY=eyJ...           # anon/public key (puede ir en frontend)
+ 
+ # ── JWT ───────────────────────────────────────────────────────
+ JWT_SECRET=genera-con-openssl-rand-hex-32
+ 
+ # ── Meta / Facebook / WhatsApp ────────────────────────────────
+ META_APP_ID=
+ META_APP_SECRET=
+ META_VERIFY_TOKEN=
++META_TOKEN_SECRET=genera-con-openssl-rand-hex-32
+ WHATSAPP_WEBHOOK_VERIFY_TOKEN=
+ WHATSAPP_ACCESS_TOKEN=
+ WHATSAPP_PHONE_NUMBER_ID=
+ WHATSAPP_APP_SECRET=
+ 
+ # ── IA Providers ──────────────────────────────────────────────
+ ANTHROPIC_API_KEY=sk-ant-...
+ OPENAI_API_KEY=sk-...
+ GEMINI_API_KEY=AIza...
+ DEEPSEEK_API_KEY=
+ ELEVENLABS_API_KEY=
+ 
+ # ── Stripe ────────────────────────────────────────────────────
+ STRIPE_SECRET_KEY=sk_live_...
+ STRIPE_WEBHOOK_SECRET=whsec_...
+ STRIPE_PRO_PRICE_ID=price_...
+ 
+ # ── MercadoPago ───────────────────────────────────────────────
+ MERCADOPAGO_ACCESS_TOKEN=
+ MERCADOPAGO_WEBHOOK_SECRET=
+ 
+ # ── Redis ─────────────────────────────────────────────────────
+ REDIS_URL=redis://localhost:6379
+ 
+ # ── Servidor ──────────────────────────────────────────────────
+ NODE_ENV=production
+ PORT=10000
+ HOST=0.0.0.0
+ WORKER_ID=worker-01
+ MAX_BOTS=20
+ ALLOWED_ORIGINS=https://tu-dashboard.onrender.com,https://alexio.online
+ 
+ # ── Admin / Seguridad ─────────────────────────────────────────
+ ADMIN_HEALTH_TOKEN=genera-un-token-secreto-largo
++SUPERADMIN_EMAILS=admin@example.com
+ RENDER_API_KEY=
+ RENDER_PROD_SERVICE_ID=
+ 
+ # ── Opcionales ────────────────────────────────────────────────
+ SENTRY_DSN=
+ ONCALL_WEBHOOK_URL=
+ LOG_LEVEL=info
+ TTS_VOICE=onyx
+ GEMINI_TIMEOUT_MS=15000
+ DEEPSEEK_TIMEOUT_MS=15000
+ BRAIN_TIMEOUT_MS=20000
+ OPENAI_TIMEOUT_MS=25000
+ 
+ # ── Feature Flags ─────────────────────────────────────────────
+ FEATURE_INITIATOR_V2=false
+ FEATURE_CONTEXT_ASSEMBLER=false
+ FEATURE_MEMORY_DUAL=false
+diff --git a/Dockerfile.backend b/Dockerfile.backend
+index 54fcb81a26012952a6fcd296bd64f6187301b6b6..bd3e7e8dc4701420f8696b316ef40a319d21f5ca 100644
+--- a/Dockerfile.backend
++++ b/Dockerfile.backend
+@@ -1,34 +1,36 @@
+-# Etapa 1: Build
++# Etapa 1: dependencias del backend
+ FROM node:20-alpine AS builder
+ WORKDIR /app
+-COPY package*.json ./
+-RUN npm ci --only=production
++
++# El backend tiene su propio package.json; instalar desde raíz dejaba fuera
++# dependencias críticas como express/stripe/socket.io en builds Docker.
++COPY server/package*.json ./server/
++RUN cd server && npm ci --omit=dev
++
+ COPY server/ ./server/
+ COPY .env.example .env.example
+ 
+ # Etapa 2: Producción (imagen mínima)
+ FROM node:20-alpine AS production
+ WORKDIR /app
+ 
+ # Instalar wget para healthcheck
+ RUN apk add --no-cache wget
+ 
+ # Usuario no-root por seguridad
+ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+ 
+-COPY --from=builder /app/node_modules ./node_modules
+ COPY --from=builder /app/server ./server
+-COPY package.json .
+ 
+ # Sesiones de Baileys en volumen persistente
+ RUN mkdir -p /app/sessions && chown appuser:appgroup /app/sessions
+ VOLUME ["/app/sessions"]
+ 
+ USER appuser
+ EXPOSE 3000
+ 
+ # Health check interno del contenedor
+ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+   CMD wget -qO- http://localhost:3000/health || exit 1
+ 
+ CMD ["node", "server/index.js"]
+diff --git a/docker-compose.yml b/docker-compose.yml
+index 3951ba84516e8349f1089373008c5404deb3ff3e..d145f93b6b89c755a94391b86315df9927e49da7 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -1,40 +1,41 @@
+ version: '3.9'
+ 
+ services:
+   backend:
+     build:
+       context: .
+       dockerfile: Dockerfile.backend
+     image: alexio-backend:${IMAGE_TAG:-latest}
+     container_name: alexio-backend
+     restart: unless-stopped
+     env_file: .env
+     environment:
+       NODE_ENV: production
+       WORKER_ID: worker-01
+       MAX_BOTS: 100         # VPS aguanta más bots que Render
++      REDIS_URL: redis://redis:6379
+     ports:
+       - "3000:3000"
+     volumes:
+       - baileys_sessions:/app/sessions
+     networks:
+       - alexio-net
+     healthcheck:
+       test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+       interval: 30s
+       timeout: 10s
+       retries: 3
+       start_period: 60s
+     logging:
+       driver: "json-file"
+       options:
+         max-size: "50m"
+         max-file: "5"
+ 
+   frontend:
+     build:
+       context: .
+       dockerfile: Dockerfile.frontend
+     image: alexio-frontend:${IMAGE_TAG:-latest}
+     container_name: alexio-frontend
+     restart: unless-stopped
+diff --git a/server/.env.example b/server/.env.example
+index 3951ba84516e8349f1089373008c5404deb3ff3e..d145f93b6b89c755a94391b86315df9927e49da7 100644
+--- a/server/.env.example
++++ b/server/.env.example
+@@ -1,40 +1,41 @@
+ version: '3.9'
+ 
+ services:
+   backend:
+     build:
+       context: .
+       dockerfile: Dockerfile.backend
+     image: alexio-backend:${IMAGE_TAG:-latest}
+     container_name: alexio-backend
+     restart: unless-stopped
+     env_file: .env
+     environment:
+       NODE_ENV: production
+       WORKER_ID: worker-01
+       MAX_BOTS: 100         # VPS aguanta más bots que Render
++      REDIS_URL: redis://redis:6379
+     ports:
+       - "3000:3000"
+     volumes:
+       - baileys_sessions:/app/sessions
+     networks:
+       - alexio-net
+     healthcheck:
+       test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+       interval: 30s
+       timeout: 10s
+       retries: 3
+       start_period: 60s
+     logging:
+       driver: "json-file"
+       options:
+         max-size: "50m"
+         max-file: "5"
+ 
+   frontend:
+     build:
+       context: .
+       dockerfile: Dockerfile.frontend
+     image: alexio-frontend:${IMAGE_TAG:-latest}
+     container_name: alexio-frontend
+     restart: unless-stopped
+diff --git a/server/create-admin.js b/server/create-admin.js
+index 842351bd68af5b59ad98bca8aa5439192dab7bd3..14f3794c3a35221a6f5b30c349e5e397f07eecc5 100644
+--- a/server/create-admin.js
++++ b/server/create-admin.js
+@@ -1,37 +1,37 @@
+ /**
+  * Script para crear un usuario SuperAdmin en Supabase
+  * Uso: node create-admin.js <email> <password>
+  */
+ const { createClient } = require('@supabase/supabase-js');
+ 
+-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://euknjjnjcgdlksrcbkde.supabase.co';
++const SUPABASE_URL = process.env.SUPABASE_URL;
+ const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+ 
+-if (!SUPABASE_SERVICE_KEY) {
+-    console.error('❌ Falta SUPABASE_SERVICE_ROLE_KEY. Ejecutá así:');
+-    console.error('   $env:SUPABASE_SERVICE_ROLE_KEY="tu-key-aqui"; node create-admin.js tu@email.com tuPassword123');
++if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
++    console.error('❌ Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY. Ejecutá así:');
++    console.error('   SUPABASE_URL="https://tu-proyecto.supabase.co" SUPABASE_SERVICE_ROLE_KEY="tu-key-aqui" node create-admin.js tu@email.com tuPassword123');
+     process.exit(1);
+ }
+ 
+ const email = process.argv[2];
+ const password = process.argv[3];
+ 
+ if (!email || !password) {
+     console.error('❌ Uso: node create-admin.js <email> <password>');
+     process.exit(1);
+ }
+ 
+ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+     auth: { autoRefreshToken: false, persistSession: false }
+ });
+ 
+ async function main() {
+     console.log(`\n🔧 Creando usuario: ${email}...`);
+ 
+     const { data, error } = await supabase.auth.admin.createUser({
+         email,
+         password,
+         email_confirm: true,
+         user_metadata: { role: 'SUPERADMIN', plan: 'ENTERPRISE' }
+     });
+ 
+diff --git a/server/createSuperAdmin.js b/server/createSuperAdmin.js
+index 8e7d21b35d08babfb14505c7037c2861d5d1c8ac..4bbfa82ab361bc68d284d62446464c89e0d261e3 100644
+--- a/server/createSuperAdmin.js
++++ b/server/createSuperAdmin.js
+@@ -1,69 +1,73 @@
+ require('dotenv').config();
+ const { createClient } = require('@supabase/supabase-js');
+ 
+ const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY;
++const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
++const email = process.env.SUPERADMIN_EMAIL || process.argv[2];
++const password = process.env.SUPERADMIN_PASSWORD || process.argv[3];
+ 
+ if (!supabaseUrl || !supabaseServiceKey) {
+-    console.error("❌ Faltan credenciales de Supabase en el archivo .env del servidor.");
++    console.error('❌ Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en el entorno.');
++    process.exit(1);
++}
++
++if (!email || !password) {
++    console.error('❌ Uso: SUPERADMIN_EMAIL=admin@example.com SUPERADMIN_PASSWORD="clave-segura" node server/createSuperAdmin.js');
++    console.error('   También puedes usar: node server/createSuperAdmin.js admin@example.com clave-segura');
+     process.exit(1);
+ }
+ 
+ const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
+     auth: { autoRefreshToken: false, persistSession: false }
+ });
+ 
+ async function run() {
+-    const email = 'admin@alex.io';
+-    const password = 'AlexAdmin2026';
+-
+     console.log(`⏳ Verificando identidad de ${email}...`);
+ 
+     try {
+-        // 1. Crear el usuario (confirmado automáticamente a través del Service Role)
+-        const { data: userCreated, error: createError } = await supabaseAdmin.auth.admin.createUser({
++        const { error: createError } = await supabaseAdmin.auth.admin.createUser({
+             email,
+             password,
+             email_confirm: true,
+-            user_metadata: { role: 'SUPERADMIN' } // Guardado directamente en la metadata
++            user_metadata: { role: 'SUPERADMIN' }
+         });
+ 
+         if (createError) {
+             if (createError.message.includes('already been registered')) {
+-                console.log(`ℹ️ El usuario ya existe. Actualizando contraseña y rol a SUPERADMIN...`);
++                console.log('ℹ️ El usuario ya existe. Actualizando contraseña y rol a SUPERADMIN...');
+ 
+-                // Find user by email
+                 const { data: { users }, error: listError } = await supabaseAdmin.auth.admin.listUsers();
+                 if (listError) throw listError;
+ 
+                 const existingUser = users.find(u => u.email === email);
+                 if (existingUser) {
+                     const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(existingUser.id, {
+                         password,
+                         user_metadata: { role: 'SUPERADMIN' },
+                         email_confirm: true
+                     });
+                     if (updateError) throw updateError;
+-                    console.log(`✅ ¡Cuenta reactivada exitosamente!`);
++                    console.log('✅ ¡Cuenta reactivada exitosamente!');
+                 } else {
+-                    console.log(`❌ No se pudo localizar al usuario en la BD.`);
++                    console.log('❌ No se pudo localizar al usuario en la BD.');
+                 }
+             } else {
+                 throw createError;
+             }
+         } else {
+-            console.log(`✅ ¡Cuenta SUPERADMIN creada exitosamente!`);
++            console.log('✅ ¡Cuenta SUPERADMIN creada exitosamente!');
+         }
+ 
+-        console.log(`\n======================================`);
+-        console.log(`🔑 CREDENCIALES SUPERADMIN`);
++        console.log('\n======================================');
++        console.log('🔑 SUPERADMIN LISTO');
+         console.log(`Email: ${email}`);
+-        console.log(`Clave: ${password}`);
+-        console.log(`======================================\n`);
+-        console.log(`Ya puedes iniciar sesión desde el panel principal.`);
++        console.log('Clave: [oculta]');
++        console.log('======================================\n');
++        console.log('Ya puedes iniciar sesión desde el panel principal.');
+     } catch (err) {
+         console.error('❌ Error Fatal:', err.message);
++        process.exit(1);
+     }
+ }
+ 
+ run();
+diff --git a/server/index.js b/server/index.js
+index 856652c62e383f8198efde2f9b7758bdbd4f3d38..2402122d294bfee1cbce6579c6c91ef3b9ce31f4 100644
+--- a/server/index.js
++++ b/server/index.js
+@@ -3,50 +3,51 @@ require('dotenv').config();
+ // FFMPEG Fallback para Render (Requerido para enviar audios ptt:true en Baileys)
+ try {
+     const ffmpegPath = require('ffmpeg-static');
+     if (ffmpegPath && !process.env.FFMPEG_PATH) {
+         process.env.FFMPEG_PATH = ffmpegPath;
+         // Inject into PATH for processes that spawn 'ffmpeg' directly
+         const path = require('path');
+         process.env.PATH = process.env.PATH + path.delimiter + path.dirname(ffmpegPath);
+         console.log(`🎬 [SYSTEM] FFMPEG vinculado a ffmpeg-static: ${ffmpegPath}`);
+     }
+ } catch (e) {
+     console.warn('⚠️ [SYSTEM] ffmpeg-static no encontrado. El envío de audios podría fallar en este entorno.');
+ }
+ 
+ require('./utils/envValidator').validateEnv(); // FASE 0: Asegura que haya secrets
+ const express = require('express');
+ // ALEX IO HEARTBEAT - 2026-04-30 02:00
+ const BOOT_TIME = new Date().toISOString();
+ const cors = require('cors');
+ const pino = require('pino');
+ const helmet = require('helmet');
+ const path = require('path');
+ const fs = require('fs');
+ const jwt = require('jsonwebtoken');
+ const { getJwtSecret } = require('./middleware/auth');
++const { isConfiguredAdminEmail, getConfiguredAdminEmails } = require('./utils/adminConfig');
+ 
+ // --- CONFIGURATION ---
+ // --- GLOBAL FEATURE FLAGS (BIC Architecture) ---
+ global.FLAGS = {
+     FEATURE_INITIATOR_V2: process.env.FEATURE_INITIATOR_V2 === 'true' || false,
+     FEATURE_CONTEXT_ASSEMBLER: process.env.FEATURE_CONTEXT_ASSEMBLER === 'true' || false,
+     FEATURE_MEMORY_DUAL: process.env.FEATURE_MEMORY_DUAL === 'true' || false,
+ };
+ console.log('🚩 Feature Flags:', global.FLAGS);
+ 
+ const app = express();
+ const http = require('http');
+ const { Server } = require('socket.io');
+ 
+ // --- SECURE CORS CONFIG ---
+ const productionOrigins = [
+     'https://whatsapp-fullstack-1-yjao.onrender.com',
+     process.env.RENDER_EXTERNAL_URL // Dynamic from Render
+ ].filter(Boolean);
+ 
+ const allowedOrigins = process.env.ALLOWED_ORIGINS
+     ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
+     : [];
+ 
+ // Always include production defaults
+@@ -124,51 +125,51 @@ const partnersRouter = require('./routes/partners');
+ 
+ // Redis Client (centralized service)
+ const { redis, isRedisEnabled } = require('./services/redisService');
+ 
+ // Socket.io Auth Middleware (Supports ALEX IO JWT and Supabase Tokens)
+ io.use(async (socket, next) => {
+     const token = socket.handshake.auth?.token;
+     if (!token) return next(new Error('Authentication error: Token missing'));
+     try {
+         // 1. Try ALEX IO Local JWT
+         try {
+             const decoded = jwt.verify(token, getJwtSecret());
+             socket.tenant = {
+                 id: decoded.tenantId,
+                 role: decoded.role || 'OWNER'
+             };
+             return next();
+         } catch (e) {
+             // Not a local JWT or invalid secret, try Supabase
+         }
+ 
+         // 2. Try Supabase Token
+         if (isSupabaseEnabled) {
+             const { data: { user }, error } = await supabase.auth.getUser(token);
+             if (!error && user) {
+-                const isAdmin = ['visasytrabajos@gmail.com', 'admin@demo.com', 'admin@alex.io'].includes(user.email.toLowerCase());
++                const isAdmin = isConfiguredAdminEmail(user.email);
+                 socket.tenant = {
+                     id: isAdmin ? 'tenant_superadmin' : user.id,
+                     role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER'),
+                     plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO')
+                 };
+                 return next();
+             }
+         }
+ 
+         next(new Error('Authentication error: Invalid token'));
+     } catch (err) {
+         next(new Error('Authentication error: ' + err.message));
+     }
+ });
+ 
+ io.on('connection', (socket) => {
+     console.log('✅ Socket connected:', {
+         socketId: socket.id,
+         tenantId: socket.tenant?.id,
+         transport: socket.conn.transport.name
+     });
+ 
+     // Join tenant room for dashboard monitoring
+     if (socket.tenant?.id) {
+         socket.join(`tenant:${socket.tenant.id}`);
+@@ -194,50 +195,52 @@ io.on('connection', (socket) => {
+     });
+     
+     socket.on('error', (error) => {
+         console.error('❌ Socket error:', {
+             socketId: socket.id,
+             error: error.message
+         });
+     });
+ });
+ 
+ let limiterStore = undefined;
+ 
+ if (isRedisEnabled) {
+     limiterStore = new RedisStore({
+         sendCommand: (...args) => redis.call(...args),
+     });
+ }
+ 
+ // Rate Limiting Global (IP based)
+ const globalLimiter = rateLimit({
+     store: limiterStore,
+     windowMs: 15 * 60 * 1000, // 15 minutos
+     limit: 2000, // Incremented from 100 to 2000 to allow legitimate UI polling
+     standardHeaders: 'draft-7',
+     legacyHeaders: false,
++    passOnStoreError: true,
++    skip: (req) => req.path === '/health' || req.path.startsWith('/health/'),
+     message: { error: 'Demasiadas peticiones. Por favor, intenta más tarde.', code: 'RATE_LIMIT_EXCEEDED' }
+ });
+ 
+ // Rate Limiting para endpoints sensibles (Auth/Connect) - TIGHTENED FOR PRODUCTION
+ const sensitiveLimiter = rateLimit({
+     windowMs: 60 * 60 * 1000, // 1 hora
+     limit: process.env.NODE_ENV === 'production' ? 30 : 100, // 30/hr in prod, 100/hr in dev
+     message: { error: 'Límite de intentos operativos excedido. Por favor, protege tu cuenta y espera una hora.', code: 'SENSITIVE_LIMIT_EXCEEDED' }
+ });
+ 
+ // Rate Limiting por Tenant (Solo para usuarios autenticados)
+ const tenantLimiter = rateLimit({
+     windowMs: 60 * 60 * 1000, // 1 hora
+     limit: (req) => {
+         const plan = req.tenant?.plan || 'FREE';
+         if (plan === 'ENTERPRISE') return 12000;
+         if (plan === 'PRO') return 6000;
+         return 1500; // FREE/STARTER default (absorbe polling del dashboard sin bloquear operaciones)
+     },
+     keyGenerator: (req) => req.tenant?.id || req.ip,
+     skip: (req) => {
+         // Skip high-frequency observability/polling routes to avoid burning tenant quota
+         const p = req.path || '';
+         return req.method === 'GET' && (
+             p === '/status' ||
+@@ -353,51 +356,51 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+ 
+ app.use('/api/billing', require('./routes/billingRoutes'));
+ 
+ // --- META CLOUD API & INSTAGRAM ---
+ app.use('/api/meta/auth', require('./routes/metaAuthRoutes'));
+ app.use('/api/meta/webhook', require('./routes/metaWebhookRoutes'));
+ 
+ // --- HEALTH & OBSERVABILITY ---
+ app.use('/health', require('./routes/healthRoutes'));
+ 
+ app.use((req, res, next) => {
+   res.setHeader("Cache-Control", "no-store");
+   next();
+ });
+ 
+ // Legacy mock generate-prompt removed. Handled by saasRouter.
+ 
+ // In-Memory Cache Fallback
+ const NodeCache = require('node-cache');
+ global.responseCache = global.responseCache || new NodeCache({ stdTTL: 3600, checkperiod: 600 }); // 1 hour TTL
+ 
+ // --- AUTH ROUTES (Public) ---
+ const bcrypt = require('bcryptjs');
+ const { supabase, isSupabaseEnabled } = require('./services/supabaseClient');
+ 
+-const ADMIN_EMAILS = ['visasytrabajos@gmail.com', 'admin@demo.com', 'admin@alex.io'];
++const ADMIN_EMAILS = getConfiguredAdminEmails();
+ const TENANT_ID = '11111111-1111-1111-1111-111111111111';
+ 
+ function generatePrompt(data) {
+   return `
+ Eres un asistente experto en ${data.industry}.
+ 
+ OBJETIVO: ${data.objective}
+ TONO: ${data.tone}
+ 
+ REGLAS:
+ - Responde claro y corto
+ - Cierra ventas
+ - Usa lenguaje natural
+ - Si no sabes algo, deriva a humano
+ 
+ CONTEXTO:
+ ${data.extra || ''}
+ `;
+ }
+ 
+ const buildToken = async (user) => {
+     const email = user.email;
+     const userRole = user.user_metadata?.role || 'OWNER';
+     const isAdmin = ADMIN_EMAILS.includes(email?.toLowerCase().trim()) || userRole === 'SUPERADMIN';
+     const tenantId = isAdmin
+diff --git a/server/middleware/auth.js b/server/middleware/auth.js
+index fee52dd89d0ee567937101290bece6de1179d8cd..93002dd7df6fbf712f977ee9a3c1e716f51dd6f3 100644
+--- a/server/middleware/auth.js
++++ b/server/middleware/auth.js
+@@ -1,27 +1,28 @@
+ const jwt = require('jsonwebtoken');
+ const { supabase, isSupabaseEnabled } = require('../services/supabaseClient');
++const { isConfiguredAdminEmail } = require('../utils/adminConfig');
+ 
+ const getJwtSecret = () => {
+     const secret = process.env.JWT_SECRET;
+     if (!secret && process.env.NODE_ENV === 'production') {
+         throw new Error('⛔ JWT_SECRET is required in production. Set it in your Render Dashboard environment variables.');
+     }
+     return secret || 'alex-io-dev-secret-2026';
+ };
+ 
+ 
+ /**
+  * Middleware para validar el token JWT y extraer el tenantId.
+  */
+ const authenticateTenant = async (req, res, next) => {
+     const authHeader = req.headers.authorization;
+ 
+     if (!authHeader || !authHeader.startsWith('Bearer ')) {
+         console.warn(`🔓 [Auth] Missing or malformed Authorization header. Header exists: ${!!authHeader}`);
+         return res.status(401).json({
+             error: 'No se proporcionó un token de acceso válido.',
+             code: 'AUTH_REQUIRED'
+         });
+     }
+ 
+     const token = authHeader.split(' ')[1]?.trim();
+@@ -76,51 +77,51 @@ const authenticateTenant = async (req, res, next) => {
+         if (BYPASS_TOKEN && token === BYPASS_TOKEN) {
+             if (process.env.NODE_ENV === 'production') {
+                 console.error('🚨 BYPASS ADMINISTRATIVO BLOQUEADO: El bypass por token está deshabilitado en producción por seguridad.');
+                 return res.status(403).json({ error: 'Bypass tokens disabled in production.', code: 'BYPASS_DISABLED_PROD' });
+             }
+             console.warn('⚠️ SuperAdmin bypass token used (Desarrollo) — audit this access');
+             req.tenant = {
+                 id: 'tenant_superadmin',
+                 plan: 'ENTERPRISE',
+                 email: 'admin@alex.io',
+                 role: 'SUPERADMIN'
+             };
+             return next();
+         }
+ 
+         // 2. Check if it's a Supabase token
+         if (unverified && unverified.aud === 'authenticated' && isSupabaseEnabled) {
+             console.log('[Auth] Validating as Supabase token...');
+             const { data: { user }, error } = await supabase.auth.getUser(token);
+             if (error || !user) {
+                 console.error('[Auth] Supabase getUser failed:', error?.message || 'no user');
+                 const detail = error?.message || (!user ? 'User not found' : 'Supabase token rejected');
+                 throw new Error(`Supabase auth failed: ${detail}`);
+             }
+ 
+-            const isAdmin = ['visasytrabajos@gmail.com', 'admin@demo.com', 'admin@alex.io'].includes(user.email.toLowerCase());
++            const isAdmin = isConfiguredAdminEmail(user.email);
+             req.tenant = {
+                 id: isAdmin ? 'tenant_superadmin' : user.id, // Use Supabase UUID as immutable tenantId
+                 plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
+                 email: user.email,
+                 role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER')
+             };
+             console.log(`[Auth] ✅ Supabase auth OK: tenant=${req.tenant.id}, role=${req.tenant.role}`);
+             return next();
+         }
+ 
+         // 2. Fallback to Local JWT
+         console.log('[Auth] Validating as local JWT...');
+         const decoded = jwt.verify(token, getJwtSecret());
+ 
+         // Inyectamos el tenant en el request para uso posterior
+         req.tenant = {
+             id: decoded.tenantId,
+             plan: decoded.plan || 'FREE',
+             email: decoded.email,
+             role: decoded.role || 'USER' // RBAC: USER, ADMIN, OWNER
+         };
+ 
+         console.log(`[Auth] ✅ Local JWT OK: tenant=${req.tenant.id}, role=${req.tenant.role}`);
+         next();
+     } catch (error) {
+diff --git a/server/routes/metaAuthRoutes.js b/server/routes/metaAuthRoutes.js
+index 849779ed226af4e7198ddf47dd4be999a8caa603..b1b8ae59e5a4e97c616aa9af11aeb2450b5dd062 100644
+--- a/server/routes/metaAuthRoutes.js
++++ b/server/routes/metaAuthRoutes.js
+@@ -1,80 +1,101 @@
+ const express = require('express');
+ const router = express.Router();
+ const crypto = require('crypto');
+ const axios = require('axios');
+ const { authenticateTenant } = require('../middleware/auth');
+ const { supabaseAdmin } = require('../services/supabaseClient');
+ const jwt = require('jsonwebtoken');
+ 
+ const META_APP_ID = process.env.META_APP_ID;
+ const META_APP_SECRET = process.env.META_APP_SECRET;
+ const META_REDIRECT_URI = process.env.META_REDIRECT_URI;
+-const META_TOKEN_SECRET = process.env.META_TOKEN_SECRET || 'fallback_secret_32_chars_long_1234';
++const META_TOKEN_SECRET = (process.env.META_TOKEN_SECRET || '').trim();
++
++const ensureMetaOAuthConfigured = (res) => {
++    const missing = [];
++    if (!META_APP_ID) missing.push('META_APP_ID');
++    if (!META_APP_SECRET) missing.push('META_APP_SECRET');
++    if (!META_REDIRECT_URI) missing.push('META_REDIRECT_URI');
++    if (!META_TOKEN_SECRET) missing.push('META_TOKEN_SECRET');
++
++    if (missing.length === 0) return true;
++
++    console.error(`[Meta OAuth] Missing required env vars: ${missing.join(', ')}`);
++    res.status(503).json({
++        error: 'Meta OAuth is not configured',
++        missing
++    });
++    return false;
++};
+ 
+ // Helper to encrypt tokens
+ const encrypt = (text) => {
+     const iv = crypto.randomBytes(16);
+     const cipher = crypto.createCipheriv('aes-256-cbc', Buffer.from(META_TOKEN_SECRET.padEnd(32, '0').slice(0, 32)), iv);
+     let encrypted = cipher.update(text);
+     encrypted = Buffer.concat([encrypted, cipher.final()]);
+     return iv.toString('hex') + ':' + encrypted.toString('hex');
+ };
+ 
+ // 1. Generate Auth URL
+ router.get('/url', authenticateTenant, (req, res) => {
++    if (!ensureMetaOAuthConfigured(res)) return;
++
+     try {
+         const tenantId = req.tenant.id;
+         // Firmamos el tenantId como state para prevenir CSRF
+         const state = jwt.sign({ tenantId }, META_TOKEN_SECRET, { expiresIn: '15m' });
+         
+         const scopes = [
+             'whatsapp_business_management',
+             'whatsapp_business_messaging',
+             'pages_show_list',
+             'instagram_basic',
+             'instagram_manage_messages',
+             'business_management'
+         ].join(',');
+ 
+         const url = `https://www.facebook.com/v18.0/dialog/oauth?client_id=${META_APP_ID}&redirect_uri=${encodeURIComponent(META_REDIRECT_URI)}&state=${state}&scope=${scopes}&response_type=code`;
+         
+         res.json({ url });
+     } catch (err) {
+         console.error('Meta Auth URL error:', err);
+         res.status(500).json({ error: 'Failed to generate auth url' });
+     }
+ });
+ 
+ // 2. OAuth Callback
+ router.get('/callback', async (req, res) => {
+     const { code, state, error } = req.query;
+ 
+     if (error) {
+         return res.redirect(`${process.env.FRONTEND_URL}/dashboard/enterprise?error=meta_auth_failed`);
+     }
+ 
++    if (!ensureMetaOAuthConfigured(res)) return;
++
+     try {
+         // Verify state
+         const decoded = jwt.verify(state, META_TOKEN_SECRET);
+         const tenantId = decoded.tenantId;
+ 
+         // Exchange code for short-lived token
+         const tokenRes = await axios.get(`https://graph.facebook.com/v18.0/oauth/access_token?client_id=${META_APP_ID}&redirect_uri=${encodeURIComponent(META_REDIRECT_URI)}&client_secret=${META_APP_SECRET}&code=${code}`);
+         const shortLivedToken = tokenRes.data.access_token;
+ 
+         // Exchange for long-lived token (60 days)
+         const longTokenRes = await axios.get(`https://graph.facebook.com/v18.0/oauth/access_token?grant_type=fb_exchange_token&client_id=${META_APP_ID}&client_secret=${META_APP_SECRET}&fb_exchange_token=${shortLivedToken}`);
+         const longLivedToken = longTokenRes.data.access_token;
+         const expiresIn = longTokenRes.data.expires_in || (60 * 24 * 60 * 60); // Default to 60 days if missing
+ 
+         // Get User ID (to know whose account it is)
+         const meRes = await axios.get(`https://graph.facebook.com/v18.0/me?access_token=${longLivedToken}`);
+         const fbUserId = meRes.data.id;
+ 
+         // Get Pages to find WABA and Instagram info
+         const pagesRes = await axios.get(`https://graph.facebook.com/v18.0/me/accounts?access_token=${longLivedToken}`);
+         const pages = pagesRes.data.data;
+ 
+         // We will store the token for now. The user will select the specific Phone/IG account in step 3.
+         const encryptedToken = encrypt(longLivedToken);
+         const expirationDate = new Date(Date.now() + expiresIn * 1000).toISOString();
+diff --git a/server/routes/webhooks-multi.js b/server/routes/webhooks-multi.js
+index 51efb8d1f8e14d6a7f409020864ffaf019087b5c..69b085e3cd2e0a4a97e1ebc74a322a4cd78c63e8 100644
+--- a/server/routes/webhooks-multi.js
++++ b/server/routes/webhooks-multi.js
+@@ -1,46 +1,53 @@
+ /**
+  * webhooks-multi.js
+  * Enrutador de webhooks para múltiples plataformas integradas en V5.
+  */
+ const express = require('express');
+ const router = express.Router();
+ 
+ // Importamos dinámicamente los servicios como JS modules no es totalmente nativo en CJS,
+ // así que usaremos async/await import() si el proyecto es CommonJS, o un bypass temporal.
+ // El index.js usa `require`. Vamos a usar un bypass o import() dinámico.
+ 
+ const { logInfo, logError } = require('../utils/logger');
+ const { resolveInstanceId } = require('../services/webhookBroker');
+ 
+ const ManyChatAPI = require('../services/manychatAPI.js');
+ const { loadInstanceConfig } = require('../services/instanceLoader');
+ const messageRouterModule = require('../services/messageRouter.js');
+ const messageRouter = messageRouterModule.default || messageRouterModule;
+ const manychatService = new ManyChatAPI(messageRouter);
+ 
+-const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || process.env.FB_VERIFY_TOKEN || 'alexio_verify';
++const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || process.env.FB_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '';
++
++const ensureVerifyTokenConfigured = (res) => {
++    if (VERIFY_TOKEN) return true;
++    logError('[Webhook] Verify token is not configured. Set META_VERIFY_TOKEN or WHATSAPP_WEBHOOK_VERIFY_TOKEN.');
++    res.status(503).send('Webhook verify token not configured');
++    return false;
++};
+ 
+ /**
+  * Discord Signature Verification (Ed25519)
+  */
+ const verifyDiscordSignature = (req, publicKey) => {
+     const crypto = require('crypto');
+     const signature = req.headers['x-signature-ed25519'];
+     const timestamp = req.headers['x-signature-timestamp'];
+     // For Discord, we need the RAW body
+     const body = req.rawBody || req.body.toString();
+ 
+     if (!signature || !timestamp || !body) return false;
+ 
+     try {
+         // Native Node 18.x+ verification
+         return crypto.verify(
+             'ed25519',
+             Buffer.from(timestamp + body),
+             {
+                 key: Buffer.from(publicKey, 'hex'),
+                 format: 'der',
+                 type: 'public',
+             },
+             Buffer.from(signature, 'hex')
+         );
+@@ -194,80 +201,83 @@ const handleWebchatMessage = async (req, res) => {
+                 } catch (ttsErr) {
+                     logError('[Webchat] TTS failed:', ttsErr.message);
+                 }
+             }
+         }
+         
+         res.status(200).json(responsePayload);
+     } catch (error) {
+         logError(`[Webchat] Error en route [IP: ${ip}]`, error);
+         res.status(500).json({ 
+             success: false, 
+             error: 'Server error', 
+             reply: '¡Hola! Disculpame, tuve una pequeña interrupción en mi conexión de red. ¿Me podés repetir la última pregunta y te respondo ya mismo?' 
+         });
+     }
+ };
+ 
+ // ============================================
+ // VERIFICACIÓN DE WEBHOOKS (GET)
+ // ============================================
+ 
+ router.get('/messenger', (req, res) => {
+     let mode = req.query['hub.mode'];
+     let token = req.query['hub.verify_token'];
+     let challenge = req.query['hub.challenge'];
++    if (!ensureVerifyTokenConfigured(res)) return;
+     if (mode && token) {
+         if (mode === 'subscribe' && token === VERIFY_TOKEN) {
+             console.log('WEBHOOK_VERIFIED (Messenger)');
+             return res.status(200).send(challenge);
+         } else {
+             return res.sendStatus(403);
+         }
+     }
+     return res.status(400).send('Faltan parámetros de verificación');
+ });
+ 
+ router.get('/instagram', (req, res) => {
+     let mode = req.query['hub.mode'];
+     let token = req.query['hub.verify_token'];
+     let challenge = req.query['hub.challenge'];
++    if (!ensureVerifyTokenConfigured(res)) return;
+     if (mode && token) {
+         if (mode === 'subscribe' && token === VERIFY_TOKEN) {
+             console.log('WEBHOOK_VERIFIED (Instagram)');
+             return res.status(200).send(challenge);
+         } else {
+             return res.sendStatus(403);
+         }
+     }
+     return res.status(400).send('Faltan parámetros de verificación');
+ });
+ 
+ router.get('/meta', (req, res) => {
+     let mode = req.query['hub.mode'];
+     let token = req.query['hub.verify_token'];
+     let challenge = req.query['hub.challenge'];
++    if (!ensureVerifyTokenConfigured(res)) return;
+     if (mode && token) {
+         if (mode === 'subscribe' && token === VERIFY_TOKEN) {
+             console.log('WEBHOOK_VERIFIED (Meta Cloud API)');
+             return res.status(200).send(challenge);
+         } else {
+             return res.sendStatus(403);
+         }
+     }
+     return res.status(400).send('Faltan parámetros de verificación');
+ });
+ 
+ // ============================================
+ // RECEPCIÓN DE MENSAJES (POST)
+ // ============================================
+ 
+ router.post('/messenger', async (req, res) => {
+     try {
+         const body = req.body;
+         if (body.object === 'page') {
+             for (let entry of body.entry) {
+                 const pageId = entry.id;
+                 const resolvedId = await resolveInstanceId('messenger', pageId);
+                 const fallbackInstanceId = req.query.instanceId || req.body?.instanceId;
+                 
+                 for (let messaging of (entry.messaging || [])) {
+diff --git a/server/scripts/createAdmin.js b/server/scripts/createAdmin.js
+index a3bc26d1c65b9909b42104de332f54bdd4c3707d..6264d50ff8d312edd3471b7eac972e0977e1215c 100644
+--- a/server/scripts/createAdmin.js
++++ b/server/scripts/createAdmin.js
+@@ -1,47 +1,53 @@
+ /**
+  * Run once to create the admin user in Supabase Auth.
+- * Usage: node server/scripts/createAdmin.js
++ * Usage: ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=secure-password node server/scripts/createAdmin.js
+  */
+ require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
+ const { createClient } = require('@supabase/supabase-js');
+ 
+ const supabaseUrl = process.env.SUPABASE_URL;
+ const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+ 
+ if (!supabaseUrl || !serviceRoleKey) {
+     console.error('❌ Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in .env');
+     process.exit(1);
+ }
+ 
+ const supabase = createClient(supabaseUrl, serviceRoleKey, {
+     auth: { autoRefreshToken: false, persistSession: false }
+ });
+ 
+ async function createAdmin() {
+-    const email = 'visasytrabajos@gmail.com';
+-    const password = '12345678';
++    const email = process.env.ADMIN_EMAIL || process.argv[2];
++    const password = process.env.ADMIN_PASSWORD || process.argv[3];
++
++    if (!email || !password) {
++        console.error('❌ Usage: ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=secure-password node server/scripts/createAdmin.js');
++        console.error('   Or: node server/scripts/createAdmin.js admin@example.com secure-password');
++        process.exit(1);
++    }
+ 
+     console.log(`🔧 Creating admin user: ${email}`);
+ 
+     const { data, error } = await supabase.auth.admin.createUser({
+         email,
+         password,
+         email_confirm: true,   // Skip email confirmation
+         user_metadata: {
+             role: 'SUPERADMIN',
+             plan: 'ENTERPRISE',
+             tenantId: 'tenant_superadmin'
+         }
+     });
+ 
+     if (error) {
+         if (error.message?.includes('already registered')) {
+             console.log('✅ Admin user already exists - updating password...');
+             const { data: users } = await supabase.auth.admin.listUsers();
+             const existingUser = users?.users?.find(u => u.email === email);
+             if (existingUser) {
+                 await supabase.auth.admin.updateUserById(existingUser.id, { password });
+                 console.log('✅ Admin password updated successfully');
+             }
+         } else {
+             console.error('❌ Error creating admin:', error.message);
+diff --git a/server/services/alexBrain.js b/server/services/alexBrain.js
+index b4b82d5401b756f3415653504195e235a2edd225..95f5de8bba926272d0982bf6b7a1fa078c794df9 100644
+--- a/server/services/alexBrain.js
++++ b/server/services/alexBrain.js
+@@ -5,54 +5,51 @@ const crypto = require('crypto');
+ // franc-min v6+ is ESM-only; use dynamic import with lazy init for CJS compat
+ let _franc = null;
+ async function detectLang(text) {
+     if (!_franc) { try { _franc = (await import('franc-min')).franc; } catch(e) { _franc = () => 'und'; } }
+     return _franc(text);
+ }
+ const fs = require('fs');
+ const os = require('os');
+ const path = require('path');
+ const personas = require('../config/personas');
+ const ragService = require('./ragService');
+ const { sendPagerAlert } = require('../utils/pager');
+ const { supabase } = require('./supabaseClient');
+ const circuitBreaker = require('./circuitBreaker');
+ const { withTrace } = require('./observability');
+ const memoryService = (() => { try { return require('./memoryService'); } catch(e) { return { getMemories: async () => [], saveMemory: async () => {} }; } })();
+ const contextAssembler = (() => { try { return require('./contextAssembler'); } catch(e) { return { assemble: async () => '' }; } })();
+ const { upsertLeadPro } = (() => { try { return require('./crmProService'); } catch(e) { return { upsertLeadPro: async () => {} }; } })();
+ const { logAnalytics } = (() => { try { return require('./analyticsService'); } catch(e) { return { logAnalytics: async () => {} }; } })();
+ const { scoreLead } = (() => { try { return require('./scoringService'); } catch(e) { return { scoreLead: () => ({ score: 0 }) }; } })();
+ const { salesAgent, optimizerAgent, expansionAgent } = (() => { try { return require('./agentService'); } catch(e) { return { salesAgent: null, optimizerAgent: null, expansionAgent: null }; } })();
+ const { triggerAutomation } = (() => { try { return require('./automationService'); } catch(e) { return { triggerAutomation: async () => {} }; } })();
+ 
+ // --- CORE CONSTANTS (Moved to top to prevent ReferenceErrors) ---
+ const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
+-let GEMINI_KEY = (process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '').trim();
+-if (!GEMINI_KEY.startsWith('AIza')) {
+-    GEMINI_KEY = 'AIzaSyBMvWhsffeudV9aHI2mR_I-D4RmWKXWobw'; // Override: La key en Render estaba mal configurada (era de Anthropic)
+-}
++const GEMINI_KEY = (process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '').trim();
+ const DEEPSEEK_KEY = (process.env.DEEPSEEK_API_KEY || '').trim();
+ const MINIMAX_KEY = (process.env.MINIMAX_API_KEY || '').trim();
+ const MINIMAX_GROUP_ID = (process.env.MINIMAX_GROUP_ID || '').trim();
+ const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim(); // Para Shadow Audit
+ const AI_BUDGETS = {
+     gemini: Number.parseFloat(process.env.GEMINI_BUDGET_USD || ''),
+     openai: Number.parseFloat(process.env.OPENAI_BUDGET_USD || ''),
+     deepseek: Number.parseFloat(process.env.DEEPSEEK_BUDGET_USD || ''),
+     anthropic: Number.parseFloat(process.env.ANTHROPIC_BUDGET_USD || ''),
+     minimax: Number.parseFloat(process.env.MINIMAX_BUDGET_USD || '')
+ };
+ const MODEL_COST_PER_1K = {
+     'gemini-2.0-flash': 0.000075,
+     'minimax-abab6.5s-chat': 0.00010,
+     'deepseek-chat': 0.00014,
+     'gpt-4o-mini': 0.00015,
+ };
+ const BUDGET_PER_REQUEST = 0.02; // USD cap per interaction
+ 
+ /**
+  * V8.97 GOD CORE (incremental, non-breaking):
+  * Adds layered orchestrator primitives without replacing current pipeline.
+  */
+ function createRuntimeLayer() {
+     return {
+diff --git a/server/services/redisService.js b/server/services/redisService.js
+index 5de29f5ac180ff5f140d4ea6f475c698bc16077e..488e7f7f446efd3749b77b0c7ab1f3bf95a7eba6 100644
+--- a/server/services/redisService.js
++++ b/server/services/redisService.js
+@@ -31,50 +31,55 @@ if (redisUrl && /^rediss?:\/\/.+/i.test(redisUrl)) {
+                 }
+                 return Math.min(times * 500, 3000);
+             },
+             lazyConnect: true,
+             enableOfflineQueue: true,
+             connectTimeout: 10000,
+         });
+ 
+         redis.on('error', (err) => {
+             _redisHealthy = false;
+             if (IS_PRODUCTION) {
+                 logger.error(`🔴 [REDIS-PRODUCTION] Connection lost: ${err.message} — rate limiting + idempotency compromised`);
+             } else {
+                 logger.warn(`⚠️ Redis error (non-fatal in dev): ${err.message}`);
+             }
+         });
+ 
+         redis.on('connect', () => {
+             _redisHealthy = true;
+             logger.info('✅ Redis connected — distributed locks ACTIVE');
+         });
+ 
+         redis.on('reconnecting', () => {
+             logger.info('🔄 Redis reconnecting...');
+         });
++
++        redis.connect().catch((err) => {
++            _redisHealthy = false;
++            logger.error(`🔴 Redis initial connection failed: ${err.message}`);
++        });
+     } catch (e) {
+         logger.error(`🔴 Redis initialization failed: ${e.message}`);
+         redis = null;
+     }
+ } else if (IS_PRODUCTION) {
+     logger.error('════════════════════════════════════════════════════════════');
+     logger.error('🔴 CRITICAL: REDIS_URL is not configured in production!');
+     logger.error('   Distributed locks, rate limiting, and idempotency');
+     logger.error('   will NOT work across multiple server instances.');
+     logger.error('   Set REDIS_URL in your environment variables.');
+     logger.error('════════════════════════════════════════════════════════════');
+ }
+ 
+ module.exports = {
+     redis,
+     isRedisEnabled: Boolean(redis),
+     isRedisHealthy: () => _redisHealthy,
+ 
+     /**
+      * Simple distributed lock (NX + PX).
+      * In dev without Redis, returns true (optimistic).
+      * In production without Redis, returns false (fail-safe).
+      */
+     acquireLock: async (key, ttlMs = 30000) => {
+         if (!redis) return true; // Optimistic lock fallback for single-instance setups
+diff --git a/server/services/supabaseClient.js b/server/services/supabaseClient.js
+index 9e06180fc4ef2718e2448375e2c53f86eb57ecf0..5b18cf32df7ff2127163f58e137f7112dc2629b0 100644
+--- a/server/services/supabaseClient.js
++++ b/server/services/supabaseClient.js
+@@ -1,78 +1,84 @@
+ const { createClient } = require('@supabase/supabase-js');
+ 
+ // ── CONSTANTES CRÍTICAS ───────────────────────────────────────────────────────────
+ const SUPABASE_URL = process.env.SUPABASE_URL;
+ 
+ // The valid keys that CAN be used
+ const EXPECTED_KEYS = {
+     role: process.env.SUPABASE_SERVICE_ROLE_KEY,
+     service: process.env.SUPABASE_SERVICE_KEY,
+     anon: process.env.SUPABASE_ANON_KEY
+ };
+ 
+ // ── VALIDACIÓN ESTRICTA (Sin logs de la key) ──────────────────────────────────
+ const isKeyValid = (key) => {
+     if (!key) return false;
+     const normalized = String(key).trim();
+     
+     // The key must look like a JWT or a service key
+     if (!normalized.startsWith('eyJ') && !normalized.startsWith('sb_')) {
+         return false;
+     }
+ 
+     // Blacklist de fallbacks tontos/hardcodeados
+     const placeholders = ['your_', 'placeholder', 'changeme', 'dummy', 'example', 'xxxx', 'fallback'];
+     if (placeholders.some(p => normalized.toLowerCase().includes(p))) {
+         return false;
+     }
+ 
+     return true;
+ };
+ 
+ // ── SELECCIÓN DE KEY ──────────────────────────────────────────────────────────
+ // Prioritize SERVICE_ROLE_KEY, then SERVICE_KEY, then ANON_KEY.
+ const selectBestKey = () => {
+     if (isKeyValid(EXPECTED_KEYS.role)) return { key: EXPECTED_KEYS.role, source: 'SERVICE_ROLE_KEY' };
+     if (isKeyValid(EXPECTED_KEYS.service)) return { key: EXPECTED_KEYS.service, source: 'SERVICE_KEY' };
+     if (isKeyValid(EXPECTED_KEYS.anon)) return { key: EXPECTED_KEYS.anon, source: 'ANON_KEY' };
+     return { key: null, source: 'MISSING' };
+ };
+ 
+ const { key: bestKey, source: keySource } = selectBestKey();
+ 
+ // ── INICIALIZACIÓN ────────────────────────────────────────────────────────────
+ let supabase = null;
+ let supabaseAdmin = null;
+ let isSupabaseEnabled = false;
+ 
+ if (SUPABASE_URL && bestKey) {
+     try {
+         // Standard client (uses the best available key, might just be anon)
+         supabase = createClient(SUPABASE_URL, bestKey, {
+             auth: { autoRefreshToken: false, persistSession: false }
+         });
+         
+         isSupabaseEnabled = true;
+         
+         // Admin client ONLY gets initialized if we actually have a service role key
+-        if (keySource === 'SERVICE_ROLE_KEY' || keySource === 'SERVICE_KEY') {
++        const hasAdminKey = isKeyValid(EXPECTED_KEYS.role) || isKeyValid(EXPECTED_KEYS.service);
++        if (hasAdminKey) {
++            const adminKeyToUse = isKeyValid(EXPECTED_KEYS.role) ? EXPECTED_KEYS.role : EXPECTED_KEYS.service;
+             supabaseAdmin = createClient(SUPABASE_URL, bestKey, {
+                 auth: { autoRefreshToken: false, persistSession: false }
+             });
++        } else {
++            console.warn('⚠️ [Supabase] No Service Role key found. supabaseAdmin will fall back to standard client (permission errors may occur for admin tasks).');
++            supabaseAdmin = supabase; // Fallback so app doesn't crash on `supabaseAdmin.from()`
+         }
+     } catch (e) {
+         console.error('❌ [Supabase] CRITICAL INIT ERROR:', e.message);
+     }
+ }
+ 
+ if (!isSupabaseEnabled) {
+     const isProd = process.env.NODE_ENV === 'production';
+     console.error('════════════════════════════════════════════════════════════');
+     console.error('🔴 CRITICAL: Supabase client is DISABLED.');
+     console.error('   Missing valid SUPABASE_URL or keys in environment variables.');
+     console.error(`   Current Status: URL=${!!SUPABASE_URL}, KeySource=${keySource}`);
+     if (isProd) {
+         console.error('   SERVER CANNOT START SECURELY IN PRODUCTION WITHOUT DB.');
+     }
+     console.error('════════════════════════════════════════════════════════════');
+     
+     if (isProd) {

@@ -8,6 +8,10 @@ const os = require('os');
 const upload = multer({ dest: os.tmpdir() });
 const ragService = require('../services/ragService');
 
+// SECURITY FIX (ISSUE-007): Never expose internal error details in production
+const isDev = process.env.NODE_ENV !== 'production';
+const safeError = (err) => isDev ? err.message : 'Error interno del servidor';
+
 
 // ============================================
 // GET ALL BOTS
@@ -223,7 +227,7 @@ router.get('/leads', async (req, res) => {
     res.json({ leads });
   } catch (error) {
     console.error('[LEADS] Error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 
@@ -246,7 +250,7 @@ router.get('/leads/tags', async (req, res) => {
     res.json({ tags: Array.from(allTags) });
   } catch (error) {
     console.error('[LEADS_TAGS] Error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 
@@ -313,7 +317,7 @@ router.post('/translate', async (req, res) => {
     });
   } catch (error) {
     console.error('[Translate] Error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 
@@ -406,7 +410,7 @@ router.put('/bots/:id', async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     console.error('[BOTS] Fatal update error:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 
@@ -508,7 +512,7 @@ router.get('/knowledge/:instanceId', async (req, res) => {
     res.json({ success: true, documents: docs });
   } catch (error) {
     console.error('[RAG] Error listing docs:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 
@@ -567,7 +571,7 @@ router.delete('/knowledge/:instanceId/:documentName', async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     console.error('[RAG] Error deleting doc:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 

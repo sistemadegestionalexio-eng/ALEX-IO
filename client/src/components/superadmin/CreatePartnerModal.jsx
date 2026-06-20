@@ -1,55 +1,38 @@
-import React, { useState, useEffect } from 'react';
-import { X, Search, Building, Briefcase } from 'lucide-react';
+import React, { useState } from 'react';
+import { X, Building, Briefcase, Mail, Key, Globe } from 'lucide-react';
 import api from '../../api';
 
 export default function CreatePartnerModal({ onClose, onSuccess, defaultType = 'reseller' }) {
-    const [tenants, setTenants] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [search, setSearch] = useState('');
-    
     // Form state
-    const [selectedUserId, setSelectedUserId] = useState('');
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
     const [companyName, setCompanyName] = useState('');
+    const [website, setWebsite] = useState('');
     const [type, setType] = useState(defaultType);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [error, setError] = useState('');
-
-    useEffect(() => {
-        const fetchTenants = async () => {
-            try {
-                const { data } = await api.get('/api/superadmin/tenants');
-                setTenants(data.tenants || []);
-            } catch (err) {
-                console.error('Error fetching tenants:', err);
-                setError('Error al cargar la lista de usuarios.');
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchTenants();
-    }, []);
-
-    const filteredTenants = tenants.filter(t => 
-        (t.email && t.email.toLowerCase().includes(search.toLowerCase())) ||
-        (t.full_name && t.full_name.toLowerCase().includes(search.toLowerCase()))
-    );
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
         
-        if (!selectedUserId) {
-            return setError('Debes seleccionar un usuario.');
+        if (!email || !password) {
+            return setError('El email y contraseña son obligatorios.');
         }
         if (!companyName) {
             return setError('El nombre de la empresa es obligatorio.');
         }
+        if (type === 'reseller' && !website) {
+            return setError('El sitio web es obligatorio para Marca Blanca.');
+        }
 
         setIsSubmitting(true);
         try {
-            await api.post('/api/superadmin/partners/create', {
-                user_id: selectedUserId,
+            await api.post('/api/superadmin/partners/create-full', {
+                email,
+                password,
                 company_name: companyName,
+                website: type === 'reseller' ? website : null,
                 type: type
             });
             onSuccess();
@@ -82,51 +65,41 @@ export default function CreatePartnerModal({ onClose, onSuccess, defaultType = '
 
                     <form id="createPartnerForm" onSubmit={handleSubmit} className="space-y-5">
                         
-                        {/* Selector de Usuario */}
-                        <div className="space-y-2">
-                            <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-                                1. Selecciona el Usuario
+                        {/* Datos del Usuario */}
+                        <div className="space-y-4">
+                            <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider block">
+                                1. Credenciales de Acceso
                             </label>
-                            
-                            {loading ? (
-                                <div className="text-sm text-slate-500 py-2">Cargando usuarios...</div>
-                            ) : (
-                                <div className="border border-slate-700 rounded-lg bg-slate-800/50 p-2">
-                                    <div className="relative mb-2">
-                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                                        <input 
-                                            type="text" 
-                                            placeholder="Buscar por email o nombre..." 
-                                            value={search}
-                                            onChange={e => setSearch(e.target.value)}
-                                            className="w-full bg-slate-900 border border-slate-700 rounded p-1.5 pl-9 text-sm text-white focus:outline-none focus:border-emerald-500"
-                                        />
-                                    </div>
-                                    <div className="max-h-40 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
-                                        {filteredTenants.length === 0 ? (
-                                            <div className="text-xs text-slate-500 text-center py-2">No se encontraron usuarios</div>
-                                        ) : (
-                                            filteredTenants.map(t => (
-                                                <div 
-                                                    key={t.id}
-                                                    onClick={() => setSelectedUserId(t.id)}
-                                                    className={`p-2 rounded cursor-pointer text-sm flex items-center justify-between border transition-colors ${
-                                                        selectedUserId === t.id 
-                                                            ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400' 
-                                                            : 'bg-slate-800 border-transparent text-slate-300 hover:bg-slate-700'
-                                                    }`}
-                                                >
-                                                    <div className="truncate pr-2">
-                                                        <div className="font-medium">{t.full_name || t.email.split('@')[0]}</div>
-                                                        <div className="text-xs opacity-70 truncate">{t.email}</div>
-                                                    </div>
-                                                    {selectedUserId === t.id && <div className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />}
-                                                </div>
-                                            ))
-                                        )}
-                                    </div>
+
+                            <div>
+                                <label className="block text-sm text-slate-400 mb-1">Email del Partner</label>
+                                <div className="relative">
+                                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
+                                    <input 
+                                        type="email" 
+                                        required
+                                        value={email}
+                                        onChange={e => setEmail(e.target.value)}
+                                        placeholder="Ej: partner@agencia.com"
+                                        className="w-full bg-slate-900 border border-slate-700 rounded-lg pl-10 pr-3 py-2.5 text-white focus:outline-none focus:border-emerald-500"
+                                    />
                                 </div>
-                            )}
+                            </div>
+
+                            <div>
+                                <label className="block text-sm text-slate-400 mb-1">Contraseña Temporal</label>
+                                <div className="relative">
+                                    <Key className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
+                                    <input 
+                                        type="password" 
+                                        required
+                                        value={password}
+                                        onChange={e => setPassword(e.target.value)}
+                                        placeholder="Ej: Temp1234!"
+                                        className="w-full bg-slate-900 border border-slate-700 rounded-lg pl-10 pr-3 py-2.5 text-white focus:outline-none focus:border-emerald-500"
+                                    />
+                                </div>
+                            </div>
                         </div>
 
                         {/* Datos de la Agencia */}
@@ -163,6 +136,24 @@ export default function CreatePartnerModal({ onClose, onSuccess, defaultType = '
                                     </select>
                                 </div>
                             </div>
+
+                            {type === 'reseller' && (
+                                <div>
+                                    <label className="block text-sm text-slate-400 mb-1">Sitio Web (Dominio Personalizado)</label>
+                                    <div className="relative">
+                                        <Globe className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
+                                        <input 
+                                            type="text" 
+                                            required
+                                            value={website}
+                                            onChange={e => setWebsite(e.target.value)}
+                                            placeholder="Ej: tu-agencia.com"
+                                            className="w-full bg-slate-900 border border-slate-700 rounded-lg pl-10 pr-3 py-2.5 text-white focus:outline-none focus:border-emerald-500"
+                                        />
+                                    </div>
+                                    <p className="text-xs text-slate-500 mt-1">Se usará para el panel de Marca Blanca.</p>
+                                </div>
+                            )}
                         </div>
 
                     </form>
@@ -180,7 +171,7 @@ export default function CreatePartnerModal({ onClose, onSuccess, defaultType = '
                     <button 
                         type="submit" 
                         form="createPartnerForm"
-                        disabled={isSubmitting || !selectedUserId || !companyName}
+                        disabled={isSubmitting || !email || !password || !companyName || (type === 'reseller' && !website)}
                         className="px-5 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors disabled:opacity-50 flex items-center gap-2"
                     >
                         {isSubmitting ? (

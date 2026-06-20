@@ -12,6 +12,10 @@ const express = require('express');
 const router = express.Router();
 const { supabase, supabaseAdmin } = require('../services/supabaseClient');
 
+// ── Pricing constants (used for margin calculations) ──────────
+// SECURITY FIX (ISSUE-008): PLAN_PRICES was referenced but never defined, causing ReferenceError
+const PLAN_PRICES = { free: 0, starter: 39, pro: 147, enterprise: 297 };
+
 // Usa el cliente admin si está disponible para bypassear RLS
 const db = supabaseAdmin || supabase;
 
@@ -330,10 +334,13 @@ router.post('/bulk-reset-passwords', async (req, res) => {
         const results = { sent: [], failed: [] };
         const redirectUrl = `${process.env.ALLOWED_ORIGINS?.split(',')[0] || 'https://app.alexio.online'}/reset-password`;
 
+
+        // SECURITY FIX (ISSUE-002): Use configured admin emails instead of hardcoded list
+        const { getConfiguredAdminEmails } = require('../utils/adminConfig');
+        const adminEmails = getConfiguredAdminEmails().map(e => e.toLowerCase());
+
         for (const user of users) {
             if (!user.email) continue;
-            // Skip superadmin emails
-            const adminEmails = ['visasytrabajos@gmail.com', 'admin@alex.io', 'admin@demo.com'];
             if (adminEmails.includes(user.email.toLowerCase())) {
                 results.failed.push({ email: user.email, reason: 'SuperAdmin — skipped' });
                 continue;
@@ -349,6 +356,7 @@ router.post('/bulk-reset-passwords', async (req, res) => {
                 results.failed.push({ email: user.email, reason: emailErr.message });
             }
         }
+
 
         console.warn(`🚨 [SUPERADMIN] BULK PASSWORD RESET executed by ${req.tenant.email}. Sent: ${results.sent.length}, Failed: ${results.failed.length}`);
         res.json({
@@ -797,6 +805,77 @@ router.post('/partner-action', async (req, res) => {
 
         res.json({ success: true, message: `Partner ${partnerId} actualizado.` });
     } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/partners/create-full ──────────────────────
+router.post('/partners/create-full', async (req, res) => {
+    try {
+        const { email, password, company_name, type, website } = req.body;
+        if (!email || !password || !company_name) {
+            return res.status(400).json({ error: 'Faltan parámetros: email, password, company_name' });
+        }
+
+        if (!supabaseAdmin) {
+            return res.status(503).json({ error: 'Falta SUPABASE_SERVICE_ROLE_KEY' });
+        }
+
+        // 1. Create User in Supabase Auth
+        const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
+            email,
+            password,
+            email_confirm: true,
+            user_metadata: { role: 'PARTNER', plan: 'PRO' }
+        });
+
+        if (authError) throw authError;
+
+        const userId = authData.user.id;
+
+        // 2. Insert into public.users
+        const { error: insertUserError } = await db.from('users').insert({
+            id: userId,
+            email,
+            full_name: company_name,
+            company_name,
+            plan: 'pro',
+            subscription_status: 'active',
+            monthly_message_limit: 15000,
+            monthly_messages_used: 0
+        });
+
+        if (insertUserError) {
+            console.warn('[SUPERADMIN] Error insertando usuario en tabla public.users:', insertUserError.message);
+        }
+
+        // 3. Insert into partners
+        const baseCode = company_name.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
+        const suffix = Math.random().toString(36).substring(2, 6).toUpperCase();
+        const referralCode = `${baseCode}${suffix}`;
+        const referralSlug = referralCode.toLowerCase();
+
+        const { data: partner, error: partnerError } = await db
+            .from('partners')
+            .insert({
+                user_id: userId,
+                type: type || 'reseller',
+                referral_code: referralCode,
+                referral_slug: referralSlug,
+                company_name: company_name,
+                custom_domain: website || null,
+                status: 'approved',
+                is_white_label: (type === 'reseller'),
+                payout_email: email
+            })
+            .select()
+            .single();
+
+        if (partnerError) throw partnerError;
+
+        res.status(201).json({ success: true, partner, user_id: userId });
+    } catch (e) {
+        console.error('[SUPERADMIN] /partners/create-full error:', e.message);
         res.status(500).json({ error: e.message });
     }
 });

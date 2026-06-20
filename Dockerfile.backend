@@ -1,8 +1,12 @@
-# Etapa 1: Build
+# Etapa 1: dependencias del backend
 FROM node:20-alpine AS builder
 WORKDIR /app
-COPY package*.json ./
-RUN npm ci --only=production
+
+# El backend tiene su propio package.json; instalar desde raíz dejaba fuera
+# dependencias críticas como express/stripe/socket.io en builds Docker.
+COPY server/package*.json ./server/
+RUN cd server && npm ci --omit=dev
+
 COPY server/ ./server/
 COPY .env.example .env.example
 
@@ -16,9 +20,7 @@ RUN apk add --no-cache wget
 # Usuario no-root por seguridad
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/server ./server
-COPY package.json .
 
 # Sesiones de Baileys en volumen persistente
 RUN mkdir -p /app/sessions && chown appuser:appgroup /app/sessions
