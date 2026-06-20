@@ -343,6 +343,14 @@ function App() {
                   </RoleRoute>
                 }
               />
+              <Route
+                path="/whitelabel-admin"
+                element={
+                  <RoleRoute allowedRoles={['PARTNER', 'SUPERADMIN']}>
+                    <PartnerDashboard />
+                  </RoleRoute>
+                }
+              />
 
               <Route path="/" element={<LandingPage />} />
               <Route path="*" element={<Navigate to="/" />} />

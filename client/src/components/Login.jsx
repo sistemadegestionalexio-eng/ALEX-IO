@@ -11,46 +11,73 @@ function TurnstileWidget({ onVerify }) {
 
     useEffect(() => {
         if (!siteKey || !containerRef.current) return;
+        let isMounted = true;
 
-        const render = () => {
+        const renderWidget = () => {
+            if (!isMounted) return;
             if (containerRef.current && window.turnstile && !widgetId.current) {
-                widgetId.current = window.turnstile.render(containerRef.current, {
-                    sitekey:  siteKey,
-                    theme:    'dark',
-                    callback: (token) => onVerify(token),
-                    'expired-callback': () => onVerify(null),
-                    'error-callback':   () => onVerify(null),
-                });
+                try {
+                    widgetId.current = window.turnstile.render(containerRef.current, {
+                        sitekey:  siteKey,
+                        theme:    'dark',
+                        callback: (token) => { if(isMounted) onVerify(token); },
+                        'expired-callback': () => { if(isMounted) onVerify(null); },
+                        'error-callback':   () => { if(isMounted) onVerify(null); },
+                    });
+                } catch (e) {
+                    console.error("Turnstile render error", e);
+                }
             }
         };
 
         if (window.turnstile) {
-            render();
+            renderWidget();
         } else {
-            if (!document.getElementById('cf-turnstile-script')) {
-                const script    = document.createElement('script');
-                script.id       = 'cf-turnstile-script';
-                script.src      = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
-                script.async    = true;
-                script.defer    = true;
-                script.onload   = render;
+            // Assign global callback for Turnstile
+            const existingCallback = window.onTurnstileReady;
+            window.onTurnstileReady = () => {
+                if (existingCallback) existingCallback();
+                renderWidget();
+            };
+
+            let script = document.getElementById('cf-turnstile-script');
+            if (!script) {
+                script = document.createElement('script');
+                script.id = 'cf-turnstile-script';
+                script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileReady';
+                script.async = true;
+                script.defer = true;
                 document.head.appendChild(script);
             } else {
-                const interval = setInterval(() => {
-                    if (window.turnstile) { clearInterval(interval); render(); }
+                // If script exists but turnstile is not ready, we rely on the interval or the callback
+                const checkInterval = setInterval(() => {
+                    if (window.turnstile) {
+                        clearInterval(checkInterval);
+                        renderWidget();
+                    }
                 }, 200);
+                
+                return () => {
+                    isMounted = false;
+                    clearInterval(checkInterval);
+                    if (widgetId.current && window.turnstile) {
+                        try { window.turnstile.remove(widgetId.current); } catch(e){}
+                        widgetId.current = null;
+                    }
+                };
             }
         }
 
         return () => {
+            isMounted = false;
             if (widgetId.current && window.turnstile) {
-                window.turnstile.remove(widgetId.current);
+                try { window.turnstile.remove(widgetId.current); } catch(e){}
                 widgetId.current = null;
             }
         };
-    }, [siteKey]);
+    }, [siteKey, onVerify]);
 
-    return <div ref={containerRef} className="flex justify-center my-2" />;
+    return <div ref={containerRef} className="flex justify-center my-2 min-h-[65px]" />;
 }
 export default function Login() {
     const navigate = useNavigate();
@@ -80,13 +107,14 @@ export default function Login() {
                 if (!slug || slug === 'localhost') return;
                 
                 const API = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
-                const res = await fetch(`${API}/api/agency/branding/${slug}`);
+                const res = await fetch(`${API}/api/saas/white-label-config?agency=${slug}`);
                 if (res.ok) {
                     const data = await res.json();
                     if (data.isWhiteLabel) {
                         setBranding(data);
-                        if (data.branding?.brandColor) {
-                            document.documentElement.style.setProperty('--brand-color', data.branding.brandColor);
+                        if (data.brand_color) {
+                            document.documentElement.style.setProperty('--brand-color', data.brand_color);
+                            document.documentElement.style.setProperty('--accent-color', data.brand_color);
                         }
                     }
                 }
@@ -180,12 +208,23 @@ export default function Login() {
             if (isSignUp) {
                 const normalizedEmail = email.trim().toLowerCase();
                 const refCode = localStorage.getItem('alex_io_ref');
-                const agencyId = localStorage.getItem('alex_io_agency');
+                
+                // Get agency slug for white label registration
+                const urlParams = new URLSearchParams(window.location.search);
+                const hashStr = window.location.hash;
+                const urlObj = new URL(window.location.href);
+                let slug = urlObj.searchParams.get('agency') || new URLSearchParams(hashStr.split('?')[1]).get('agency');
+
                 try {
                     const { fetchJsonWithApiFallback } = await import('../api.js');
                     const { response } = await fetchJsonWithApiFallback('/api/auth/register', {
                         method: 'POST',
-                        body: JSON.stringify({ email: normalizedEmail, password, referralCode: refCode, agencyId: agencyId })
+                        body: JSON.stringify({ 
+                            email: normalizedEmail, 
+                            password, 
+                            referralCode: refCode, 
+                            referred_by_slug: slug 
+                        })
                     });
                     if (response.ok) {
                         showMsg('✅ ¡Cuenta creada exitosamente! Ingresá tu contraseña para iniciar sesión.', 'success');
@@ -302,16 +341,16 @@ export default function Login() {
                 {/* Logo */}
                 <div className="flex justify-center mb-7">
                     <div className="w-16 h-16 rounded-2xl flex items-center justify-center shimmer-border" style={{ background: branding.isWhiteLabel ? 'transparent' : 'linear-gradient(135deg, rgba(6,182,212,0.15), rgba(139,92,246,0.15))' }}>
-                        {branding.isWhiteLabel && branding.branding?.logoUrl ? (
-                            <img src={branding.branding.logoUrl} alt="Agency Logo" className="w-14 h-14 object-contain" />
+                        {branding.isWhiteLabel && branding.logo_url ? (
+                            <img src={branding.logo_url} alt="Agency Logo" className="w-14 h-14 object-contain" />
                         ) : (
-                            <GlobeIcon className="w-8 h-8" style={{ color: branding.branding?.brandColor || '#22d3ee' }} />
+                            <GlobeIcon className="w-8 h-8" style={{ color: branding.brand_color || '#22d3ee' }} />
                         )}
                     </div>
                 </div>
 
                 <h1 className="text-3xl font-bold text-white mb-2 text-center tracking-tight">
-                    {isUpdatingPassword ? 'Nueva Contraseña' : isResetting ? 'Recuperar Acceso' : isSignUp ? 'Crear Cuenta' : (branding.isWhiteLabel ? `Bienvenido a ${branding.branding.companyName}` : 'Bienvenido')}
+                    {isUpdatingPassword ? 'Nueva Contraseña' : isResetting ? 'Recuperar Acceso' : isSignUp ? 'Crear Cuenta' : (branding.isWhiteLabel ? `Bienvenido a ${branding.brand_name || ''}` : 'Bienvenido')}
                 </h1>
                 <p className="text-white/30 text-sm text-center mb-7">
                     {isUpdatingPassword ? 'Ingresá tu nueva clave segura' : isResetting ? 'Te enviaremos un link a tu email' : isSignUp ? 'Registrate para empezar' : 'Ingresá a tu cuenta'}

@@ -219,6 +219,28 @@ router.get('/dashboard', requirePartner, async (req, res) => {
       ?.filter(c => c.billing_period === new Date().toISOString().slice(0, 7) && c.status !== 'refunded')
       .reduce((sum, c) => sum + parseFloat(c.commission_amount), 0) || 0;
 
+    // --- White Label: Sub Tenants ---
+    let subTenants = [];
+    if (req.partner.is_white_label) {
+      const { data } = await supabase
+        .from('users')
+        .select('id, full_name, company_name, email, plan, subscription_status, created_at')
+        .eq('managed_by_partner_id', partnerId);
+      
+      if (data && data.length > 0) {
+          const userIds = data.map(u => u.id);
+          const { data: sessions } = await supabase
+              .from('whatsapp_sessions')
+              .select('tenant_id, status')
+              .in('tenant_id', userIds);
+          
+          subTenants = data.map(u => {
+              const session = sessions?.find(s => s.tenant_id === u.id);
+              return { ...u, bot_status: session?.status || 'offline' };
+          });
+      }
+    }
+
     res.json({
       partner: req.partner,
       metrics: {
@@ -236,6 +258,7 @@ router.get('/dashboard', requirePartner, async (req, res) => {
       payouts: payouts || [],
       clicks: clicks || [],
       discountCodes: discountCodes || [],
+      subTenants: subTenants,
       referralLink: `https://alexio.online/register?ref=${req.partner.referral_code}`,
     });
   } catch (err) {

@@ -939,6 +939,111 @@ router.post('/partners/create', async (req, res) => {
 });
 
 
+// ── GET /api/superadmin/partners/white-label-overview ─────────
+router.get('/partners/white-label-overview', async (req, res) => {
+    try {
+        const { data, error } = await db
+            .from('partners')
+            .select('*')
+            .eq('is_white_label', true)
+            .order('reseller_package_active_count', { ascending: false });
+
+        if (error) throw error;
+        
+        res.json({ success: true, agencies: data });
+    } catch (e) {
+        console.error('[SUPERADMIN] /partners/white-label-overview error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/partners/:id/assign-package ──────────
+router.post('/partners/:id/assign-package', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { package: pkg, expires_months } = req.body;
+        
+        if (!['package_10', 'package_30', 'package_50'].includes(pkg)) {
+            return res.status(400).json({ error: 'Paquete inválido. Use package_10, package_30 o package_50.' });
+        }
+
+        const limits = { 'package_10': 10, 'package_30': 30, 'package_50': 50 };
+        const limit = limits[pkg];
+
+        let expiresAt = new Date();
+        expiresAt.setMonth(expiresAt.getMonth() + (expires_months || 1));
+
+        const { data, error } = await db
+            .from('partners')
+            .update({
+                reseller_package: pkg,
+                reseller_package_limit: limit,
+                reseller_package_expires_at: expiresAt.toISOString(),
+                is_white_label: true
+            })
+            .eq('id', id)
+            .eq('type', 'reseller')
+            .select()
+            .single();
+
+        if (error) throw error;
+        if (!data) return res.status(404).json({ error: 'Partner no encontrado o no es tipo reseller' });
+
+        res.json({ success: true, partner: data });
+    } catch (e) {
+        console.error('[SUPERADMIN] /partners/assign-package error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/partners/:id/link-tenant ─────────────
+router.post('/partners/:id/link-tenant', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { tenant_id } = req.body;
+        if (!tenant_id) return res.status(400).json({ error: 'tenant_id requerido' });
+
+        // Get partner data
+        const { data: partner, error: pError } = await db
+            .from('partners')
+            .select('reseller_package_limit, reseller_package_active_count, is_white_label')
+            .eq('id', id)
+            .single();
+
+        if (pError || !partner) throw new Error('Partner no encontrado');
+        if (!partner.is_white_label) throw new Error('El partner no es una agencia White Label');
+
+        // Check limit warning
+        const limitReached = partner.reseller_package_active_count >= partner.reseller_package_limit;
+        
+        // Assign to user
+        const { error: userUpdateError } = await db
+            .from('users')
+            .update({ managed_by_partner_id: id })
+            .eq('id', tenant_id);
+
+        if (userUpdateError) throw userUpdateError;
+
+        // Increment counter
+        const newCount = partner.reseller_package_active_count + 1;
+        const { error: partnerUpdateError } = await db
+            .from('partners')
+            .update({ reseller_package_active_count: newCount })
+            .eq('id', id);
+
+        if (partnerUpdateError) throw partnerUpdateError;
+
+        res.json({ 
+            success: true, 
+            warning: limitReached ? 'El partner superará su límite de paquete con esta asignación.' : null,
+            newCount 
+        });
+    } catch (e) {
+        console.error('[SUPERADMIN] /partners/link-tenant error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
+
 // ── POST /api/superadmin/purge-bots ───────────────────────────
 router.post('/purge-bots', async (req, res) => {
     try {

@@ -94,9 +94,30 @@ const SaasDashboard = () => {
     });
   };
 
+  const [whiteLabelBrand, setWhiteLabelBrand] = useState(null);
+
   useEffect(() => {
     const email = localStorage.getItem('alex_io_email') || 'Operador Master';
     setUserEmail(email);
+
+    // Apply White Label Branding from JWT if present
+    const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
+    if (token) {
+      try {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        if (payload.managedByPartner) {
+          setWhiteLabelBrand(payload.managedByPartner);
+          const { brand_color } = payload.managedByPartner;
+          if (brand_color) {
+            document.documentElement.style.setProperty('--brand-color', brand_color);
+            document.documentElement.style.setProperty('--accent-color', brand_color);
+            document.documentElement.style.setProperty('--primary', brand_color);
+          }
+        }
+      } catch (e) {
+        console.warn('Could not parse token for branding:', e.message);
+      }
+    }
   }, []);
 
   const handleLogout = () => {
@@ -368,19 +389,29 @@ const SaasDashboard = () => {
       {/* Sidebar */}
       <div className="w-72 glass-sidebar flex flex-col z-20">
         <div className="p-8 mb-4">
-          <div className="flex items-center gap-3 mb-10 group cursor-pointer">
-            <div className="w-12 h-12 bg-[#FF6B00] rounded-2xl flex items-center justify-center shadow-lg shadow-orange-600/20 group-hover:scale-110 transition-transform">
-              <Bot size={28} className="text-black" />
+          {whiteLabelBrand ? (
+            <div className="h-16 flex items-center justify-center border-b border-white/5 mb-8 relative" style={{ zIndex: 50 }}>
+              {whiteLabelBrand.logo_url ? (
+                <img src={whiteLabelBrand.logo_url} alt={whiteLabelBrand.brand_name} className="max-h-12 object-contain" />
+              ) : (
+                <span className="font-bold text-2xl text-white tracking-tight">{whiteLabelBrand.brand_name}</span>
+              )}
             </div>
-            <div>
-              <h2 className="text-2xl font-black tracking-tighter italic">
-                ALEX <span className="text-[#C5A028]">IO</span>
-              </h2>
-              <p className="text-[10px] text-[#C5A028] font-black uppercase tracking-[0.3em]">
-                Neural Command
-              </p>
+          ) : (
+            <div className="flex items-center gap-3 mb-10 group cursor-pointer">
+              <div className="w-12 h-12 bg-[#FF6B00] rounded-2xl flex items-center justify-center shadow-lg shadow-orange-600/20 group-hover:scale-110 transition-transform">
+                <Bot size={28} className="text-black" />
+              </div>
+              <div>
+                <h2 className="text-2xl font-black tracking-tighter italic">
+                  ALEX <span className="text-[#C5A028]">IO</span>
+                </h2>
+                <p className="text-[10px] text-[#C5A028] font-black uppercase tracking-[0.3em]">
+                  Neural Command
+                </p>
+              </div>
             </div>
-          </div>
+          )}
 
           <nav className="space-y-1">
             {sidebarItems.map((item) => (

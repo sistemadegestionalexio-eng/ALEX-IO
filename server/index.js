@@ -312,6 +312,9 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 
+const whiteLabelPublicRouter = require('./routes/whiteLabelPublic');
+app.use('/', whiteLabelPublicRouter);
+
 // --- SECURITY HEADERS (Hardened) ---
 const isProd = process.env.NODE_ENV === 'production';
 app.use(helmet({
@@ -504,7 +507,7 @@ const buildToken = async (user) => {
     // Check if user is a registered partner (active or pending)
     let finalRole = isAdmin ? 'SUPERADMIN' : userRole;
     let isWhiteLabelUser = false;
-    let whiteLabelBrand = null;
+    let managedByPartner = null;
 
     if (!isAdmin && isSupabaseEnabled) {
         try {
@@ -530,17 +533,16 @@ const buildToken = async (user) => {
             if (dbUser?.managed_by_partner_id) {
                 const { data: wlPartner } = await supabase
                     .from('partners')
-                    .select('is_white_label, white_label_brand_name, white_label_logo_url, white_label_primary_color, white_label_secondary_color')
+                    .select('is_white_label, white_label_brand_name, white_label_logo_url, white_label_brand_color')
                     .eq('id', dbUser.managed_by_partner_id)
                     .single();
 
                 if (wlPartner?.is_white_label) {
                     isWhiteLabelUser = true;
-                    whiteLabelBrand = {
-                        name: wlPartner.white_label_brand_name,
-                        logoUrl: wlPartner.white_label_logo_url,
-                        primaryColor: wlPartner.white_label_primary_color,
-                        secondaryColor: wlPartner.white_label_secondary_color
+                    managedByPartner = {
+                        brand_name: wlPartner.white_label_brand_name,
+                        logo_url: wlPartner.white_label_logo_url,
+                        brand_color: wlPartner.white_label_brand_color || '#3B82F6'
                     };
                     console.log(`[Auth] User ${email} is white-labeled by partner ${dbUser.managed_by_partner_id}`);
                 }
@@ -557,7 +559,7 @@ const buildToken = async (user) => {
             plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
             role: finalRole,
             isWhiteLabelUser,
-            whiteLabelBrand
+            managedByPartner
         }, getJwtSecret(), { expiresIn: '24h' }), // reduced from 7d — compromised tokens expire sooner
         refreshToken: jwt.sign({
             tenantId,
@@ -567,7 +569,7 @@ const buildToken = async (user) => {
         tenantId,
         role: finalRole,
         isWhiteLabelUser,
-        whiteLabelBrand
+        managedByPartner
     };
 };
 
@@ -650,6 +652,41 @@ app.post('/api/auth/register', async (req, res) => {
             }
             throw error;
         }
+
+        const newUserId = data.user.id;
+
+        // --- WHITE LABEL LOGIC ---
+        const { referred_by_slug } = req.body;
+        if (referred_by_slug) {
+            try {
+                // Find partner
+                const { data: partner } = await supabaseAdmin
+                    .from('partners')
+                    .select('id, reseller_package_active_count')
+                    .eq('referral_slug', referred_by_slug)
+                    .single();
+
+                if (partner) {
+                    // Give the trigger a moment to create the public.users record
+                    setTimeout(async () => {
+                        // Link user to partner
+                        await supabaseAdmin.from('users').update({
+                            managed_by_partner_id: partner.id
+                        }).eq('id', newUserId);
+
+                        // Increment active count
+                        await supabaseAdmin.from('partners').update({
+                            reseller_package_active_count: (partner.reseller_package_active_count || 0) + 1
+                        }).eq('id', partner.id);
+                        
+                        console.log(`[WhiteLabel] Linked new user ${newUserId} to partner ${partner.id}`);
+                    }, 2000);
+                }
+            } catch (wlErr) {
+                console.error('[WhiteLabel] Registration link error:', wlErr.message);
+            }
+        }
+
         res.json({ success: true, message: 'Usuario creado y confirmado automáticamente.', user: data.user });
     } catch (err) {
         console.error('Registration error:', err.message);

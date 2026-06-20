@@ -243,7 +243,7 @@ const PartnerDashboard = () => {
 
   if (!data) return null;
 
-  const { partner, metrics, referrals, commissions, payouts, discountCodes = [], referralLink } = data;
+  const { partner, metrics, referrals, commissions, payouts, discountCodes = [], subTenants = [], referralLink } = data;
 
   // ── Monthly chart data ────────────────────────────────────────────────────────
   const last6months = Array.from({ length: 6 }, (_, i) => {
@@ -550,7 +550,7 @@ const PartnerDashboard = () => {
         )}
 
         {tab === 'whitelabel' && partner.is_white_label && (
-          <WhiteLabelSettings />
+          <WhiteLabelSettings partner={partner} subTenants={subTenants} />
         )}
       </div>
     </div>
