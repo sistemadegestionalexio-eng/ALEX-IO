@@ -7,6 +7,12 @@ const getJwtSecret = () => {
     if (!secret && process.env.NODE_ENV === 'production') {
         throw new Error('⛔ JWT_SECRET is required in production. Set it in your Render Dashboard environment variables.');
     }
+    // SECURITY FIX (ISSUE-014): Warn loudly in non-production environments so
+    // developers notice when JWT_SECRET is missing and don't accidentally deploy
+    // a staging instance with a public/predictable secret.
+    if (!secret) {
+        console.warn('⚠️  [SECURITY] JWT_SECRET not set — using insecure dev fallback. NEVER deploy without JWT_SECRET.');
+    }
     return secret || 'alex-io-dev-secret-2026';
 };
 

@@ -686,12 +686,7 @@ if (fs.existsSync(clientPath)) {
         }
     }));
 } else {
-    logger.warn(`⚠️ Frontend build NOT found at ${clientPath}. Checking alternate paths...`);
-    const altPath = path.resolve(__dirname, '../client/dist');
-    if (fs.existsSync(altPath)) {
-        logger.info(`✅ Found frontend at alternate path: ${altPath}`);
-        app.use(express.static(altPath));
-    }
+    logger.warn(`⚠️ Frontend build NOT found at ${clientPath}.`);
 }
 
 // --- BOT INITIATOR CORE (BIC) ROUTES ---
@@ -1227,10 +1222,15 @@ app.post('/api/widget/message', async (req, res) => {
         const reply = result?.reply || result?.response || result?.text || 'Lo siento, no pude procesar tu mensaje.';
 
         // Increment message counter (fire and forget)
-        // TODO: Replace with atomic RPC `increment_message_counter(tenant_id)` to prevent race conditions
-        supabase.from('users').update({
-            monthly_messages_used: (user.monthly_messages_used || 0) + 1
-        }).eq('id', tenantId).then(() => {}).catch(() => {});
+        // SECURITY FIX (ISSUE-019): Use atomic RPC to prevent race conditions
+        supabase.rpc('increment_message_counter', { t_id: tenantId }).then(({ error }) => {
+            if (error) {
+                // Fallback to non-atomic if RPC is not yet created in the DB
+                supabase.from('users').update({
+                    monthly_messages_used: (user.monthly_messages_used || 0) + 1
+                }).eq('id', tenantId).then(() => {}).catch(() => {});
+            }
+        }).catch(() => {});
 
         res.json({ reply, senderId });
     } catch (e) {
@@ -1440,6 +1440,7 @@ const SELF_URL = process.env.RENDER_EXTERNAL_URL || `http://0.0.0.0:${PORT}`;
 // 1. ANTI-HIBERNATE SELF-PING (every 4 minutes)
 // Render free-tier hibernates after 15 min of inactivity.
 // This internal ping keeps the process alive.
+// SECURITY FIX (ISSUE-020): Use .unref() so this interval doesn't prevent graceful shutdown
 setInterval(async () => {
     try {
         const axios = require('axios');
@@ -1455,7 +1456,7 @@ setInterval(async () => {
     } catch (e) {
         console.warn(`⚠️ [HEARTBEAT] Self-ping failed: ${e.message}`);
     }
-}, 4 * 60 * 1000); // 4 minutes
+}, 4 * 60 * 1000).unref(); // 4 minutes
 
 // 2. SUPABASE HEARTBEAT LOG (every 10 minutes)
 // Writes a heartbeat record to Supabase so you can verify
@@ -1487,7 +1488,7 @@ setInterval(async () => {
     } catch (e) {
         // Non-critical — never crash the server for monitoring
     }
-}, 10 * 60 * 1000); // 10 minutes
+}, 10 * 60 * 1000).unref(); // 10 minutes
 
 // 3. CONFIGURATION BACKUP TO SUPABASE (every 6 hours)
 // Snapshots all in-memory bot configurations to Supabase

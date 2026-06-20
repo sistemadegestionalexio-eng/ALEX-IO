@@ -499,13 +499,18 @@ router.post('/set-plan', async (req, res) => {
 // Manually add campaign credits to a tenant
 router.post('/add-credits', async (req, res) => {
     const { tenantId, credits } = req.body;
-    if (!tenantId || !credits || credits <= 0) {
+    // SECURITY FIX (ISSUE-017): Validate credits is a finite integer within a safe range
+    const creditsInt = parseInt(credits, 10);
+    if (!tenantId || !credits || creditsInt <= 0 || !Number.isFinite(creditsInt)) {
         return res.status(400).json({ error: 'tenantId y credits > 0 requeridos' });
+    }
+    if (creditsInt > 50000) {
+        return res.status(400).json({ error: 'Máximo 50.000 créditos por operación. Para más, realiza múltiples asignaciones.' });
     }
 
     try {
         const { data: user } = await db.from('users').select('campaign_credits_balance').eq('id', tenantId).single();
-        const newBalance = (user?.campaign_credits_balance || 0) + parseInt(credits);
+        const newBalance = (user?.campaign_credits_balance || 0) + creditsInt;
 
         const { error } = await db.from('users')
             .update({ campaign_credits_balance: newBalance })
@@ -513,7 +518,7 @@ router.post('/add-credits', async (req, res) => {
 
         if (error) throw error;
 
-        console.log(`💰 [SUPERADMIN] Added ${credits} credits to tenant ${tenantId} by ${req.tenant.email}`);
+        console.log(`💰 [SUPERADMIN] Added ${creditsInt} credits to tenant ${tenantId} by ${req.tenant.email}`);
         res.json({ success: true, new_balance: newBalance });
     } catch (e) {
         res.status(500).json({ error: e.message });

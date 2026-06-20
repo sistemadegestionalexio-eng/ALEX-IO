@@ -55,7 +55,7 @@ if (supabaseUrl && supabaseKey) {
             auth: { autoRefreshToken: false, persistSession: false }
         });
 
-        supabaseAdmin = createClient(supabaseUrl, serviceRoleKey || supabaseKey, {
+        supabaseAdmin = createClient(supabaseUrl, serviceRoleKey || null, {
             auth: { autoRefreshToken: false, persistSession: false }
         });
     } catch (e) {
