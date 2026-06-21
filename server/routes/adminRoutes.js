@@ -130,19 +130,19 @@ router.delete('/tenants/:tenantId', async (req, res) => {
         // La tabla 'tenants' existe pero tiene 0 registros y no se usa 
         // en el flujo de negocio activo — el delete es inofensivo pero 
         // se mantiene por si en el futuro se decide usarla
-        await supabaseAdmin.from('tenants').delete().eq('tenant_id', tenantId).catch(() => {});
+        try { await supabaseAdmin.from('tenants').delete().eq('tenant_id', tenantId); } catch (e) {}
         
         // FIX: la tabla 'users' usa 'id' como PK, no 'tenant_id'
         await supabaseAdmin.from('users').delete().eq('id', tenantId);
 
         // BONUS: Garantizar borrado en cascada completo de tablas relacionadas
-        await supabaseAdmin.from('bots').delete().eq('tenant_id', tenantId).catch(() => {});
-        await supabaseAdmin.from('bot_configs').delete().eq('tenant_id', tenantId).catch(() => {});
-        await supabaseAdmin.from('leads').delete().eq('tenant_id', tenantId).catch(() => {});
-        await supabaseAdmin.from('campaigns').delete().eq('tenant_id', tenantId).catch(() => {});
-        await supabaseAdmin.from('customer_memories').delete().eq('tenant_id', tenantId).catch(() => {});
-        await supabaseAdmin.from('document_chunks').delete().eq('tenant_id', tenantId).catch(() => {});
-        await supabaseAdmin.from('ai_usage_logs').delete().eq('tenant_id', tenantId).catch(() => {});
+        try { await supabaseAdmin.from('bots').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('bot_configs').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('leads').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('campaigns').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('customer_memories').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('document_chunks').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('ai_usage_logs').delete().eq('tenant_id', tenantId); } catch (e) {}
         
         // Delete the auth user
         const { error } = await supabaseAdmin.auth.admin.deleteUser(tenantId);
