@@ -38,3 +38,6 @@ Si una instancia se desconecta, el manejador de eventos `connection.update` eval
 - Guard de ruta en App.jsx impide cruce manual entre dashboards
 - Distinto del sistema de afiliados (comisiones) — son features independientes
 - custom_domain preparado en SQL para futura Opción 3 (dominios personalizados)
+
+## Incidente de seguridad — 10 de junio 2026
+Bot de prueba creado vía endpoint `/save-bot` sin autenticación, antes del fix aplicado ese mismo día. 0 actividad real, sin riesgo confirmado para clientes. Limpiado de la base de datos el 21 de junio 2026.
