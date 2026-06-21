@@ -500,6 +500,7 @@ const buildToken = async (user) => {
     const email = user.email;
     const userRole = user.user_metadata?.role || 'OWNER';
     const isAdmin = ADMIN_EMAILS.includes(email?.toLowerCase().trim()) || userRole === 'SUPERADMIN';
+    console.log(`[Auth:buildToken] email=${email}, userRole=${userRole}, isAdmin=${isAdmin}, ADMIN_EMAILS=[${ADMIN_EMAILS.join(',')}]`);
     const tenantId = isAdmin
         ? 'tenant_superadmin'
         : user.id;

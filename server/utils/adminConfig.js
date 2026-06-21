@@ -14,6 +14,7 @@ function getConfiguredAdminEmails() {
     if (configured.length > 0) return configured;
 
     if (process.env.NODE_ENV === 'production') {
+        console.error('⛔ CRITICAL: SUPERADMIN_EMAILS is empty in production! No user can get SUPERADMIN role. Set this env var in Render.');
         return [];
     }
 

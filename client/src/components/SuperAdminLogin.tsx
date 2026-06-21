@@ -17,6 +17,15 @@ const SuperAdminLogin = () => {
         setError('');
 
         try {
+            // Clean previous session tokens to avoid conflicts
+            localStorage.removeItem('alex_io_token');
+            sessionStorage.removeItem('alex_io_token');
+            localStorage.removeItem('alex_io_role');
+            localStorage.removeItem('alex_io_tenant');
+            localStorage.removeItem('alex_io_is_white_label');
+            localStorage.removeItem('demo_mode');
+            localStorage.removeItem('demo_email');
+
             // 1. Iniciar sesión en Supabase
             const { data, error: supaError } = await supabase.auth.signInWithPassword({
                 email: email.trim().toLowerCase(),

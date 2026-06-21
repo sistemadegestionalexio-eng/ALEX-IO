@@ -55,9 +55,15 @@ if (supabaseUrl && supabaseKey) {
             auth: { autoRefreshToken: false, persistSession: false }
         });
 
-        supabaseAdmin = createClient(supabaseUrl, serviceRoleKey || null, {
-            auth: { autoRefreshToken: false, persistSession: false }
-        });
+        if (serviceRoleKey) {
+            supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+                auth: { autoRefreshToken: false, persistSession: false }
+            });
+            console.log('✅ supabaseAdmin initialized with SERVICE_ROLE_KEY');
+        } else {
+            supabaseAdmin = null;
+            console.warn('⚠️ supabaseAdmin is NULL — SUPABASE_SERVICE_ROLE_KEY not configured. Admin operations will fail.');
+        }
     } catch (e) {
         console.error('❌ CRITICAL: Failed to initialize Supabase client:', e.message);
     }
