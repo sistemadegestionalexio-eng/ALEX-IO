@@ -93,11 +93,10 @@ const PartnerManager = () => {
                                             value={p.status} 
                                             onChange={(e) => handleAction(p.id, 'set_status', e.target.value)}
                                             disabled={actionLoading === p.id}
-                                            className={`bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs outline-none ${p.status === 'approved' ? 'text-emerald-400' : p.status === 'pending_approval' ? 'text-amber-400' : 'text-rose-400'}`}
+                                            className={`bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs outline-none ${p.status === 'active' ? 'text-emerald-400' : p.status === 'pending_approval' ? 'text-amber-400' : 'text-rose-400'}`}
                                         >
-                                            <option value="pending_approval">Pendiente</option>
-                                            <option value="approved">Aprobado</option>
-                                            <option value="rejected">Rechazado</option>
+                                            <option value="pending_approval">Pendiente de aprobación</option>
+                                            <option value="active">Activo</option>
                                             <option value="suspended">Suspendido</option>
                                         </select>
                                     </td>

@@ -80,7 +80,7 @@ const BotStatus = ({ sessions, fetchSessions }) => {
 
                             return (
                                 <tr key={s.id} className="hover:bg-slate-750">
-                                    <td className="px-4 py-2 font-medium text-white">{s.tenants?.nombre || s.tenant_id}</td>
+                                    <td className="px-4 py-2 font-medium text-white">{s.tenants?.nombre || s.tenant_id || "⚠️ Sin tenant asignado"}</td>
                                     <td className="px-4 py-2 text-xs font-mono">{s.instance_id}</td>
                                     <td className="px-4 py-2 text-xs text-blue-300">{s.worker_id || 'N/A'}</td>
                                     <td className="px-4 py-2 text-xs">{new Date(s.last_seen).toLocaleString()}</td>

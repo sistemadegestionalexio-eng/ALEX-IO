@@ -135,6 +135,9 @@ export default function CreatePartnerModal({ onClose, onSuccess, defaultType = '
                                         <option value="affiliate">Afiliado (Solo recibe comisiones por referidos)</option>
                                     </select>
                                 </div>
+                                <p className="text-xs text-slate-500 mt-1.5">
+                                    Nota: Elegí la opción <strong>Reseller</strong> si la agencia va a revender con su propio logo y colores. La opción <strong>Agencia</strong> es solo para gestión de clientes sin personalización visual.
+                                </p>
                             </div>
 
                             {type === 'reseller' && (

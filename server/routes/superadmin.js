@@ -103,40 +103,57 @@ router.get('/tenants', async (req, res) => {
 // ── GET /api/superadmin/bots-health ─────────────────────────
 router.get('/bots-health', async (req, res) => {
     try {
-        // Try whatsapp_sessions first, fallback to bots
-        let bots = [];
-        
+        // 1. Obtener todos los bots de la tabla bots
+        const botsResult = await safeQuery(() =>
+            db.from('bots').select('id, tenant_id, name, status, created_at, updated_at')
+                .order('updated_at', { ascending: false })
+        );
+
+        // 2. Obtener todas las sesiones de whatsapp_sessions
         const sessionsResult = await safeQuery(() =>
             db.from('whatsapp_sessions')
                 .select('instance_id, tenant_id, company_name, status, provider, updated_at')
                 .order('updated_at', { ascending: false })
         );
 
-        if (sessionsResult.data.length > 0) {
-            bots = sessionsResult.data.map(b => ({
-                instance_id: b.instance_id,
-                tenant_id:   b.tenant_id,
-                name:        b.company_name || b.instance_id,
-                status:      (b.status || 'OFFLINE').toUpperCase(),
-                provider:    b.provider || 'baileys',
-                updated_at:  b.updated_at,
-            }));
-        } else {
-            // Fallback: use bots table
-            const botsResult = await safeQuery(() =>
-                db.from('bots').select('id, tenant_id, name, status, created_at, updated_at')
-                    .order('updated_at', { ascending: false })
-            );
-            bots = botsResult.data.map(b => ({
-                instance_id: b.id,
-                tenant_id:   b.tenant_id || b.id,
-                name:        b.name || b.id,
-                status:      (b.status || 'OFFLINE').toUpperCase(),
-                provider:    'baileys',
-                updated_at:  b.updated_at || b.created_at,
-            }));
+        const sessionsMap = new Map();
+        for (const s of sessionsResult.data || []) {
+            sessionsMap.set(s.instance_id, s);
         }
 
+        const mergedBots = [];
+        const seenInstanceIds = new Set();
+
+        // 3. Procesar bots y cruzarlos con su sesión si existe
+        for (const b of botsResult.data || []) {
+            const session = sessionsMap.get(b.id);
+            seenInstanceIds.add(b.id);
+
+            mergedBots.push({
+                instance_id: b.id,
+                tenant_id:   b.tenant_id || (session ? session.tenant_id : null),
+                name:        b.name || (session ? session.company_name : b.id),
+                status:      (session ? session.status : (b.status || 'OFFLINE')).toUpperCase(),
+                provider:    (session ? session.provider : 'baileys'),
+                updated_at:  b.updated_at || b.created_at,
+            });
+        }
+
+        // 4. Agregar sesiones que no tengan un registro correspondiente en la tabla bots
+        for (const s of sessionsResult.data || []) {
+            if (!seenInstanceIds.has(s.instance_id)) {
+                mergedBots.push({
+                    instance_id: s.instance_id,
+                    tenant_id:   s.tenant_id,
+                    name:        s.company_name || s.instance_id,
+                    status:      (s.status || 'OFFLINE').toUpperCase(),
+                    provider:    s.provider || 'baileys',
+                    updated_at:  s.updated_at,
+                });
+            }
+        }
+
+        const bots = mergedBots;
         res.json({ bots });
     } catch (e) {
         console.error('[SUPERADMIN] /bots-health error:', e.message);
