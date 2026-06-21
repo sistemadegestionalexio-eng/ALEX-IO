@@ -58,7 +58,7 @@ export default function SuperAdminDashboard() {
 
   const fetchAiCosts = async () => {
     try {
-      const { data } = await api.get('/api/superadmin/ai-costs');
+      const { data } = await api.get('/api/superadmin/ai-costs-detail');
       setAiCosts(data.costs || data.data || []);
     } catch (err) {
       console.warn('[SuperAdmin] fetchAiCosts failed:', err.message);
