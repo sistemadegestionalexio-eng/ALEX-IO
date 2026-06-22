@@ -124,18 +124,8 @@ router.patch('/tenants/:tenantId', async (req, res) => {
 router.delete('/tenants/:tenantId', async (req, res) => {
     const { tenantId } = req.params;
     try {
-        // Delete related records manually just in case CASCADE isn't set
-        await supabaseAdmin.from('whatsapp_sessions').delete().eq('tenant_id', tenantId);
-        
-        // La tabla 'tenants' existe pero tiene 0 registros y no se usa 
-        // en el flujo de negocio activo — el delete es inofensivo pero 
-        // se mantiene por si en el futuro se decide usarla
-        try { await supabaseAdmin.from('tenants').delete().eq('tenant_id', tenantId); } catch (e) {}
-        
-        // FIX: la tabla 'users' usa 'id' como PK, no 'tenant_id'
-        await supabaseAdmin.from('users').delete().eq('id', tenantId);
-
-        // BONUS: Garantizar borrado en cascada completo de tablas relacionadas
+        // 1. Delete child records first to avoid foreign key violations
+        try { await supabaseAdmin.from('whatsapp_sessions').delete().eq('tenant_id', tenantId); } catch (e) {}
         try { await supabaseAdmin.from('bots').delete().eq('tenant_id', tenantId); } catch (e) {}
         try { await supabaseAdmin.from('bot_configs').delete().eq('tenant_id', tenantId); } catch (e) {}
         try { await supabaseAdmin.from('leads').delete().eq('tenant_id', tenantId); } catch (e) {}
@@ -143,13 +133,26 @@ router.delete('/tenants/:tenantId', async (req, res) => {
         try { await supabaseAdmin.from('customer_memories').delete().eq('tenant_id', tenantId); } catch (e) {}
         try { await supabaseAdmin.from('document_chunks').delete().eq('tenant_id', tenantId); } catch (e) {}
         try { await supabaseAdmin.from('ai_usage_logs').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('partners').delete().eq('user_id', tenantId); } catch (e) {}
         
-        // Delete the auth user
-        const { error } = await supabaseAdmin.auth.admin.deleteUser(tenantId);
-        if (error) console.warn('[SuperAdmin] Failed to delete auth user:', error.message);
+        // La tabla 'tenants' existe pero tiene 0 registros y no se usa
+        try { await supabaseAdmin.from('tenants').delete().eq('tenant_id', tenantId); } catch (e) {}
+        
+        // 2. Delete parent user record last
+        const { error: userError } = await supabaseAdmin.from('users').delete().eq('id', tenantId);
+        if (userError) {
+            console.error('[SuperAdmin] Failed to delete user row:', userError.message);
+        }
+
+        // 3. Delete the auth user
+        const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(tenantId);
+        if (authError) {
+            console.warn('[SuperAdmin] Failed to delete auth user:', authError.message);
+        }
         
         res.json({ success: true, message: 'Cliente eliminado correctamente' });
     } catch (err) {
+        console.error('[SuperAdmin] Delete tenant error:', err.message);
         res.status(500).json({ error: err.message });
     }
 });

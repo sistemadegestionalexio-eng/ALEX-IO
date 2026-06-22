@@ -855,8 +855,8 @@ router.post('/partners/create-full', async (req, res) => {
 
         const userId = authData.user.id;
 
-        // 2. Insert into public.users
-        const { error: insertUserError } = await db.from('users').insert({
+        // 2. Insert into public.users (using upsert to avoid duplicate key violations from automatic triggers)
+        const { error: insertUserError } = await db.from('users').upsert({
             id: userId,
             email,
             full_name: company_name,
