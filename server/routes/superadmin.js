@@ -58,8 +58,12 @@ router.get('/tenants', async (req, res) => {
             `).order('created_at', { ascending: false })
         );
         
-        if (usersResult.data.length > 0) {
-            tenants = usersResult.data;
+        if (usersResult.data && usersResult.data.length > 0) {
+            tenants = usersResult.data.map(u => ({
+                ...u,
+                tenant_id: u.id,
+                nombre: u.full_name || u.company_name || 'Sin nombre'
+            }));
         } else {
             // Fallback: build tenant list from bots table
             const botsResult = await safeQuery(() =>
@@ -69,13 +73,15 @@ router.get('/tenants', async (req, res) => {
             
             // Group by tenant_id
             const tenantMap = new Map();
-            for (const bot of botsResult.data) {
+            for (const bot of botsResult.data || []) {
                 const tid = bot.tenant_id || bot.id;
                 if (!tenantMap.has(tid)) {
                     tenantMap.set(tid, {
                         id: tid,
+                        tenant_id: tid,
                         email: '',
                         full_name: bot.name || tid,
+                        nombre: bot.name || tid,
                         company_name: bot.name || '',
                         phone: '',
                         plan: bot.plan || 'free',

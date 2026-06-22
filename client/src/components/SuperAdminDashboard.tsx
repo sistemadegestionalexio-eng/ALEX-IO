@@ -31,7 +31,7 @@ export default function SuperAdminDashboard() {
   // Fetch functions
   const fetchWorkers = async () => {
     try {
-      const { data } = await api.get('/api/superadmin/workers');
+      const { data } = await api.get('/api/admin/workers');
       setWorkers(data.workers || data.data || []);
     } catch (err) {
       console.warn('[SuperAdmin] fetchWorkers failed:', err.message);
@@ -67,7 +67,7 @@ export default function SuperAdminDashboard() {
 
   const fetchCampaigns = async () => {
     try {
-      const { data } = await api.get('/api/superadmin/campaigns');
+      const { data } = await api.get('/api/admin/campaigns');
       setCampaigns(data.campaigns || data.data || []);
     } catch (err) {
       console.warn('[SuperAdmin] fetchCampaigns failed:', err.message);
