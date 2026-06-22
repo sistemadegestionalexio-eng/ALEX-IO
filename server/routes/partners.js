@@ -359,9 +359,18 @@ router.get('/white-label-config', requirePartner, async (req, res) => {
 });
 
 router.post('/white-label-config', requirePartner, async (req, res) => {
+    const normalizeDomain = (domain) => {
+        if (!domain || typeof domain !== 'string') return null;
+        let clean = domain.trim().toLowerCase();
+        clean = clean.replace(/^(https?:\/\/)?(www\.)?/, ''); // strip http://, https://, www.
+        clean = clean.split('/')[0]; // strip path and trailing slash
+        return clean || null;
+    };
+
     try {
         const { brand_name, logo_url, primary_color, brand_color, secondary_color, custom_domain, support_email } = req.body;
         const effectivePrimaryColor = primary_color || brand_color;
+        const cleanDomain = normalizeDomain(custom_domain);
 
         // Note: is_white_label is only toggled by SuperAdmin, not by the partner
         const { data, error } = await supabase
@@ -374,7 +383,7 @@ router.post('/white-label-config', requirePartner, async (req, res) => {
                 white_label_primary_color: effectivePrimaryColor,
                 brand_color: effectivePrimaryColor, // Legacy sync
                 white_label_secondary_color: secondary_color,
-                custom_domain: custom_domain,
+                custom_domain: cleanDomain,
                 white_label_support_email: support_email,
                 updated_at: new Date().toISOString()
             })

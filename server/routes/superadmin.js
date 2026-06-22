@@ -28,6 +28,15 @@ const requireSuperAdmin = (req, res, next) => {
 };
 router.use(requireSuperAdmin);
 
+// ── Normalize Domain Helper ──────────────────────────────────
+const normalizeDomain = (domain) => {
+    if (!domain || typeof domain !== 'string') return null;
+    let clean = domain.trim().toLowerCase();
+    clean = clean.replace(/^(https?:\/\/)?(www\.)?/, ''); // strip http://, https://, www.
+    clean = clean.split('/')[0]; // strip path and trailing slash
+    return clean || null;
+};
+
 // ── Safe query helper (returns [] on table-not-found) ────────
 const safeQuery = async (queryFn) => {
     try {
@@ -857,7 +866,9 @@ router.post('/partners/create-full', async (req, res) => {
             user_metadata: { role: 'PARTNER', plan: 'PRO' }
         });
 
-        if (authError) throw authError;
+        if (authError) {
+            return res.status(400).json({ error: authError.message });
+        }
 
         const userId = authData.user.id;
 
@@ -882,6 +893,7 @@ router.post('/partners/create-full', async (req, res) => {
         const suffix = Math.random().toString(36).substring(2, 6).toUpperCase();
         const referralCode = `${baseCode}${suffix}`;
         const referralSlug = referralCode.toLowerCase();
+        const cleanDomain = normalizeDomain(website);
 
         const { data: partner, error: partnerError } = await db
             .from('partners')
@@ -891,7 +903,7 @@ router.post('/partners/create-full', async (req, res) => {
                 referral_code: referralCode,
                 referral_slug: referralSlug,
                 company_name: company_name,
-                custom_domain: website || null,
+                custom_domain: cleanDomain,
                 status: 'active',
                 is_white_label: (type === 'reseller'),
                 payout_email: email
@@ -899,7 +911,9 @@ router.post('/partners/create-full', async (req, res) => {
             .select()
             .single();
 
-        if (partnerError) throw partnerError;
+        if (partnerError) {
+            return res.status(400).json({ error: partnerError.message });
+        }
 
         res.status(201).json({ success: true, partner, user_id: userId });
     } catch (e) {

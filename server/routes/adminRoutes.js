@@ -228,11 +228,29 @@ router.get('/ai-costs', async (req, res) => {
 
 router.get('/campaigns', async (req, res) => {
     try {
-        const { data, error } = await supabaseAdmin
-            .from('campaign_logs')
-            .select('*, tenants(nombre)')
+        const { data: campaigns, error: campaignsError } = await supabaseAdmin
+            .from('campaigns')
+            .select('*')
             .order('created_at', { ascending: false });
-        if (error) throw error;
+        if (campaignsError) throw campaignsError;
+
+        // Fetch users to map names in memory
+        const { data: users } = await supabaseAdmin
+            .from('users')
+            .select('id, full_name, company_name');
+
+        const tenantMap = {};
+        if (users) {
+            users.forEach(u => {
+                tenantMap[u.id] = u.full_name || u.company_name || 'Sin nombre';
+            });
+        }
+
+        const data = (campaigns || []).map(c => ({
+            ...c,
+            tenants: c.tenant_id ? { nombre: tenantMap[c.tenant_id] || 'Sin nombre' } : null
+        }));
+
         res.json({ success: true, data });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -244,7 +262,7 @@ router.patch('/campaigns/:id', async (req, res) => {
     const { status } = req.body; // 'approved' | 'blocked'
     try {
         const { data, error } = await supabaseAdmin
-            .from('campaign_logs')
+            .from('campaigns')
             .update({ status })
             .eq('id', id)
             .select();
