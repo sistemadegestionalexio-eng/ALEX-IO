@@ -21,7 +21,7 @@ const getApiBases = () => {
   const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
   const backendUrl = 'https://whatsapp-fullstack-ylsx.onrender.com';
   
-  const primaryBase = envBase || (isLocalhost ? originBase : backendUrl);
+  const primaryBase = isLocalhost ? originBase : (envBase || backendUrl);
 
   return [primaryBase];
 };

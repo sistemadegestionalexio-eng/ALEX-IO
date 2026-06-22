@@ -17,15 +17,90 @@ const sensitiveLimiter = rateLimit({
 
 router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) => {
     try {
-        const { agency } = req.query;
+        let agency = req.query.agency;
+        let token = null;
 
+        const authHeader = req.headers.authorization;
+        if (authHeader && authHeader.startsWith('Bearer ')) {
+            token = authHeader.split(' ')[1]?.trim();
+        }
+
+        // 1. Authenticated flow (Client requesting branding for their dashboard)
+        if (token) {
+            try {
+                const jwt = require('jsonwebtoken');
+                const { getJwtSecret } = require('../middleware/auth');
+                let decoded = null;
+                try {
+                    decoded = jwt.verify(token, getJwtSecret());
+                } catch (jwtErr) {
+                    // Try Supabase token
+                    const { supabase: dbClient, isSupabaseEnabled } = require('../services/supabaseClient');
+                    if (isSupabaseEnabled && dbClient) {
+                        const { data: { user } } = await dbClient.auth.getUser(token);
+                        if (user) {
+                            decoded = { tenantId: user.id };
+                        }
+                    }
+                }
+
+                if (decoded && decoded.tenantId) {
+                    const { data: userData } = await supabase
+                        .from('users')
+                        .select('managed_by_partner_id')
+                        .eq('id', decoded.tenantId)
+                        .single();
+
+                    if (userData?.managed_by_partner_id) {
+                        const { data: partner } = await supabase
+                            .from('partners')
+                            .select('id, is_white_label, company_name, referral_slug, white_label_brand_name, white_label_logo_url, logo_url, white_label_brand_color, white_label_primary_color, brand_color, white_label_secondary_color, white_label_support_email')
+                            .eq('id', userData.managed_by_partner_id)
+                            .single();
+
+                        if (partner && partner.is_white_label) {
+                            const name = partner.white_label_brand_name || partner.company_name;
+                            const logo = partner.white_label_logo_url || partner.logo_url;
+                            const primaryColor = partner.white_label_primary_color || partner.white_label_brand_color || partner.brand_color || '#3B82F6';
+                            const secondaryColor = partner.white_label_secondary_color || '#1E293B';
+                            const supportEmail = partner.white_label_support_email || '';
+
+                            return res.json({
+                                isWhiteLabel: true,
+                                agency_id: partner.id,
+                                brand_name: name,
+                                logo_url: logo,
+                                brand_color: primaryColor,
+                                primaryColor: primaryColor, // fallback flat
+                                brand: {
+                                    name: name,
+                                    logoUrl: logo,
+                                    primaryColor: primaryColor,
+                                    secondaryColor: secondaryColor,
+                                    supportEmail: supportEmail
+                                },
+                                partner: {
+                                    id: partner.id,
+                                    name: partner.company_name,
+                                    slug: partner.referral_slug
+                                }
+                            });
+                        }
+                    }
+                }
+            } catch (authResolveErr) {
+                console.error('[WL config auth resolve error]', authResolveErr.message);
+            }
+        }
+
+        // 2. Anonymous/Public resolution by Domain or Slug
         if (!agency || typeof agency !== 'string') {
-            return res.status(400).json({ error: 'Agency slug is required' });
+            return res.status(400).json({ error: 'Agency slug or active token is required' });
         }
 
         const cacheKey = `wl_config:${agency}`;
 
-        // 1. Check Redis Cache
+        // Check Redis Cache
         if (isRedisEnabled && redis) {
             try {
                 const cached = await redis.get(cacheKey);
@@ -37,19 +112,19 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
             }
         }
 
-        // 2. Query Supabase
+        // Query Supabase matching referral_slug or custom_domain
         const { data, error } = await supabase
             .from('partners')
-            .select('is_white_label, white_label_brand_name, white_label_logo_url, white_label_brand_color')
-            .eq('referral_slug', agency)
-            .single();
+            .select('id, is_white_label, company_name, referral_slug, white_label_brand_name, white_label_logo_url, logo_url, white_label_brand_color, white_label_primary_color, brand_color, white_label_secondary_color, white_label_support_email')
+            .or(`custom_domain.eq.${agency},referral_slug.eq.${agency.toLowerCase()}`)
+            .limit(1)
+            .maybeSingle();
 
         if (error || !data || !data.is_white_label) {
-            // Not found or not a white label agency
-            // Fail gracefully with 200 OK
+            // Not found or not a white label agency — fail gracefully
             const notFoundResponse = { isWhiteLabel: false };
             
-            // Cache the "not found" state for 1 minute to prevent DB spam for invalid slugs
+            // Cache "not found" state for 1 minute
             if (isRedisEnabled && redis) {
                 redis.set(cacheKey, JSON.stringify(notFoundResponse), 'EX', 60).catch(() => {});
             }
@@ -57,14 +132,34 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
             return res.json(notFoundResponse);
         }
 
+        const name = data.white_label_brand_name || data.company_name;
+        const logo = data.white_label_logo_url || data.logo_url;
+        const primaryColor = data.white_label_primary_color || data.white_label_brand_color || data.brand_color || '#3B82F6';
+        const secondaryColor = data.white_label_secondary_color || '#1E293B';
+        const supportEmail = data.white_label_support_email || '';
+
         const responseData = {
             isWhiteLabel: true,
-            brand_name: data.white_label_brand_name,
-            logo_url: data.white_label_logo_url,
-            brand_color: data.white_label_brand_color || '#3B82F6'
+            agency_id: data.id,
+            brand_name: name,
+            logo_url: logo,
+            brand_color: primaryColor,
+            primaryColor: primaryColor, // fallback flat
+            brand: {
+                name: name,
+                logoUrl: logo,
+                primaryColor: primaryColor,
+                secondaryColor: secondaryColor,
+                supportEmail: supportEmail
+            },
+            partner: {
+                id: data.id,
+                name: data.company_name,
+                slug: data.referral_slug
+            }
         };
 
-        // 3. Save to Redis Cache (TTL 5 minutes = 300s)
+        // Save to Redis Cache (TTL 5 minutes)
         if (isRedisEnabled && redis) {
             redis.set(cacheKey, JSON.stringify(responseData), 'EX', 300).catch(() => {});
         }

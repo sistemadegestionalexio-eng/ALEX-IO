@@ -89,7 +89,10 @@ router.post('/settings', requireAgency, async (req, res) => {
       .from('partners')
       .update({
         logo_url,
+        white_label_logo_url: logo_url,
         brand_color,
+        white_label_brand_color: brand_color,
+        white_label_primary_color: brand_color,
         custom_domain: custom_domain || null,
         updated_at: new Date().toISOString()
       })

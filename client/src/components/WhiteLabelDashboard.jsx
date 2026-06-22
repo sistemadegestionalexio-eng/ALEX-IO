@@ -20,7 +20,7 @@ import CustomerSupport from './CustomerSupport';
 import EnterpriseAnalytics from './EnterpriseAnalytics';
 
 // Helper to fetch white label config
-const API_URL = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+const API_URL = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com');
 async function fetchWLConfig() {
     const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
     const res = await fetch(`${API_URL}/api/saas/white-label-config`, {

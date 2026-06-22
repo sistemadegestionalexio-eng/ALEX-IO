@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Layers, CheckCircle, XCircle, Search, Save, AlertCircle } from 'lucide-react';
 import CreatePartnerModal from './CreatePartnerModal';
 
-const API = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+const API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com');
 
 export default function WhiteLabelManager() {
     const [partners, setPartners] = useState([]);

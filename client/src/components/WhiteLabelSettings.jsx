@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 
-const API = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+const API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com');
 
 export default function WhiteLabelSettings({ partner, subTenants }) {
     const [config, setConfig] = useState({
@@ -207,6 +207,17 @@ export default function WhiteLabelSettings({ partner, subTenants }) {
                                 />
                             </div>
                         </div>
+                    </div>
+
+                    <div>
+                        <label style={{ display: 'block', color: 'rgba(255,255,255,0.7)', fontSize: 13, marginBottom: 6 }}>Dominio Personalizado (DNS CNAME apuntando a cname.alexio.online)</label>
+                        <input 
+                            type="text" 
+                            value={config.custom_domain}
+                            onChange={(e) => setConfig({...config, custom_domain: e.target.value.toLowerCase().trim()})}
+                            style={{ width: '100%', padding: '10px 14px', borderRadius: 8, background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.1)', color: 'white' }}
+                            placeholder="Ej: app.miagencia.com"
+                        />
                     </div>
 
                     <button 

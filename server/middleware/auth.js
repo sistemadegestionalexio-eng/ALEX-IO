@@ -34,19 +34,26 @@ const enrichWithWhiteLabelData = async (authObj) => {
         if (userData?.managed_by_partner_id) {
             const { data: partner } = await db
                 .from('partners')
-                .select('id, is_white_label, white_label_brand_name, white_label_logo_url, white_label_primary_color, white_label_secondary_color, white_label_support_email')
+                .select('id, is_white_label, company_name, white_label_brand_name, white_label_logo_url, logo_url, white_label_brand_color, white_label_primary_color, brand_color, white_label_secondary_color, white_label_support_email')
                 .eq('id', userData.managed_by_partner_id)
                 .eq('is_white_label', true)
                 .single();
 
             if (partner) {
                 authObj.isWhiteLabelUser = true;
+                
+                // TODO(deprecar): eliminar fallbacks después del período de transición de 2 semanas
+                const name = partner.white_label_brand_name || partner.company_name;
+                const logo = partner.white_label_logo_url || partner.logo_url;
+                const primaryColor = partner.white_label_primary_color || partner.white_label_brand_color || partner.brand_color || '#3B82F6';
+                const secondaryColor = partner.white_label_secondary_color || '#1E293B';
+
                 authObj.whiteLabelBrand = {
                     partnerId: partner.id,
-                    brandName: partner.white_label_brand_name,
-                    logoUrl: partner.white_label_logo_url,
-                    primaryColor: partner.white_label_primary_color,
-                    secondaryColor: partner.white_label_secondary_color,
+                    brandName: name,
+                    logoUrl: logo,
+                    primaryColor: primaryColor,
+                    secondaryColor: secondaryColor,
                     supportEmail: partner.white_label_support_email
                 };
             }

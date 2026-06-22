@@ -2,8 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import AgencySubPanel from './AgencySubPanel';
 import WhiteLabelSettings from './WhiteLabelSettings';
 
-// ─── API Helper ───────────────────────────────────────────────────────────────
-const API = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+const API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com');
 
 async function apiFetch(path, opts = {}) {
   const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
@@ -302,7 +301,8 @@ const PartnerDashboard = () => {
             ['commissions','💰 Comisiones'],
             ['payments','💸 Pagos y Retiros'],
             ['coupons','🏷️ Cupones (Descuentos)'],
-            ...(partner.is_white_label ? [['whitelabel', '🏢 Mi Marca (White Label)']] : [])
+            ...(partner.is_white_label ? [['whitelabel', '🏢 Mi Marca (White Label)']] : []),
+            ...(partner.type === 'agency' ? [['agency', '🏢 Panel de Agencia']] : [])
           ].map(([k, l]) => (
             <button key={k} className={`pd-tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>
           ))}
@@ -398,7 +398,7 @@ const PartnerDashboard = () => {
         )}
 
         {/* ── PAYOUTS ── */}
-        {tab === 'payouts' && (
+        {tab === 'payments' && (
           <div style={{ borderRadius: 16, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.06)' }}>
             <table className="pd-table">
               <thead>

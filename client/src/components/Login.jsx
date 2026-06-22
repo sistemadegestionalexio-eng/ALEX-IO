@@ -102,11 +102,13 @@ export default function Login() {
                 // Hash router fix: The search params might be empty if we're using /#/login?agency=...
                 const hashStr = window.location.hash;
                 const urlObj = new URL(window.location.href);
-                let slug = urlObj.searchParams.get('agency') || new URLSearchParams(hashStr.split('?')[1]).get('agency') || window.location.hostname;
+                let slug = urlObj.searchParams.get('agency') || 
+                           new URLSearchParams(hashStr.split('?')[1]).get('agency') || 
+                           (window.location.hostname !== 'localhost' && window.location.hostname !== 'alexio.online' && window.location.hostname !== 'www.alexio.online' ? window.location.hostname : null);
                 
-                if (!slug || slug === 'localhost') return;
+                if (!slug) return;
                 
-                const API = import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+                const API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com');
                 const res = await fetch(`${API}/api/saas/white-label-config?agency=${slug}`);
                 if (res.ok) {
                     const data = await res.json();
@@ -213,7 +215,9 @@ export default function Login() {
                 const urlParams = new URLSearchParams(window.location.search);
                 const hashStr = window.location.hash;
                 const urlObj = new URL(window.location.href);
-                let slug = urlObj.searchParams.get('agency') || new URLSearchParams(hashStr.split('?')[1]).get('agency');
+                let slug = urlObj.searchParams.get('agency') || 
+                           new URLSearchParams(hashStr.split('?')[1]).get('agency') || 
+                           (window.location.hostname !== 'localhost' && window.location.hostname !== 'alexio.online' && window.location.hostname !== 'www.alexio.online' ? window.location.hostname : null);
 
                 try {
                     const { fetchJsonWithApiFallback } = await import('../api.js');
@@ -242,7 +246,7 @@ export default function Login() {
                     password,
                     options: { 
                         emailRedirectTo: window.location.origin + '/#/login',
-                        data: { referral_code: refCode, agency_id: agencyId }
+                        data: { referral_code: refCode, referral_slug: slug }
                     }
                 });
                 if (error) throw error;
@@ -282,17 +286,19 @@ export default function Login() {
                 localStorage.setItem('demo_email', data.user.email);
                 localStorage.setItem('alex_io_role', backendRole);
                 localStorage.setItem('alex_io_tenant', backendTenant);
-                localStorage.setItem('alex_io_is_white_label', String(backendIsWhiteLabel));
 
                 if (!rememberSession) {
                     sessionStorage.setItem('alex_io_token', backendToken);
                     localStorage.removeItem('alex_io_token');
                 }
 
-                // Redirect based on role
+                // Redirect based on role and white label status
                 if (backendRole === 'SUPERADMIN') navigate('/superadmin');
                 else if (backendRole === 'PARTNER') navigate('/partners');
+                else if (backendIsWhiteLabel) navigate('/whitelabel');
                 else navigate('/dashboard');
+
+                window.location.reload();
             }
         } catch (error) {
             console.error('Auth Error:', error);

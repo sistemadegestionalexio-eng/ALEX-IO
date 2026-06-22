@@ -600,8 +600,8 @@ app.post('/api/auth/session-exchange', sessionExchangeLimiter, async (req, res) 
             return res.status(401).json({ error: 'Sesión de Supabase inválida o expirada' });
         }
 
-        const { token, tenantId, role } = await buildToken(user);
-        res.json({ token, tenantId, role });
+        const { token, tenantId, role, isWhiteLabelUser, managedByPartner } = await buildToken(user);
+        res.json({ token, tenantId, role, isWhiteLabelUser, managedByPartner });
     } catch (err) {
         console.error('Session exchange error:', err.message);
         res.status(500).json({ error: 'Error al verificar sesión' });
@@ -630,7 +630,7 @@ app.get('/api/auth/me', authenticateTenant, (req, res) => {
 
 // POST /api/auth/register
 // Backend registration with auto-confirm to bypass Supabase email limits
-app.post('/api/auth/register', async (req, res) => {
+app.post('/api/auth/register', sensitiveLimiter, async (req, res) => {
     const { email, password, role, referralCode } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email y contraseña requeridos' });
 
@@ -640,11 +640,53 @@ app.post('/api/auth/register', async (req, res) => {
     }
 
     try {
+        // --- SECURE WHITE LABEL / PARTNER ATTACHMENT (PRE-CREATION RESOLUTION) ---
+        let agencySlug = req.body.referred_by_slug;
+        let customHost = req.hostname || req.headers.host || '';
+        customHost = customHost.split(':')[0].toLowerCase().trim();
+
+        // Server-side validation and lookup (custom_domain has priority over referral_slug)
+        let partner = null;
+        try {
+            if (customHost && customHost !== 'localhost' && customHost !== 'alexio.online' && !customHost.endsWith('.onrender.com')) {
+                const { data: dbPartner } = await supabaseAdmin
+                    .from('partners')
+                    .select('id, referral_slug, reseller_package_active_count')
+                    .eq('custom_domain', customHost)
+                    .eq('is_white_label', true)
+                    .maybeSingle();
+                if (dbPartner) partner = dbPartner;
+            }
+
+            if (!partner && agencySlug) {
+                const { data: dbPartner } = await supabaseAdmin
+                    .from('partners')
+                    .select('id, referral_slug, reseller_package_active_count')
+                    .eq('referral_slug', agencySlug.toLowerCase())
+                    .maybeSingle();
+                if (dbPartner) partner = dbPartner;
+            }
+        } catch (wlErr) {
+            console.error('[WhiteLabel] Pre-creation lookup error:', wlErr.message);
+        }
+
+        const userMetadata = { 
+            role: role || 'OWNER', 
+            plan: 'PRO', 
+            referral_code: referralCode 
+        };
+        
+        if (partner) {
+            userMetadata.referral_slug = partner.referral_slug;
+            userMetadata.agency_id = partner.id;
+            console.log(`[WhiteLabel] Pre-resolved partner: slug=${partner.referral_slug}, id=${partner.id}`);
+        }
+
         const { data, error } = await supabaseAdmin.auth.admin.createUser({
             email,
             password,
             email_confirm: true,
-            user_metadata: { role: role || 'OWNER', plan: 'PRO', referral_code: referralCode }
+            user_metadata: userMetadata
         });
 
         if (error) {
@@ -652,40 +694,6 @@ app.post('/api/auth/register', async (req, res) => {
                 return res.status(409).json({ error: 'El usuario ya existe. Usa Iniciar Sesión.' });
             }
             throw error;
-        }
-
-        const newUserId = data.user.id;
-
-        // --- WHITE LABEL LOGIC ---
-        const { referred_by_slug } = req.body;
-        if (referred_by_slug) {
-            try {
-                // Find partner
-                const { data: partner } = await supabaseAdmin
-                    .from('partners')
-                    .select('id, reseller_package_active_count')
-                    .eq('referral_slug', referred_by_slug)
-                    .single();
-
-                if (partner) {
-                    // Give the trigger a moment to create the public.users record
-                    setTimeout(async () => {
-                        // Link user to partner
-                        await supabaseAdmin.from('users').update({
-                            managed_by_partner_id: partner.id
-                        }).eq('id', newUserId);
-
-                        // Increment active count
-                        await supabaseAdmin.from('partners').update({
-                            reseller_package_active_count: (partner.reseller_package_active_count || 0) + 1
-                        }).eq('id', partner.id);
-                        
-                        console.log(`[WhiteLabel] Linked new user ${newUserId} to partner ${partner.id}`);
-                    }, 2000);
-                }
-            } catch (wlErr) {
-                console.error('[WhiteLabel] Registration link error:', wlErr.message);
-            }
         }
 
         res.json({ success: true, message: 'Usuario creado y confirmado automáticamente.', user: data.user });
@@ -885,17 +893,6 @@ app.use('/api/saas/manychat', authenticateTenant, manychatAdminRouter);
 const saasRouter = require('./routes/saas');
 const enterpriseRouter = require('./routes/leadsAndBroadcast');
 const { router: whatsappRouter, restoreSessions } = require('./services/whatsappSaas');
-
-// SECURITY FIX: Use req.auth (server-validated) instead of broken req.user reference
-app.get('/api/saas/white-label-config', authenticateTenant, (req, res) => {
-    if (req.auth?.isWhiteLabelUser) {
-        return res.json({
-            isWhiteLabel: true,
-            brand: req.auth.whiteLabelBrand
-        });
-    }
-    return res.json({ isWhiteLabel: false });
-});
 
 app.use('/api/saas', authenticateTenant, tenantLimiter, enterpriseRouter); // Prioritize Leads and Broadcast (NEW v5 system)
 app.use('/api/saas', authenticateTenant, tenantLimiter, whatsappRouter);   // Prioritize WhatsApp SaaS

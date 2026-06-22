@@ -8,6 +8,7 @@ const express = require('express');
 const router = express.Router();
 const { createClient } = require('@supabase/supabase-js');
 const rateLimit = require('express-rate-limit');
+const { authenticateTenant, requireRole } = require('../middleware/auth');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -332,17 +333,25 @@ router.post('/coupons', requirePartner, async (req, res) => {
 
 // ─── ADMIN: List all partners ─────────────────────────────────────────────────
 // --- White Label Management (For Partners) ---
-
 router.get('/white-label-config', requirePartner, async (req, res) => {
     try {
         const { data: partner, error } = await supabase
             .from('partners')
-            .select('is_white_label, white_label_brand_name, white_label_logo_url, white_label_primary_color, white_label_secondary_color, custom_domain, white_label_support_email')
+            .select('is_white_label, company_name, white_label_brand_name, white_label_logo_url, logo_url, white_label_brand_color, white_label_primary_color, brand_color, white_label_secondary_color, custom_domain, white_label_support_email, referral_slug, reseller_package, reseller_package_limit, reseller_package_active_count, reseller_package_expires_at')
             .eq('user_id', req.user.id)
             .single();
 
         if (error) throw error;
-        res.json(partner);
+        
+        // Map keys so that client gets them cleanly in both formats
+        res.json({
+            ...partner,
+            brand_name: partner.white_label_brand_name || partner.company_name,
+            logo_url: partner.white_label_logo_url || partner.logo_url,
+            brand_color: partner.white_label_primary_color || partner.white_label_brand_color || partner.brand_color || '#3B82F6',
+            primary_color: partner.white_label_primary_color || partner.white_label_brand_color || partner.brand_color || '#3B82F6',
+            secondary_color: partner.white_label_secondary_color || '#1E293B'
+        });
     } catch (err) {
         console.error('[Partners] Get WL Config Error:', err.message);
         res.status(500).json({ error: 'Failed to fetch white label configuration' });
@@ -351,33 +360,46 @@ router.get('/white-label-config', requirePartner, async (req, res) => {
 
 router.post('/white-label-config', requirePartner, async (req, res) => {
     try {
-        const { brand_name, logo_url, primary_color, secondary_color, custom_domain, support_email } = req.body;
-        
+        const { brand_name, logo_url, primary_color, brand_color, secondary_color, custom_domain, support_email } = req.body;
+        const effectivePrimaryColor = primary_color || brand_color;
+
         // Note: is_white_label is only toggled by SuperAdmin, not by the partner
         const { data, error } = await supabase
             .from('partners')
             .update({
                 white_label_brand_name: brand_name,
                 white_label_logo_url: logo_url,
-                white_label_primary_color: primary_color,
+                logo_url: logo_url, // Legacy sync
+                white_label_brand_color: effectivePrimaryColor,
+                white_label_primary_color: effectivePrimaryColor,
+                brand_color: effectivePrimaryColor, // Legacy sync
                 white_label_secondary_color: secondary_color,
                 custom_domain: custom_domain,
-                white_label_support_email: support_email
+                white_label_support_email: support_email,
+                updated_at: new Date().toISOString()
             })
             .eq('user_id', req.user.id)
             .select()
             .single();
 
         if (error) throw error;
-        res.json({ success: true, partner: data });
+        
+        res.json({ 
+            success: true, 
+            partner: {
+                ...data,
+                brand_name: data.white_label_brand_name || data.company_name,
+                logo_url: data.white_label_logo_url || data.logo_url,
+                brand_color: data.white_label_primary_color || data.white_label_brand_color || data.brand_color || '#3B82F6'
+            }
+        });
     } catch (err) {
         console.error('[Partners] Update WL Config Error:', err.message);
         res.status(500).json({ error: 'Failed to update white label configuration' });
     }
 });
-
 // --- SuperAdmin Only Routes (Should ideally be moved, but kept here for legacy compatibility) ---
-router.get('/admin/list', async (req, res) => {
+router.get('/admin/list', authenticateTenant, requireRole('SUPERADMIN'), async (req, res) => {
   try {
     const { data, error } = await supabase
       .from('partners')
@@ -393,7 +415,7 @@ router.get('/admin/list', async (req, res) => {
 
 // ─── ADMIN: Approve / Suspend partner ────────────────────────────────────────
 // PATCH /api/partners/admin/:id/status
-router.patch('/admin/:id/status', async (req, res) => {
+router.patch('/admin/:id/status', authenticateTenant, requireRole('SUPERADMIN'), async (req, res) => {
   try {
     const { status } = req.body;
     if (!['active', 'suspended', 'pending_approval'].includes(status)) {
@@ -423,7 +445,7 @@ router.patch('/admin/:id/status', async (req, res) => {
 
 // ─── ADMIN: Approve payout ────────────────────────────────────────────────────
 // PATCH /api/partners/admin/payouts/:id/approve
-router.patch('/admin/payouts/:id/approve', async (req, res) => {
+router.patch('/admin/payouts/:id/approve', authenticateTenant, requireRole('SUPERADMIN'), async (req, res) => {
   try {
     const { payoutReference } = req.body;
 
