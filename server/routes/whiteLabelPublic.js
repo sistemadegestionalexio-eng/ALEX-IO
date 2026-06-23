@@ -68,6 +68,8 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
                             return res.json({
                                 isWhiteLabel: true,
                                 agency_id: partner.id,
+                                partnerId: partner.id,
+                                partner_id: partner.id,
                                 brand_name: name,
                                 logo_url: logo,
                                 brand_color: primaryColor,
@@ -98,7 +100,12 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
             return res.status(400).json({ error: 'Agency slug or active token is required' });
         }
 
-        const cacheKey = `wl_config:${agency}`;
+        // Domain normalization: Strip protocol, www, path and trailing slashes
+        let normalizedAgency = agency.trim().toLowerCase();
+        normalizedAgency = normalizedAgency.replace(/^(https?:\/\/)?(www\.)?/, ''); // strip http://, https://, www.
+        normalizedAgency = normalizedAgency.split('/')[0]; // strip path and trailing slash
+
+        const cacheKey = `wl_config:${normalizedAgency}`;
 
         // Check Redis Cache
         if (isRedisEnabled && redis) {
@@ -116,7 +123,7 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
         const { data, error } = await supabase
             .from('partners')
             .select('id, is_white_label, company_name, referral_slug, white_label_brand_name, white_label_logo_url, logo_url, white_label_brand_color, white_label_primary_color, brand_color, white_label_secondary_color, white_label_support_email')
-            .or(`custom_domain.eq.${agency},referral_slug.eq.${agency.toLowerCase()}`)
+            .or(`custom_domain.eq.${normalizedAgency},referral_slug.eq.${normalizedAgency.toLowerCase()}`)
             .limit(1)
             .maybeSingle();
 
@@ -141,6 +148,8 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
         const responseData = {
             isWhiteLabel: true,
             agency_id: data.id,
+            partnerId: data.id,
+            partner_id: data.id,
             brand_name: name,
             logo_url: logo,
             brand_color: primaryColor,

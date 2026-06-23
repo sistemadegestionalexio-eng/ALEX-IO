@@ -36,6 +36,28 @@ const requireSuperAdmin = (req, res, next) => {
 };
 router.use(requireSuperAdmin);
 
+// Helper: normaliza config de white label usando columnas canónicas
+// con fallback a columnas legacy para retrocompatibilidad
+function normalizePartnerBranding(partner) {
+    if (!partner) return partner;
+    return {
+        ...partner,
+        // Usar white_label_* como canónico, logo_url como fallback
+        resolved_logo_url: partner.white_label_logo_url 
+            || partner.logo_url 
+            || null,
+        // Usar white_label_primary_color → white_label_brand_color 
+        // → brand_color como cascada
+        resolved_brand_color: partner.white_label_primary_color 
+            || partner.white_label_brand_color 
+            || partner.brand_color 
+            || '#3B82F6',
+        resolved_brand_name: partner.white_label_brand_name 
+            || partner.company_name 
+            || null,
+    };
+}
+
 // ── Audit Log Helper ──────────────────────────────────────────
 const logAdminAction = async (req, action, targetTenantId = null, metadata = {}) => {
     try {
@@ -978,7 +1000,12 @@ router.post('/partners/create-full', async (req, res) => {
                 custom_domain: cleanDomain,
                 status: 'active',
                 is_white_label: (type === 'reseller'),
-                payout_email: email
+                payout_email: email,
+                logo_url: req.body.logo_url || null,
+                white_label_logo_url: req.body.logo_url || null,
+                brand_color: req.body.brand_color || '#3B82F6',
+                white_label_brand_color: req.body.brand_color || '#3B82F6',
+                white_label_primary_color: req.body.brand_color || '#3B82F6'
             })
             .select()
             .single();
@@ -1179,15 +1206,17 @@ router.get('/white-label-partners', async (req, res) => {
             .from('partners')
             .select(`
                 id, user_id, status, is_white_label,
-                white_label_brand_name, white_label_logo_url,
-                white_label_primary_color, white_label_secondary_color,
-                custom_domain, white_label_support_email,
+                white_label_brand_name, company_name,
+                white_label_logo_url, logo_url,
+                white_label_primary_color, white_label_brand_color, brand_color,
+                white_label_secondary_color, custom_domain, white_label_support_email,
                 users:users!managed_by_partner_id (count)
             `)
             .order('created_at', { ascending: false });
 
         if (error) throw error;
-        res.json(data);
+        const normalized = data.map(normalizePartnerBranding);
+        res.json(normalized);
     } catch (err) {
         console.error('[SuperAdmin] Get White Label Partners Error:', err.message);
         res.status(500).json({ error: 'Failed to fetch white label partners' });

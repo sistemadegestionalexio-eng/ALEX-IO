@@ -241,12 +241,17 @@ export default function Login() {
                         // Error de red u otro error fatal, pero permitimos fallback a Supabase si es posible
                     }
                 }
+                const agencyId = branding?.partnerId || branding?.partner_id || branding?.agency_id || branding?.partner?.id || null;
                 const { error } = await supabase.auth.signUp({
                     email: normalizedEmail,
                     password,
                     options: { 
                         emailRedirectTo: window.location.origin + '/#/login',
-                        data: { referral_code: refCode, referral_slug: slug }
+                        data: { 
+                            referral_code: refCode, 
+                            referral_slug: slug,
+                            agency_id: agencyId
+                        }
                     }
                 });
                 if (error) throw error;
