@@ -79,7 +79,7 @@ test('authenticateTenant returns 403 when token is invalid', () => {
     assert.equal(res.body.code, 'INVALID_TOKEN');
 });
 
-test('authenticateTenant injects tenant and calls next when token is valid', () => {
+test('authenticateTenant injects tenant and calls next when token is valid', async () => {
     const token = jwt.sign(
         { tenantId: 'tenant_abc', email: 'owner@example.com', plan: 'PRO', role: 'OWNER' },
         getJwtSecret(),
@@ -88,13 +88,14 @@ test('authenticateTenant injects tenant and calls next when token is valid', () 
 
     const req = { headers: { authorization: `Bearer ${token}` } };
     const res = createRes();
-    let called = false;
 
-    authenticateTenant(req, res, () => {
-        called = true;
+    await new Promise((resolve, reject) => {
+        authenticateTenant(req, res, (err) => {
+            if (err) reject(err);
+            else resolve();
+        }).catch(reject);
     });
 
-    assert.equal(called, true);
     assert.equal(req.tenant.id, 'tenant_abc');
     assert.equal(req.tenant.email, 'owner@example.com');
     assert.equal(req.tenant.plan, 'PRO');

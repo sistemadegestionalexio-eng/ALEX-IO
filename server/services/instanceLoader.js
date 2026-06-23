@@ -56,18 +56,26 @@ const loadInstanceConfig = async (instanceId, tenantIdHint = null) => {
 
         // Load personality from bot_configs AND bots table
         let botDataQ = supabase.from('bot_configs').select('*');
-        if (tenantIdHint && instanceId.startsWith('multi_')) botDataQ = botDataQ.eq('tenant_id', tenantIdHint);
-        else botDataQ = botDataQ.eq('instance_id', instanceId);
+        const isMultiOrChannel = instanceId.startsWith('multi_') || instanceId.startsWith('discord_') || instanceId.startsWith('telegram_') || instanceId === 'global-alexio' || instanceId === 'global';
+        if (tenantIdHint && isMultiOrChannel) {
+            botDataQ = botDataQ.eq('tenant_id', tenantIdHint);
+        } else {
+            botDataQ = botDataQ.eq('instance_id', instanceId);
+        }
         const { data: botData } = await botDataQ.maybeSingle();
 
         // Also check bots table directly for the prompt field and credentials
         let botRecordQ = supabase.from('bots').select('prompt, name, industry, objective, telegram_bot_token');
-        if (tenantIdHint && instanceId.startsWith('multi_')) botRecordQ = botRecordQ.eq('tenant_id', tenantIdHint);
-        else botRecordQ = botRecordQ.eq('id', instanceId);
-        const { data: botRecord } = await botRecordQ.maybeSingle();
+        if (tenantIdHint && isMultiOrChannel) {
+            botRecordQ = botRecordQ.eq('tenant_id', tenantIdHint).eq('status', 'active').order('created_at', { ascending: false }).limit(1);
+        } else {
+            botRecordQ = botRecordQ.eq('id', instanceId);
+        }
+        const { data: botRecordResult } = await botRecordQ.maybeSingle();
+        const botRecord = Array.isArray(botRecordResult) ? botRecordResult[0] : botRecordResult;
 
         if (botRecord && botRecord.telegram_bot_token) {
-            config.credentials.telegram_bot_token = botRecord.telegram_bot_token;
+            config.credentials.telegram_bot_token = botRecord.telegram_bot_token === 'use_global' ? process.env.TELEGRAM_BOT_TOKEN : botRecord.telegram_bot_token;
         }
 
         // Cross-prompting fix: customPrompt at TOP LEVEL config for easy access

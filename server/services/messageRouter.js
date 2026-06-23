@@ -190,4 +190,9 @@ const createStandardizedMessage = (platform, senderId, text, metadata = {}) => {
 
 const processMessageLocally = processMessageWithAI;
 
-module.exports = { handleIncomingMessage, createStandardizedMessage, processMessageLocally };
+module.exports = { 
+    handleIncomingMessage, 
+    processIncomingMessage: handleIncomingMessage, // Alias de compatibilidad heredado
+    createStandardizedMessage, 
+    processMessageLocally 
+};

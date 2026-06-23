@@ -456,6 +456,36 @@ router.post('/bots/:id/credentials', async (req, res) => {
 });
 
 // ============================================
+// GET CHANNEL CREDENTIALS (Generic — used to retrieve credentials by provider)
+// ============================================
+router.get('/channel-credentials/:provider', async (req, res) => {
+  try {
+    const tenantId = req.tenant.id;
+    const provider = req.params.provider;
+
+    const { data, error } = await supabase
+      .from('whatsapp_sessions')
+      .select('value')
+      .eq('tenant_id', tenantId)
+      .eq('provider', provider)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (data && data.value) {
+      // The value is stored as a JSON string
+      const credentials = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
+      return res.json({ credentials });
+    }
+
+    res.json({ credentials: null });
+  } catch (err) {
+    console.error('[GET-CHANNEL-CREDS] Error:', err.message);
+    res.status(500).json({ error: 'Error al obtener credenciales' });
+  }
+});
+
+// ============================================
 // SAVE CHANNEL CREDENTIALS (Generic — used by TikTok, Discord, 360Dialog UIs)
 // ============================================
 router.post('/channel-credentials', async (req, res) => {

@@ -567,8 +567,31 @@ router.post('/discord', async (req, res) => {
         const { type, data, channel_id, author, content, member } = body;
         
         // 1. Resolve Instance
-        const instanceId = req.query.instanceId || 'multi_discord_default';
-        const config = await loadInstanceConfig(instanceId);
+        let instanceId = req.query.instanceId;
+        let tenantId = null;
+        
+        if (!instanceId && body.guild_id) {
+            logInfo(`[Discord Webhook Global] Searching session for guild_id: ${body.guild_id}`);
+            const { data: sessCheck, error: sessErr } = await supabase
+                .from('whatsapp_sessions')
+                .select('instance_id, tenant_id')
+                .eq('provider', 'discord')
+                .eq('status', 'online')
+                .like('value', `%${body.guild_id}%`)
+                .maybeSingle();
+
+            if (sessCheck) {
+                instanceId = sessCheck.instance_id;
+                tenantId = sessCheck.tenant_id;
+                logInfo(`[Discord Webhook Global] Found mapped instance: ${instanceId} / tenant: ${tenantId}`);
+            }
+        }
+
+        if (!instanceId) {
+            instanceId = 'multi_discord_default';
+        }
+
+        const config = await loadInstanceConfig(instanceId, tenantId);
         
         // 2. Security: Verify Ed25519 Signature
         const publicKey = config?.credentials?.discordPublicKey || process.env.DISCORD_PUBLIC_KEY;

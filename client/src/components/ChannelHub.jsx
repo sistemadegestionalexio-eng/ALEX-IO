@@ -220,7 +220,7 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
     return (
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <DiscordConnect />
+        <DiscordConnect instanceId={instanceId} />
       </div>
     );
   }

@@ -54,38 +54,117 @@ router.post('/:instanceId', async (req, res) => {
     try {
         const message = update.message;
         const chatId = message.chat.id.toString();
-        const text = message.text || message.caption || '';
+        const text = (message.text || message.caption || '').trim();
         const userId = message.from.id.toString();
 
         logInfo(`[Telegram] Recibido mensaje de ${userId} en chat ${chatId}`);
 
-        const instanceId = req.params.instanceId;
+        let instanceId = req.params.instanceId;
+        let tenantId = null;
 
-        // Busca el bot en Supabase por instance_id
-        let { data: botData, error } = await supabase
-            .from('bots')
-            .select('tenant_id, id, config')
-            .eq('id', instanceId)
-            .single();
+        // ============================================================
+        // LÓGICA PARA WEBHOOK GLOBAL (OPCIÓN A)
+        // ============================================================
+        if (instanceId === 'global-alexio' || instanceId === 'global') {
+            logInfo(`[Telegram Webhook Global] Procesando mensaje de usuario: ${userId}`);
 
-        // Si no se encuentra por id, buscar por instance_id
-        if (error || !botData) {
-            const { data: altBot, error: altError } = await supabase
+            // 1. Si es mensaje de inicio con parámetro (/start instance_id)
+            if (text.startsWith('/start ')) {
+                let param = text.split(' ')[1]?.trim() || '';
+                if (param.startsWith('instance_')) {
+                    param = param.replace('instance_', '');
+                }
+
+                // Verificar si existe la instancia en Supabase
+                const { data: botCheck, error: checkErr } = await supabase
+                    .from('bots')
+                    .select('tenant_id, id')
+                    .eq('id', param)
+                    .maybeSingle();
+
+                if (botCheck) {
+                    instanceId = botCheck.id;
+                    tenantId = botCheck.tenant_id;
+                    logInfo(`[Telegram Webhook Global] Enlazado cliente ${userId} a bot ${instanceId}`);
+
+                    // Registrar mensaje de configuración inicial para dejar trazabilidad del mapeo
+                    await supabase.from('messages').insert({
+                        tenant_id: tenantId,
+                        instance_id: instanceId,
+                        remote_jid: userId,
+                        direction: 'INBOUND',
+                        message_type: 'text',
+                        content: `[Telegram Global Connect] Enlazado con instancia: ${instanceId}`,
+                        platform: 'telegram',
+                        session_id: userId
+                    });
+                }
+            }
+
+            // 2. Si es un mensaje continuo (o no se pudo resolver con /start), buscar en el historial de mensajes
+            if (!tenantId) {
+                const { data: lastMsg, error: dbErr } = await supabase
+                    .from('messages')
+                    .select('instance_id, tenant_id')
+                    .eq('session_id', userId)
+                    .eq('platform', 'telegram')
+                    .order('created_at', { ascending: false })
+                    .limit(1)
+                    .maybeSingle();
+
+                if (lastMsg && lastMsg.instance_id) {
+                    instanceId = lastMsg.instance_id;
+                    tenantId = lastMsg.tenant_id;
+                    logInfo(`[Telegram Webhook Global] Resuelto por historial: bot ${instanceId} / tenant ${tenantId}`);
+                }
+            }
+
+            // 3. Si sigue sin resolverse, guiar al usuario
+            if (!tenantId) {
+                const botToken = process.env.TELEGRAM_BOT_TOKEN;
+                if (botToken) {
+                    const axios = require('axios');
+                    await axios.post(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                        chat_id: chatId,
+                        text: '¡Hola! Para comenzar, utiliza el enlace directo que te proporcionó la empresa con la que deseas conversar. ¡Gracias!'
+                    }).catch(err => logError(`[Telegram Webhook Global] Error enviando mensaje guía: ${err.message}`));
+                } else {
+                    logError(`[Telegram Webhook Global] TELEGRAM_BOT_TOKEN no configurado en el servidor.`);
+                }
+                return; // Detener flujo
+            }
+
+        } else {
+            // ============================================================
+            // WEBHOOK INDIVIDUAL / TENANT-SPECIFIC (MÉTODO TRADICIONAL)
+            // ============================================================
+            // Busca el bot en Supabase por instance_id
+            let { data: botData, error } = await supabase
                 .from('bots')
                 .select('tenant_id, id, config')
-                .eq('instance_id', instanceId)
+                .eq('id', instanceId)
                 .single();
-            if (altBot) {
-                botData = altBot;
-            } else {
-                logError(`[Telegram] Bot no encontrado para instanceId: ${instanceId}`);
-                return;
+
+            // Si no se encuentra por id, buscar por instance_id
+            if (error || !botData) {
+                const { data: altBot, error: altError } = await supabase
+                    .from('bots')
+                    .select('tenant_id, id, config')
+                    .eq('instance_id', instanceId)
+                    .single();
+                if (altBot) {
+                    botData = altBot;
+                } else {
+                    logError(`[Telegram] Bot no encontrado para instanceId: ${instanceId}`);
+                    return;
+                }
             }
+
+            tenantId = botData.tenant_id;
+            instanceId = botData.id;
         }
 
-        const tenantId = botData.tenant_id;
-
-        // Verificar límites
+        // Verificar límites de mensajes del tenant
         const limitCheck = await checkMessageLimit(tenantId);
         if (limitCheck && limitCheck.limitReached) {
             logInfo(`[Telegram] Límite de mensajes alcanzado para tenant ${tenantId}`);

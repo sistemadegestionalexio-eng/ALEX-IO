@@ -1,23 +1,46 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { HelpCircle, Check, Loader2 } from 'lucide-react';
 
 const API_URL = import.meta.env.VITE_API_URL || '';
 
-const DiscordConnect = () => {
-  const [botToken, setBotToken] = useState('');
-  const [publicKey, setPublicKey] = useState('');
-  const [appId, setAppId] = useState('');
+const DiscordConnect = ({ instanceId }) => {
+  const [guildId, setGuildId] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const discordClientId = import.meta.env.VITE_DISCORD_CLIENT_ID || '123456789012345678';
+  const inviteUrl = `https://discord.com/oauth2/authorize?client_id=${discordClientId}&permissions=8&scope=bot%20applications.commands`;
+
   const getHeaders = () => {
-    const t = localStorage.getItem('token');
+    const t = localStorage.getItem('token') || localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
     return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
   };
 
+  useEffect(() => {
+    const loadConfig = async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/saas/channel-credentials/discord`, { headers: getHeaders() });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.credentials?.guildId) {
+            setGuildId(data.credentials.guildId);
+            setSaved(true);
+          }
+        }
+      } catch (e) {
+        console.warn('Error al cargar config de Discord:', e.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadConfig();
+  }, []);
+
   const handleSave = async () => {
-    if (!botToken.trim()) {
-      setError('El Bot Token es requerido.');
+    if (!guildId.trim()) {
+      setError('El Server ID es requerido.');
       return;
     }
     setSaving(true);
@@ -29,9 +52,7 @@ const DiscordConnect = () => {
         body: JSON.stringify({
           provider: 'discord',
           credentials: {
-            botToken: botToken.trim(),
-            discordPublicKey: publicKey.trim(),
-            discordAppId: appId.trim()
+            guildId: guildId.trim()
           }
         })
       });
@@ -45,75 +66,114 @@ const DiscordConnect = () => {
     }
   };
 
+  const handleDisconnect = async () => {
+    if (!window.confirm('¿Desconectar Discord? Se detendrán las respuestas automáticas.')) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_URL}/api/saas/channel-credentials`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({
+          provider: 'discord',
+          credentials: {
+            guildId: ''
+          }
+        })
+      });
+      if (!res.ok) throw new Error('Error al desconectar');
+      setGuildId('');
+      setSaved(false);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', padding: 40, color: 'white' }}>
+        <Loader2 className="animate-spin" size={24} />
+      </div>
+    );
+  }
+
   return (
     <div style={S.container}>
       {/* Header */}
       <div style={S.header}>
         <div style={S.headerLeft}>
           <div style={{ ...S.iconBox, background: 'rgba(88,101,242,0.08)', borderColor: 'rgba(88,101,242,0.25)' }}>
-            <span style={{ fontSize: 22 }}>💬</span>
+            <span style={{ fontSize: 22 }}>🎮</span>
           </div>
           <div>
             <h3 style={S.title}>Discord Bot</h3>
-            <p style={S.subtitle}>Conectá tu bot de Discord para responder automaticamente en servidores y DMs</p>
+            <p style={S.subtitle}>Conectá tu servidor de Discord para responder con IA de forma automática</p>
           </div>
         </div>
-        <div style={{ ...S.statusBadge, ...(saved ? S.statusActive : S.statusInactive) }}>
-          <span style={{ ...S.statusDot, background: saved ? '#22c55e' : '#f59e0b' }} />
-          {saved ? 'Guardado' : 'Pendiente de config'}
+        <div style={{ ...S.statusBadge, ...(guildId ? S.statusActive : S.statusInactive) }}>
+          <span style={{ ...S.statusDot, background: guildId ? '#22c55e' : '#f59e0b' }} />
+          {guildId ? 'Activo' : 'Pendiente de Config'}
         </div>
       </div>
 
       {/* Config Section */}
       <div style={S.section}>
-        <div style={S.sectionLabel}>🤖 CREDENCIALES DEL BOT DE DISCORD</div>
+        <div style={S.sectionLabel}>🤖 CONECTAR BOT OFICIAL DE ALEXIO</div>
 
-        <div style={S.fieldGroup}>
-          <label style={S.label}>Bot Token *</label>
-          <input
-            style={S.input}
-            type="password"
-            placeholder="Tu Discord Bot Token"
-            value={botToken}
-            onChange={(e) => setBotToken(e.target.value)}
-          />
+        <div style={{ marginBottom: 24, fontSize: 13, color: '#A3A3C2', lineHeight: 1.6 }}>
+          <p style={{ marginBottom: 12 }}>
+            Sigue estos **2 sencillos pasos** para conectar tu servidor de Discord con tu IA:
+          </p>
+          <ol style={{ paddingLeft: 20, listStyleType: 'decimal', spaceY: 8 }}>
+            <li>
+              Haz clic en **[Invitar Bot de Alexio]** para añadir nuestro bot oficial a tu servidor de Discord.
+            </li>
+            <li>
+              Copia el **Server ID (ID del Servidor)** de tu servidor de Discord y pégalo en el campo de abajo.
+            </li>
+          </ol>
+        </div>
+
+        <div style={{ marginBottom: 24 }}>
+          <a 
+            href={inviteUrl} 
+            target="_blank" 
+            rel="noreferrer" 
+            style={S.btnInvite}
+          >
+            🚀 1. Invitar Bot de Alexio a tu Servidor
+          </a>
         </div>
 
         <div style={S.fieldGroup}>
-          <label style={S.label}>Application ID</label>
+          <label style={S.label}>2. ID del Servidor Discord (Guild ID) *</label>
           <input
             style={S.input}
             type="text"
-            placeholder="Application ID de tu bot"
-            value={appId}
-            onChange={(e) => setAppId(e.target.value)}
+            placeholder="Ej: 1122334455667788990"
+            value={guildId}
+            onChange={(e) => setGuildId(e.target.value)}
           />
-        </div>
-
-        <div style={S.fieldGroup}>
-          <label style={S.label}>Public Key (para verificación de webhooks)</label>
-          <input
-            style={S.input}
-            type="text"
-            placeholder="Ed25519 Public Key"
-            value={publicKey}
-            onChange={(e) => setPublicKey(e.target.value)}
-          />
+          <span style={{ fontSize: 10, color: '#5865F2', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+            <HelpCircle size={10} /> 
+            ¿Cómo obtenerlo? Activa el 'Modo Desarrollador' en los ajustes de Discord, haz clic derecho sobre tu servidor y selecciona 'Copiar ID'.
+          </span>
         </div>
 
         {error && <div style={S.error}>⚠️ {error}</div>}
 
-        <button style={S.btnGold} onClick={handleSave} disabled={saving}>
-          {saving ? '⏳ Guardando...' : '💾 Guardar credenciales'}
-        </button>
-
-        {/* Webhook Info */}
-        <div style={{ ...S.infoBox, marginTop: 20 }}>
-          <div style={S.sectionLabel}>📡 INTERACTIONS ENDPOINT URL</div>
-          <div style={S.codeBox}>
-            <code style={S.codeText}>{`${API_URL}/api/webhooks/discord`}</code>
-          </div>
-          <p style={S.hint}>Configurá esta URL en Discord Developer Portal → tu App → General Information → Interactions Endpoint URL.</p>
+        <div style={{ display: 'flex', gap: 12, marginTop: 24 }}>
+          <button style={S.btnGold} onClick={handleSave} disabled={saving}>
+            {saving ? '⏳ Guardando...' : '💾 Guardar y Activar'}
+          </button>
+          
+          {guildId && (
+            <button style={S.btnDisconnect} onClick={handleDisconnect} disabled={saving}>
+              Desactivar Conector
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -163,21 +223,26 @@ const S = {
     borderRadius: 10, color: '#ef4444', fontSize: 12, marginBottom: 12
   },
   btnGold: {
-    padding: '12px 24px', background: '#5865F2', border: 'none', borderRadius: 100,
+    flex: 2,
+    padding: '12px 24px', background: '#5865F2', border: 'none', borderRadius: 12,
     color: '#fff', fontSize: 12, fontWeight: 700, letterSpacing: '0.06em',
     textTransform: 'uppercase', cursor: 'pointer', transition: 'all .3s',
-    boxShadow: '0 4px 20px rgba(88,101,242,0.35)', fontFamily: "'Instrument Sans', sans-serif", width: '100%'
+    boxShadow: '0 4px 20px rgba(88,101,242,0.35)', fontFamily: "'Instrument Sans', sans-serif"
   },
-  infoBox: {
-    padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: 12,
-    border: '1px solid rgba(255,255,255,0.04)'
+  btnDisconnect: {
+    flex: 1,
+    padding: '12px 24px', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 12,
+    color: '#ef4444', fontSize: 12, fontWeight: 700, letterSpacing: '0.06em',
+    textTransform: 'uppercase', cursor: 'pointer', transition: 'all .3s',
+    fontFamily: "'Instrument Sans', sans-serif"
   },
-  codeBox: {
-    padding: '10px 14px', background: 'rgba(0,0,0,0.3)', borderRadius: 8,
-    border: '1px solid rgba(255,255,255,0.06)', marginBottom: 8
-  },
-  codeText: { fontFamily: "'DM Mono', monospace", fontSize: 12, color: '#5865F2', wordBreak: 'break-all' },
-  hint: { fontSize: 11, color: 'var(--tm, #8A8880)', lineHeight: 1.5, margin: 0 }
+  btnInvite: {
+    display: 'inline-block',
+    padding: '12px 24px', background: 'rgba(88,101,242,0.15)', border: '1px solid rgba(88,101,242,0.35)', borderRadius: 12,
+    color: '#5865F2', fontSize: 12, fontWeight: 700, letterSpacing: '0.06em',
+    textTransform: 'uppercase', cursor: 'pointer', transition: 'all .3s',
+    fontFamily: "'Instrument Sans', sans-serif", textDecoration: 'none', textAlign: 'center'
+  }
 };
 
 export default DiscordConnect;

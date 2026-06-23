@@ -11,6 +11,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies and run tests
+        run: |
+          cd server
+          npm ci || npm install
+          npm test
+
       - name: Build Docker images
         run: |
           docker build -f Dockerfile.backend -t alexio-backend:staging .
