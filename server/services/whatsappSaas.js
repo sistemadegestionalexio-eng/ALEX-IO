@@ -41,7 +41,9 @@ const clientConfigs = new Map();
 const sessionStatus = new Map();
 const reconnectAttempts = new Map();
 const conversationMemory = new Map(); // key: instanceId_remoteJid
-const pausedLeads = new Map(); // key: instanceId_remoteJid
+const conversationStateService = require('./conversationStateService');
+// Hydrate the conversation states cache on startup
+conversationStateService.hydrateCache().catch(err => console.error('Failed to hydrate conversation states:', err));
 const operationalState = require('./operationalState');
 const sessionsDir = './sessions';
 const sessionsTable = process.env.WHATSAPP_SESSIONS_TABLE || 'whatsapp_sessions';
@@ -528,7 +530,7 @@ async function handleQRMessage(sock, msg, instanceId) {
         if (history.length > 100) history = history.slice(-100);
 
         // --- Check if Human manually paused this lead ---
-        if (pausedLeads.get(memKey)) {
+        if (conversationStateService.isBotPaused(instanceId, remoteJid)) {
             console.log(`⏸️ [${config.companyName}] Bot en pausa manual para ${remoteJid}. Ignorando IA.`);
             return; // Exit early, message is already saved in DB for reading.
         }
@@ -1618,19 +1620,24 @@ Reglas:
     }
 });
 
-router.post('/instance/:instanceId/pause', (req, res) => {
+router.post('/instance/:instanceId/pause', async (req, res) => {
     const { instanceId } = req.params;
     const { remoteJid, paused } = req.body;
     if (!remoteJid) return res.status(400).json({ error: 'Falta remoteJid' });
 
-    const key = `${instanceId}_${remoteJid}`;
-    if (paused) {
-        pausedLeads.set(key, true);
-    } else {
-        pausedLeads.delete(key);
-    }
+    const tenantId = req.tenant?.id || 'global-tenant';
 
-    res.json({ success: true, instanceId, remoteJid, paused });
+    try {
+        if (paused) {
+            await conversationStateService.pauseBot(tenantId, instanceId, remoteJid);
+        } else {
+            await conversationStateService.resumeBot(tenantId, instanceId, remoteJid);
+        }
+        res.json({ success: true, instanceId, remoteJid, paused });
+    } catch (err) {
+        console.error('Error toggling bot pause:', err);
+        res.status(500).json({ error: 'Failed to update bot pause state' });
+    }
 });
 
 router.get('/health', (req, res) => {

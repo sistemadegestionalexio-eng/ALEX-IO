@@ -20,6 +20,7 @@
     "@whiskeysockets/baileys": "^6.17.16",
     "axios": "^1.6.5",
     "bcryptjs": "^2.4.3",
+    "bull": "^4.16.5",
     "cors": "^2.8.5",
     "crypto-js": "^4.2.0",
     "discord.js": "^14.26.2",

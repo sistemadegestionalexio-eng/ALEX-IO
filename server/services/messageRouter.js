@@ -14,6 +14,8 @@ const { getAdapterByInstanceId } = require('./adapterFactory');
 const { trackEvent } = require('./observability');
 const crypto = require('crypto');
 const operationalState = require('./operationalState');
+const conversationStateService = require('./conversationStateService');
+const optOutService = require('./optOutService');
 
 const detectUserLanguage = (text = '') => {
     const sample = String(text || '').trim();
@@ -34,6 +36,10 @@ const handleIncomingMessage = async (standardizedMessage) => {
         logInfo(`[MessageRouter] Mensaje recibido de la plataforma: ${standardizedMessage.platform}`);
         
         const botResponseText = await processMessageWithAI(standardizedMessage);
+        if (!botResponseText) {
+            logInfo(`[MessageRouter] Bot response is empty (manual pause or opt-out skipped). Skipping platform routing.`);
+            return;
+        }
 
         await routeResponseToPlatform(standardizedMessage.platform, standardizedMessage.senderId, botResponseText, standardizedMessage.metadata);
 
@@ -115,6 +121,22 @@ const processMessageWithAI = async (msg) => {
 
     try {
         logToDB('INBOUND', msg.text);
+
+        // --- Keyword-based Opt-Out check ---
+        const cleanText = String(msg.text || '').trim().toLowerCase();
+        if (cleanText === 'stop' || cleanText === 'salir' || cleanText === 'unsubscribe') {
+            await optOutService.registerOptOut(tenantId, msg.platform, msg.senderId, 'MANUAL_KEYWORD');
+            const optOutReply = 'Has sido dado de baja de la lista. No recibirás más mensajes promocionales.';
+            logToDB('OUTBOUND', optOutReply);
+            return optOutReply;
+        }
+
+        // --- Human Handoff / Bot Pause check ---
+        const isPaused = conversationStateService.isBotPaused(instanceId, msg.senderId);
+        if (isPaused) {
+            logInfo(`[MessageRouter] Bot is paused for user ${msg.senderId} on instance ${instanceId}. Skipping AI response.`);
+            return null;
+        }
 
         // TIMEOUT GUARD: Render kills requests after 30s. We must respond in under 25s.
         const AI_TIMEOUT_MS = 20000;

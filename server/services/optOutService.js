@@ -1,0 +1,74 @@
+/**
+ * server/services/optOutService.js
+ *
+ * Service to manage customer opt-outs (unsubscriptions/STOP) for campaigns and automated flows.
+ * Persists opt-out records to Supabase.
+ */
+
+const { supabase, supabaseAdmin } = require('./supabaseClient');
+
+/**
+ * Registers a new opt-out (unsubscription) for a user on a specific channel.
+ *
+ * @param {string} tenantId
+ * @param {string} channel - e.g., 'whatsapp', 'telegram', 'email'
+ * @param {string} userPhone - User phone number or identifier
+ * @param {string} reason - Reason code (e.g. 'STOP', 'SALIR')
+ */
+async function registerOptOut(tenantId, channel, userPhone, reason = 'STOP') {
+    const cleanPhone = String(userPhone).replace(/\D/g, '');
+    if (!cleanPhone) return;
+
+    try {
+        const client = supabaseAdmin || supabase;
+        const { error } = await client
+            .from('opt_outs')
+            .upsert({
+                tenant_id: tenantId,
+                channel: channel.toLowerCase(),
+                user_phone: cleanPhone,
+                reason,
+                created_at: new Date().toISOString()
+            }, { onConflict: 'tenant_id,channel,user_phone' });
+
+        if (error) throw error;
+        console.log(`🚫 [OptOut] Registered opt-out for +${cleanPhone} on channel ${channel} (Reason: ${reason})`);
+    } catch (e) {
+        console.error(`❌ [OptOut] Failed to register opt-out for +${cleanPhone}:`, e.message);
+    }
+}
+
+/**
+ * Checks if a user has opted out from receiving messages on a specific channel for a tenant.
+ *
+ * @param {string} tenantId
+ * @param {string} channel
+ * @param {string} userPhone
+ * @returns {Promise<boolean>}
+ */
+async function isOptedOut(tenantId, channel, userPhone) {
+    const cleanPhone = String(userPhone).replace(/\D/g, '');
+    if (!cleanPhone) return false;
+
+    try {
+        const client = supabaseAdmin || supabase;
+        const { data, error } = await client
+            .from('opt_outs')
+            .select('id')
+            .eq('tenant_id', tenantId)
+            .eq('channel', channel.toLowerCase())
+            .eq('user_phone', cleanPhone)
+            .maybeSingle();
+
+        if (error) throw error;
+        return !!data;
+    } catch (e) {
+        console.error(`❌ [OptOut] Error checking opt-out for +${cleanPhone}:`, e.message);
+        return false; // Fallback to safe: assume not opted-out to prevent blocking messages if DB error
+    }
+}
+
+module.exports = {
+    registerOptOut,
+    isOptedOut
+};

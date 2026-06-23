@@ -3,6 +3,7 @@ const router = express.Router();
 const crypto = require('crypto');
 const { supabaseAdmin: supabase } = require('../services/supabaseClient');
 const { clientConfigs } = require('../services/whatsappSaas');
+const campaignQueueService = require('../services/campaignQueueService');
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
@@ -457,9 +458,6 @@ router.get('/leads', async (req, res) => {
     }
 });
 
-// --- IN-MEMORY JOBS ---
-const broadcastJobs = new Map(); // in-memory cache for active jobs
-
 // --- Helper: persist campaign state to Supabase ---
 async function saveCampaignState(campaignId, fields) {
     try {
@@ -473,7 +471,7 @@ async function saveCampaignState(campaignId, fields) {
 router.post('/broadcast', async (req, res) => {
     try {
         const tenantId = req.tenant.id;
-        const { instanceId, recipients, message, mediaUrl, mediaType } = req.body;
+        const { instanceId, recipients, message, mediaUrl, mediaType, isTemplate } = req.body;
 
         if (!instanceId || !recipients || !Array.isArray(recipients) || !message) {
             return res.status(400).json({ error: 'Faltan parámetros requeridos' });
@@ -492,18 +490,6 @@ router.post('/broadcast', async (req, res) => {
         if (!config) return res.status(404).json({ error: 'Bot no encontrado' });
 
         const campaignId = `bc_${Date.now()}`;
-        const job = {
-            id: campaignId,
-            tenantId,
-            instanceId,
-            total: recipients.length,
-            sent: 0,
-            failed: 0,
-            status: 'running',
-            nextDelayMs: null,
-            created_at: new Date().toISOString()
-        };
-        broadcastJobs.set(campaignId, job);
 
         // Persist initial state to Supabase (survives restarts)
         await saveCampaignState(campaignId, {
@@ -514,66 +500,29 @@ router.post('/broadcast', async (req, res) => {
             failed: 0,
             status: 'running',
             message_template: message.substring(0, 500),
-            created_at: job.created_at
+            created_at: new Date().toISOString()
         });
 
         // Respond immediately
         res.json({ success: true, campaignId, message: 'Campaña iniciada' });
 
-        // Background processing
+        // Queue all campaign messages via Bull
         (async () => {
-            const { getAdapter } = require('../services/adapterFactory');
-
-            for (let i = 0; i < recipients.length; i++) {
-                const lead = recipients[i];
-                const rawPhone = String(lead.phone).replace(/\D/g, '');
-
-                // Variable replacement
-                let personalizedMsg = message
-                    .replace(/{nombre}/gi, lead.name || 'cliente')
-                    .replace(/{telefono}/gi, lead.phone || '')
-                    .replace(/{bot}/gi, config.companyName || 'nuestro bot')
-                    .replace(/{etiqueta}/gi, lead.tag || '')
-                    .replace(/{temperatura}/gi, lead.temp || '');
-
-                try {
-                    const { whatsappSockets } = require('../services/whatsappSaas');
-                    const adapter = getAdapter(config, whatsappSockets);
-                    if (!adapter) throw new Error('No se pudo inicializar el conector');
-
-                    await adapter.sendMessage(rawPhone, personalizedMsg, { mediaUrl, mediaType });
-                    job.sent++;
-                } catch (err) {
-                    console.error(`Error enviando a ${rawPhone}:`, err.message);
-                    job.failed++;
-                }
-
-                // Persist progress every 5 messages or on last one
-                if (i % 5 === 0 || i === recipients.length - 1) {
-                    await saveCampaignState(campaignId, {
-                        tenant_id: tenantId,
-                        sent: job.sent,
-                        failed: job.failed,
-                        status: i === recipients.length - 1 ? 'finished' : 'running'
-                    });
-                }
-
-                if (i < recipients.length - 1) {
-                    let delay = 2000;
-                    if (!config.provider || config.provider === 'baileys') {
-                        delay = 35000 + Math.floor(Math.random() * 25000); // 35-60s anti-ban
-                    }
-                    job.nextDelayMs = delay;
-                    await new Promise(r => setTimeout(r, delay));
-                }
+            for (const recipient of recipients) {
+                await campaignQueueService.enqueueCampaignMessage(
+                    tenantId,
+                    campaignId,
+                    instanceId,
+                    recipient,
+                    message,
+                    mediaUrl || null,
+                    mediaType || null,
+                    isTemplate || false
+                );
             }
-            job.status = 'finished';
-            job.nextDelayMs = null;
-            console.log(`✅ [Campaign] ${campaignId} terminada: ${job.sent} enviados, ${job.failed} fallidos.`);
-        })().catch(async (err) => {
-            console.error(`❌ [Campaign] ${campaignId} falló:`, err.message);
-            job.status = 'error';
-            await saveCampaignState(campaignId, { tenant_id: tenantId, status: 'error', error_message: err.message.substring(0, 200) });
+            console.log(`📡 [Campaign] Campaign ${campaignId} successfully enqueued in Bull (${recipients.length} messages).`);
+        })().catch(err => {
+            console.error(`❌ [Campaign] Error enqueuing campaign ${campaignId}:`, err.message);
         });
 
     } catch (err) {
@@ -586,19 +535,6 @@ router.get('/broadcast/status/:id', async (req, res) => {
     const tenantId = req.tenant.id;
     const campaignId = req.params.id;
 
-    // Check in-memory first (active jobs)
-    const job = broadcastJobs.get(campaignId);
-    if (job) {
-        if (job.tenantId !== tenantId && req.tenant.role !== 'SUPERADMIN') {
-            return res.status(403).json({ error: 'Acceso denegado a esta campaña' });
-        }
-        return res.json({
-            ...job,
-            progress: job.total > 0 ? Math.round((job.sent + job.failed) / job.total * 100) : 0
-        });
-    }
-
-    // Fallback: load from Supabase (for jobs that survived a restart)
     try {
         const { data, error } = await supabase
             .from('campaigns')
@@ -610,9 +546,15 @@ router.get('/broadcast/status/:id', async (req, res) => {
         if (error || !data) return res.status(404).json({ error: 'Campaña no encontrada' });
 
         res.json({
-            ...data,
-            progress: data.total > 0 ? Math.round((data.sent + data.failed) / data.total * 100) : 0,
-            recovered: true
+            id: data.id,
+            tenantId: data.tenant_id,
+            instanceId: data.instance_id,
+            total: data.total,
+            sent: data.sent || 0,
+            failed: data.failed || 0,
+            status: data.status,
+            progress: data.total > 0 ? Math.round(((data.sent || 0) + (data.failed || 0)) / data.total * 100) : 0,
+            created_at: data.created_at
         });
     } catch (e) {
         res.status(404).json({ error: 'Campaña no encontrada' });
