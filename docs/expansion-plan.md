@@ -30,7 +30,7 @@ Para aumentar la cobertura y penetración en mercados internacionales, se integr
 
 A medida que el volumen de mensajes aumente de millones a decenas de millones mensuales, se planea realizar la siguiente transición:
 
-### A. Migración de Render a Cloud Privado (AWS/DigitalOcean)
+### A. Migración de SiteGround a Cloud Privado Dedicado (AWS/DigitalOcean)
 - **Kubernetes (K8s):** Empaquetamiento de workers en microservicios autogestionados con auto-escalado horizontal basado en carga de CPU y cantidad de WebSockets activos.
 - **Cluster de Redis:** Migrar a un cluster administrado de Redis para soportar colas de envíos masivos altamente distribuidas y evitar colisiones de locks.
 

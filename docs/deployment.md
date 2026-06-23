@@ -11,7 +11,7 @@ Antes de desplegar, asegúrate de contar con:
 - **Docker** y **Docker Compose** configurados.
 - Un proyecto en **Supabase** (con URL y Service Role Key).
 - Una instancia activa de **Redis** (para colas Bull, locks y rate limit).
-- Una cuenta en **Render** (o servidor VPS privado con SSH).
+- Una cuenta de Hosting VPS o Cloud en **SiteGround** (o servidor VPS privado con SSH).
 
 ---
 
@@ -72,5 +72,5 @@ El despliegue está automatizado mediante GitHub Workflows en `.github/workflows
   1. Descarga el código correspondiente.
   2. Ejecuta los tests de backend en `server/`. Si falla un test, el pipeline aborta de inmediato.
   3. Compila las imágenes Docker de frontend y backend.
-  4. Realiza despliegue por SSH al VPS o servicio Render.
+  4. Realiza despliegue por SSH al VPS o servidor en SiteGround.
   5. Ejecuta validaciones HTTP contra el endpoint `/health` del API.
