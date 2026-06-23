@@ -605,4 +605,24 @@ router.delete('/knowledge/:instanceId/:documentName', async (req, res) => {
   }
 });
 
+// GET TELEMETRY STATS
+router.get('/telemetry/stats', async (req, res) => {
+  try {
+    const tenantId = req.tenant.id;
+    const days = Math.min(parseInt(req.query.days) || 30, 365);
+
+    const { data, error } = await supabase.rpc('get_tenant_telemetry_last_days', {
+      p_tenant_id: tenantId,
+      p_days: days
+    });
+
+    if (error) throw error;
+
+    res.json(data || []);
+  } catch (err) {
+    console.error('[Telemetry API] Error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

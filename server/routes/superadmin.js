@@ -24,9 +24,33 @@ const requireSuperAdmin = (req, res, next) => {
     if (req.tenant?.role !== 'SUPERADMIN') {
         return res.status(403).json({ error: 'Acceso denegado: solo SuperAdmin' });
     }
+
+    // Bloquear bulk reset en producción a menos que ALLOW_BULK_RESET === 'true'
+    if (req.path.includes('bulk-reset-passwords') &&
+        process.env.NODE_ENV === 'production' &&
+        process.env.ALLOW_BULK_RESET !== 'true') {
+        return res.status(403).json({ error: 'El reseteo masivo de contraseñas está desactivado en producción' });
+    }
+
     next();
 };
 router.use(requireSuperAdmin);
+
+// ── Audit Log Helper ──────────────────────────────────────────
+const logAdminAction = async (req, action, targetTenantId = null, metadata = {}) => {
+    try {
+        const adminEmail = req.tenant?.email || req.auth?.email || 'unknown_admin';
+        await db.from('admin_audit_logs').insert({
+            admin_email: adminEmail,
+            action,
+            target_tenant_id: targetTenantId ? String(targetTenantId) : null,
+            metadata,
+            created_at: new Date().toISOString()
+        });
+    } catch (e) {
+        console.error('[SUPERADMIN] Audit log failed:', e.message);
+    }
+};
 
 // ── Normalize Domain Helper ──────────────────────────────────
 const normalizeDomain = (domain) => {
@@ -54,9 +78,15 @@ const safeQuery = async (queryFn) => {
 
 // ── GET /api/superadmin/tenants ──────────────────────────────
 router.get('/tenants', async (req, res) => {
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const limit = Math.min(parseInt(req.query.limit) || 50, 100);
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
+
     try {
         // Try public.users first, fallback to auth users via bots table
         let tenants = [];
+        let total = 0;
         
         const usersResult = await safeQuery(() => 
             db.from('users').select(`
@@ -64,7 +94,9 @@ router.get('/tenants', async (req, res) => {
                 plan, subscription_status, trial_ends_at,
                 subscription_ends_at, monthly_message_limit,
                 monthly_messages_used, created_at, last_login_at
-            `).order('created_at', { ascending: false })
+            `, { count: 'exact' })
+            .order('created_at', { ascending: false })
+            .range(from, to)
         );
         
         if (usersResult.data && usersResult.data.length > 0) {
@@ -73,11 +105,13 @@ router.get('/tenants', async (req, res) => {
                 tenant_id: u.id,
                 nombre: u.full_name || u.company_name || 'Sin nombre'
             }));
+            total = usersResult.count || tenants.length;
         } else {
             // Fallback: build tenant list from bots table
             const botsResult = await safeQuery(() =>
-                db.from('bots').select('id, tenant_id, name, created_at, status, plan')
+                db.from('bots').select('id, tenant_id, name, created_at, status, plan', { count: 'exact' })
                     .order('created_at', { ascending: false })
+                    .range(from, to)
             );
             
             // Group by tenant_id
@@ -106,9 +140,18 @@ router.get('/tenants', async (req, res) => {
                 }
             }
             tenants = Array.from(tenantMap.values());
+            total = botsResult.count || tenants.length;
         }
 
-        res.json({ tenants });
+        res.json({
+            tenants,
+            pagination: {
+                page,
+                limit,
+                total,
+                totalPages: Math.ceil(total / limit)
+            }
+        });
     } catch (e) {
         console.error('[SUPERADMIN] /tenants error:', e.message);
         res.status(500).json({ error: e.message });
@@ -117,6 +160,11 @@ router.get('/tenants', async (req, res) => {
 
 // ── GET /api/superadmin/bots-health ─────────────────────────
 router.get('/bots-health', async (req, res) => {
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const limit = Math.min(parseInt(req.query.limit) || 50, 100);
+    const from = (page - 1) * limit;
+    const to = from + limit;
+
     try {
         // 1. Obtener todos los bots de la tabla bots
         const botsResult = await safeQuery(() =>
@@ -168,8 +216,18 @@ router.get('/bots-health', async (req, res) => {
             }
         }
 
-        const bots = mergedBots;
-        res.json({ bots });
+        const paginatedBots = mergedBots.slice(from, to);
+        const total = mergedBots.length;
+
+        res.json({
+            bots: paginatedBots,
+            pagination: {
+                page,
+                limit,
+                total,
+                totalPages: Math.ceil(total / limit)
+            }
+        });
     } catch (e) {
         console.error('[SUPERADMIN] /bots-health error:', e.message);
         res.status(500).json({ error: e.message });
@@ -282,6 +340,7 @@ router.post('/tenant-action', async (req, res) => {
         }
 
         console.log(`[SUPERADMIN] ${action} → tenant ${tenantId} → ${JSON.stringify(update)} by ${req.tenant.email}`);
+        await logAdminAction(req, `tenant_action:${action}`, tenantId, { applied: update });
         res.json({ success: true, action, tenantId, applied: update });
 
     } catch (e) {
@@ -313,6 +372,7 @@ router.post('/reset-password', async (req, res) => {
         if (error) throw error;
 
         console.log(`🔐 [SUPERADMIN] Password reset for tenant ${tenantId} by ${req.tenant.email}`);
+        await logAdminAction(req, 'password_reset', tenantId);
         res.json({ success: true, message: `Contraseña actualizada para tenant ${tenantId}` });
     } catch (e) {
         console.error('[SUPERADMIN] reset-password error:', e.message);
@@ -334,6 +394,7 @@ router.post('/send-reset-email', async (req, res) => {
         if (error) throw error;
 
         console.log(`📧 [SUPERADMIN] Password reset email sent to ${email} by ${req.tenant.email}`);
+        await logAdminAction(req, 'send_reset_email', null, { email });
         res.json({ success: true, message: `Email de reseteo enviado a ${email}` });
     } catch (e) {
         console.error('[SUPERADMIN] send-reset-email error:', e.message);
@@ -345,6 +406,11 @@ router.post('/send-reset-email', async (req, res) => {
 // Send password reset emails to ALL tenants (nuclear option)
 // Requires explicit confirmation header
 router.post('/bulk-reset-passwords', async (req, res) => {
+    // Bloquear en producción a menos que se habilite explícitamente
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_BULK_RESET !== 'true') {
+        return res.status(403).json({ error: 'El reseteo masivo de contraseñas está desactivado en producción' });
+    }
+
     const confirm = req.headers['x-confirm-bulk-reset'];
     if (confirm !== 'RESET_ALL_CONFIRMED') {
         return res.status(400).json({
@@ -391,6 +457,10 @@ router.post('/bulk-reset-passwords', async (req, res) => {
 
 
         console.warn(`🚨 [SUPERADMIN] BULK PASSWORD RESET executed by ${req.tenant.email}. Sent: ${results.sent.length}, Failed: ${results.failed.length}`);
+        await logAdminAction(req, 'bulk_reset_passwords', null, {
+            sent_count: results.sent.length,
+            failed_count: results.failed.length
+        });
         res.json({
             success: true,
             sent:    results.sent.length,
@@ -521,6 +591,7 @@ router.post('/set-plan', async (req, res) => {
         if (error) throw error;
 
         console.log(`🔧 [SUPERADMIN] Plan ${plan} set for tenant ${tenantId} by ${req.tenant.email}`);
+        await logAdminAction(req, 'set_plan', tenantId, { plan, months });
         res.json({ success: true, message: `Plan ${plan} activado para tenant ${tenantId}` });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -551,6 +622,7 @@ router.post('/add-credits', async (req, res) => {
         if (error) throw error;
 
         console.log(`💰 [SUPERADMIN] Added ${creditsInt} credits to tenant ${tenantId} by ${req.tenant.email}`);
+        await logAdminAction(req, 'add_credits', tenantId, { credits_added: creditsInt, new_balance: newBalance });
         res.json({ success: true, new_balance: newBalance });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -1092,6 +1164,7 @@ router.post('/purge-bots', async (req, res) => {
 
         if (error) throw error;
         
+        await logAdminAction(req, 'purge_bots');
         res.json({ success: true, message: 'Bots inactivos/desconectados purgados exitosamente.' });
     } catch (e) {
         console.error('[SUPERADMIN] /purge-bots error:', e.message);

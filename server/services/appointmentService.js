@@ -1,0 +1,239 @@
+const { getTenantDb } = require('../utils/tenantHelper');
+
+/**
+ * Creates a new appointment, ensuring there is no scheduling conflict.
+ * Also synchronizes the client with the CRM (leads) table.
+ * 
+ * @param {string} tenantId - Tenant identifier
+ * @param {Object} data - Appointment data
+ * @returns {Promise<Object>} Newly created appointment
+ */
+async function createAppointment(tenantId, data) {
+    const { 
+        service_id, 
+        provider_id, 
+        start_time, 
+        customer_name, 
+        customer_phone, 
+        customer_email, 
+        instance_id, 
+        notes 
+    } = data;
+
+    if (!tenantId || !service_id || !provider_id || !start_time || !customer_name || !customer_phone || !instance_id) {
+        throw new Error('Missing required fields for appointment creation.');
+    }
+
+    const db = getTenantDb(tenantId);
+
+    // 1. Fetch service to get duration
+    const { data: service, error: svcError } = await db.from('services').select('*').eq('id', service_id).single();
+    if (svcError || !service) {
+        throw new Error(`Service not found: ${svcError?.message || 'invalid id'}`);
+    }
+
+    const duration = service.duration_minutes || 30;
+    const start = new Date(start_time);
+    const end = new Date(start.getTime() + duration * 60 * 1000);
+
+    // 2. Validate conflict (ensure no overlap exists)
+    const { data: overlapping, error: conflictError } = await db
+        .from('appointments')
+        .select('id')
+        .eq('provider_id', provider_id)
+        .neq('status', 'cancelled')
+        .lt('start_time', end.toISOString())
+        .gt('end_time', start.toISOString());
+
+    if (conflictError) {
+        throw new Error(`Conflict validation failed: ${conflictError.message}`);
+    }
+
+    if (overlapping && overlapping.length > 0) {
+        throw new Error('The selected slot is already booked. Please choose another time.');
+    }
+
+    // 3. CRM Sync: Find or create lead (contact) in public.leads
+    let customerId = null;
+    try {
+        const cleanPhone = String(customer_phone).trim().replace(/[^\d+]/g, ''); // standardize
+        
+        // Check if lead already exists
+        const { data: existingLead } = await db
+            .from('leads')
+            .select('id')
+            .eq('phone', cleanPhone)
+            .maybeSingle();
+
+        if (existingLead) {
+            customerId = existingLead.id;
+            // Update name/email if they were anonymous/placeholder
+            await db.from('leads').update({
+                name: customer_name,
+                email: customer_email || undefined,
+                updated_at: new Date().toISOString()
+            }).eq('id', customerId);
+        } else {
+            // Create a new lead/contact in CRM
+            const remoteJid = `${cleanPhone}@s.whatsapp.net`;
+            const { data: newLead, error: leadError } = await db.from('leads').insert({
+                instance_id,
+                remote_jid: remoteJid,
+                name: customer_name,
+                email: customer_email || null,
+                phone: cleanPhone,
+                is_lead: true,
+                temperature: 'WARM',
+                stage: 'engaged',
+                summary: `Contacto creado mediante agendamiento automático de citas.`
+            }).select('id').single();
+
+            if (leadError) {
+                console.warn('[AppointmentService] Failed to create lead in CRM:', leadError.message);
+            } else {
+                customerId = newLead.id;
+            }
+        }
+    } catch (crmErr) {
+        console.error('[AppointmentService] CRM contact sync error (non-blocking):', crmErr.message);
+    }
+
+    // 4. Insert appointment record
+    const { data: appointment, error: insertError } = await db
+        .from('appointments')
+        .insert({
+            instance_id,
+            service_id,
+            provider_id,
+            customer_id: customerId,
+            start_time: start.toISOString(),
+            end_time: end.toISOString(),
+            status: 'pending',
+            customer_name,
+            customer_phone,
+            customer_email: customer_email || null,
+            notes: notes || null
+        })
+        .select('*, services(name), providers(name)')
+        .single();
+
+    if (insertError || !appointment) {
+        throw new Error(`Failed to insert appointment: ${insertError?.message || 'unknown database insert error'}`);
+    }
+
+    // 5. CRM Note Logging
+    if (customerId) {
+        try {
+            const formattedTime = new Date(start_time).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
+            await db.from('lead_notes').insert({
+                lead_id: customerId,
+                author_id: 'system_bot',
+                content: `📅 Cita agendada para el ${formattedTime}. Servicio: ${service.name}. Estado: Pendiente.`
+            });
+        } catch (noteErr) {
+            console.warn('[AppointmentService] CRM note logging failed:', noteErr.message);
+        }
+    }
+
+    return appointment;
+}
+
+/**
+ * Confirms an existing appointment.
+ */
+async function confirmAppointment(tenantId, appointmentId) {
+    if (!tenantId || !appointmentId) {
+        throw new Error('tenantId and appointmentId are required for confirmation.');
+    }
+
+    const db = getTenantDb(tenantId);
+    
+    // Fetch appointment to get details
+    const { data: apt, error: fetchError } = await db
+        .from('appointments')
+        .select('customer_id, start_time, service_id, services(name)')
+        .eq('id', appointmentId)
+        .single();
+
+    if (fetchError || !apt) {
+        throw new Error(`Appointment not found: ${fetchError?.message}`);
+    }
+
+    const { error: updateError } = await db
+        .from('appointments')
+        .update({ status: 'confirmed', updated_at: new Date().toISOString() })
+        .eq('id', appointmentId);
+
+    if (updateError) {
+        throw new Error(`Failed to confirm appointment: ${updateError.message}`);
+    }
+
+    // Log confirmation note in CRM
+    if (apt.customer_id) {
+        try {
+            const formattedTime = new Date(apt.start_time).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
+            const serviceName = apt.services?.name || 'Servicio';
+            await db.from('lead_notes').insert({
+                lead_id: apt.customer_id,
+                author_id: 'system_bot',
+                content: `✅ Cita confirmada para el ${formattedTime} (${serviceName}).`
+            });
+        } catch (noteErr) {
+            console.warn('[AppointmentService] CRM confirmation note logging failed:', noteErr.message);
+        }
+    }
+}
+
+/**
+ * Cancels an existing appointment.
+ */
+async function cancelAppointment(tenantId, appointmentId) {
+    if (!tenantId || !appointmentId) {
+        throw new Error('tenantId and appointmentId are required for cancellation.');
+    }
+
+    const db = getTenantDb(tenantId);
+
+    // Fetch appointment details
+    const { data: apt, error: fetchError } = await db
+        .from('appointments')
+        .select('customer_id, start_time, service_id, services(name)')
+        .eq('id', appointmentId)
+        .single();
+
+    if (fetchError || !apt) {
+        throw new Error(`Appointment not found: ${fetchError?.message}`);
+    }
+
+    const { error: updateError } = await db
+        .from('appointments')
+        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+        .eq('id', appointmentId);
+
+    if (updateError) {
+        throw new Error(`Failed to cancel appointment: ${updateError.message}`);
+    }
+
+    // Cancel associated unsent reminders
+    await db.from('appointment_reminders')
+        .delete()
+        .eq('appointment_id', appointmentId)
+        .is('sent_at', null);
+
+    // Log cancellation note in CRM
+    if (apt.customer_id) {
+        try {
+            const formattedTime = new Date(apt.start_time).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
+            const serviceName = apt.services?.name || 'Servicio';
+            await db.from('lead_notes').insert({
+                lead_id: apt.customer_id,
+                author_id: 'system_bot',
+                content: `❌ Cita cancelada para el ${formattedTime} (${serviceName}).`
+            });
+        } catch (noteErr) {
+            console.warn('[AppointmentService] CRM cancellation note logging failed:', noteErr.message);
+        }
+    }
+}
+
+module.exports = { createAppointment, confirmAppointment, cancelAppointment };

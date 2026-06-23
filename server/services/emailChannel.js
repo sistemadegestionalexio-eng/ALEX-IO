@@ -84,8 +84,22 @@ async function sendEmailReply({ to, subject, html, text, fromName, tenantId }) {
             throw new Error('La API de Resend no está configurada (Falta RESEND_API_KEY en variables de entorno).');
         }
 
+        // Cargar marca blanca si aplica
+        let displayName = fromName || 'ALEX IO';
+        if (tenantId) {
+            try {
+                const { getPartnerBranding } = require('./whiteLabelService');
+                const branding = await getPartnerBranding(tenantId);
+                if (branding && branding.name) {
+                    displayName = branding.name;
+                }
+            } catch (brandErr) {
+                console.warn('[Branding] Error in sendEmailReply:', brandErr.message);
+            }
+        }
+
         const { data, error } = await resend.emails.send({
-            from:    `${fromName || 'ALEX IO'} <${fromEmail}>`,
+            from:    `${displayName} <${fromEmail}>`,
             to:      [to],
             subject: subject.startsWith('Re:') ? subject : `Re: ${subject}`,
             html:    html || `<p>${text}</p>`,

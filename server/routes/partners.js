@@ -9,6 +9,8 @@ const router = express.Router();
 const { createClient } = require('@supabase/supabase-js');
 const rateLimit = require('express-rate-limit');
 const { authenticateTenant, requireRole } = require('../middleware/auth');
+const CloudflareSslService = require('../services/cloudflareSslService');
+const cloudflareSsl = new CloudflareSslService();
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -392,6 +394,16 @@ router.post('/white-label-config', requirePartner, async (req, res) => {
             .single();
 
         if (error) throw error;
+        
+        // 2. Provision Custom Domain SSL via Cloudflare
+        if (cleanDomain) {
+            try {
+                const hostname = await cloudflareSsl.addCustomHostname(cleanDomain);
+                console.log(`[Cloudflare] SSL provisioned for custom domain ${cleanDomain} (id: ${hostname.id})`);
+            } catch (cfErr) {
+                console.warn(`[Cloudflare] SSL auto-provisioning warning for ${cleanDomain}:`, cfErr.message);
+            }
+        }
         
         res.json({ 
             success: true, 

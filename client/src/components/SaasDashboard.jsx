@@ -26,7 +26,8 @@ import {
   Moon,
   Cpu,
   Bell,
-  ShieldAlert
+  ShieldAlert,
+  Calendar
 } from 'lucide-react';
 import EnterpriseAnalytics from './EnterpriseAnalytics';
 import BillingTab from './BillingTab';
@@ -42,6 +43,7 @@ import WhatsAppConnect from './WhatsAppConnect';
 import ManychatConnect from './ManychatConnect';
 import ChannelHub from './ChannelHub';
 import CustomerSupport from './CustomerSupport';
+import AppointmentsTab from './AppointmentsTab';
 import { t, setLanguage, getCurrentLanguage, supportedLanguages } from '../i18n/translations';
 
 const getAuthHeaders = () => {
@@ -146,6 +148,7 @@ const SaasDashboard = () => {
     { id: 'channels', label: '3. Conectar Canales', icon: QrCode },
     { id: 'leads', label: t('nav.crm'), icon: Target },
     { id: 'campaigns', label: t('nav.campaigns'), icon: Send },
+    { id: 'appointments', label: '4. Agenda de Citas', icon: Calendar },
     { id: 'intelligence', label: t('nav.analytics'), icon: BarChart3 },
     { id: 'billing', label: t('nav.billing'), icon: CreditCard },
     { id: 'support', label: 'Atención al Cliente', icon: ShieldAlert },
@@ -214,6 +217,8 @@ const SaasDashboard = () => {
         return <BillingTab />;
       case 'settings':
         return <SettingsTab />;
+      case 'appointments':
+        return <AppointmentsTab instanceId={selectedBotId} />;
       case 'channels':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         const botForChannel = bots.find(b => (b.instance_id || b.id) === selectedBotId);

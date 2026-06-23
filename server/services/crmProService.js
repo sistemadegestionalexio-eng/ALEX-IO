@@ -127,18 +127,33 @@ async function upsertLeadPro({ tenant_id, remote_jid, instance_id, name, email, 
 
             const targetEmail = user?.email || process.env.ADMIN_EMAIL || 'alexio@gmail.com';
 
+            // Cargar marca blanca si aplica
+            const { getPartnerBranding } = require('./whiteLabelService');
+            const branding = await getPartnerBranding(tenant_id);
+
+            const brandName = branding?.name || 'ALEX IO';
+            const brandLogo = branding?.logo_url || 'https://alexio.online/logo.png';
+            const brandColor = branding?.primary_color || '#3B82F6';
+            const brandDomain = branding?.custom_domain || 'alexio.online';
+
             await resend.emails.send({
-                from: 'ALEX IO CRM <crm@alexio.online>',
+                from: `${brandName} CRM <crm@${process.env.EMAIL_DOMAIN || 'alexio.online'}>`,
                 to: targetEmail,
                 subject: '🔥 ¡Tienes un nuevo Lead!',
                 html: `
-                    <h2>¡Un nuevo cliente ha iniciado una conversación!</h2>
-                    <p><strong>Nombre:</strong> ${name || 'Desconocido'}</p>
-                    <p><strong>Teléfono:</strong> +${phone || (remote_jid || '').split('@')[0]}</p>
-                    <p><strong>Canal:</strong> ${instance_id?.split('_')[0]?.toUpperCase() || 'WhatsApp'}</p>
-                    <p><strong>Estado AI:</strong> ${temperature || 'COLD'}</p>
-                    <br/>
-                    <a href="https://alexio.online/dashboard">Abre tu CRM para responderle</a>
+                    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+                        <div style="background: ${brandColor}; padding: 20px; text-align: center;">
+                            <img src="${brandLogo}" alt="${brandName}" style="max-height: 40px;">
+                        </div>
+                        <div style="padding: 24px; color: #1e293b;">
+                            <h2 style="margin-top: 0; color: #0f172a;">¡Un nuevo cliente ha iniciado una conversación!</h2>
+                            <p style="margin-bottom: 8px;"><strong>Nombre:</strong> ${name || 'Desconocido'}</p>
+                            <p style="margin-bottom: 8px;"><strong>Teléfono:</strong> +${phone || (remote_jid || '').split('@')[0]}</p>
+                            <p style="margin-bottom: 8px;"><strong>Canal:</strong> ${instance_id?.split('_')[0]?.toUpperCase() || 'WhatsApp'}</p>
+                            <p style="margin-bottom: 24px;"><strong>Estado AI:</strong> ${temperature || 'COLD'}</p>
+                            <a href="https://${brandDomain}/dashboard" style="display: inline-block; background: ${brandColor}; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold;">Abre tu CRM para responderle</a>
+                        </div>
+                    </div>
                 `
             });
             console.log(`📧 [ALERTA] Email enviado a ${targetEmail} por nuevo lead: ${name || phone}`);

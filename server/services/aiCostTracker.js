@@ -99,6 +99,14 @@ function trackAIUsage({ tenantId, instanceId, provider, model, tokensIn = 0, tok
                 p_tokens:    tokensIn + tokensOut
             });
 
+            // 3. Update in-memory telemetry aggregates
+            try {
+                const observability = require('./observability');
+                observability.recordAiUsage(tenantId, tokensIn + tokensOut, costUsd);
+            } catch (e) {
+                console.warn('[AI Cost] Observability link failed:', e.message);
+            }
+
             if (costUsd > 0.01) { // only log meaningful costs
                 console.log(`💰 [AI Cost] tenant=${tenantId} model=${model} tokens=${tokensIn+tokensOut} cost=$${costUsd.toFixed(6)}`);
             }

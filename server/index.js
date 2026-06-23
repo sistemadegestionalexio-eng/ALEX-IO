@@ -893,7 +893,9 @@ app.use('/api/saas/manychat', authenticateTenant, manychatAdminRouter);
 const saasRouter = require('./routes/saas');
 const enterpriseRouter = require('./routes/leadsAndBroadcast');
 const { router: whatsappRouter, restoreSessions } = require('./services/whatsappSaas');
+const appointmentsRouter = require('./routes/appointments');
 
+app.use('/api/saas/appointments', authenticateTenant, tenantLimiter, appointmentsRouter); // Appointments Scheduling Module
 app.use('/api/saas', authenticateTenant, tenantLimiter, enterpriseRouter); // Prioritize Leads and Broadcast (NEW v5 system)
 app.use('/api/saas', authenticateTenant, tenantLimiter, whatsappRouter);   // Prioritize WhatsApp SaaS
 app.use('/api/saas', authenticateTenant, tenantLimiter, saasRouter);       // Fallback for other saas routes
@@ -1457,6 +1459,14 @@ const startServer = async () => {
             // Hydrate Bot Pool
             await botPool.hydratePool().catch(e => console.error(`❌ Bot Pool hydration failed: ${e.message}`));
             botPool.startHealthMonitor(60000);
+
+            // Start scheduling reminders processor (polling)
+            try {
+                const { startReminderProcessor } = require('./services/reminderService');
+                startReminderProcessor(60000);
+            } catch (remErr) {
+                console.error('❌ Failed to start reminder processor:', remErr.message);
+            }
         });
     } catch (err) {
         console.error('❌ [BOOT_FATAL]:', err.message);

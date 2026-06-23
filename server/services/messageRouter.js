@@ -138,6 +138,21 @@ const processMessageWithAI = async (msg) => {
             return null;
         }
 
+        // --- Conversational Booking Flow check ---
+        try {
+            const bookingService = require('./conversationalBookingService');
+            const bookingSession = await bookingService.getBookingSession(tenantId, instanceId, msg.senderId);
+
+            if (bookingSession || bookingService.isBookingIntent(cleanText)) {
+                logInfo(`[MessageRouter] Conversational booking session found or booking intent detected for user ${msg.senderId}. Routing to booking service.`);
+                const bookingReply = await bookingService.handleBookingMessage(tenantId, instanceId, msg.senderId, cleanText, msg.text, bookingSession);
+                logToDB('OUTBOUND', bookingReply);
+                return bookingReply;
+            }
+        } catch (bookingErr) {
+            logError('[MessageRouter] Error processing conversational booking flow', bookingErr);
+        }
+
         // TIMEOUT GUARD: Render kills requests after 30s. We must respond in under 25s.
         const AI_TIMEOUT_MS = 20000;
         const timeoutPromise = new Promise((_, reject) => 

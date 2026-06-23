@@ -9,8 +9,23 @@ const operationalState = require('./operationalState');
 
 const { sendAlert } = require('./alertService');
 const { trace, context, SpanStatusCode } = require('@opentelemetry/api');
+const { supabase, supabaseAdmin } = require('./supabaseClient');
+const cron = require('node-cron');
 
 const tracer = trace.getTracer('alex-brain', '1.0.0');
+
+const dailyTenantStats = new Map();
+
+function recordAiUsage(tenantId, tokens, cost) {
+    if (!tenantId) return;
+    let stat = dailyTenantStats.get(tenantId);
+    if (!stat) {
+        stat = { messages: 0, latencySum: 0, tokens: 0, cost: 0 };
+        dailyTenantStats.set(tenantId, stat);
+    }
+    stat.tokens += tokens;
+    stat.cost += cost;
+}
 
 /**
  * withTrace: Wraps an async function in an OTel span
@@ -57,6 +72,19 @@ function getOrCreateMetric(instance_id, channel, tenant_id) {
 
 function trackEvent(event) {
     const { instance_id, channel, status, latency_ms, error_message, tenant_id } = event;
+
+    // Record for daily telemetry
+    if (tenant_id) {
+        let stat = dailyTenantStats.get(tenant_id);
+        if (!stat) {
+            stat = { messages: 0, latencySum: 0, tokens: 0, cost: 0 };
+            dailyTenantStats.set(tenant_id, stat);
+        }
+        stat.messages += 1;
+        if (latency_ms) {
+            stat.latencySum += latency_ms;
+        }
+    }
 
     const metric = getOrCreateMetric(instance_id, channel, tenant_id);
     metric.total++;
@@ -154,10 +182,57 @@ function getBotHealthScore(instance_id) {
     return Math.max(0, Math.min(100, Math.round(totalScore)));
 }
 
+async function flushDailyTelemetry() {
+    const today = new Date().toISOString().split('T')[0];
+    const db = supabaseAdmin || supabase;
+    
+    if (!db) {
+        console.warn('[Telemetry] Supabase client not initialized, skipping daily telemetry flush');
+        return;
+    }
+
+    if (dailyTenantStats.size === 0) return;
+
+    console.log(`[Telemetry] Flushing daily telemetry for ${dailyTenantStats.size} tenants...`);
+
+    for (const [tenantId, stats] of dailyTenantStats.entries()) {
+        if (stats.messages === 0 && stats.tokens === 0) continue;
+
+        const avgLatency = stats.messages > 0 ? Math.round(stats.latencySum / stats.messages) : 0;
+
+        const { error } = await db.from('tenant_telemetry_daily').upsert({
+            tenant_id: tenantId,
+            day: today,
+            total_messages: stats.messages,
+            total_tokens: stats.tokens,
+            avg_latency_ms: avgLatency,
+            cost_usd: stats.cost
+        }, {
+            onConflict: 'tenant_id,day'
+        });
+
+        if (error) {
+            console.error(`[Telemetry] Error flushing telemetry for tenant ${tenantId}:`, error.message);
+        } else {
+            console.log(`[Telemetry] Telemetry flushed for tenant ${tenantId}: ${stats.messages} msgs, ${stats.tokens} tokens, cost $${stats.cost.toFixed(4)}`);
+        }
+    }
+
+    // Reset stats for the new day
+    dailyTenantStats.clear();
+}
+
+// Schedule daily flush at 23:59
+cron.schedule('59 23 * * *', () => {
+    flushDailyTelemetry().catch(console.error);
+});
+
 module.exports = {
     trackEvent,
     getMetrics,
     getHealthSnapshot,
     getBotHealthScore,
-    withTrace
+    withTrace,
+    recordAiUsage,
+    flushDailyTelemetry
 };

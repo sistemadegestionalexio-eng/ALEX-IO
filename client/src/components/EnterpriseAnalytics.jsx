@@ -9,16 +9,68 @@ import {
   ShieldCheck,
   Cpu
 } from 'lucide-react';
+import api from '../services/api';
 
 const EnterpriseAnalytics = ({ tenantId }) => {
-  const [stats, setStats] = useState({
-    totalMessages: 12450,
-    avgLatency: '420ms',
-    avgScore: 0.88,
-    leadsGenerated: 142,
-    conversionRate: '12.5%',
-    costs: '$12.40'
-  });
+  const [telemetry, setTelemetry] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const fetchTelemetry = async () => {
+      try {
+        setLoading(true);
+        const res = await api.get('/api/saas/telemetry/stats?days=30');
+        // Sort telemetry chronologically for the chart
+        const sortedData = (res.data || []).sort((a, b) => new Date(a.day) - new Date(b.day));
+        setTelemetry(sortedData);
+        setError(null);
+      } catch (err) {
+        console.error('Error fetching telemetry:', err);
+        setError('No se pudieron cargar las métricas de telemetría.');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchTelemetry();
+  }, [tenantId]);
+
+  // Aggregate stats from the retrieved telemetry list
+  const totalMessages = telemetry.reduce((sum, d) => sum + (d.total_messages || 0), 0);
+  const totalTokens = telemetry.reduce((sum, d) => sum + (d.total_tokens || 0), 0);
+  const totalCost = telemetry.reduce((sum, d) => sum + (Number(d.cost_usd) || 0), 0);
+  const avgLatency = telemetry.length > 0 
+    ? Math.round(telemetry.reduce((sum, d) => sum + (d.avg_latency_ms || 0), 0) / telemetry.length) 
+    : 0;
+
+  // Custom SVG Area Chart Helper
+  const getSvgCoordinates = (width, height, padding) => {
+    if (telemetry.length === 0) return { linePath: '', areaPath: '', points: [] };
+    
+    const maxVal = Math.max(...telemetry.map(d => d.total_messages || 0), 10);
+    const stepX = (width - padding * 2) / (telemetry.length - 1 || 1);
+    
+    const points = telemetry.map((d, i) => {
+      const x = padding + i * stepX;
+      const y = height - padding - (((d.total_messages || 0) / maxVal) * (height - padding * 2));
+      return { x, y, day: d.day, val: d.total_messages };
+    });
+
+    const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    
+    const firstX = padding;
+    const lastX = width - padding;
+    const bottomY = height - padding;
+    const areaPath = `${linePath} L ${lastX} ${bottomY} L ${firstX} ${bottomY} Z`;
+
+    return { linePath, areaPath, points };
+  };
+
+  const chartWidth = 600;
+  const chartHeight = 200;
+  const chartPadding = 20;
+  const { linePath, areaPath, points } = getSvgCoordinates(chartWidth, chartHeight, chartPadding);
 
   return (
     <div className="p-6 space-y-8 animate-in fade-in duration-500">
@@ -27,11 +79,11 @@ const EnterpriseAnalytics = ({ tenantId }) => {
           <h2 className="text-3xl font-bold bg-gradient-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">
             Intelligence Overview
           </h2>
-          <p className="text-slate-400 mt-1">Real-time performance and conversion metrics.</p>
+          <p className="text-slate-400 mt-1">Real-time performance and usage metrics from your bots.</p>
         </div>
         <div className="flex gap-2">
           <span className="px-3 py-1 bg-blue-500/10 text-blue-400 rounded-full text-xs font-mono border border-blue-500/20">
-            Live Feed: Active
+            {loading ? 'Sincronizando...' : 'Live Feed: Active'}
           </span>
         </div>
       </div>
@@ -39,10 +91,10 @@ const EnterpriseAnalytics = ({ tenantId }) => {
       {/* Hero Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Conversations', value: stats.totalMessages, icon: Users, color: 'text-blue-400' },
-          { label: 'Avg Confidence', value: (stats.avgScore * 100).toFixed(0) + '%', icon: ShieldCheck, color: 'text-emerald-400' },
-          { label: 'Avg Latency', value: stats.avgLatency, icon: Zap, color: 'text-amber-400' },
-          { label: 'AI Cost (MTD)', value: stats.costs, icon: DollarSign, color: 'text-rose-400' },
+          { label: 'Conversations (30d)', value: totalMessages.toLocaleString(), icon: Users, color: 'text-blue-400' },
+          { label: 'Total Tokens (30d)', value: totalTokens.toLocaleString(), icon: ShieldCheck, color: 'text-emerald-400' },
+          { label: 'Avg Latency (30d)', value: `${avgLatency}ms`, icon: Zap, color: 'text-amber-400' },
+          { label: 'AI Cost (30d)', value: `$${totalCost.toFixed(4)}`, icon: DollarSign, color: 'text-rose-400' },
         ].map((stat, i) => (
           <div key={i} className="bg-slate-900/50 border border-white/5 p-6 rounded-2xl backdrop-blur-sm hover:border-blue-500/30 transition-all group">
             <div className="flex justify-between items-start">
@@ -60,23 +112,68 @@ const EnterpriseAnalytics = ({ tenantId }) => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Quality Chart Placeholder */}
-        <div className="lg:col-span-2 bg-slate-900/50 border border-white/5 p-6 rounded-2xl h-[300px] flex flex-col">
-          <div className="flex items-center gap-2 mb-6">
-            <BarChart3 className="text-blue-400" size={20} />
-            <h3 className="text-lg font-semibold text-white">Conversion Funnel</h3>
+        {/* Real Dynamic Area Chart */}
+        <div className="lg:col-span-2 bg-slate-900/50 border border-white/5 p-6 rounded-2xl flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="text-blue-400" size={20} />
+              <h3 className="text-lg font-semibold text-white">Daily Traffic (Messages)</h3>
+            </div>
+            <span className="text-[10px] text-slate-500 font-mono">LAST 30 DAYS</span>
           </div>
-          <div className="flex-1 flex items-end gap-2 px-4">
-            {[40, 65, 45, 90, 75, 55, 85, 95, 70, 80].map((h, i) => (
-              <div 
-                key={i} 
-                className="flex-1 bg-gradient-to-t from-blue-600/20 to-blue-500/60 rounded-t-lg transition-all hover:to-blue-400" 
-                style={{ height: `${h}%` }}
-              />
-            ))}
+
+          <div className="flex-1 w-full flex items-center justify-center min-h-[180px]">
+            {loading ? (
+              <span className="text-slate-500 text-sm">Cargando datos de telemetría...</span>
+            ) : error ? (
+              <span className="text-rose-500 text-sm">{error}</span>
+            ) : telemetry.length === 0 ? (
+              <div className="text-center space-y-2">
+                <p className="text-slate-500 text-sm">No hay mensajes registrados aún en este periodo.</p>
+                <p className="text-xs text-slate-600">Las métricas se reflejarán a medida que los bots respondan chats.</p>
+              </div>
+            ) : (
+              <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} className="w-full h-full">
+                <defs>
+                  <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.4" />
+                    <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.0" />
+                  </linearGradient>
+                </defs>
+                {/* Shaded Area */}
+                <path d={areaPath} fill="url(#chartGradient)" />
+                {/* Stroke Line */}
+                <path d={linePath} fill="none" stroke="#3b82f6" strokeWidth="2.5" strokeLinecap="round" />
+                {/* Data Points */}
+                {points.map((p, i) => (
+                  <g key={i} className="group/point">
+                    <circle 
+                      cx={p.x} 
+                      cy={p.y} 
+                      r="4" 
+                      fill="#1e293b" 
+                      stroke="#3b82f6" 
+                      strokeWidth="2" 
+                      className="transition-all hover:r-6 cursor-pointer"
+                    />
+                    <title>{`${p.day}: ${p.val} msgs`}</title>
+                  </g>
+                ))}
+              </svg>
+            )}
           </div>
-          <div className="flex justify-between mt-4 text-[10px] text-slate-500 font-mono uppercase tracking-wider">
-            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+          <div className="flex justify-between mt-2 text-[10px] text-slate-500 font-mono">
+            {telemetry.length > 0 ? (
+              <>
+                <span>{telemetry[0].day}</span>
+                <span>{telemetry[telemetry.length - 1].day}</span>
+              </>
+            ) : (
+              <>
+                <span>Hace 30 días</span>
+                <span>Hoy</span>
+              </>
+            )}
           </div>
         </div>
 
