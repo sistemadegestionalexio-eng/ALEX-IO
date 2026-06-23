@@ -52,8 +52,8 @@ CREATE INDEX IF NOT EXISTS idx_campaign_jobs_lookup ON campaign_jobs(campaign_id
 
 -- Habilitar Row Level Security (RLS)
 ALTER TABLE conversation_states ENABLE ROW LEVEL SECURITY;
-ALTER TABLE opt_outs ENFORCE ROW LEVEL SECURITY;
-ALTER TABLE campaign_jobs ENFORCE ROW LEVEL SECURITY;
+ALTER TABLE opt_outs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE campaign_jobs ENABLE ROW LEVEL SECURITY;
 
 -- Políticas de aislamiento por Tenant
 CREATE POLICY "Tenant isolation on conversation_states"
