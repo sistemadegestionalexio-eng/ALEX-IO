@@ -1,6 +1,90 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+// Circular logo component adapted with current colors (terracotta & black)
+const AlexIoLogo = ({ size = 42 }) => {
+  return (
+    <svg 
+      width={size} 
+      height={size} 
+      viewBox="0 0 100 100" 
+      style={{ flexShrink: 0, overflow: 'visible' }}
+    >
+      <defs>
+        <path id="logo-text-path" d="M 16,50 A 34,34 0 0,0 84,50" fill="none" />
+        <filter id="logo-glow" x="-20%" y="-20%" width="140%" height="140%">
+          <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="var(--logo-ring)" floodOpacity="0.25" />
+        </filter>
+      </defs>
+      
+      {/* Background circle */}
+      <circle 
+        cx="50" 
+        cy="50" 
+        r="48" 
+        fill="var(--bg-logo)" 
+        stroke="var(--logo-ring)" 
+        strokeWidth="1"
+        filter="url(#logo-glow)"
+      />
+      
+      {/* Inner thin accent ring */}
+      <circle 
+        cx="50" 
+        cy="50" 
+        r="44" 
+        fill="none" 
+        stroke="var(--logo-ring)" 
+        strokeWidth="0.75" 
+        opacity="0.8"
+      />
+      
+      {/* ALEX text */}
+      <text
+        x="49"
+        y="42"
+        textAnchor="middle"
+        fontFamily="'Playfair Display', Georgia, serif"
+        fontSize="24"
+        fontWeight="900"
+        fontStyle="italic"
+        fill="var(--logo-text)"
+        letterSpacing="-1"
+      >
+        ALEX
+      </text>
+      
+      {/* IO text */}
+      <text
+        x="50"
+        y="65"
+        textAnchor="middle"
+        fontFamily="'Playfair Display', Georgia, serif"
+        fontSize="22"
+        fontWeight="900"
+        fontStyle="italic"
+        fill="var(--logo-text)"
+      >
+        IO
+      </text>
+      
+      {/* NEURAL COMMAND curved text */}
+      <text
+        fontFamily="'Playfair Display', Georgia, serif"
+        fontSize="5"
+        fontWeight="800"
+        fontStyle="italic"
+        fill="var(--logo-text)"
+        letterSpacing="0.18em"
+      >
+        <textPath href="#logo-text-path" startOffset="50%" textAnchor="middle">
+          NEURAL COMMAND
+        </textPath>
+      </text>
+    </svg>
+  );
+};
+
 const LandingPage = () => {
   const navigate = useNavigate();
   const [theme, setTheme] = useState('claude-light');
@@ -234,11 +318,11 @@ const LandingPage = () => {
   return (
     <div className="landing-root">
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=DM+Mono&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700;1,900&family=DM+Mono&display=swap');
 
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         :root { 
-          --gold:#C97B53; /* Marrón Terracota */
+          --gold:#C97B53; /* Terracotta */
           --gold2:#D68B63; 
           --gold3:#E29B75; 
           --gold-glow:rgba(201, 123, 83, 0.35); 
@@ -250,31 +334,31 @@ const LandingPage = () => {
         }
         
         [data-theme="claude-light"] { 
-          --bg:#F5EFE9; /* Tostado claro */
+          --bg:#F5EFE9; /* Tostado claro background */
           --bg2:#ECE6DE; 
           --bg3:#E2DACF; 
-          --b1:rgba(0,0,0,0.05); 
-          --b2:rgba(0,0,0,0.08); 
-          --b3:rgba(0,0,0,0.12); 
           --tx:#000000; /* Pure black text */
-          --tm:#4A4540; /* Dark charcoal/brown */
+          --tm:#4A4540; 
           --td:#7A736D; 
           --glass:rgba(0,0,0,0.02); 
           --glass-h:rgba(0,0,0,0.04); 
+          --bg-logo:#ECE6DE; 
+          --logo-ring:#C97B53; 
+          --logo-text:#C97B53; 
         }
         
         [data-theme="claude-dark"] { 
-          --bg:#1A1613; /* Chocolate */
-          --bg2:#241E1A; 
-          --bg3:#2E2621; 
-          --b1:rgba(255,255,255,0.05); 
-          --b2:rgba(255,255,255,0.08); 
-          --b3:rgba(255,255,255,0.12); 
+          --bg:#332A27; /* Slightly lighter/softer dark cocoa background */
+          --bg2:#3D332F; /* Card background */
+          --bg3:#493E39; /* Card borders */
           --tx:#FFFFFF; /* Pure white text */
-          --tm:#D1C9C0; 
-          --td:#8E847C; 
+          --tm:#D9D2C9; 
+          --td:#9E938A; 
           --glass:rgba(255,255,255,0.03); 
           --glass-h:rgba(255,255,255,0.05); 
+          --bg-logo:#2B2421; 
+          --logo-ring:#C97B53; 
+          --logo-text:#C97B53; 
         }
         
         body{background:var(--bg);color:var(--tx);font-family:var(--fb);overflow-x:hidden;}
@@ -293,7 +377,6 @@ const LandingPage = () => {
         .hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:120px 5vw 80px;position:relative;
           background: radial-gradient(ellipse at top center, rgba(201, 123, 83, 0.05) 0%, transparent 60%);}
         
-        /* Stronger Typography settings */
         h1, h2, h3, h4, h5, h6 {
           font-family: var(--ff) !important;
           font-weight: 900 !important;
@@ -319,7 +402,7 @@ const LandingPage = () => {
         .timeline{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;margin-top:64px;}
         .prod-card{padding:52px 44px;border:1px solid var(--b2);background:var(--bg2);position:relative;transition:all .35s;border-radius:16px;}
         .prod-card.featured{background:var(--gold-dim);border-color:var(--gold)}
-        .prod-ghost{position:absolute;bottom:-30px;right:10px;font-family:var(--ff);font-size:180px;font-weight:900;color:var(--gold);opacity:.03;line-height:1;}
+        .prod-ghost{position:absolute;bottom:-30px;right:10px;font-family:var(--ff);font-size:180px;font-weight:900;color:var(--gold);opacity:0.03;line-height:1;}
         .prod-status{font-family:var(--fm);font-size:9px;letter-spacing:.12em;text-transform:uppercase;padding:4px 10px;border-radius:100px;width:fit-content;margin-bottom:24px;border:1px solid var(--gold-mid);color:var(--gold)}
         .prod-title{font-size:42px;line-height:1;margin-bottom:6px}
         .prod-feat{display:flex;flex-direction:column;gap:10px;margin-top:20px}
@@ -464,20 +547,7 @@ const LandingPage = () => {
       {/* NAV */}
       <nav id="nav">
         <a className="nav-logo" href="#" style={{ display: 'flex', alignItems: 'center', gap: '12px', textDecoration: 'none' }}>
-          {/* Terracota starburst vector logo exactly like in the attached image */}
-          <div style={{ color: 'var(--gold)', display: 'flex', alignItems: 'center', justify: 'center' }}>
-            <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-              <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
-              <line x1="12" y1="6" x2="12" y2="2" />
-              <line x1="12" y1="18" x2="12" y2="22" />
-              <line x1="6" y1="12" x2="2" y2="12" />
-              <line x1="18" y1="12" x2="22" y2="12" />
-              <line x1="7.76" y1="7.76" x2="4.22" y2="4.22" />
-              <line x1="16.24" y1="16.24" x2="19.78" y2="19.78" />
-              <line x1="7.76" y1="16.24" x2="4.22" y2="19.78" />
-              <line x1="16.24" y1="7.76" x2="19.78" y2="4.22" />
-            </svg>
-          </div>
+          <AlexIoLogo size={42} />
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: '1' }}>
             <span style={{ fontFamily: 'var(--ff)', fontSize: '22px', fontWeight: '900', color: 'var(--tx)', letterSpacing: '-0.02em' }}>
               ALEX <span style={{ color: 'var(--gold)' }}>IO</span>
@@ -532,26 +602,14 @@ const LandingPage = () => {
 
       {/* HERO */}
       <section className="hero">
-        {/* Large beautiful floating brand starburst logo representing the provided image */}
         <div className="hero-logo-container" style={{
-          color: 'var(--gold)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           marginBottom: '36px',
           animation: 'logo-float 4s ease-in-out infinite'
         }}>
-          <svg viewBox="0 0 24 24" width="80" height="80" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-            <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
-            <line x1="12" y1="6" x2="12" y2="2" />
-            <line x1="12" y1="18" x2="12" y2="22" />
-            <line x1="6" y1="12" x2="2" y2="12" />
-            <line x1="18" y1="12" x2="22" y2="12" />
-            <line x1="7.76" y1="7.76" x2="4.22" y2="4.22" />
-            <line x1="16.24" y1="16.24" x2="19.78" y2="19.78" />
-            <line x1="7.76" y1="16.24" x2="4.22" y2="19.78" />
-            <line x1="16.24" y1="7.76" x2="19.78" y2="4.22" />
-          </svg>
+          <AlexIoLogo size={120} />
         </div>
 
         <div className="hero-badge" style={{display:'inline-flex', padding:'8px 18px', border:'1px solid var(--b2)', borderRadius:'100px', fontFamily:'var(--fm)', fontSize:'11px', color:'var(--tm)', marginBottom:'40px'}}>{t.badge}</div>
@@ -672,15 +730,7 @@ const LandingPage = () => {
       <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b2)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
         <div style={{display:'flex', justifyContent:'space-between', width:'100%', alignItems:'center', flexWrap:'wrap', gap:'16px'}}>
           <div className="foot-logo" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{ color: 'var(--gold)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round">
-                <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
-                <line x1="12" y1="6" x2="12" y2="2" />
-                <line x1="12" y1="18" x2="12" y2="22" />
-                <line x1="6" y1="12" x2="2" y2="12" />
-                <line x1="18" y1="12" x2="22" y2="12" />
-              </svg>
-            </div>
+            <AlexIoLogo size={28} />
             <span style={{ fontFamily: 'var(--ff)', fontSize: '18px', fontWeight: 'bold', color: 'var(--tx)' }}>
               ALEX <span style={{ color: 'var(--gold)' }}>IO</span>
             </span>
