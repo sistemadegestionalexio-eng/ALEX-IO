@@ -93,10 +93,10 @@ const LandingPage = () => {
         { ghost: '04', tag: 'Fase 04', week: 'Semanas 7–8 · Sign', title: 'Lengua de Señas', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] }
       ]},
       cta: { h: '¿Cuántos clientes estás perdiendo hoy?', p: 'Cada día sin ALEX IO es dinero que no vuelve. Automatizá conversación, seguimiento y cierre con arquitectura lista para escalar.', btn: 'HABLAR CON ALEX AHORA' },
-      access: 'ACCESO MASTER',
+      access: 'Comienza Ahora',
       pricing: {
         promoBadge: '🔥 PRECIOS TRANSPARENTES',
-        title: 'PLANES — PRECIOS DE LANZAMIENTO',
+        title: 'PLANES — PRECIOS DE LA LANZAMIENTO',
         sub: 'Últimos cupos con 50% de descuento. Elige el plan ideal para automatizar tus ventas y atención al cliente.',
         recommended: 'recomendado',
         perMonth: '/mes',
@@ -174,7 +174,7 @@ const LandingPage = () => {
         { ghost: '04', tag: 'Phase 04', week: 'Weeks 7–8 · Sign', title: 'Sign Language', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] }
       ]},
       cta: { h: 'How many customers are you losing today?', p: 'Every day without ALEX IO is money that doesnt return. Automate conversation, follow-up and closing with architecture ready to scale.', btn: 'TALK TO ALEX NOW' },
-      access: 'MASTER ACCESS',
+      access: 'Get Started',
       pricing: {
         promoBadge: '🔥 TRANSPARENT PRICING',
         title: 'PLANS — LAUNCH PRICING',
@@ -214,7 +214,7 @@ const LandingPage = () => {
           {
             title: 'Enterprise',
             price: '297',
-            limitNum: '40,000',
+            limitNum: '40.000',
             desc: 'For corporations and large-scale operations requiring multiple bots with advanced routing.',
             features: [
               'Up to 10 Active AI Bots',
@@ -255,7 +255,7 @@ const LandingPage = () => {
         { ghost: '04', tag: 'Phase 04', week: 'Semaines 7–8 · Signes', title: 'Langue des signes', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partenaire ANDIS · CILSA'] }
       ]},
       cta: { h: 'Combien de clients perdez-vous aujourd\'hui ?', p: "Chaque jour sans ALEX IO est de l'argent qui ne revient pas. Automatisez la conversation, le suivi et la conclusion avec une architecture prête à l'échelle.", btn: 'PARLER À ALEX MAINTENANT' },
-      access: 'ACCÈS MASTER',
+      access: 'Commencer',
       pricing: {
         promoBadge: '🔥 TARIFS TRANSPARENTS',
         title: 'PLANS — TARIFS DE LANCEMENT',
@@ -269,7 +269,7 @@ const LandingPage = () => {
         plans: [
           { title: 'Starter', price: '39', limitNum: '1.500', desc: 'Idéal pour les professionnels indépendants et les petites entreprises qui souhaitent automatiser leurs premiers canaux.', features: ['1 Bot IA Actif', 'Canaux : WhatsApp + Instagram', 'Base de connaissances propre (RAG)', 'Support standard par email'] },
           { title: 'Pro', price: '147', limitNum: '15.000', desc: 'Pour les entreprises en croissance qui ont besoin de centraliser plusieurs canaux et de synchroniser les leads avec le CRM.', features: ["Jusqu'à 5 Bots IA Actifs", 'Canaux : WhatsApp, Instagram, Facebook, TikTok, Email', 'CRM intégré avec Lead Scoring automatique', 'Audit intelligent en arrière-plan', 'Support prioritaire 24/7'] },
-          { title: 'Enterprise', price: '297', limitNum: '40.000', desc: 'Pour les grandes entreprises nécessitant plusieurs bots avec routage avancé.', features: ["Jusqu'à 10 Bots IA Actifs", 'Routage intelligent multi-bots', 'Shadow Audit avancé avec Claude', 'Modèles personnalisés et prompts sur mesure', 'Support VIP et Account Manager dédié'] }
+          { title: 'Enterprise', price: '297', limitNum: '40.000', desc: 'Pour les grandes entreprises nécessitant plusieurs bots avec routage avancé.', features: ["Jusqu'à 10 Bots IA Activos", 'Routage intelligent multi-bots', 'Shadow Audit avancé avec Claude', 'Modèles personnalisés et prompts sur mesure', 'Support VIP et Account Manager dédié'] }
         ]
       }
     },
@@ -291,7 +291,7 @@ const LandingPage = () => {
       products: [
         { ghost: 'IO', status: '● Heute verfügbar · 100%', title: 'ALEX IO', sub: 'Vertriebsautomatisierung · Verkauf · CRM', tag: 'Der erste KI-Assistent, der Kunden auf WhatsApp, Instagram und Email antwortet, qualifiziert und abschließt — ohne Ihr Zutun.', feat: ['Intelligenz mit automatischer Redundanz — fällt nie aus', 'Alle Ihre Kanäle, ein einziges Gehirn (WhatsApp, Instagram, Facebook, TikTok, Email)', 'Natives CRM mit automatischem Lead-Scoring', 'Intelligente Hintergrundprüfung', 'Antwortet mit dem Wissen Ihres Unternehmens', 'Spricht die Sprache jedes Kunden, natürlich'], pct: '100%' },
         { ghost: 'IN', status: '⬡ Demnächst', title: 'ALEX INCLUSIVE', sub: 'Universelle Zugänglichkeit · AIO Engine', tag: 'Die erste KI-Plattform, die automatisch erkennt, wie jede Person kommunizieren kann, und sich ohne Konfiguration anpasst.', feat: ['Visual First: Textmodus für gehörlose Nutzer', 'Audio First: TTS mit ElevenLabs + Spracherkennung', 'Low Input: KI-Schnellantworten für eingeschränkte Motorik', 'Gebärdensprach-Avatar (Hand Talk SDK)', 'Adaptives Profil, das still lernt', 'LSA in Entwicklung'], pct: '35%' },
-        { ghost: 'NP', status: '⬡ Demnächst', title: 'ALEX PREDICTIVE', sub: 'In Entwicklung', tag: 'Wir entwickeln die nächste Stufe der Automatisierung und KI. Details folgen in Kürze.', feat: ['Native Integration in das ALEX-Ökosystem', 'Kontinuierliche Innovation', 'Neue kognitive Fähigkeiten'], pct: '0%' }
+        { ghost: 'NP', status: '⬡ In Entwicklung', title: 'ALEX PREDICTIVE', sub: 'In Entwicklung', tag: 'Wir entwickeln die nächste Stufe der Automatisierung und KI. Details folgen in Kürze.', feat: ['Native Integration in das ALEX-Ökosystem', 'Kontinuierliche Innovation', 'Neue kognitive Fähigkeiten'], pct: '0%' }
       ],
       demo: { kicker: 'Live Demo', h: 'Jetzt mit ALEX sprechen.', p: 'Testen Sie, wie ALEX Leads in Echtzeit qualifiziert. Beantworten Sie die Fragen und sehen Sie, wie das Diagnosesystem funktioniert.', btn: 'KI-Diagnose starten →' },
       roadmap: { h: 'Roadmap v2', date: 'In Entwicklung', phases: [
@@ -301,7 +301,7 @@ const LandingPage = () => {
         { ghost: '04', tag: 'Phase 04', week: 'Wochen 7–8 · Zeichen', title: 'Gebärdensprache', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] }
       ]},
       cta: { h: 'Wie viele Kunden verlieren Sie heute?', p: 'Jeder Tag ohne ALEX IO ist Geld, das nicht zurückkommt. Automatisieren Sie Gespräch, Follow-up und Abschluss mit skalierbarer Architektur.', btn: 'JETZT MIT ALEX SPRECHEN' },
-      access: 'MASTER-ZUGANG',
+      access: 'Jetzt starten',
       pricing: {
         promoBadge: '🔥 TRANSPARENTE PREISE',
         title: 'PLÄNE — EINFÜHRUNGSPREISE',
@@ -337,7 +337,7 @@ const LandingPage = () => {
       products: [
         { ghost: 'IO', status: '● Disponível hoje · 100%', title: 'ALEX IO', sub: 'Automação comercial · Vendas · CRM', tag: 'O primeiro assistente de IA que responde, qualifica e fecha clientes no WhatsApp, Instagram e Email sem que você precise fazer nada.', feat: ['Inteligência com redundância automática — nunca cai', 'Todos os seus canais, um único cérebro (WhatsApp, Instagram, Facebook, TikTok, Email)', 'CRM nativo com lead scoring automático', 'Auditoria inteligente em segundo plano', 'Responde com o conhecimento do seu negócio, não com invenções', 'Fala o idioma de cada cliente, naturalmente'], pct: '100%' },
         { ghost: 'IN', status: '⬡ Em breve', title: 'ALEX INCLUSIVE', sub: 'Acessibilidade universal · Motor AIO', tag: 'A primeira plataforma de IA que detecta automaticamente como cada pessoa pode se comunicar e se adapta — sem configurar nada.', feat: ['Visual First: modo texto para usuários surdos', 'Audio First: TTS com ElevenLabs + detecção de idioma', 'Low Input: respostas rápidas de IA para mobilidade reduzida', 'Avatar em língua de sinais (Hand Talk SDK)', 'Perfil adaptativo que aprende em silêncio', 'LSA em desenvolvimento'], pct: '35%' },
-        { ghost: 'NP', status: '⬡ Em breve', title: 'ALEX PREDICTIVE', sub: 'Em desenvolvimento', tag: 'Estamos construindo o próximo nível em automação e IA. Detalhes em breve.', feat: ['Integração nativa com o ecossistema ALEX', 'Inovação contínua', 'Novas capacidades cognitivas'], pct: '0%' }
+        { ghost: 'NP', status: '⬡ Em breve', title: 'Em desenvolvimento', tag: 'Estamos construindo o próximo nível em automação e IA. Detalhes em breve.', feat: ['Integração nativa com o ecossistema ALEX', 'Inovação contínua', 'Novas capacidades cognitivas'], pct: '0%' }
       ],
       demo: { kicker: 'Demo ao vivo', h: 'Fale com ALEX agora.', p: 'Teste como ALEX qualifica leads em tempo real. Responda às perguntas e veja como funciona o sistema de diagnóstico inteligente.', btn: 'Iniciar diagnóstico IA →' },
       roadmap: { h: 'Roadmap v2', date: 'Em desenvolvimento', phases: [
@@ -347,7 +347,7 @@ const LandingPage = () => {
         { ghost: '04', tag: 'Fase 04', week: 'Semanas 7–8 · Sinais', title: 'Língua de Sinais', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Parceiro ANDIS · CILSA'] }
       ]},
       cta: { h: 'Quantos clientes você está perdendo hoje?', p: 'Cada dia sem ALEX IO é dinheiro que não volta. Automatize conversas, acompanhamento e fechamento com arquitetura pronta para escalar.', btn: 'FALAR COM ALEX AGORA' },
-      access: 'ACESSO MASTER',
+      access: 'Começar Agora',
       pricing: {
         promoBadge: '🔥 PREÇOS TRANSPARENTES',
         title: 'PLANES — PREÇOS DE LANZAMIENTO',
@@ -360,7 +360,7 @@ const LandingPage = () => {
         cta: 'Começar Agora',
         plans: [
           { title: 'Starter', price: '39', limitNum: '1.500', desc: 'Ideal para profissionais independentes e pequenas empresas que desejam automatizar seus primeiros canais.', features: ['1 Bot de IA Ativo', 'Canais: WhatsApp + Instagram', 'Base de Conhecimento própria (RAG)', 'Suporte padrão por email'] },
-          { title: 'Pro', price: '147', limitNum: '15.000', desc: 'Para empresas em crescimento que precisam centralizar múltiplos canais e sincronizar leads com CRM.', features: ['Até 5 Bots de IA Ativos', 'Canais: WhatsApp, Instagram, Facebook, TikTok, Email', 'CRM Integrado com Lead Scoring automático', 'Auditoria inteligente em segundo plano', 'Suporte prioritário 24/7'] },
+          { title: 'Pro', price: '147', limitNum: '15.000', desc: 'Para empresas em crescimento que precisam centralizar múltiplos canais e sincronizar leads con CRM.', features: ['Até 5 Bots de IA Ativos', 'Canais: WhatsApp, Instagram, Facebook, TikTok, Email', 'CRM Integrado com Lead Scoring automático', 'Auditoria inteligente em segundo plano', 'Suporte prioritário 24/7'] },
           { title: 'Enterprise', price: '297', limitNum: '40.000', desc: 'Para corporações e operações em larga escala que exigem múltiplos bots com roteamento avançado.', features: ['Até 10 Bots de IA Ativos', 'Roteamento inteligente entre bots', 'Shadow Audit avançado com Claude', 'Modelos personalizados e prompts sob medida', 'Suporte VIP e Account Manager dedicado'] }
         ]
       }
@@ -372,105 +372,106 @@ const LandingPage = () => {
   return (
     <div className="landing-root">
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif:ital,wght@0,400;1,400&family=Playfair+Display:ital,wght@0,700;0,900;1,700;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         :root { 
-          --gold:#C5A028; 
-          --gold2:#D4B03A; 
-          --gold3:#E8C84A; 
-          --gold-glow:rgba(197,160,40,0.35); 
-          --gold-dim:rgba(197,160,40,0.08); 
-          --gold-mid:rgba(197,160,40,0.25); 
-          --ff:'Playfair Display',Georgia,serif; 
-          --fb:'Instrument Sans',sans-serif; 
+          --gold:#C97B53; /* Terracotta Warm Brown */
+          --gold2:#D68B63; 
+          --gold3:#E29B75; 
+          --gold-glow:rgba(201, 123, 83, 0.25); 
+          --gold-dim:rgba(201, 123, 83, 0.06); 
+          --gold-mid:rgba(201, 123, 83, 0.15); 
+          --ff:'Instrument Serif', 'Playfair Display', Georgia, serif; 
+          --fb:'Plus Jakarta Sans', 'Instrument Sans', sans-serif; 
           --fm:'DM Mono',monospace; 
         }
         
         [data-theme="onyx"] { 
-          --bg:#08080D; 
-          --bg2:#0D0D14; 
-          --bg3:#121219; 
-          --b1:rgba(255,255,255,0.06); 
-          --b2:rgba(255,255,255,0.10); 
-          --b3:rgba(255,255,255,0.15); 
-          --tx:#F2F0E8; 
-          --tm:#8A8880; 
-          --td:#3A3830; 
-          --glass:rgba(255,255,255,0.04); 
-          --glass-h:rgba(255,255,255,0.07); 
+          --bg:#F5EFE9; /* Tostado claro background */
+          --bg2:#ECE6DE; /* Slightly darker cream for cards */
+          --bg3:#E2DACF; /* Even darker cream for card borders/hovers */
+          --b1:rgba(0,0,0,0.05); 
+          --b2:rgba(0,0,0,0.08); 
+          --b3:rgba(0,0,0,0.12); 
+          --tx:#1C1B1A; /* Charcoal dark text */
+          --tm:#5C5752; /* Medium brown-charcoal for secondary text */
+          --td:#8A837C; /* Light brown-charcoal for details */
+          --glass:rgba(0,0,0,0.02); 
+          --glass-h:rgba(0,0,0,0.04); 
         }
         
         [data-theme="silver"] { 
-          --bg:#F5F3EE; 
-          --bg2:#ECEAE4; 
-          --bg3:#E2E0DA; 
-          --b1:rgba(0,0,0,0.06); 
-          --b2:rgba(0,0,0,0.10); 
-          --b3:rgba(0,0,0,0.18); 
-          --tx:#0A0A08; 
-          --tm:#5A5850; 
-          --td:#9A9890; 
-          --glass:rgba(0,0,0,0.03); 
-          --glass-h:rgba(0,0,0,0.06); 
+          --bg:#1A1613; /* Dark warm cocoa/chocolate background */
+          --bg2:#241E1A; /* Dark warm cocoa card background */
+          --bg3:#2E2621; /* Card borders */
+          --b1:rgba(255,255,255,0.05); 
+          --b2:rgba(255,255,255,0.08); 
+          --b3:rgba(255,255,255,0.12); 
+          --tx:#F7F4F1; /* Warm off-white text */
+          --tm:#AFA69D; /* Medium warm grey */
+          --td:#7A7067; /* Muted details */
+          --glass:rgba(255,255,255,0.03); 
+          --glass-h:rgba(255,255,255,0.05); 
         }
         
         body{background:var(--bg);color:var(--tx);font-family:var(--fb);overflow-x:hidden;}
         .landing-root { background: var(--bg); color: var(--tx); font-family: var(--fb); }
         
-        nav{position:fixed;top:0;left:0;right:0;z-index:100;padding:0 5vw;height:68px;display:flex;align-items:center;justify-between;border-bottom:1px solid transparent;transition:all .4s;backdrop-filter:blur(0)}
-        nav.stuck{background:rgba(8,8,13,.92);backdrop-filter:blur(20px);border-color:var(--b1)}
+        nav{position:fixed;top:0;left:0;right:0;z-index:100;padding:0 5vw;height:68px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid transparent;transition:all .4s;backdrop-filter:blur(0)}
+        nav.stuck{background:var(--bg2);backdrop-filter:blur(20px);border-color:var(--b2);box-shadow: 0 4px 20px rgba(0,0,0,0.02);}
         .nav-links{display:flex;gap:32px;font-size:10px;font-weight:700;letter-spacing:.2em;text-transform:uppercase}
         .nav-links a{color:var(--tm);text-decoration:none;transition:color .2s;cursor:pointer}
         .nav-links a.active{color:var(--gold) !important;}
-        .btn-gd{padding:10px 22px;background:var(--gold);border:none;border-radius:100px;color:#fff;font-size:11px;font-weight:700;letter-spacing:.08em;cursor:pointer;transition:all .3s}
+        .btn-gd{padding:12px 24px;background:var(--gold);border:none;border-radius:100px;color:#fff;font-size:11px;font-weight:700;letter-spacing:.08em;cursor:pointer;transition:all .3s}
         .btn-gd:hover{box-shadow: 0 0 15px var(--gold-glow); transform: translateY(-1px); background: var(--gold2); }
         
         .hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:120px 5vw 80px;position:relative;
-          background: radial-gradient(ellipse at top center, rgba(197,160,40,0.03) 0%, transparent 60%);}
-        [data-theme="silver"] .hero{background: radial-gradient(ellipse at top center, rgba(0,0,0,0.02) 0%, transparent 60%);}
-        .hero-h1{font-family:var(--ff);font-size:clamp(44px,7.5vw,100px);line-height:.96;font-weight:900;margin-bottom:24px;letter-spacing:-0.02em;}
-        .hero-h1 em{font-style:italic;color:var(--gold);}
+          background: radial-gradient(ellipse at top center, rgba(201, 123, 83, 0.05) 0%, transparent 60%);}
+        .hero-h1{font-family:var(--ff);font-size:clamp(52px,8.5vw,110px);line-height:.96;font-weight:400;margin-bottom:28px;letter-spacing:-0.01em;}
+        .hero-h1 em{font-style:italic;color:var(--gold);font-family:var(--ff);}
         .hero-sub{font-size:clamp(16px,1.8vw,22px);color:var(--tm);max-width:600px;line-height:1.75;margin-bottom:20px;font-weight:600;}
         .hero-p{font-size:clamp(14px,1.5vw,18px);color:var(--tm);max-width:600px;line-height:1.8;margin-bottom:44px;font-weight:400;opacity:0.85;}
         .hero-mini{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;max-width:800px;margin-bottom:44px;}
-        .mini-card{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 16px;border:1px solid rgba(197,160,40,0.15);background:rgba(197,160,40,0.03);border-radius:16px;transition: transform 0.3s ease; }
+        .mini-card{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 16px;border:1px solid rgba(201, 123, 83, 0.12);background:rgba(201, 123, 83, 0.02);border-radius:16px;transition: transform 0.3s ease; }
         .mini-card:hover{transform: translateY(-3px); border-color: var(--gold); }
         .mini-icon{color:var(--gold);font-size:20px}
         .mini-txt{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--tm)}
         
         .section{padding:100px 5vw;border-top:1px solid var(--b1);}
-        .sec-h{font-family:var(--ff);font-size:clamp(40px,5vw,72px);font-weight:900;line-height:.93;letter-spacing:-0.01em;}
+        .sec-h{font-family:var(--ff);font-size:clamp(40px,5vw,72px);font-weight:400;line-height:.93;letter-spacing:-0.01em;}
         .sec-h em{font-style:italic;color:var(--gold)}
         .timeline{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;margin-top:64px;}
-        .prod-card{padding:52px 44px;border:1px solid var(--b1);background:var(--bg2);position:relative;transition:all .35s;}
-        .prod-card.featured{background:var(--gold-dim);border-color:var(--gold-mid)}
-        .prod-ghost{position:absolute;bottom:-30px;right:10px;font-family:var(--ff);font-size:180px;font-weight:900;color:var(--gold);opacity:.04;line-height:1;}
+        .prod-card{padding:52px 44px;border:1px solid var(--b2);background:var(--bg2);position:relative;transition:all .35s;border-radius:16px;}
+        .prod-card.featured{background:var(--gold-dim);border-color:var(--gold)}
+        .prod-ghost{position:absolute;bottom:-30px;right:10px;font-family:var(--ff);font-size:180px;font-weight:400;color:var(--gold);opacity:.04;line-height:1;}
         .prod-status{font-family:var(--fm);font-size:9px;letter-spacing:.12em;text-transform:uppercase;padding:4px 10px;border-radius:100px;width:fit-content;margin-bottom:24px;border:1px solid var(--gold-mid);color:var(--gold)}
-        .prod-title{font-family:var(--ff);font-size:42px;font-weight:900;line-height:1;margin-bottom:6px}
+        .prod-title{font-family:var(--ff);font-size:42px;font-weight:400;line-height:1;margin-bottom:6px}
         .prod-feat{display:flex;flex-direction:column;gap:10px;margin-top:20px}
         .pfeat{display:flex;gap:12px;font-size:12px;color:var(--tm);line-height:1.6;align-items:flex-start}
         .pfeat::before{content:'';width:4px;height:4px;border-radius:50%;background:var(--gold);margin-top:6px;flex-shrink:0}
         
         .roadmap-phases{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin-top:40px}
-        .rphase{padding:36px 28px;background:var(--bg2);border:1px solid var(--b1);position:relative;overflow:hidden}
+        .rphase{padding:36px 28px;background:var(--bg2);border:1px solid var(--b2);position:relative;overflow:hidden;border-radius:16px;}
         
         .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; max-width: 1200px; margin: 40px auto 0; }
         .price-card { padding: 44px 36px; border: 1px solid var(--b2); background: var(--bg2); border-radius: 24px; position: relative; transition: all 0.3s ease; display: flex; flex-direction: column; text-align: left; }
-        .price-card.featured { border-color: var(--gold); box-shadow: 0 10px 30px rgba(197, 160, 40, 0.08); }
+        .price-card.featured { border-color: var(--gold); box-shadow: 0 10px 30px rgba(201, 123, 83, 0.08); }
         .price-badge { position: absolute; top: 24px; right: 24px; padding: 4px 12px; border-radius: 100px; font-size: 11px; font-weight: 700; text-transform: uppercase; font-family: var(--fm); }
-        .price-badge.blue { background: rgba(197, 160, 40, 0.1); color: var(--gold); border: 1px solid var(--gold-mid); }
+        .price-badge.blue { background: rgba(201, 123, 83, 0.1); color: var(--gold); border: 1px solid var(--gold-mid); }
         .price-header { margin-bottom: 24px; }
         .price-title { font-size: 20px; font-weight: 700; color: var(--tx); margin-bottom: 8px; }
-        .price-amount { font-family: var(--ff); font-size: 48px; font-weight: 900; line-height: 1; color: var(--tx); }
+        .price-amount { font-family: var(--ff); font-size: 48px; font-weight: 400; line-height: 1; color: var(--tx); }
         .price-amount span { font-size: 16px; font-weight: 500; color: var(--tm); }
         .price-limit { font-size: 14px; color: var(--tx); margin-top: 12px; font-weight: 600; }
         .price-limit small{font-size:11px;color:var(--td);margin-left:4px;}
         .price-desc { font-size: 13px; color: var(--tm); line-height: 1.5; margin-bottom: 24px; min-height: 60px; }
-        .price-features { border-top: 1px solid var(--b1); padding-top: 24px; margin-top: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 32px; list-style: none; }
+        .price-features { border-top: 1px solid var(--b2); padding-top: 24px; margin-top: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 32px; list-style: none; }
         .price-feature { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: var(--tm); line-height: 1.4; }
         .price-feature::before { content: '✓'; color: var(--gold); font-weight: bold; flex-shrink: 0; }
         .price-btn { width: 100%; padding: 14px; border-radius: 100px; border: 1px solid var(--b2); background: var(--glass); color: var(--tx); font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; cursor: pointer; transition: all 0.2s ease; text-align: center; }
         .price-btn:hover { background: var(--tx); color: var(--bg); border-color: var(--tx); }
-        .price-card.featured .price-btn { background: var(--gold); color: #000; border-color: var(--gold); }
+        .price-card.featured .price-btn { background: var(--gold); color: #fff; border-color: var(--gold); }
         .price-card.featured .price-btn:hover { background: var(--gold2); border-color: var(--gold2); }
         
         .promo-badge {
@@ -478,8 +479,8 @@ const LandingPage = () => {
           align-items: center;
           gap: 8px;
           padding: 8px 20px;
-          background: rgba(197, 160, 40, 0.08);
-          border: 1px solid rgba(197, 160, 40, 0.25);
+          background: rgba(201, 123, 83, 0.08);
+          border: 1px solid rgba(201, 123, 83, 0.25);
           border-radius: 100px;
           font-family: var(--fm);
           font-size: 11px;
@@ -491,8 +492,8 @@ const LandingPage = () => {
           margin-bottom: 24px;
         }
         @keyframes promo-pulse-glow {
-          0%, 100% { box-shadow: 0 0 5px rgba(197,160,40, 0.05); border-color: rgba(197,160,40, 0.25); }
-          50% { box-shadow: 0 0 15px rgba(197,160,40, 0.15); border-color: rgba(197,160,40, 0.5); }
+          0%, 100% { box-shadow: 0 0 5px rgba(201, 123, 83, 0.05); border-color: rgba(201, 123, 83, 0.25); }
+          50% { box-shadow: 0 0 15px rgba(201, 123, 83, 0.15); border-color: rgba(201, 123, 83, 0.5); }
         }
         
         @keyframes logo-float {
@@ -502,9 +503,9 @@ const LandingPage = () => {
         
         /* Custom overrides for the global floating chat widget and WhatsApp float to match the gold/black logo */
         a[href*="wa.me"] {
-          background-color: #08080D !important;
+          background-color: var(--bg) !important;
           border: 2px solid var(--gold) !important;
-          box-shadow: 0 0 18px rgba(197, 160, 40, 0.5) !important;
+          box-shadow: 0 0 18px rgba(201, 123, 83, 0.4) !important;
           color: var(--gold) !important;
           bottom: 100px !important;
           transition: all 0.3s ease !important;
@@ -515,30 +516,30 @@ const LandingPage = () => {
         }
         a[href*="wa.me"]:hover {
           transform: scale(1.1) rotate(6deg) !important;
-          box-shadow: 0 0 25px rgba(197, 160, 40, 0.8) !important;
+          box-shadow: 0 0 25px rgba(201, 123, 83, 0.6) !important;
         }
 
         div[style*="zIndex: 9999"] > button {
-          background: #08080D !important;
+          background: var(--bg) !important;
           border: 2px solid var(--gold) !important;
-          box-shadow: 0 0 18px rgba(197, 160, 40, 0.5) !important;
+          box-shadow: 0 0 18px rgba(201, 123, 83, 0.4) !important;
           color: var(--gold) !important;
           font-size: 24px !important;
           transition: all 0.3s ease !important;
         }
         div[style*="zIndex: 9999"] > button:hover {
           transform: scale(1.1) !important;
-          box-shadow: 0 0 25px rgba(197, 160, 40, 0.8) !important;
+          box-shadow: 0 0 25px rgba(201, 123, 83, 0.6) !important;
         }
 
         div[style*="zIndex: 9999"] > div[style*="width: 380px"] {
-          background-color: #08080D !important;
+          background-color: var(--bg2) !important;
           border: 2px solid var(--gold) !important;
-          box-shadow: 0 10px 40px rgba(197, 160, 40, 0.3) !important;
+          box-shadow: 0 10px 40px rgba(201, 123, 83, 0.25) !important;
         }
 
         div[style*="zIndex: 9999"] > div[style*="width: 380px"] > div:first-child {
-          background-color: #000000 !important;
+          background-color: var(--bg) !important;
           border-bottom: 2px solid var(--gold) !important;
         }
         div[style*="zIndex: 9999"] > div[style*="width: 380px"] > div:first-child span {
@@ -550,28 +551,28 @@ const LandingPage = () => {
 
         .alex-bubble-user {
           background: linear-gradient(135deg, var(--gold) 0%, var(--gold2) 100%) !important;
-          color: #000000 !important;
+          color: #ffffff !important;
           font-weight: 600 !important;
         }
 
         .alex-bubble-bot {
-          background: #0D0D14 !important;
-          border: 1px solid var(--b1) !important;
+          background: var(--bg) !important;
+          border: 1px solid var(--b2) !important;
           color: var(--tx) !important;
         }
 
         div[style*="zIndex: 9999"] form {
-          background-color: #000000 !important;
+          background-color: var(--bg) !important;
           border-top: 2px solid var(--gold) !important;
         }
         div[style*="zIndex: 9999"] form input {
-          background-color: #0D0D14 !important;
+          background-color: var(--bg2) !important;
           color: var(--tx) !important;
           border: 1px solid var(--b2) !important;
         }
         div[style*="zIndex: 9999"] form button {
           background-color: var(--gold) !important;
-          color: #000000 !important;
+          color: #ffffff !important;
         }
 
         /* Responsive */
@@ -588,43 +589,30 @@ const LandingPage = () => {
       {/* NAV */}
       <nav id="nav">
         <a className="nav-logo" href="#" style={{ display: 'flex', alignItems: 'center', gap: '12px', textDecoration: 'none' }}>
+          {/* Rounded square in terracotta brown containing the 8-spoke starburst design from attached image */}
           <div style={{
             width: '38px',
             height: '38px',
-            borderRadius: '50%',
-            border: '2px solid var(--gold)',
+            borderRadius: '10px',
+            backgroundColor: 'var(--gold)',
             display: 'flex',
-            flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            background: '#000000',
-            boxShadow: '0 0 12px var(--gold-glow)',
+            boxShadow: '0 4px 12px var(--gold-glow)',
             overflow: 'hidden'
           }}>
-            <span style={{
-              fontFamily: "var(--ff)",
-              fontSize: '10px',
-              fontWeight: '900',
-              color: 'var(--gold)',
-              lineHeight: '1',
-              fontStyle: 'italic',
-              letterSpacing: '-0.5px'
-            }}>ALEX</span>
-            <span style={{
-              fontFamily: "var(--ff)",
-              fontSize: '9px',
-              fontWeight: '900',
-              color: 'var(--gold)',
-              lineHeight: '0.9',
-              fontStyle: 'italic',
-              marginTop: '-1px'
-            }}>IO</span>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--bg)" strokeWidth="2.5" strokeLinecap="round">
+              <line x1="12" y1="4" x2="12" y2="20" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="6.34" y1="6.34" x2="17.66" y2="17.66" />
+              <line x1="6.34" y1="17.66" x2="17.66" y2="6.34" />
+            </svg>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: '1' }}>
-            <span style={{ fontFamily: 'var(--ff)', fontSize: '20px', fontWeight: '900', color: 'var(--tx)', letterSpacing: '0.02em' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: '1.1' }}>
+            <span style={{ fontFamily: 'var(--ff)', fontSize: '22px', fontWeight: 'bold', color: 'var(--tx)', letterSpacing: '0.01em' }}>
               ALEX <em style={{ fontStyle: 'italic', color: 'var(--gold)' }}>IO</em>
             </span>
-            <span style={{ fontFamily: 'var(--fb)', fontSize: '6.5px', fontWeight: '800', color: 'var(--gold)', letterSpacing: '0.24em', textTransform: 'uppercase', marginTop: '2px' }}>
+            <span style={{ fontFamily: 'var(--fb)', fontSize: '6.5px', fontWeight: '800', color: 'var(--gold)', letterSpacing: '0.24em', textTransform: 'uppercase', marginTop: '3px' }}>
               NEURAL COMMAND
             </span>
           </div>
@@ -639,9 +627,8 @@ const LandingPage = () => {
               value={lang}
               onChange={e => setLang(e.target.value)}
               style={{
-                background:'rgba(8,8,13,0.8)',
-                backdropFilter:'blur(10px)',
-                border:'1px solid rgba(197,160,40,0.3)',
+                background:'var(--bg2)',
+                border:'1px solid var(--gold-mid)',
                 borderRadius:'6px',
                 color:'var(--gold)',
                 fontWeight:'700',
@@ -652,11 +639,11 @@ const LandingPage = () => {
                 outline:'none',
               }}
             >
-              <option value="es" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇪🇸 ES</option>
-              <option value="en" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇺🇸 EN</option>
-              <option value="fr" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇫🇷 FR</option>
-              <option value="de" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇩🇪 DE</option>
-              <option value="pt" style={{background:'#0d0d14',color:'#F2F0E8'}}>🇧🇷 PT</option>
+              <option value="es" style={{background:'var(--bg2)',color:'var(--tx)'}}>🇪🇸 ES</option>
+              <option value="en" style={{background:'var(--bg2)',color:'var(--tx)'}}>🇺🇸 EN</option>
+              <option value="fr" style={{background:'var(--bg2)',color:'var(--tx)'}}>🇫🇷 FR</option>
+              <option value="de" style={{background:'var(--bg2)',color:'var(--tx)'}}>🇩🇪 DE</option>
+              <option value="pt" style={{background:'var(--bg2)',color:'var(--tx)'}}>🇧🇷 PT</option>
             </select>
           </div>
         </div>
@@ -664,10 +651,10 @@ const LandingPage = () => {
           <button 
             className="theme-btn" 
             onClick={toggleTheme} 
-            style={{marginRight:'10px', background:'none', border:'none', cursor:'pointer'}}
-            aria-label={theme === 'onyx' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            style={{marginRight:'15px', background:'none', border:'none', cursor:'pointer', fontSize:'16px'}}
+            aria-label={theme === 'onyx' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'}
           >
-            {theme === 'onyx' ? '☀️' : '🌙'}
+            {theme === 'onyx' ? '🌙' : '☀️'}
           </button>
           <button className="btn-gd" onClick={handleEnter}>{t.access}</button>
         </div>
@@ -675,51 +662,26 @@ const LandingPage = () => {
 
       {/* HERO */}
       <section className="hero">
-        {/* Large beautiful floating circular logo representing the provided image */}
+        {/* Large beautiful floating brand card representing the provided image */}
         <div className="hero-logo-container" style={{
-          width: '120px',
-          height: '120px',
-          borderRadius: '50%',
-          border: '3px solid var(--gold)',
+          width: '100px',
+          height: '100px',
+          borderRadius: '24px',
+          backgroundColor: 'var(--gold)',
           display: 'flex',
-          flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          background: '#000000',
-          boxShadow: '0 0 30px rgba(197, 160, 40, 0.4)',
-          marginBottom: '32px',
+          boxShadow: '0 12px 30px var(--gold-glow)',
+          marginBottom: '36px',
           animation: 'logo-float 4s ease-in-out infinite',
           position: 'relative'
         }}>
-          <span style={{
-            fontFamily: "var(--ff)",
-            fontSize: '32px',
-            fontWeight: '900',
-            color: 'var(--gold)',
-            lineHeight: '1',
-            fontStyle: 'italic',
-            letterSpacing: '-1.5px',
-            marginTop: '10px'
-          }}>ALEX</span>
-          <span style={{
-            fontFamily: "var(--ff)",
-            fontSize: '30px',
-            fontWeight: '900',
-            color: 'var(--gold)',
-            lineHeight: '0.9',
-            fontStyle: 'italic',
-            marginTop: '-5px'
-          }}>IO</span>
-          <span style={{
-            fontFamily: 'var(--fb)',
-            fontSize: '6px',
-            fontWeight: '800',
-            color: 'var(--gold)',
-            letterSpacing: '0.15em',
-            textTransform: 'uppercase',
-            position: 'absolute',
-            bottom: '12px'
-          }}>Neural Command</span>
+          <svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="var(--bg)" strokeWidth="2.5" strokeLinecap="round">
+            <line x1="12" y1="4" x2="12" y2="20" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="6.34" y1="6.34" x2="17.66" y2="17.66" />
+            <line x1="6.34" y1="17.66" x2="17.66" y2="6.34" />
+          </svg>
         </div>
 
         <div className="hero-badge" style={{display:'inline-flex', padding:'8px 18px', border:'1px solid var(--b2)', borderRadius:'100px', fontFamily:'var(--fm)', fontSize:'11px', color:'var(--tm)', marginBottom:'40px'}}>{t.badge}</div>
@@ -837,23 +799,25 @@ const LandingPage = () => {
       </section>
 
       {/* FOOTER */}
-      <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b1)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
+      <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b2)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
         <div style={{display:'flex', justifyContent:'space-between', width:'100%', alignItems:'center', flexWrap:'wrap', gap:'16px'}}>
           <div className="foot-logo" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <div style={{
               width: '26px',
               height: '26px',
-              borderRadius: '50%',
-              border: '1.5px solid var(--gold)',
+              borderRadius: '6px',
+              backgroundColor: 'var(--gold)',
               display: 'flex',
-              flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              background: '#000000',
+              overflow: 'hidden'
             }}>
-              <span style={{ fontFamily: "var(--ff)", fontSize: '7px', fontWeight: '900', color: 'var(--gold)', fontStyle: 'italic', lineHeight: '1' }}>A</span>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="var(--bg)" strokeWidth="2.5" strokeLinecap="round">
+                <line x1="12" y1="4" x2="12" y2="20" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+              </svg>
             </div>
-            <span style={{ fontFamily: 'var(--ff)', fontSize: '18px', fontWeight: '900', color: 'var(--tx)' }}>
+            <span style={{ fontFamily: 'var(--ff)', fontSize: '18px', fontWeight: 'bold', color: 'var(--tx)' }}>
               ALEX <em style={{ fontStyle: 'italic', color: 'var(--gold)' }}>IO</em>
             </span>
           </div>
