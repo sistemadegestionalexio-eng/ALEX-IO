@@ -1,6 +1,6 @@
 # Guía de Operaciones SuperAdmin — ALEX IO
 
-Esta guía describe el acceso a la consola de administración central de ALEX IO, la gestión de socios comerciales (Partners) y la configuración de servidores y tenants.
+Esta guía describe el acceso a la consola de administración central de ALEX IO, la gestión de socios comerciales (Partners), la auditoría de seguridad y la configuración de infraestructura.
 
 ---
 
@@ -13,7 +13,15 @@ Para administrar el sistema:
 
 ---
 
-## 2. Gestión de Partners y Marca Blanca (Resellers)
+## 2. Paginación y Control de Carga
+
+Con el fin de soportar miles de registros en producción sin causar lentitud ni timeouts de base de datos, los listados de **Tenants** y **Bots Health** implementan paginación obligatoria en el backend. 
+- La interfaz de administración consume la API especificando parámetros de consulta del estilo `/tenants?page=1&limit=50`.
+- El límite de registros devueltos está topado a un máximo de 100 por petición.
+
+---
+
+## 3. Gestión de Partners y Marca Blanca (Resellers)
 
 Los partners se categorizan en tres niveles:
 * **Afiliados:** Comparten su código de referido a cambio de comisiones.
@@ -23,46 +31,24 @@ Los partners se categorizan en tres niveles:
 ### Crear un Partner Reseller:
 1. En el panel SuperAdmin, ve a la pestaña **Partners / Agencias**.
 2. Presiona **+ Crear Partner**.
-3. Rellena los datos (Email, Contraseña, Empresa) y marca el tipo como **Reseller (Marca Blanca)**.
+3. Rellena los datos (Email, Empresa) y marca el tipo como **Reseller (Marca Blanca)**.
 4. Ingresa el dominio limpio (ej. `miagencia.com`, sin `https://` ni `www.`).
-5. Presiona **Dar de Alta** para registrarlo en la base de datos y activar su slug de registro.
+5. Presiona **Dar de Alta** para registrarlo. El sistema llamará en segundo plano a Cloudflare para emitir e instalar el certificado SSL automáticamente.
 
 ---
 
-## 3. Agregar un Tenant (Cliente) Manualmente
+## 4. Auditoría y Registro de Acciones Críticas
 
-Cuando quieras dar de alta un cliente fuera del flujo estándar:
-
-### Opción A (Registro Rápido):
-1. Ve a la vista de login público (`/#/login`) y haz clic en **Registrarse**.
-2. Crea el usuario con su correo y una contraseña temporal.
-3. Entra como SuperAdmin, ve a la sección **Tenants**, busca el ID creado y asígnale su plan (PRO/Enterprise) y sus cuotas de mensajes.
-
-### Opción B (Desde Supabase):
-1. En tu **Supabase Dashboard**, ve a **Authentication -> Users** y presiona **Add User**.
-2. Escribe correo y contraseña. El trigger PostgreSQL de la base de datos creará automáticamente la fila correspondiente en `public.users`.
-3. Busca el usuario en **Table Editor -> users** y edita su plan, límites de mensajes o asócialo a un partner mediante `managed_by_partner_id`.
+Para cumplimiento de seguridad y trazabilidad, ALEX IO registra cada acción crítica realizada por los administradores en la tabla `public.admin_audit_logs`:
+- **Acciones Auditadas:** Cambios de plan de tenants (`set_plan`), asignación manual de créditos de campaña (`add_credits`), purga de bots inactivos (`purge_bots`), reseteos individuales de contraseña (`password_reset`) y reseteos masivos.
+- **Campos Almacenados:** Email del administrador ejecutor, tipo de acción, tenant ID afectado y metadatos detallados de la transacción (ej. plan viejo vs plan nuevo).
+- **Inmutabilidad:** Los logs de auditoría son de solo inserción en base de datos para prevenir alteraciones.
 
 ---
 
-## 4. Gestión de Workers (Infraestructura de Bots)
+## 5. Restricción y Seguridad en Operaciones Masivas (Bulk Reset)
 
-Los workers ejecutan el software de bots de WhatsApp (Sockets). A medida que crezcan tus clientes, puedes balancear la carga añadiendo servidores:
-
-1. Levanta la imagen Docker del backend en un servidor (Render/VPS).
-2. En el panel de **Supabase -> Table Editor -> workers**, inserta una nueva fila:
-   - `id`: Nombre corto único (ej: `worker-oregon-02`).
-   - `name`: Nombre descriptivo (ej: `Servidor Render Oregon 2`).
-   - `url`: Enlace exacto del servidor (ej: `https://worker-02.onrender.com`).
-   - `max_bots`: Límite máximo de bots que este servidor puede alojar de forma segura (ej: `50`).
-   - `status`: `active`.
-3. Guarda el registro. El SuperAdmin distribuirá los nuevos bots de forma balanceada.
-
----
-
-## 5. Gestión de Conectores Globales
-
-Con la implementación de la **Opción A**, los tokens de API de Telegram y Discord pertenecen a Alexio y se configuran globalmente en las variables de entorno del servidor principal (`TELEGRAM_BOT_TOKEN`, `DISCORD_BOT_TOKEN`, `DISCORD_PUBLIC_KEY`, `DISCORD_APP_ID`).
-
-* **Telegram:** El cliente hace clic en "Activar" en su panel y el sistema expone su enlace de inicio único. Cuando los usuarios hagan clic, el webhook `/global-alexio` detectará el parámetro `/start instance_<id>` y enrutará los mensajes al tenant correcto.
-* **Discord:** El cliente invita al bot de Alexio a su servidor Discord y añade su **Server ID (Guild ID)** en su dashboard. El webhook `/discord` mapeará la interacción de ese servidor con el bot del tenant automáticamente.
+El endpoint nuclear `/bulk-reset-passwords` (que envía correos de reestablecimiento de contraseña a todos los clientes del SaaS) está fuertemente protegido:
+- **Protección de Admins:** El proceso detecta y omite automáticamente a los correos configurados como administradores en la variable de entorno `SUPERADMIN_EMAILS` (o el fallback `adminConfig.js`), evitando que pierdan acceso a sus cuentas.
+- **Guardia de Producción:** Si el backend detecta que la aplicación corre con `NODE_ENV = production`, la operación masiva fallará de inmediato a menos que declares explícitamente `ALLOW_BULK_RESET = true` en tu archivo de entorno `.env`.
+- **Headers de Confirmación:** Sigue requiriendo el header HTTP `x-confirm-bulk-reset: RESET_ALL_CONFIRMED` en el envío de la petición.

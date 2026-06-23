@@ -1,16 +1,18 @@
 # Plan de Expansión y Roadmap Técnico — ALEX IO
 
-Este documento detalla la estrategia de expansión, próximos canales a soportar, mejoras planificadas en la infraestructura y las características futuras del ecosistema SaaS.
+Este documento detalla la estrategia de expansión, canales soportados, estado de la infraestructura y el roadmap de desarrollo técnico para el ecosistema SaaS.
 
 ---
 
-## 1. Canales de Comunicación Soportados
+## 1. Módulos y Canales Soportados (Fase Actual)
 
-Actualmente la plataforma soporta la integración con los siguientes canales:
-- **WhatsApp Directo (QR/Baileys):** Conexión socket local.
-- **WhatsApp Cloud API & Instagram DM:** Integraciones oficiales basadas en OAuth y Meta Developer App.
-- **Bot en tu Web (Widget chat):** Add-on incrustable mediante script de alto margen.
-- **Telegram & Discord:** Conectores globales simplificados con enrutamiento inteligente (Opción A).
+La plataforma cuenta con un núcleo multi-tenant consolidado y soporta los siguientes canales e integraciones operativas:
+- **WhatsApp Directo (Baileys):** Conexión socket persistente y encriptada en Supabase.
+- **WhatsApp Cloud API & Instagram DM:** Integraciones oficiales de Meta Developer App.
+- **Telegram & Discord:** Conectores globales simplificados mediante enrutamiento inteligente (parámetro `/start`).
+- **Módulo de Citas y Reservas (Agendas):** Motor de cálculo de disponibilidad de especialistas, chatbot de agendamiento conversacional en lenguaje natural y recordatorios automatizados (24h/1h antes) por WhatsApp y canales.
+- **Analytics y Telemetría Real:** Persistencia diaria de latencias, mensajes y costos acumulados de IA por tenant.
+- **Marca Blanca Completa:** Dominios personalizados con SSL automático (Cloudflare SSL for SaaS) y branding dinámico de emails.
 
 ---
 
@@ -33,8 +35,8 @@ A medida que el volumen de mensajes aumente de millones a decenas de millones me
 - **Cluster de Redis:** Migrar a un cluster administrado de Redis para soportar colas de envíos masivos altamente distribuidas y evitar colisiones de locks.
 
 ### B. Optimización del Motor de IA (alexBrain.js)
-- **Smart Cache:** Guardar en caché embeddings y respuestas recurrentes del RAG para reducir latencia y abaratar costos de llamadas de API externas de OpenIA/Gemini.
-- **Balanceo Dinámico de Modelos:** Si una API (por ejemplo, OpenAI) sufre interrupciones o alta latencia, el cerebro redirigirá las consultas a Gemini o DeepSeek de forma transparente.
+- **Smart Cache:** Guardar en caché embeddings y respuestas de RAG recurrentes para reducir latencia y abaratar costos de llamadas de API externas.
+- **Balanceo Dinámico de Modelos:** Redirección automática de consultas a Gemini, Claude o DeepSeek ante caídas o lentitud detectada en el proveedor primario.
 
 ---
 
@@ -42,4 +44,4 @@ A medida que el volumen de mensajes aumente de millones a decenas de millones me
 
 - **Voice AI (Agentes Telefónicos):** Integración con Twilio o Telnyx para que la IA atienda llamadas telefónicas entrantes, procese voz a texto en tiempo real y responda con síntesis de voz (TTS).
 - **Programa de Afiliados Avanzado:** Panel integrado en el dashboard de partners donde puedan visualizar sus ganancias en tiempo real, solicitar retiros y configurar enlaces de referido.
-- **Panel de Analytics 2.0:** Informes de conversión de ventas de la IA, tiempos de resolución de leads y KPIs de campañas para los tenants.
+- **Campañas Inteligentes:** Predicción de mejores horarios de envío y optimización de copys por IA con test A/B automático.
