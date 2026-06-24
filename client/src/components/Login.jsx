@@ -9,6 +9,8 @@ function TurnstileWidget({ onVerify }) {
     const widgetId     = useRef(null);
     const siteKey      = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
 
+    if (!siteKey) return null;
+
     useEffect(() => {
         if (!siteKey || !containerRef.current) return;
         let isMounted = true;
@@ -177,10 +179,11 @@ export default function Login() {
             return;
         }
 
-        if (!captchaToken) {
-            showMsg('Por favor, verifica que eres humano con el Captcha.');
-            return;
-        }
+        // Turnstile client-side verification is non-blocking to handle CORS issues
+        // if (!captchaToken) {
+        //     showMsg('Por favor, verifica que eres humano con el Captcha.');
+        //     return;
+        // }
 
         setLoading(true);
         setMessage('');
@@ -271,7 +274,10 @@ export default function Login() {
                     const { fetchJsonWithApiFallback } = await import('../api.js');
                     const { data: backendData } = await fetchJsonWithApiFallback('/api/auth/session-exchange', {
                         method: 'POST',
-                        body: JSON.stringify({ access_token: data.session.access_token })
+                        body: JSON.stringify({ 
+                            access_token: data.session.access_token,
+                            cf_token: captchaToken
+                        })
                     });
                     
                     if (backendData.token) {

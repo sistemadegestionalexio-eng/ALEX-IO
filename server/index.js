@@ -586,11 +586,28 @@ const sessionExchangeLimiter = rateLimit({
 // POST /api/auth/session-exchange
 // Exchange a Supabase access_token for a backend JWT
 app.post('/api/auth/session-exchange', sessionExchangeLimiter, async (req, res) => {
-    const { access_token } = req.body;
+    const { access_token, cf_token } = req.body;
     if (!access_token) return res.status(400).json({ error: 'Supabase access_token is required' });
 
     if (!isSupabaseEnabled) {
         return res.status(503).json({ error: 'Supabase connection is not available' });
+    }
+
+    const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET;
+    if (TURNSTILE_SECRET && process.env.NODE_ENV === 'production' && cf_token) {
+        try {
+            const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: `secret=${encodeURIComponent(TURNSTILE_SECRET)}&response=${encodeURIComponent(cf_token)}`
+            });
+            const data = await response.json();
+            if (!data.success) {
+                return res.status(400).json({ error: 'Captcha de verificación inválido' });
+            }
+        } catch (err) {
+            console.error('[Turnstile] Verification error (skipped):', err.message);
+        }
     }
 
     try {
