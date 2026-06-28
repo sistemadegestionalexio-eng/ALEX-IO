@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 import { supabase } from '../supabaseClient';
+import ConversationInsights from './ConversationInsights';
 
 const STAGES = [
   { id: 'new', label: 'Nuevos', color: 'bg-blue-500' },
@@ -16,6 +17,7 @@ export default function CrmProTab() {
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [selectedLeadForInsights, setSelectedLeadForInsights] = useState(null);
 
   const fetchLeads = async () => {
     setLoading(true);
@@ -252,7 +254,11 @@ export default function CrmProTab() {
                         <button className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
                             <MessageSquare size={16} />
                         </button>
-                        <button className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
+                        <button 
+                          onClick={() => setSelectedLeadForInsights(lead)}
+                          className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all"
+                          title="Ver Insights Predictivos"
+                        >
                             <Zap size={16} className="text-amber-500" />
                         </button>
                     </div>
@@ -268,6 +274,15 @@ export default function CrmProTab() {
             <button className="text-[10px] font-black text-indigo-400 hover:text-white uppercase tracking-[0.2em] transition-all">Exportar Datos (.csv)</button>
         </div>
       </div>
+      <AnimatePresence>
+        {selectedLeadForInsights && (
+          <ConversationInsights 
+            lead={selectedLeadForInsights} 
+            onClose={() => setSelectedLeadForInsights(null)} 
+            onRefreshLead={fetchLeads}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

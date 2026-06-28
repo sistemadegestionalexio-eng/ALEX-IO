@@ -1,0 +1,329 @@
+/**
+ * conversationAnalysisService.js — Módulo ALEX IO Predictivo
+ * 
+ * Analiza conversaciones completadas para:
+ * 1. Diagnosticar el funnel de ventas
+ * 2. Detectar patrones de abandono
+ * 3. Generar recomendaciones automáticas
+ * 4. Predecir probabilidad de cierre
+ */
+
+const { supabase } = require('./supabaseClient');
+const { trackAIUsage } = require('./aiCostTracker');
+const axios = require('axios');
+
+const ANALYSIS_PROMPT = `Eres un Analista Senior de Conversiones para ALEX IO, un SaaS de IA 
+conversacional B2B. Tu tarea es analizar conversaciones de WhatsApp/Chat 
+entre bots de IA y leads, y devolver un análisis estructurado en JSON.
+
+REGLAS CRÍTICAS:
+- Responder ÚNICAMENTE en formato JSON válido, sin texto adicional, 
+  sin markdown, sin explicaciones fuera del JSON
+- Si no hay suficiente información para un campo, usar null
+- El score de intención de compra debe basarse en señales concretas 
+  del texto, no en suposiciones
+
+ANALIZA esta conversación y devuelve el siguiente JSON exacto:
+
+{
+  "lead_temperature": "cold|warm|hot",
+  "purchase_intent_score": 1-10,
+  "conversation_result": "sale_closed|lost|follow_up_needed|qualified",
+  
+  "funnel": {
+    "abandonment_stage": "greeting|qualification|product_presentation|price_reveal|closing|payment|null",
+    "main_friction_point": "string o null",
+    "friction_signals": ["señal1", "señal2"]
+  },
+  
+  "objections": [
+    {
+      "type": "price|shipping|trust|timing|information_missing|competitor|other",
+      "quote": "texto exacto del cliente",
+      "how_bot_handled": "resolved|ignored|poor_response|not_handled",
+      "suggested_rebuttal": "texto concreto que el bot debería decir"
+    }
+  ],
+  
+  "client_signals": {
+    "urgency_detected": true|false,
+    "budget_signals": "high|medium|low|unknown",
+    "decision_maker": true|false|"unknown",
+    "competitor_mentioned": "nombre del competidor o null",
+    "buying_timeline": "immediate|this_week|this_month|unknown"
+  },
+  
+  "bot_performance": {
+    "response_quality": "excellent|good|poor|very_poor",
+    "missed_opportunities": ["oportunidad perdida 1", "oportunidad perdida 2"],
+    "best_moment": "descripción del mejor momento del bot o null"
+  },
+  
+  "recommendations": {
+    "next_action": "send_follow_up|schedule_call|send_price|send_testimonials|close_now|disqualify",
+    "next_action_message": "texto exacto sugerido para el próximo mensaje",
+    "ad_optimization": "qué cambiar en la publicidad/landing para filtrar mejor",
+    "script_improvement": "ajuste concreto al guion del bot para esta situación"
+  },
+  
+  "predicted_close_probability": 0-100,
+  "estimated_deal_value": "high|medium|low|unknown",
+  "priority_follow_up": true|false
+}
+
+CONVERSACIÓN A ANALIZAR:
+{CONVERSATION_TEXT}`;
+
+/**
+ * Analiza una conversación específica por su remote_jid y tenant_id
+ */
+async function analyzeConversation(remoteJid, tenantId) {
+    if (!supabase) {
+        console.warn('[Analysis] Supabase client is disabled');
+        return null;
+    }
+
+    // 1. Obtener mensajes de la conversación
+    const { data: messages, error } = await supabase
+        .from('messages')
+        .select('direction, content, created_at')
+        .eq('remote_jid', remoteJid)
+        .eq('tenant_id', tenantId)
+        .order('created_at', { ascending: true });
+
+    if (error) {
+        console.error('[Analysis] Error fetching messages:', error.message);
+        return null;
+    }
+
+    if (!messages || messages.length < 2) {
+        console.log('[Analysis] Conversation too short to analyze:', remoteJid);
+        return null;
+    }
+
+    // Formatear la conversación
+    const transcript = messages
+        .map(m => `[${m.direction?.toLowerCase() === 'outbound' ? 'BOT' : 'CLIENTE'}]: ${m.content}`)
+        .join('\n');
+
+    // 2. Llamar a Gemini/OpenAI con el prompt de análisis
+    const prompt = ANALYSIS_PROMPT.replace('{CONVERSATION_TEXT}', transcript);
+    const geminiKey = (process.env.GEMINI_API_KEY || '').replace(/['"]/g, '').trim();
+    const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
+
+    let rawText = '';
+    let usedProvider = 'gemini';
+    let usedModel = 'gemini-2.0-flash';
+
+    try {
+        if (geminiKey && geminiKey !== 'AIzaSyBmMz50s-MqC9UhEHnwXILWAAFR5tG0Cq4') { // Evitar key inválida conocida si es posible
+            try {
+                console.log('[Analysis] Attempting to analyze with Gemini...');
+                const response = await axios.post(
+                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`,
+                    { contents: [{ parts: [{ text: prompt }] }] },
+                    { timeout: 15000 }
+                );
+                rawText = response.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            } catch (err) {
+                console.warn('[Analysis] Gemini failed, checking OpenAI fallback...');
+                throw err; // Disparar fallback
+            }
+        } else {
+            throw new Error('Gemini key is missing or invalid');
+        }
+    } catch (fallbackToOpenAI) {
+        if (openaiKey) {
+            console.log('[Analysis] Running analysis with OpenAI fallback (gpt-4o-mini)...');
+            try {
+                const response = await axios.post(
+                    'https://api.openai.com/v1/chat/completions',
+                    {
+                        model: 'gpt-4o-mini',
+                        messages: [
+                            { role: 'user', content: prompt }
+                        ],
+                        response_format: { type: "json_object" }
+                    },
+                    {
+                        headers: { Authorization: `Bearer ${openaiKey}` },
+                        timeout: 15000
+                    }
+                );
+                rawText = response.data?.choices?.[0]?.message?.content || '';
+                usedProvider = 'openai';
+                usedModel = 'gpt-4o-mini';
+            } catch (openAiErr) {
+                console.error('[Analysis] Both Gemini and OpenAI failed:', openAiErr.message);
+                return null;
+            }
+        } else {
+            console.error('[Analysis] No valid AI API keys (Gemini/OpenAI) available for analysis');
+            return null;
+        }
+    }
+
+    // 3. Parsear JSON de respuesta
+    let analysis;
+    try {
+        const clean = rawText.replace(/```json|```/g, '').trim();
+        analysis = JSON.parse(clean);
+    } catch (parseErr) {
+        console.warn('[Analysis] Could not parse JSON response. Raw output:', rawText);
+        return null;
+    }
+
+    // 4. Guardar en Supabase
+    const { error: upsertErr } = await supabase.from('conversation_analyses').upsert({
+        remote_jid: remoteJid,
+        tenant_id: tenantId,
+        analysis,
+        lead_temperature: analysis.lead_temperature,
+        purchase_intent_score: parseInt(analysis.purchase_intent_score) || null,
+        predicted_close_probability: parseInt(analysis.predicted_close_probability) || null,
+        next_action: analysis.recommendations?.next_action,
+        priority_follow_up: !!analysis.priority_follow_up,
+        created_at: new Date().toISOString()
+    }, { onConflict: 'tenant_id,remote_jid' });
+
+    if (upsertErr) {
+        console.error('[Analysis] Error saving analysis in DB:', upsertErr.message);
+    }
+
+    // 5. Si es lead caliente y requiere seguimiento prioritario, notificar
+    if (analysis.priority_follow_up && (analysis.predicted_close_probability || 0) > 70) {
+        const { error: alertErr } = await supabase.from('lead_alerts').insert({
+            tenant_id: tenantId,
+            remote_jid: remoteJid,
+            type: 'hot_lead',
+            message: `Lead caliente detectado (${analysis.predicted_close_probability}% probabilidad de cierre). Acción sugerida: ${analysis.recommendations?.next_action_message || 'Seguimiento inmediato'}`,
+            created_at: new Date().toISOString()
+        });
+        if (alertErr) {
+            console.error('[Analysis] Error saving alert in DB:', alertErr.message);
+        }
+    }
+
+    // Track AI cost (fire and forget)
+    try {
+        trackAIUsage({
+            tenantId,
+            provider: usedProvider,
+            model: usedModel,
+            tokensIn: Math.ceil(prompt.length / 4),
+            tokensOut: Math.ceil(rawText.length / 4)
+        });
+    } catch (e) {
+        console.warn('[Analysis] Could not log AI cost:', e.message);
+    }
+
+    return analysis;
+}
+
+/**
+ * Realiza un análisis masivo de conversaciones activas/recientes
+ */
+async function analyzePeriod(tenantId, days = 7) {
+    if (!supabase) return [];
+    
+    const since = new Date();
+    since.setDate(since.getDate() - days);
+
+    // Obtener los ids únicos de conversaciones con actividad reciente
+    const { data: messages, error } = await supabase
+        .from('messages')
+        .select('remote_jid')
+        .eq('tenant_id', tenantId)
+        .gte('created_at', since.toISOString())
+        .is('remote_jid', 'not.null');
+
+    if (error || !messages) {
+        console.error('[Analysis] Error fetching recent messages:', error?.message);
+        return [];
+    }
+
+    const uniqueJids = [...new Set(messages.map(m => m.remote_jid))];
+    console.log(`[Analysis] Found ${uniqueJids.length} unique conversations to analyze for tenant ${tenantId}`);
+
+    const results = [];
+    for (const jid of uniqueJids.slice(0, 30)) { // limitamos a 30 por corrida para evitar rate limit
+        try {
+            const analysis = await analyzeConversation(jid, tenantId);
+            if (analysis) results.push({ remote_jid: jid, analysis });
+            await new Promise(r => setTimeout(r, 600)); // rate limit delay
+        } catch (err) {
+            console.error(`[Analysis] Error analyzing conversation ${jid}:`, err.message);
+        }
+    }
+
+    return results;
+}
+
+/**
+ * Agrega análisis de la última semana para reporte
+ */
+async function getWeeklyReport(tenantId) {
+    if (!supabase) return null;
+
+    const since = new Date();
+    since.setDate(since.getDate() - 7);
+
+    const { data: analyses, error } = await supabase
+        .from('conversation_analyses')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .gte('created_at', since.toISOString());
+
+    if (error) {
+        console.error('[Report] Error fetching conversation analyses:', error.message);
+        return null;
+    }
+
+    const totalAnalyses = analyses?.length || 0;
+    if (totalAnalyses === 0) {
+        return {
+            total: 0,
+            avgCloseProbability: 0,
+            temperatureDistribution: { cold: 0, warm: 0, hot: 0 },
+            topObjections: {},
+            funnelDropouts: {}
+        };
+    }
+
+    let sumProb = 0;
+    const tempDist = { cold: 0, warm: 0, hot: 0 };
+    const objectionsCount = {};
+    const dropoutsCount = {};
+
+    for (const record of analyses) {
+        const item = record.analysis || {};
+        sumProb += parseInt(record.predicted_close_probability) || 0;
+
+        // Temperature
+        const temp = (record.lead_temperature || 'cold').toLowerCase();
+        if (tempDist[temp] !== undefined) tempDist[temp]++;
+
+        // Funnel dropout
+        const stage = item.funnel?.abandonment_stage || 'completado';
+        dropoutsCount[stage] = (dropoutsCount[stage] || 0) + 1;
+
+        // Objections
+        if (Array.isArray(item.objections)) {
+            for (const obj of item.objections) {
+                const type = obj.type || 'other';
+                objectionsCount[type] = (objectionsCount[type] || 0) + 1;
+            }
+        }
+    }
+
+    return {
+        total: totalAnalyses,
+        avgCloseProbability: Math.round(sumProb / totalAnalyses),
+        temperatureDistribution: tempDist,
+        topObjections: objectionsCount,
+        funnelDropouts: dropoutsCount
+    };
+}
+
+module.exports = { analyzeConversation, analyzePeriod, getWeeklyReport };
+

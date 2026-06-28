@@ -7,7 +7,8 @@ import {
   Users, 
   DollarSign,
   ShieldCheck,
-  Cpu
+  Cpu,
+  Sparkles
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -15,6 +16,8 @@ const EnterpriseAnalytics = ({ tenantId }) => {
   const [telemetry, setTelemetry] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [report, setReport] = useState(null);
+  const [loadingReport, setLoadingReport] = useState(true);
 
   useEffect(() => {
     const fetchTelemetry = async () => {
@@ -33,7 +36,22 @@ const EnterpriseAnalytics = ({ tenantId }) => {
       }
     };
 
+    const fetchReport = async () => {
+      try {
+        setLoadingReport(true);
+        const res = await api.get('/api/saas/conversation-analyses/report');
+        if (res.data?.success) {
+          setReport(res.data.report);
+        }
+      } catch (err) {
+        console.error('Error fetching weekly report:', err);
+      } finally {
+        setLoadingReport(false);
+      }
+    };
+
     fetchTelemetry();
+    fetchReport();
   }, [tenantId]);
 
   // Aggregate stats from the retrieved telemetry list
@@ -213,6 +231,81 @@ const EnterpriseAnalytics = ({ tenantId }) => {
           </button>
         </div>
       </div>
+
+      {/* Módulo Predictivo: Reporte Semanal */}
+      {report && report.total > 0 && (
+        <div className="bg-slate-900/50 border border-white/5 p-6 rounded-2xl space-y-6 backdrop-blur-sm">
+          <div className="flex justify-between items-center">
+            <div className="flex items-center gap-2">
+              <Sparkles className="text-amber-400 animate-pulse" size={20} />
+              <h3 className="text-lg font-semibold text-white">Reporte Predictivo Semanal</h3>
+            </div>
+            <button 
+              onClick={() => window.print()} 
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition-all border-none cursor-pointer"
+            >
+              Exportar / Imprimir Reporte
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Chats Analizados (7d)</span>
+              <span className="text-2xl font-black text-white mt-1 block">{report.total}</span>
+            </div>
+            <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Probabilidad Promedio de Cierre</span>
+              <span className="text-2xl font-black text-emerald-400 mt-1 block">{report.avgCloseProbability}%</span>
+            </div>
+            <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Distribución de Temperatura</span>
+              <div className="flex gap-3 mt-1.5 text-xs font-bold font-mono">
+                <span className="text-red-400">🔥 Hot: {report.temperatureDistribution?.hot || 0}</span>
+                <span className="text-amber-400">⚡ Warm: {report.temperatureDistribution?.warm || 0}</span>
+                <span className="text-blue-400">❄️ Cold: {report.temperatureDistribution?.cold || 0}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Objeciones */}
+            <div className="p-5 rounded-xl bg-white/5 border border-white/5 space-y-4">
+              <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest">Top Objeciones Detectadas</h4>
+              {Object.keys(report.topObjections || {}).length === 0 ? (
+                <p className="text-xs text-slate-500 italic">No se registraron objeciones en este periodo.</p>
+              ) : (
+                <div className="space-y-2">
+                  {Object.entries(report.topObjections || {}).map(([type, count], idx) => (
+                    <div key={idx} className="flex justify-between items-center text-xs">
+                      <span className="text-slate-300 font-medium capitalize">{type === 'price' ? 'precio' : type === 'trust' ? 'confianza' : type === 'shipping' ? 'envío' : type === 'timing' ? 'tiempo' : type}</span>
+                      <span className="px-2 py-0.5 bg-slate-800 text-white rounded font-mono font-bold">{count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Fugas del Funnel */}
+            <div className="p-5 rounded-xl bg-white/5 border border-white/5 space-y-4">
+              <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest">Puntos de Abandono (Fugas)</h4>
+              {Object.keys(report.funnelDropouts || {}).length === 0 ? (
+                <p className="text-xs text-slate-500 italic">No hay datos de abandono disponibles.</p>
+              ) : (
+                <div className="space-y-2">
+                  {Object.entries(report.funnelDropouts || {}).map(([stage, count], idx) => (
+                    <div key={idx} className="flex justify-between items-center text-xs">
+                      <span className="text-slate-300 font-medium capitalize">
+                        {stage === 'greeting' ? 'Saludo' : stage === 'price_reveal' ? 'Revelación de Precio' : stage === 'closing' ? 'Cierre de Venta' : stage === 'qualification' ? 'Calificación' : stage === 'product_presentation' ? 'Presentación de Producto' : stage}
+                      </span>
+                      <span className="px-2 py-0.5 bg-red-500/10 text-red-400 rounded font-mono font-bold border border-red-500/20">{count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Autonomous Status */}
       <div className="bg-gradient-to-r from-blue-600/10 to-indigo-600/10 border border-blue-500/20 p-4 rounded-2xl flex items-center gap-4">

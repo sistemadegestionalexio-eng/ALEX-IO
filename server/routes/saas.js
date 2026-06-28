@@ -625,4 +625,83 @@ router.get('/telemetry/stats', async (req, res) => {
   }
 });
 
+// ============================================
+// PREDICTIVE CONVERSION ANALYSIS & LEAD ALERTS
+// ============================================
+const analysisService = require('../services/conversationAnalysisService');
+
+// Analyze a specific conversation
+router.post('/analyze-conversation', async (req, res) => {
+  const { remoteJid } = req.body;
+  const tenantId = req.tenant.id;
+  if (!remoteJid) {
+    return res.status(400).json({ error: 'remoteJid is required' });
+  }
+  try {
+    const analysis = await analysisService.analyzeConversation(remoteJid, tenantId);
+    res.json({ success: true, analysis });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get historical conversation analyses
+router.get('/conversation-analyses', async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('conversation_analyses')
+      .select('*')
+      .eq('tenant_id', req.tenant.id)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    res.json({ analyses: data || [] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Get weekly predictive report
+router.get('/conversation-analyses/report', async (req, res) => {
+  try {
+    const report = await analysisService.getWeeklyReport(req.tenant.id);
+    res.json({ success: true, report });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+
+// Get hot lead alerts
+router.get('/lead-alerts', async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('lead_alerts')
+      .select('*')
+      .eq('tenant_id', req.tenant.id)
+      .eq('read', false)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    res.json({ alerts: data || [] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Mark alert as read
+router.patch('/lead-alerts/:id/read', async (req, res) => {
+  try {
+    const { error } = await supabase
+      .from('lead_alerts')
+      .update({ read: true })
+      .eq('id', req.params.id)
+      .eq('tenant_id', req.tenant.id);
+    if (error) throw error;
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 module.exports = router;
+
