@@ -688,20 +688,31 @@ router.get('/lead-alerts', async (req, res) => {
   }
 });
 
-// Mark alert as read
-router.patch('/lead-alerts/:id/read', async (req, res) => {
+// Get accessibility stats
+router.get('/inclusive-stats', async (req, res) => {
   try {
-    const { error } = await supabase
-      .from('lead_alerts')
-      .update({ read: true })
-      .eq('id', req.params.id)
-      .eq('tenant_id', req.tenant.id);
+    const tenantId = req.tenant.id;
+    const { data, error } = await supabase
+      .from('user_accessibility_profiles')
+      .select('profile_type')
+      .eq('tenant_id', tenantId);
+    
     if (error) throw error;
-    res.json({ success: true });
+
+    const total  = data?.length || 0;
+    const senior = data?.filter(p => p.profile_type === 'senior_dual').length || 0;
+    
+    res.json({
+      total_users_analyzed: total,
+      senior_dual_count:    senior,
+      senior_pct:           total > 0 ? Math.round(senior/total*100) : 0,
+      standard_count:       total - senior,
+    });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
 
 module.exports = router;
+
 

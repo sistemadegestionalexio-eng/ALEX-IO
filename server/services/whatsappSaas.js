@@ -535,6 +535,19 @@ async function handleQRMessage(sock, msg, instanceId) {
             return; // Exit early, message is already saved in DB for reading.
         }
 
+        // --- ALEX Inclusive: Accessibility Detection ---
+        const inclusiveService = require('./inclusiveProfileService');
+        const accessProfile = await inclusiveService.analyzeAndUpdateProfile({
+            userIdentifier: remoteJid,
+            tenantId:       config.tenantId,
+            message:        text,
+            responseTimeSec: 0,
+            previousMessages: history.slice(-5).map(h => h.content || h.text || '')
+        }).catch((err) => {
+            console.warn('⚠️ [Inclusive] Detection failed, fallback to standard:', err.message);
+            return { profile_type: 'standard' };
+        });
+
         const result = await alexBrain.generateResponse({
             message: text,
             history: history,
@@ -561,6 +574,16 @@ async function handleQRMessage(sock, msg, instanceId) {
             },
             isAudio: isAudioMessage || config.voiceEnabled === true
         });
+
+        // --- ALEX Inclusive: Adapt Response ---
+        if (result && result.text) {
+            const adapted = inclusiveService.adaptResponse(result.text, accessProfile);
+            if (adapted.quickReplies && adapted.quickReplies.length > 0) {
+                result.text = adapted.text + '\n\nResponde con:\n' + adapted.quickReplies.map(q => `- ${q}`).join('\n');
+            } else {
+                result.text = adapted.text;
+            }
+        }
 
         // Save AI response to memory (fallback if no Supabase)
         if (result.text && (!tenantId || !isSupabaseEnabled)) {

@@ -1261,6 +1261,19 @@ app.post('/api/widget/message', async (req, res) => {
         // SECURITY: Limit history length to prevent token injection
         const safeHistory = Array.isArray(history) ? history.slice(-WIDGET_MAX_HISTORY_LENGTH) : [];
 
+        // --- ALEX Inclusive: Accessibility Detection ---
+        const inclusiveService = require('./services/inclusiveProfileService');
+        const accessProfile = await inclusiveService.analyzeAndUpdateProfile({
+            userIdentifier: senderId || 'web_anon',
+            tenantId:       tenantId,
+            message:        text,
+            responseTimeSec: 0,
+            previousMessages: safeHistory.slice(-5).map(h => h.content || h.text || '')
+        }).catch((err) => {
+            console.warn('⚠️ [Inclusive] Webchat detection failed:', err.message);
+            return { profile_type: 'standard' };
+        });
+
         const result = await alexBrain.generateResponse({
             message:   text.substring(0, WIDGET_MAX_TEXT_LENGTH),
             history:   safeHistory,
@@ -1275,6 +1288,9 @@ app.post('/api/widget/message', async (req, res) => {
 
         const reply = result?.reply || result?.response || result?.text || 'Lo siento, no pude procesar tu mensaje.';
 
+        // --- ALEX Inclusive: Adapt Response ---
+        const adapted = inclusiveService.adaptResponse(reply, accessProfile);
+
         // Increment message counter (fire and forget)
         // SECURITY FIX (ISSUE-019): Use atomic RPC to prevent race conditions
         supabase.rpc('increment_message_counter', { t_id: tenantId }).then(({ error }) => {
@@ -1286,7 +1302,12 @@ app.post('/api/widget/message', async (req, res) => {
             }
         }).catch(() => {});
 
-        res.json({ reply, senderId });
+        res.json({ 
+            reply: adapted.text, 
+            quickReplies: adapted.quickReplies, 
+            accessibility: adapted.accessibility, 
+            senderId 
+        });
     } catch (e) {
         console.error('[Widget] Error:', e.message);
         res.status(500).json({ reply: 'Lo siento, hubo un error. Intentá de nuevo.' });

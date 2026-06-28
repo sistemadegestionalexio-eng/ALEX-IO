@@ -35,6 +35,7 @@ import ConfigTab from './ConfigTab';
 import EnterpriseWizard from './EnterpriseWizard';
 import OnboardingFlow from './OnboardingFlow';
 import CrmProTab from './CrmProTab';
+import InclusiveInsights from './dashboard/InclusiveInsights';
 import SettingsTab from './SettingsTab';
 import LiveChat from './LiveChat';
 import BroadcastCampaign from './BroadcastCampaign';
@@ -329,6 +330,12 @@ const SaasDashboard = () => {
                         <div className="text-2xl font-black text-[var(--text-primary)]">{stat.value}</div>
                     </div>
                 ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-8 mt-4">
+                <div className="md:col-span-1">
+                    <InclusiveInsights />
+                </div>
             </div>
 
             {loading ? (

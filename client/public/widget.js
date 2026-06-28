@@ -200,10 +200,21 @@
   const sendEl     = document.getElementById('alexio-send');
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
-  function addMessage(text, role) {
+  function addMessage(text, role, options = {}) {
     const div = document.createElement('div');
     div.className = `alexio-msg ${role}`;
     div.textContent = text;
+    
+    // Aplicar accesibilidad si el backend la devuelve
+    if (options.fontSizeMultiplier && options.fontSizeMultiplier > 1) {
+      div.style.fontSize = `${14 * options.fontSizeMultiplier}px`;
+      div.style.lineHeight = '1.8';
+    }
+    if (options.highContrast) {
+      div.style.fontWeight = '500';
+      div.style.letterSpacing = '0.02em';
+    }
+    
     messagesEl.appendChild(div);
     messagesEl.scrollTop = messagesEl.scrollHeight;
     return div;
@@ -251,7 +262,39 @@
       const reply = data.reply || data.response || 'Lo siento, no pude procesar tu mensaje.';
       history.push({ role: 'assistant', content: reply });
       setTyping(false);
-      addMessage(reply, 'bot');
+      
+      const accessibility = data.accessibility || {};
+      addMessage(reply, 'bot', accessibility);
+
+      // Si hay quick replies, mostrarlos como botones
+      if (data.quickReplies && data.quickReplies.length > 0) {
+        const qrDiv = document.createElement('div');
+        qrDiv.className = 'alexio-quick-replies';
+        qrDiv.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;';
+        
+        data.quickReplies.forEach(qr => {
+          const btn = document.createElement('button');
+          btn.textContent = qr;
+          btn.style.cssText = `
+            padding: 12px 20px;
+            background: ${CONFIG.color || '#3b82f6'};
+            color: white;
+            border: none;
+            border-radius: 24px;
+            font-size: 16px;
+            cursor: pointer;
+            min-height: 48px;
+          `;
+          btn.onclick = () => {
+            inputEl.value = qr.replace(/[✅❌🔄]/g, '').trim();
+            sendMessage();
+          };
+          qrDiv.appendChild(btn);
+        });
+        
+        messagesEl.appendChild(qrDiv);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
 
     } catch (err) {
       setTyping(false);
