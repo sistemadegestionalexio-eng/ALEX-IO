@@ -75,12 +75,29 @@ const ConnectorManager = () => {
         a.click();
     };
 
+    const toggleChannel = async (tenant_id, channel, current_enabled) => {
+        try {
+            await api.post('/api/superadmin/toggle-channel', {
+                tenant_id,
+                channel,
+                is_enabled: !current_enabled
+            });
+            // Refrescar datos localmente o con fetchData
+            fetchData();
+        } catch (err) {
+            console.error("Error toggling channel", err);
+            alert("Error al cambiar estado del canal");
+        }
+    };
+
+    const ALWAYS_ENABLED = ['whatsapp', 'webbot', 'meta', 'manychat', '360dialog'];
+
     return (
         <div style={S.container}>
             <div style={S.header}>
                 <div>
                     <h2 style={S.title}>Connector Manager</h2>
-                    <p style={S.subtitle}>Estado en tiempo real de integraciones omnicanal</p>
+                    <p style={S.subtitle}>Estado en tiempo real y Control de Permisos</p>
                 </div>
                 <div style={{ display: 'flex', gap: 10 }}>
                     <button onClick={fetchData} style={S.btnSecondary} disabled={loading}>
@@ -143,23 +160,40 @@ const ConnectorManager = () => {
                                 </td>
                                 {CHANNELS.map(ch => {
                                     const c = t.channels[ch];
+                                    const isToggleable = !ALWAYS_ENABLED.includes(ch);
+                                    
                                     return (
                                         <td key={ch} style={{...S.td, textAlign: 'center'}}>
-                                            <div 
-                                                title={c?.error || `Status: ${c?.status}`}
-                                                style={{
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    width: 24, height: 24,
-                                                    borderRadius: '50%',
-                                                    background: c?.status === 'connected' ? 'rgba(34,197,94,0.1)' : 
-                                                                c?.status === 'error' ? 'rgba(239,68,68,0.1)' : 'transparent',
-                                                    border: `1px solid ${c?.status !== 'not_configured' ? getStatusColor(c?.status) : 'rgba(255,255,255,0.05)'}`
-                                                }}
-                                            >
-                                                {getStatusIcon(c?.status)}
-                                            </div>
+                                            {isToggleable ? (
+                                                <div 
+                                                    onClick={() => toggleChannel(t.tenant_id, ch, c?.is_enabled)}
+                                                    style={{
+                                                        width: 32, height: 18, borderRadius: 10,
+                                                        background: c?.is_enabled ? '#22C55E' : 'rgba(255,255,255,0.1)',
+                                                        position: 'relative', cursor: 'pointer', display: 'inline-block',
+                                                        transition: '0.2s', border: '1px solid rgba(255,255,255,0.1)'
+                                                    }}
+                                                    title={c?.is_enabled ? 'Deshabilitar canal' : 'Habilitar canal'}
+                                                >
+                                                    <div style={{
+                                                        width: 14, height: 14, borderRadius: '50%', background: '#fff',
+                                                        position: 'absolute', top: 1, left: c?.is_enabled ? 15 : 1, transition: '0.2s'
+                                                    }}/>
+                                                </div>
+                                            ) : (
+                                                <div 
+                                                    title={c?.error || `Status: ${c?.status}`}
+                                                    style={{
+                                                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                                                        width: 24, height: 24, borderRadius: '50%',
+                                                        background: c?.status === 'connected' ? 'rgba(34,197,94,0.1)' : 
+                                                                    c?.status === 'error' ? 'rgba(239,68,68,0.1)' : 'transparent',
+                                                        border: `1px solid ${c?.status !== 'not_configured' ? getStatusColor(c?.status) : 'rgba(255,255,255,0.05)'}`
+                                                    }}
+                                                >
+                                                    {getStatusIcon(c?.status)}
+                                                </div>
+                                            )}
                                         </td>
                                     );
                                 })}

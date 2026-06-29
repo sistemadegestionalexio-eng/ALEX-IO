@@ -88,16 +88,17 @@ const MyConnectors = ({ instanceId, initialCompanyName }) => {
                     const isConnected = c.status === 'connected';
                     const isError = c.status === 'error';
                     const isComingSoon = c.status === 'coming_soon';
-                    const color = getStatusColor(c.status);
+                    const isDisabled = c.status === 'disabled';
+                    const color = isDisabled ? '#6B7280' : getStatusColor(c.status);
 
                     return (
-                        <div key={c.id} style={{...S.card, opacity: isComingSoon ? 0.6 : 1}}>
+                        <div key={c.id} style={{...S.card, opacity: isComingSoon || isDisabled ? 0.6 : 1}}>
                             <div style={S.cardHeader}>
                                 <div style={S.iconBox}>
-                                    <span style={{ fontSize: 24 }}>{c.icon}</span>
+                                    <span style={{ fontSize: isDisabled ? 20 : 24 }}>{isDisabled ? '🔒' : c.icon}</span>
                                 </div>
                                 <div style={{...S.badge, background: isConnected ? 'rgba(34,197,94,0.1)' : isError ? 'rgba(239,68,68,0.1)' : 'rgba(255,255,255,0.05)', color: color, border: `1px solid ${color}`}}>
-                                    {getStatusLabel(c.status)}
+                                    {isDisabled ? 'Bloqueado' : getStatusLabel(c.status)}
                                 </div>
                             </div>
                             
@@ -123,12 +124,14 @@ const MyConnectors = ({ instanceId, initialCompanyName }) => {
                                     </div>
                                 ) : (
                                     <p style={{ fontSize: 12, color: '#8A8880', margin: '10px 0' }}>
-                                        {isComingSoon ? 'En desarrollo activo.' : 'Canal inactivo. Configúralo para empezar a recibir mensajes.'}
+                                        {isComingSoon ? 'En desarrollo activo.' : 
+                                         isDisabled ? 'Disponible según tu plan o contactá a soporte para activación.' : 
+                                         'Canal inactivo. Configúralo para empezar a recibir mensajes.'}
                                     </p>
                                 )}
                             </div>
 
-                            {!isComingSoon && (
+                            {!isComingSoon && !isDisabled && (
                                 <button 
                                     onClick={() => setViewMode('hub')} 
                                     style={{...S.configBtn, border: isConnected ? '1px solid rgba(255,255,255,0.1)' : `1px solid ${color}`, color: isConnected ? '#fff' : color}}

@@ -1265,6 +1265,12 @@ router.get('/connector-overview', async (req, res) => {
             .select('*')
             .catch(() => ({ data: [] }));
 
+        // 3.5 Obtener permisos de tenant_channel_permissions
+        const { data: permissions } = await db
+            .from('tenant_channel_permissions')
+            .select('*')
+            .catch(() => ({ data: [] }));
+
         // 4. Construir mapa por tenant
         const CHANNELS = [
             'whatsapp', 'meta', 'telegram', 'line', 
@@ -1277,6 +1283,8 @@ router.get('/connector-overview', async (req, res) => {
                 .filter(b => b.tenant_id === tenant.id);
             const tenantConnectors = (connectors || [])
                 .filter(c => c.tenant_id === tenant.id);
+            const tenantPermissions = (permissions || [])
+                .filter(p => p.tenant_id === tenant.id);
 
             const channels = CHANNELS.reduce((acc, channel) => {
                 const bot = tenantBots.find(b => b.provider === channel);
@@ -1286,11 +1294,16 @@ router.get('/connector-overview', async (req, res) => {
                 if (bot) status = bot.status || 'connected';
                 if (conn) status = conn.status;
 
+                const alwaysEnabled = ['whatsapp', 'webbot', 'meta', 'manychat', '360dialog'].includes(channel);
+                const perm = tenantPermissions.find(p => p.channel === channel);
+                const is_enabled = alwaysEnabled ? true : (perm ? perm.is_enabled : false);
+
                 acc[channel] = {
                     status,
                     last_activity: conn?.last_activity || bot?.updated_at || null,
                     messages_today: conn?.messages_today || 0,
-                    error: conn?.error_message || null
+                    error: conn?.error_message || null,
+                    is_enabled
                 };
                 return acc;
             }, {});
@@ -1321,6 +1334,45 @@ router.get('/connector-overview', async (req, res) => {
                 }, {})
             }
         });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ============================================
+// TOGGLE CHANNEL PERMISSION
+// ============================================
+router.post('/toggle-channel', async (req, res) => {
+    try {
+        const { tenant_id, channel, is_enabled } = req.body;
+        
+        // Verificar si ya existe el permiso
+        const { data: existing } = await db
+            .from('tenant_channel_permissions')
+            .select('id')
+            .eq('tenant_id', tenant_id)
+            .eq('channel', channel)
+            .single();
+
+        let result;
+        if (existing) {
+            const { data, error } = await db
+                .from('tenant_channel_permissions')
+                .update({ is_enabled, updated_at: new Date() })
+                .eq('id', existing.id)
+                .select();
+            if (error) throw error;
+            result = data;
+        } else {
+            const { data, error } = await db
+                .from('tenant_channel_permissions')
+                .insert([{ tenant_id, channel, is_enabled }])
+                .select();
+            if (error) throw error;
+            result = data;
+        }
+        
+        res.json({ success: true, permission: result[0] });
     } catch (e) {
         res.status(500).json({ error: e.message });
     }

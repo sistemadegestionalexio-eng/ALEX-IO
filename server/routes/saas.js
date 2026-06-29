@@ -730,6 +730,12 @@ router.get('/my-connectors', async (req, res) => {
             .eq('tenant_id', tenantId)
             .catch(() => ({ data: [] }));
 
+        const { data: permissions } = await supabase
+            .from('tenant_channel_permissions')
+            .select('*')
+            .eq('tenant_id', tenantId)
+            .catch(() => ({ data: [] }));
+
         const CHANNELS = [
             { id: 'whatsapp',   name: 'WhatsApp',    icon: '💬', docs: true  },
             { id: 'webbot',     name: 'Web Chat',     icon: '🌐', docs: true  },
@@ -745,18 +751,25 @@ router.get('/my-connectors', async (req, res) => {
             { id: 'tiktok',     name: 'TikTok',       icon: '🎵', docs: false, coming_soon: true },
         ];
 
+        const alwaysEnabled = ['whatsapp', 'webbot', 'meta', 'manychat', '360dialog'];
+
         const result = CHANNELS.map(ch => {
             const bot  = (bots || []).find(b => b.provider === ch.id);
             const conn = (connectors || []).find(c => c.channel === ch.id);
+            const perm = (permissions || []).find(p => p.channel === ch.id);
             
+            const is_enabled = alwaysEnabled.includes(ch.id) ? true : (perm ? perm.is_enabled : false);
+
             let status = 'not_configured';
             if (ch.coming_soon) status = 'coming_soon';
+            else if (!is_enabled) status = 'disabled';
             else if (bot)  status = 'connected';
             else if (conn) status = conn.status;
 
             return {
                 ...ch,
                 status,
+                is_enabled,
                 bot_name:      bot?.name || null,
                 last_activity: conn?.last_activity || bot?.updated_at || null,
                 messages_today: conn?.messages_today || 0,
