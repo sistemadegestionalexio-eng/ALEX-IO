@@ -89,6 +89,7 @@ const MyConnectors = ({ instanceId, initialCompanyName }) => {
                     const isError = c.status === 'error';
                     const isComingSoon = c.status === 'coming_soon';
                     const isDisabled = c.status === 'disabled';
+                    const isPremium = ['telegram', 'line', 'kakao', 'qq', 'telnyx'].includes(c.id);
                     const color = isDisabled ? '#6B7280' : getStatusColor(c.status);
 
                     return (
@@ -126,12 +127,13 @@ const MyConnectors = ({ instanceId, initialCompanyName }) => {
                                     <p style={{ fontSize: 12, color: '#8A8880', margin: '10px 0' }}>
                                         {isComingSoon ? 'En desarrollo activo.' : 
                                          isDisabled ? 'Disponible según tu plan o contactá a soporte para activación.' : 
+                                         isPremium ? 'Canal activado. Gestionado por el administrador.' :
                                          'Canal inactivo. Configúralo para empezar a recibir mensajes.'}
                                     </p>
                                 )}
                             </div>
 
-                            {!isComingSoon && !isDisabled && (
+                            {!isComingSoon && !isDisabled && (!isPremium || isConnected) && (
                                 <button 
                                     onClick={() => setViewMode('hub')} 
                                     style={{...S.configBtn, border: isConnected ? '1px solid rgba(255,255,255,0.1)' : `1px solid ${color}`, color: isConnected ? '#fff' : color}}

@@ -1,11 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { Download, RefreshCw, AlertCircle, CheckCircle, Clock } from 'lucide-react';
+import { Download, RefreshCw, AlertCircle, CheckCircle, Clock, Settings, X } from 'lucide-react';
+import api from '../../services/api';
+
+import TelegramConnect from '../TelegramConnect';
+import LineConnect from '../LineConnect';
+import KakaoConnect from '../KakaoConnect';
+import QQConnect from '../QQConnect';
+import TelnyxConnect from '../TelnyxConnect';
 import api from '../../services/api';
 
 const ConnectorManager = () => {
     const [data, setData] = useState({ overview: [], summary: {} });
     const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState('all'); // all, active, errors, none
+    const [configModal, setConfigModal] = useState({ isOpen: false, channel: null, tenantId: null, companyName: null });
 
     const fetchData = async () => {
         setLoading(true);
@@ -165,20 +173,29 @@ const ConnectorManager = () => {
                                     return (
                                         <td key={ch} style={{...S.td, textAlign: 'center'}}>
                                             {isToggleable ? (
-                                                <div 
-                                                    onClick={() => toggleChannel(t.tenant_id, ch, c?.is_enabled)}
-                                                    style={{
-                                                        width: 32, height: 18, borderRadius: 10,
-                                                        background: c?.is_enabled ? '#22C55E' : 'rgba(255,255,255,0.1)',
-                                                        position: 'relative', cursor: 'pointer', display: 'inline-block',
-                                                        transition: '0.2s', border: '1px solid rgba(255,255,255,0.1)'
-                                                    }}
-                                                    title={c?.is_enabled ? 'Deshabilitar canal' : 'Habilitar canal'}
-                                                >
-                                                    <div style={{
-                                                        width: 14, height: 14, borderRadius: '50%', background: '#fff',
-                                                        position: 'absolute', top: 1, left: c?.is_enabled ? 15 : 1, transition: '0.2s'
-                                                    }}/>
+                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
+                                                    <div 
+                                                        onClick={() => toggleChannel(t.tenant_id, ch, c?.is_enabled)}
+                                                        style={{
+                                                            width: 32, height: 18, borderRadius: 10,
+                                                            background: c?.is_enabled ? '#22C55E' : 'rgba(255,255,255,0.1)',
+                                                            position: 'relative', cursor: 'pointer', display: 'inline-block',
+                                                            transition: '0.2s', border: '1px solid rgba(255,255,255,0.1)'
+                                                        }}
+                                                        title={c?.is_enabled ? 'Deshabilitar canal' : 'Habilitar canal'}
+                                                    >
+                                                        <div style={{
+                                                            width: 14, height: 14, borderRadius: '50%', background: '#fff',
+                                                            position: 'absolute', top: 1, left: c?.is_enabled ? 15 : 1, transition: '0.2s'
+                                                        }}/>
+                                                    </div>
+                                                    <button 
+                                                        onClick={() => setConfigModal({ isOpen: true, channel: ch, tenantId: t.tenant_id, companyName: t.company_name })}
+                                                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#888', padding: 0 }}
+                                                        title="Configurar credenciales"
+                                                    >
+                                                        <Settings size={14} />
+                                                    </button>
                                                 </div>
                                             ) : (
                                                 <div 
@@ -208,6 +225,26 @@ const ConnectorManager = () => {
                     </div>
                 )}
             </div>
+
+            {configModal.isOpen && (
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+                    <div style={{ background: '#1c1c1c', borderRadius: 16, width: 600, maxWidth: '90%', maxHeight: '90vh', overflowY: 'auto', border: '1px solid rgba(255,255,255,0.1)' }}>
+                        <div style={{ padding: '20px', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <h3 style={{ margin: 0, color: '#fff', fontSize: 18, textTransform: 'capitalize' }}>Configurar {configModal.channel} - {configModal.companyName || configModal.tenantId}</h3>
+                            <button onClick={() => setConfigModal({ isOpen: false, channel: null, tenantId: null, companyName: null })} style={{ background: 'transparent', border: 'none', color: '#888', cursor: 'pointer' }}>
+                                <X size={20} />
+                            </button>
+                        </div>
+                        <div style={{ padding: '20px' }}>
+                            {configModal.channel === 'telegram' && <TelegramConnect instanceId={configModal.tenantId} />}
+                            {configModal.channel === 'line' && <LineConnect instanceId={configModal.tenantId} />}
+                            {configModal.channel === 'kakao' && <KakaoConnect instanceId={configModal.tenantId} />}
+                            {configModal.channel === 'qq' && <QQConnect instanceId={configModal.tenantId} />}
+                            {configModal.channel === 'telnyx' && <TelnyxConnect instanceId={configModal.tenantId} />}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

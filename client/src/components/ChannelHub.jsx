@@ -2,17 +2,12 @@ import React, { useState } from 'react';
 import { QrCode, MessageSquare, Instagram, Facebook, Mail, Music2, Globe, ChevronRight, Zap, Shield } from 'lucide-react';
 import WhatsAppConnect from './WhatsAppConnect';
 import ManychatConnect from './ManychatConnect';
+import WebBotConnect from './WebBotConnect';
 import EmailConnect from './EmailConnect';
 import MetaConnect from './MetaConnect';
 import TikTokConnect from './TikTokConnect';
 import DiscordConnect from './DiscordConnect';
 import Dialog360Connect from './Dialog360Connect';
-import WebBotConnect from './WebBotConnect';
-import TelegramConnect from './TelegramConnect';
-import TelnyxConnect from './TelnyxConnect';
-import LineConnect from './LineConnect';
-import KakaoConnect from './KakaoConnect';
-import QQConnect from './QQConnect';
 
 const CHANNELS = [
   {
@@ -35,15 +30,6 @@ const CHANNELS = [
     highlight: true,
   },
   {
-    id: '360dialog',
-    name: '360Dialog (BSP)',
-    desc: 'WhatsApp oficial vía 360Dialog. Alto volumen, números verificados y templates.',
-    icon: '📡',
-    color: '#0EA5E9',
-    status: 'available',
-    tag: 'WhatsApp BSP',
-  },
-  {
     id: 'manychat',
     name: 'ManyChat Bridge',
     desc: 'Instagram + Facebook sin Meta App Review. ALEX IO como cerebro IA de ManyChat.',
@@ -51,6 +37,15 @@ const CHANNELS = [
     color: '#C5A028',
     status: 'available',
     tag: 'IG + FB',
+  },
+  {
+    id: '360dialog',
+    name: '360Dialog (BSP)',
+    desc: 'WhatsApp oficial vía 360Dialog. Alto volumen, números verificados y templates.',
+    icon: '📡',
+    color: '#0EA5E9',
+    status: 'available',
+    tag: 'WhatsApp BSP',
   },
   {
     id: 'instagram',
@@ -99,52 +94,7 @@ const CHANNELS = [
     color: '#5865F2',
     status: 'available',
     tag: 'Bot API',
-  },
-  {
-    id: 'telegram',
-    name: 'Telegram Bot',
-    desc: 'El mensajero más rápido. Integración oficial vía BotFather.',
-    icon: '✈️',
-    color: '#0088cc',
-    status: 'available',
-    tag: 'Bot API',
-  },
-  {
-    id: 'telnyx',
-    name: 'Telnyx SMS',
-    desc: 'Comunicaciones B2B vía SMS y RCS usando tu propia línea.',
-    icon: '💬',
-    color: '#00E396',
-    status: 'available',
-    tag: 'Cloud API',
-  },
-  {
-    id: 'line',
-    name: 'LINE',
-    desc: 'El mensajero principal en Japón, Tailandia y Taiwán. Soporta templates.',
-    icon: '💬',
-    color: '#00B900',
-    status: 'available',
-    tag: 'Bot API',
-  },
-  {
-    id: 'kakao',
-    name: 'KakaoTalk',
-    desc: 'Esencial para el mercado en Corea del Sur. Requiere Kakao Business.',
-    icon: '💬',
-    color: '#FEE500',
-    status: 'available',
-    tag: 'Bot API',
-  },
-  {
-    id: 'qq',
-    name: 'Tencent QQ',
-    desc: 'Esencial para el mercado chino (junto con WeChat). Soporta grupos y C2C.',
-    icon: '🐧',
-    color: '#12B7F5',
-    status: 'available',
-    tag: 'Bot API',
-  },
+  }
 ];
 
 const STATUS_CONFIG = {
@@ -230,72 +180,6 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
         <Dialog360Connect />
-      </div>
-    );
-  }
-
-  if (activeChannel === 'telegram') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
-           <TelegramConnect instanceId={instanceId} />
-        </div>
-      </div>
-    );
-  }
-
-  if (activeChannel === 'telnyx') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
-           <TelnyxConnect instanceId={instanceId} />
-        </div>
-      </div>
-    );
-  }
-
-  if (activeChannel === 'line') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
-           <LineConnect instanceId={instanceId} />
-        </div>
-      </div>
-    );
-  }
-
-  if (activeChannel === 'kakao') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
-           <KakaoConnect instanceId={instanceId} />
-        </div>
-      </div>
-    );
-  }
-
-  if (activeChannel === 'qq') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
-           <QQConnect instanceId={instanceId} />
-        </div>
-      </div>
-    );
-  }
-
-  if (activeChannel === 'webbot') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
-           <WebBotConnect instanceId={instanceId} />
-        </div>
       </div>
     );
   }
