@@ -1243,4 +1243,87 @@ router.patch('/white-label-partners/:id', async (req, res) => {
     }
 });
 
+// ============================================
+// CONNECTOR OVERVIEW
+// ============================================
+router.get('/connector-overview', async (req, res) => {
+    try {
+        // 1. Obtener todos los tenants
+        const { data: tenants } = await db
+            .from('users')
+            .select('id, email, company_name, plan')
+            .order('created_at', { ascending: false });
+
+        // 2. Obtener bots activos de la tabla bots
+        const { data: bots } = await db
+            .from('bots')
+            .select('tenant_id, provider, status, updated_at');
+
+        // 3. Obtener estados de connector_status si existe
+        const { data: connectors } = await db
+            .from('connector_status')
+            .select('*')
+            .catch(() => ({ data: [] }));
+
+        // 4. Construir mapa por tenant
+        const CHANNELS = [
+            'whatsapp', 'meta', 'telegram', 'line', 
+            'kakao', 'qq', 'telnyx', 'webbot', 
+            '360dialog', 'manychat'
+        ];
+
+        const overview = (tenants || []).map(tenant => {
+            const tenantBots = (bots || [])
+                .filter(b => b.tenant_id === tenant.id);
+            const tenantConnectors = (connectors || [])
+                .filter(c => c.tenant_id === tenant.id);
+
+            const channels = CHANNELS.reduce((acc, channel) => {
+                const bot = tenantBots.find(b => b.provider === channel);
+                const conn = tenantConnectors.find(c => c.channel === channel);
+                
+                let status = 'not_configured';
+                if (bot) status = bot.status || 'connected';
+                if (conn) status = conn.status;
+
+                acc[channel] = {
+                    status,
+                    last_activity: conn?.last_activity || bot?.updated_at || null,
+                    messages_today: conn?.messages_today || 0,
+                    error: conn?.error_message || null
+                };
+                return acc;
+            }, {});
+
+            const connected_count = Object.values(channels)
+                .filter(c => c.status === 'connected').length;
+
+            return {
+                tenant_id:       tenant.id,
+                email:           tenant.email,
+                company_name:    tenant.company_name,
+                plan:            tenant.plan,
+                channels,
+                connected_count,
+                total_channels:  CHANNELS.length
+            };
+        });
+
+        res.json({ 
+            overview,
+            summary: {
+                total_tenants: overview.length,
+                channel_totals: CHANNELS.reduce((acc, ch) => {
+                    acc[ch] = overview.filter(t => 
+                        t.channels[ch]?.status === 'connected'
+                    ).length;
+                    return acc;
+                }, {})
+            }
+        });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 module.exports = router;

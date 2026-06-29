@@ -713,6 +713,63 @@ router.get('/inclusive-stats', async (req, res) => {
   }
 });
 
+// ============================================
+// MY CONNECTORS (TENANT OVERVIEW)
+// ============================================
+router.get('/my-connectors', async (req, res) => {
+    const tenantId = req.tenant.id;
+    try {
+        const { data: bots } = await supabase
+            .from('bots')
+            .select('provider, status, name, updated_at')
+            .eq('tenant_id', tenantId);
+
+        const { data: connectors } = await supabase
+            .from('connector_status')
+            .select('*')
+            .eq('tenant_id', tenantId)
+            .catch(() => ({ data: [] }));
+
+        const CHANNELS = [
+            { id: 'whatsapp',   name: 'WhatsApp',    icon: '💬', docs: true  },
+            { id: 'webbot',     name: 'Web Chat',     icon: '🌐', docs: true  },
+            { id: 'meta',       name: 'Meta (IG/FB)', icon: '📘', docs: true  },
+            { id: 'telegram',   name: 'Telegram',     icon: '✈️', docs: true  },
+            { id: '360dialog',  name: '360dialog',    icon: '🔵', docs: true  },
+            { id: 'manychat',   name: 'ManyChat',     icon: '🟠', docs: true  },
+            { id: 'telnyx',     name: 'SMS/Telnyx',   icon: '📱', docs: true  },
+            { id: 'line',       name: 'LINE',         icon: '🟢', docs: true  },
+            { id: 'kakao',      name: 'KakaoTalk',    icon: '🟡', docs: true  },
+            { id: 'qq',         name: 'QQ',           icon: '🐧', docs: true  },
+            { id: 'discord',    name: 'Discord',      icon: '🎮', docs: false, coming_soon: true },
+            { id: 'tiktok',     name: 'TikTok',       icon: '🎵', docs: false, coming_soon: true },
+        ];
+
+        const result = CHANNELS.map(ch => {
+            const bot  = (bots || []).find(b => b.provider === ch.id);
+            const conn = (connectors || []).find(c => c.channel === ch.id);
+            
+            let status = 'not_configured';
+            if (ch.coming_soon) status = 'coming_soon';
+            else if (bot)  status = 'connected';
+            else if (conn) status = conn.status;
+
+            return {
+                ...ch,
+                status,
+                bot_name:      bot?.name || null,
+                last_activity: conn?.last_activity || bot?.updated_at || null,
+                messages_today: conn?.messages_today || 0,
+                error:         conn?.error_message || null,
+            };
+        });
+
+        res.json({ connectors: result });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 module.exports = router;
 
 

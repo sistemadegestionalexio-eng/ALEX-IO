@@ -15,7 +15,7 @@ import EnterpriseMeta from './superadmin/EnterpriseMeta';
 import SystemHealth from './superadmin/SystemHealth';
 import PartnerManager from './superadmin/PartnerManager';
 import WhiteLabelManager from './superadmin/WhiteLabelManager';
-
+import ConnectorManager from './superadmin/ConnectorManager';
 export default function SuperAdminDashboard() {
   const [activeTab, setActiveTab] = useState('metrics');
   const [loading, setLoading] = useState(true);
@@ -109,6 +109,7 @@ export default function SuperAdminDashboard() {
     { id: 'costs',          label: 'Costos IA',          icon: DollarSign },
     { id: 'campaigns',      label: 'Campañas',           icon: Megaphone },
     { id: 'meta',           label: 'Enterprise / Meta',  icon: Shield },
+    { id: 'connectors',     label: '🔌 Conectores',       icon: Activity },
     { id: 'health',         label: 'Errores / Salud',    icon: Activity }
   ];
 
@@ -182,6 +183,7 @@ export default function SuperAdminDashboard() {
           {activeTab === 'costs'          && <AICostTracker aiCosts={aiCosts} />}
           {activeTab === 'campaigns'      && <CampaignAudit campaigns={campaigns} fetchCampaigns={fetchCampaigns} />}
           {activeTab === 'meta'           && <EnterpriseMeta tenants={tenants} />}
+          {activeTab === 'connectors'     && <ConnectorManager />}
           {activeTab === 'health'         && <SystemHealth />}
         </div>
       </main>
