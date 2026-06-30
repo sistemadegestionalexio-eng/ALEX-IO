@@ -8,7 +8,7 @@ import MetaConnect from './MetaConnect';
 import TikTokConnect from './TikTokConnect';
 import DiscordConnect from './DiscordConnect';
 import Dialog360Connect from './Dialog360Connect';
-
+import LineConnect from './LineConnect';
 const CHANNELS = [
   {
     id: 'whatsapp',
@@ -18,6 +18,15 @@ const CHANNELS = [
     color: '#25D366',
     status: 'available',
     tag: 'Core',
+  },
+  {
+    id: 'line',
+    name: 'LINE Official',
+    desc: 'Mensajería oficial de LINE mediante Messaging API. Requiere configurar webhook.',
+    icon: '🍀',
+    color: '#00B900',
+    status: 'available',
+    tag: 'LINE API',
   },
   {
     id: 'webbot',
@@ -113,6 +122,15 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
         <WhatsAppConnect instanceId={instanceId} initialCompanyName={initialCompanyName} />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'line') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <LineConnect instanceId={instanceId} botName={initialCompanyName} />
       </div>
     );
   }

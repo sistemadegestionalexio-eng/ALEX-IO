@@ -864,6 +864,7 @@ const telnyxWebhookRouter = require('./routes/telnyxWebhook');
 app.use('/api/telnyx/webhook', telnyxWebhookRouter);
 
 const lineWebhookRouter = require('./routes/lineWebhook');
+app.use('/api/line/webhook', express.raw({ type: 'application/json' }));
 app.use('/api/line/webhook', lineWebhookRouter);
 
 const kakaoWebhookRouter = require('./routes/kakaoWebhook');
