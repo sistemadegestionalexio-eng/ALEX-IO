@@ -19,13 +19,18 @@ class SmartCache {
     }
 
     /**
-     * Generates a unique filename for the audio cache
+     * Generates a unique filename for the audio cache based on context
      */
-    getCacheKey(text, lang) {
-        // Simple hash for filesystem safety
-        // In prod, use md5 or sha256
-        const validChars = text.replace(/[^a-z0-9]/gi, '_').substring(0, 50);
-        return `${validChars}_${lang}`;
+    getCacheKey(text, sourceLang, targetLang, previousContext = '') {
+        const crypto = require('crypto');
+        const isAmbiguous = text.trim().split(' ').length <= 3;
+        const contextHash = isAmbiguous && previousContext
+            ? crypto.createHash('md5').update(previousContext.slice(-100)).digest('hex').slice(0, 8)
+            : '';
+            
+        // Aseguramos que sea seguro para el sistema de archivos (Windows no permite ':')
+        const safeText = text.toLowerCase().trim().replace(/[^a-z0-9]/gi, '_').substring(0, 50);
+        return `tr_${sourceLang}_${targetLang}_${contextHash}_${safeText}`;
     }
 
     /**
@@ -47,8 +52,8 @@ class SmartCache {
     /**
      * Checks if valid audio exists on disk
      */
-    getAudio(text, lang) {
-        const key = this.getCacheKey(text, lang);
+    getAudio(text, sourceLang, targetLang, previousContext = '') {
+        const key = this.getCacheKey(text, sourceLang, targetLang, previousContext);
         const filePath = path.join(AUDIO_CACHE_DIR, `${key}.mp3`);
 
         if (fs.existsSync(filePath)) {
@@ -61,9 +66,9 @@ class SmartCache {
     /**
      * Saves generated audio to disk
      */
-    saveAudio(text, lang, audioBuffer) {
+    saveAudio(text, sourceLang, targetLang, audioBuffer, previousContext = '') {
         try {
-            const key = this.getCacheKey(text, lang);
+            const key = this.getCacheKey(text, sourceLang, targetLang, previousContext);
             const filePath = path.join(AUDIO_CACHE_DIR, `${key}.mp3`);
             fs.writeFileSync(filePath, audioBuffer);
             console.log(`[SMART-CACHE] Saved Audio: ${key}`);

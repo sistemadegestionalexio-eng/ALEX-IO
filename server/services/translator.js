@@ -3,6 +3,7 @@ const path = require('path');
 const axios = require('axios');
 const FormData = require('form-data');
 const OpenAI = require('openai');
+const { trackAIUsage } = require('./aiCostTracker');
 
 
 
@@ -76,7 +77,7 @@ const processTranslation = async ({ audioPath, fromLang, toLang, userId }) => {
                 translatedText = routerLLM;
                 console.log(`🗣️ Translated (via ${routeConfig.llm}): "${translatedText}"`);
             } else {
-                // Fallback: GPT-4o
+                // Fallback: GPT-4o-mini
                 const systemPrompt = `You are a professional simultaneous interpreter. 
               Your task is to translate the user's input from ${fromLang} to ${toLang}.
               - Maintain the tone, emotion, and nuance.
@@ -84,7 +85,7 @@ const processTranslation = async ({ audioPath, fromLang, toLang, userId }) => {
               - If the input is empty or unintelligible, reply with "..."`;
 
                 const completion = await getOpenAI().chat.completions.create({
-                    model: "gpt-4o",
+                    model: "gpt-4o-mini",
                     messages: [
                         { role: 'system', content: systemPrompt },
                         { role: 'user', content: originalText }
@@ -96,7 +97,7 @@ const processTranslation = async ({ audioPath, fromLang, toLang, userId }) => {
         }
 
         // --- 3. TTS: AUDIO (Cache -> Router -> Fallback) ---
-        let audioBase64 = smartCache.getAudio(translatedText, toLang);
+        let audioBase64 = smartCache.getAudio(translatedText, fromLang, toLang);
 
         if (audioBase64) {
             console.log(`⚡ [SMART-CACHE] Audio Hit! Serving from disk.`);
@@ -108,7 +109,7 @@ const processTranslation = async ({ audioPath, fromLang, toLang, userId }) => {
                 audioBase64 = routerTTS;
                 console.log(`🔊 Generated Audio (via ${routeConfig.tts})`);
                 // Save to Cache (converting base64 to buffer)
-                smartCache.saveAudio(translatedText, toLang, Buffer.from(audioBase64, 'base64'));
+                smartCache.saveAudio(translatedText, fromLang, toLang, Buffer.from(audioBase64, 'base64'));
             } else {
                 // Fallback: ElevenLabs
                 console.log(`🔊 Generating new Audio (via ElevenLabs)`);
@@ -125,23 +126,34 @@ const processTranslation = async ({ audioPath, fromLang, toLang, userId }) => {
 
                 const audioBuffer = Buffer.from(ttsResponse.data);
                 audioBase64 = audioBuffer.toString('base64');
-                smartCache.saveAudio(translatedText, toLang, audioBuffer);
+                smartCache.saveAudio(translatedText, fromLang, toLang, audioBuffer);
             }
         }
 
         // --- 4. LOG USAGE (FIRE & FORGET) ---
-        // We log async so user doesn't wait
+        // Log transaction para la factura
         const UsageLogger = require('./usageLogger');
         UsageLogger.logTransaction({
             userId,
             feature: 'translator',
             providerStt: routerSTT ? (routeConfig.stt === 'deepgram' ? 'deepgram' : 'openai-whisper') : 'openai-whisper',
-            providerLlm: 'openai-gpt4o', // Currently hardcoded fallback mostly
+            providerLlm: 'openai-gpt4o-mini', 
             providerTts: routeConfig.tts,
-            inputTokens: originalText ? originalText.length / 4 : 0, // Approx
+            inputTokens: originalText ? originalText.length / 4 : 0, 
             outputTokens: translatedText ? translatedText.length / 4 : 0,
             cacheHit: !!smartCache.checkCommon(originalText, fromLang, toLang)
         }).catch(err => console.error('Logging Error:', err));
+
+        // Registro de métricas y costos (Control Center)
+        // Extraemos tenantId del userId suponiendo formato 'tenant_id:instance'
+        const tenantId = userId ? userId.split(':')[0] : 'default';
+        trackAIUsage({
+            tenantId,
+            provider: 'openai',
+            model: 'gpt-4o-mini',
+            tokensIn: Math.ceil((originalText ? originalText.length : 0) / 4),
+            tokensOut: Math.ceil((translatedText ? translatedText.length : 0) / 4)
+        });
 
         return {
             originalText,
