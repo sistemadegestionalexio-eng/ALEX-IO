@@ -1,10 +1,10 @@
 -- Agregar nuevos estados a la FSM existente
 ALTER TABLE appointment_booking_states 
-DROP CONSTRAINT IF EXISTS appointment_booking_states_state_check;
+DROP CONSTRAINT IF EXISTS appointment_booking_states_current_step_check;
 
 ALTER TABLE appointment_booking_states 
-ADD CONSTRAINT appointment_booking_states_state_check 
-CHECK (state IN (
+ADD CONSTRAINT appointment_booking_states_current_step_check 
+CHECK (current_step IN (
     'SELECTING_SERVICE', 'SELECTING_PROVIDER', 'SELECTING_DATE', 
     'SELECTING_SLOT', 'CONFIRMING',
     'CANCEL_SELECTING_APPOINTMENT',   
