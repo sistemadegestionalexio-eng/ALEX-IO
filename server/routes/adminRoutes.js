@@ -135,6 +135,18 @@ router.delete('/tenants/:tenantId', async (req, res) => {
         try { await supabaseAdmin.from('ai_usage_logs').delete().eq('tenant_id', tenantId); } catch (e) {}
         try { await supabaseAdmin.from('partners').delete().eq('user_id', tenantId); } catch (e) {}
         
+        // --- NEW CASCADING DELETES ---
+        try { await supabaseAdmin.from('user_accessibility_profiles').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('conversation_analyses').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('support_tickets').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('telegram_sessions').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('line_sessions').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('connector_status').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('tenant_connector_permissions').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('appointment_booking_states').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('appointments').delete().eq('tenant_id', tenantId); } catch (e) {}
+        // -----------------------------
+        
         // La tabla 'tenants' existe pero tiene 0 registros y no se usa
         try { await supabaseAdmin.from('tenants').delete().eq('tenant_id', tenantId); } catch (e) {}
         

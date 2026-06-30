@@ -1377,5 +1377,37 @@ router.post('/toggle-channel', async (req, res) => {
         res.status(500).json({ error: e.message });
     }
 });
+// ── DELETE /api/superadmin/partners/:id ───────────────────────
+router.delete('/partners/:id', async (req, res) => {
+    try {
+        const partnerId = req.params.id;
+
+        // 1. Unlink tenants (managed_by_partner_id = NULL)
+        const { error: unlinkError } = await db
+            .from('users')
+            .update({ managed_by_partner_id: null })
+            .eq('managed_by_partner_id', partnerId);
+        if (unlinkError) throw unlinkError;
+
+        // 2. Delete partner notifications (lead_alerts)
+        const { data: partnerData } = await db.from('partners').select('user_id').eq('id', partnerId).single();
+        if (partnerData) {
+            await db.from('lead_alerts').delete().eq('user_id', partnerData.user_id);
+        }
+
+        // 3. Delete the partner row
+        const { error: deleteError } = await db
+            .from('partners')
+            .delete()
+            .eq('id', partnerId);
+        if (deleteError) throw deleteError;
+
+        await logAdminAction(req, 'delete_partner', { partnerId });
+        res.json({ success: true, message: 'Partner eliminado y tenants desvinculados correctamente.' });
+    } catch (e) {
+        console.error('[SUPERADMIN] /partners/:id delete error:', e.message);
+        res.status(500).json({ error: e.message });
+    }
+});
 
 module.exports = router;
