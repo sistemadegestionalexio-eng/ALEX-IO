@@ -1,211 +1,118 @@
 const express = require('express');
 const router = express.Router();
-const { getTenantDb } = require('../utils/tenantHelper');
-const { getAvailability } = require('../services/availabilityService');
-const { createAppointment, confirmAppointment, cancelAppointment } = require('../services/appointmentService');
-const { scheduleReminders } = require('../services/reminderService');
+const { supabase } = require('../services/supabaseClient');
 
-// All routes are mounted under /api/saas/appointments and authenticateTenant is applied in index.js
+// Middleware to ensure the user is authenticated and part of a tenant
+const { authenticateTenant } = require('../middleware/auth'); 
 
-// ── 1. AVAILABILITY ──────────────────────────────────────────
-router.get('/availability', async (req, res) => {
+// 1. Obtener la agenda del profesional
+router.get('/my-appointments', authenticateTenant, async (req, res) => {
     try {
-        const { serviceId, providerId, date } = req.query;
-        if (!serviceId || !providerId || !date) {
-            return res.status(400).json({ error: 'serviceId, providerId, and date query parameters are required.' });
-        }
-        const slots = await getAvailability(req.tenant.id, serviceId, providerId, new Date(date));
-        res.json({ slots });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-// ── 2. APPOINTMENTS CRUD ─────────────────────────────────────
-router.post('/', async (req, res) => {
-    try {
-        const appointmentData = { ...req.body, tenant_id: req.tenant.id };
-        const appointment = await createAppointment(req.tenant.id, appointmentData);
-        
-        // Schedule automated reminders
-        await scheduleReminders(req.tenant.id, appointment.id, new Date(appointment.start_time), 'whatsapp');
-        
-        res.status(201).json({ appointment });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-router.get('/', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { data: appointments, error } = await db
+        const { date, providerId } = req.query;
+        let query = supabase
             .from('appointments')
-            .select('*, services(name, duration_minutes, color), providers(name)')
-            .order('start_time', { ascending: true });
-
-        if (error) throw error;
-        res.json({ appointments: appointments || [] });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-router.put('/:id/confirm', async (req, res) => {
-    try {
-        await confirmAppointment(req.tenant.id, req.params.id);
-        res.json({ success: true, message: 'Cita confirmada correctamente.' });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-router.put('/:id/cancel', async (req, res) => {
-    try {
-        await cancelAppointment(req.tenant.id, req.params.id);
-        res.json({ success: true, message: 'Cita cancelada correctamente.' });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-// ── 3. SERVICES CRUD ──────────────────────────────────────────
-router.get('/services', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { data, error } = await db.from('services').select('*').order('created_at', { ascending: false });
-        if (error) throw error;
-        res.json({ services: data || [] });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-router.post('/services', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { data, error } = await db.from('services').insert(req.body).select().single();
-        if (error) throw error;
-        res.status(201).json({ service: data });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-router.put('/services/:id', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { data, error } = await db
-            .from('services')
-            .update({ ...req.body, updated_at: new Date().toISOString() })
-            .eq('id', req.params.id)
-            .select()
-            .single();
-        if (error) throw error;
-        res.json({ service: data });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-router.delete('/services/:id', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { error } = await db.from('services').delete().eq('id', req.params.id);
-        if (error) throw error;
-        res.json({ success: true });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-// ── 4. PROVIDERS CRUD ─────────────────────────────────────────
-router.get('/providers', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { data, error } = await db.from('providers').select('*').order('created_at', { ascending: false });
-        if (error) throw error;
-        res.json({ providers: data || [] });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-router.post('/providers', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { data, error } = await db.from('providers').insert(req.body).select().single();
-        if (error) throw error;
-        res.status(201).json({ provider: data });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-router.put('/providers/:id', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { data, error } = await db
-            .from('providers')
-            .update({ ...req.body, updated_at: new Date().toISOString() })
-            .eq('id', req.params.id)
-            .select()
-            .single();
-        if (error) throw error;
-        res.json({ provider: data });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-router.delete('/providers/:id', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { error } = await db.from('providers').delete().eq('id', req.params.id);
-        if (error) throw error;
-        res.json({ success: true });
-    } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-// ── 5. SETTINGS ──────────────────────────────────────────────
-router.get('/settings', async (req, res) => {
-    try {
-        const db = getTenantDb(req.tenant.id);
-        const { data, error } = await db.from('business_settings').select('*').eq('tenant_id', req.tenant.id).maybeSingle();
-        if (error) throw error;
+            .select(`
+                *,
+                services(name),
+                providers(name)
+            `)
+            .eq('tenant_id', req.tenant.id)
+            .eq('appointment_date', date || new Date().toISOString().split('T')[0])
+            .order('appointment_time', { ascending: true });
         
-        // If not exists, return default object
-        const settings = data || {
-            tenant_id: req.tenant.id,
-            timezone: 'America/Mexico_City',
-            reminder_minutes_before: [1440, 60],
-            cancellation_policy: 'Favor de cancelar con al menos 2 horas de anticipación.'
-        };
-        res.json({ settings });
+        if (providerId) {
+            query = query.eq('provider_id', providerId);
+        }
+
+        const { data, error } = await query;
+
+        if (error) throw error;
+        res.json({ appointments: data || [] });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Appointments Route] Error fetching my-appointments:', err);
+        res.status(500).json({ error: 'Error al obtener la agenda' });
     }
 });
 
-router.post('/settings', async (req, res) => {
+// 2. Marcar un paciente como No-Show
+router.post('/mark-no-show/:appointmentId', authenticateTenant, async (req, res) => {
     try {
-        const db = getTenantDb(req.tenant.id);
-        const { data, error } = await db
-            .from('business_settings')
-            .upsert({
-                ...req.body,
-                tenant_id: req.tenant.id,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'tenant_id' })
+        const { appointmentId } = req.params;
+        const tenantId = req.tenant.id;
+
+        // Actualizar la cita a no_show
+        const { data: updateData, error: updateError } = await supabase
+            .from('appointments')
+            .update({ status: 'no_show', updated_at: new Date().toISOString() })
+            .eq('id', appointmentId)
+            .eq('tenant_id', tenantId)
             .select()
             .single();
+        
+        if (updateError) throw updateError;
+        
+        // Registrar en el historial de asistencia del paciente
+        await supabase.from('patient_attendance_history').insert({
+            tenant_id: tenantId,
+            patient_phone: updateData.customer_phone || updateData.patient_phone, // dependerá de la schema real
+            patient_name: updateData.customer_name || updateData.patient_name,
+            appointment_id: appointmentId,
+            status: 'no_show'
+        });
 
-        if (error) throw error;
-        res.json({ settings: data });
+        // Verificar si superó el límite de no-shows para notificar/bloquear
+        const { data: history } = await supabase
+            .from('patient_attendance_history')
+            .select('id')
+            .eq('tenant_id', tenantId)
+            .eq('patient_phone', updateData.customer_phone || updateData.patient_phone)
+            .eq('status', 'no_show');
+
+        const totalNoShows = history?.length || 0;
+
+        res.json({ 
+            success: true, 
+            total_no_shows: totalNoShows,
+            warning: totalNoShows >= 3 ? 'Paciente alcanzó el límite de inasistencias.' : null
+        });
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        console.error('[Appointments Route] Error marking no-show:', err);
+        res.status(500).json({ error: 'Error al marcar como No-Show' });
+    }
+});
+
+// 3. Cancelar un turno desde el dashboard
+router.post('/cancel/:appointmentId', authenticateTenant, async (req, res) => {
+    try {
+        const { appointmentId } = req.params;
+        const { reason } = req.body;
+        const tenantId = req.tenant.id;
+
+        const { data: updateData, error: updateError } = await supabase
+            .from('appointments')
+            .update({ 
+                status: 'cancelled', 
+                cancelled_at: new Date().toISOString(),
+                cancel_reason: reason || 'provider_request',
+                updated_at: new Date().toISOString()
+            })
+            .eq('id', appointmentId)
+            .eq('tenant_id', tenantId)
+            .select()
+            .single();
+        
+        if (updateError) throw updateError;
+        
+        // Remover alarmas
+        await supabase.from('scheduled_reminders')
+            .delete()
+            .eq('appointment_id', appointmentId)
+            .catch(()=> {});
+
+        res.json({ success: true, message: 'Cita cancelada correctamente' });
+    } catch (err) {
+        console.error('[Appointments Route] Error cancelling:', err);
+        res.status(500).json({ error: 'Error al cancelar la cita' });
     }
 });
 
