@@ -1483,7 +1483,18 @@ app.use((err, req, res, next) => {
     });
 });
 
-const startServer = async () => {
+const { refreshExpiringTokens } = require('./services/metaTokenRefreshService');
+const cron = require('node-cron');
+
+// Correr diariamente a las 3am
+cron.schedule('0 3 * * *', () => {
+    console.log('🔄 [Cron] Verificando tokens de Meta próximos a vencer...');
+    refreshExpiringTokens().catch(err => 
+        console.error('[Cron] Error en refreshExpiringTokens:', err.message)
+    );
+});
+
+async function startServer() {
     try {
         server.listen(PORT, HOST, async () => {
             console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

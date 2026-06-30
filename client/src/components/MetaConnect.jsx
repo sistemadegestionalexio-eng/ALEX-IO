@@ -6,6 +6,7 @@ export default function MetaConnect() {
     const [billingData, setBillingData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [metaConnected, setMetaConnected] = useState(false);
+    const [metaStatus, setMetaStatus] = useState({ status: 'active', expires_at: null });
     
     // Check URL for callback params
     useEffect(() => {
@@ -25,6 +26,12 @@ export default function MetaConnect() {
             // o si queremos chequear si tiene cuenta:
             // Por simplicidad en este MVP usaremos el flag del usuario si existe, 
             // sino confiaremos en el state.
+            if (data.meta_status) {
+                setMetaStatus({
+                    status: data.meta_status.status || 'active',
+                    expires_at: data.meta_status.token_expires_at
+                });
+            }
         } catch (err) {
             console.error('Error cargando billing en MetaConnect', err);
         } finally {
@@ -88,13 +95,44 @@ export default function MetaConnect() {
     }
 
     // Pasos 3 a 5: Ya pasó por OAuth
-    if (metaConnected) {
+        const daysRemaining = metaStatus.expires_at 
+            ? Math.ceil((new Date(metaStatus.expires_at) - new Date()) / (1000 * 60 * 60 * 24))
+            : 59;
+
         return (
             <div className="max-w-4xl mx-auto p-6">
                 <h2 className="text-2xl font-black text-white mb-6 flex items-center gap-2">
                     <Facebook className="text-blue-500" />
                     Meta Business Center
                 </h2>
+
+                {metaStatus.status === 'needs_reauth' && (
+                    <div className="bg-yellow-500/20 border border-yellow-500/50 p-4 rounded-xl mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div className="flex items-start gap-3">
+                            <AlertTriangle className="text-yellow-500 mt-1 flex-shrink-0" />
+                            <div>
+                                <h4 className="font-bold text-yellow-500">Autenticación Requerida</h4>
+                                <p className="text-sm text-yellow-400/80">⚠️ Tu conexión con Meta necesita renovarse. Hacé click para reconectar sin perder tu configuración.</p>
+                            </div>
+                        </div>
+                        <button 
+                            onClick={handleConnectOAuth}
+                            className="bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-2 px-4 rounded-lg whitespace-nowrap"
+                        >
+                            Reconectar Meta
+                        </button>
+                    </div>
+                )}
+
+                {metaStatus.status !== 'needs_reauth' && daysRemaining <= 7 && (
+                    <div className="bg-blue-500/10 border border-blue-500/30 p-4 rounded-xl mb-6 flex items-start gap-3">
+                        <RefreshCw className="text-blue-400 mt-1 flex-shrink-0" size={20} />
+                        <div>
+                            <h4 className="font-bold text-blue-400">Renovación Automática Pendiente</h4>
+                            <p className="text-sm text-blue-300/80">Tu conexión se renovará automáticamente en los próximos {daysRemaining} días. No tenés que hacer nada.</p>
+                        </div>
+                    </div>
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     {/* WABA Seleccionado */}
@@ -139,7 +177,7 @@ export default function MetaConnect() {
                 <div className="mt-8 bg-slate-900 border border-slate-700 p-6 rounded-xl flex items-center justify-between">
                     <div>
                         <h4 className="font-bold text-white mb-1">Estado del Token WABA</h4>
-                        <p className="text-xs text-slate-400">Válido por los próximos 59 días.</p>
+                        <p className="text-xs text-slate-400">Válido por los próximos {daysRemaining} días.</p>
                     </div>
                     <div className="flex gap-3">
                         <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-bold text-sm flex items-center gap-2 border border-slate-600 transition-colors">

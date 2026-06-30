@@ -5,6 +5,16 @@ const axios = require('axios');
 const { authenticateTenant } = require('../middleware/auth');
 const { supabaseAdmin } = require('../services/supabaseClient');
 const jwt = require('jsonwebtoken');
+const rateLimit = require('express-rate-limit');
+const { encrypt } = require('../utils/encryptionHelper');
+
+const metaCallbackLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: { error: 'Demasiados intentos. Intentá de nuevo en unos minutos.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+});
 
 const META_APP_ID = process.env.META_APP_ID;
 const META_APP_SECRET = process.env.META_APP_SECRET;
@@ -28,14 +38,7 @@ const ensureMetaOAuthConfigured = (res) => {
     return false;
 };
 
-// Helper to encrypt tokens
-const encrypt = (text) => {
-    const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv('aes-256-cbc', Buffer.from(META_TOKEN_SECRET.padEnd(32, '0').slice(0, 32)), iv);
-    let encrypted = cipher.update(text);
-    encrypted = Buffer.concat([encrypted, cipher.final()]);
-    return iv.toString('hex') + ':' + encrypted.toString('hex');
-};
+// Helper to encrypt tokens -> Movido a encryptionHelper.js
 
 // 1. Generate Auth URL
 router.get('/url', authenticateTenant, (req, res) => {
@@ -65,7 +68,7 @@ router.get('/url', authenticateTenant, (req, res) => {
 });
 
 // 2. OAuth Callback
-router.get('/callback', async (req, res) => {
+router.get('/callback', metaCallbackLimiter, async (req, res) => {
     const { code, state, error } = req.query;
 
     if (error) {
@@ -130,6 +133,32 @@ router.delete('/disconnect', authenticateTenant, async (req, res) => {
     } catch (err) {
         console.error('Meta Disconnect error:', err);
         res.status(500).json({ error: 'Failed to disconnect Meta' });
+    }
+});
+
+// POST /api/meta/auth/deauthorize
+// Meta llama esto automáticamente cuando un usuario revoca el acceso
+router.post('/deauthorize', async (req, res) => {
+    const { signed_request } = req.body;
+    
+    if (!signed_request) return res.status(400).json({ error: 'Missing signed_request' });
+
+    try {
+        const [encodedSig, payload] = signed_request.split('.');
+        const data = JSON.parse(Buffer.from(payload, 'base64').toString());
+        const metaUserId = data.user_id;
+
+        // Marcar todas las cuentas de Meta de ese usuario como revocadas
+        await supabaseAdmin.from('meta_accounts')
+            .update({ status: 'revoked' })
+            .eq('fb_user_id', metaUserId);
+
+        console.log(`🔴 [Meta] Usuario ${metaUserId} revocó el acceso desde Facebook`);
+
+        res.json({ success: true });
+    } catch (err) {
+        console.error('[Meta] Error procesando deauthorize:', err.message);
+        res.status(400).json({ error: 'Invalid signed_request' });
     }
 });
 
