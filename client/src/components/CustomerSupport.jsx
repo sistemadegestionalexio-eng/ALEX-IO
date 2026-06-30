@@ -96,24 +96,28 @@ const CustomerSupport = () => {
         || sessionStorage.getItem('alex_io_token')
         || '';
 
-      const res = await fetch('/api/saas/support-chat', {
+      const res = await fetch('/api/saas/support/ask', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({
-          message: text,
-          history: updatedHistory.slice(-10).map(m => ({ role: m.role, content: m.content }))
-        })
+        body: JSON.stringify({ question: text })
       });
 
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
 
+      let botResponse = data.answer || data.message || 'Lo siento, no pude procesar tu consulta.';
+      if (data.resolved === false && data.ticket_id) {
+        botResponse += `\n\n**ID del Ticket:** ${data.ticket_id}`;
+      } else if (data.resolved === true) {
+        botResponse += `\n\n---\n*¿Esto no te ayudó? Escribe tu consulta detallada para abrir un ticket.*`;
+      }
+
       setChatHistory(prev => [...prev, {
         role: 'bot',
-        content: data.reply || data.response || data.text || 'Lo siento, no pude procesar tu consulta. Intentá de nuevo.'
+        content: botResponse
       }]);
     } catch (err) {
       console.error('[Support Chat]', err.message);
@@ -195,7 +199,9 @@ const CustomerSupport = () => {
                       <div className="flex items-center gap-2 mb-2 opacity-60">
                         {msg.role === 'bot' ? <Bot size={14} /> : <span className="text-[10px] uppercase font-black tracking-widest">TÚ</span>}
                       </div>
-                      <p className="leading-relaxed">{msg.content}</p>
+                      <div className="leading-relaxed prose prose-invert max-w-none">
+                        <ReactMarkdown>{msg.content}</ReactMarkdown>
+                      </div>
                     </div>
                   </div>
                 ))}

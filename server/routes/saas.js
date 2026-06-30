@@ -782,6 +782,162 @@ router.get('/my-connectors', async (req, res) => {
         res.status(500).json({ error: e.message });
     }
 });
+// POST /api/saas/support/ask
+// El cliente pregunta al bot de soporte antes de abrir un ticket
+router.post('/support/ask', authenticateTenant, async (req, res) => {
+    const { question } = req.body;
+    const tenantId = req.tenant.id;
+
+    if (!question?.trim()) {
+        return res.status(400).json({ error: 'question es requerido' });
+    }
+
+    const SUPPORT_SYSTEM_PROMPT = `Sos el asistente de soporte técnico 
+de ALEX IO, una plataforma de IA conversacional para WhatsApp y otros 
+canales. Tu trabajo es responder dudas de los usuarios sobre cómo usar 
+la plataforma.
+
+Podés ayudar con:
+- Cómo conectar WhatsApp, Telegram, Instagram, LINE, etc.
+- Cómo crear y configurar bots
+- Cómo usar campañas masivas
+- Cómo ver leads y CRM
+- Preguntas de facturación y planes
+- Errores comunes y cómo resolverlos
+
+Si la pregunta es sobre un problema técnico grave, un bug real, 
+o algo que requiere acceso a la cuenta del usuario, respondé:
+"ESCALATE: [descripción breve del problema]"
+(solo esa línea, nada más)
+
+Si podés responder, hacelo en máximo 3 oraciones claras y directas.
+NO inventes información que no sabés con certeza.`;
+
+    try {
+        const response = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-api-key': process.env.ANTHROPIC_API_KEY,
+                'anthropic-version': '2023-06-01'
+            },
+            body: JSON.stringify({
+                model: 'claude-haiku-4-5-20251001', // modelo más barato para soporte
+                max_tokens: 300,
+                messages: [
+                    { role: 'user', content: question }
+                ],
+                system: SUPPORT_SYSTEM_PROMPT
+            })
+        });
+
+        const data = await response.json();
+        const answer = data.content?.[0]?.text || '';
+
+        // Si la IA no pudo resolver, crear ticket automático
+        if (answer.startsWith('ESCALATE:')) {
+            const escalateReason = answer.replace('ESCALATE:', '').trim();
+            
+            const { data: ticket } = await supabase
+                .from('support_tickets')
+                .insert({
+                    tenant_id: tenantId,
+                    subject:   `Auto-escalado: ${question.slice(0, 80)}`,
+                    message:   `Pregunta original: ${question}\n\nMotivo del escalado: ${escalateReason}`,
+                    priority:  'normal',
+                    status:    'open'
+                })
+                .select()
+                .single();
+
+            return res.json({
+                resolved: false,
+                message: 'Esta consulta requiere atención del equipo de soporte. Ya abrimos un ticket por vos.',
+                ticket_id: ticket?.id,
+            });
+        }
+
+        res.json({ resolved: true, answer });
+    } catch (err) {
+        console.error('[SUPPORT AI] Error:', err.message);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// GET /api/saas/partner-ai-costs
+// El Partner ve costos de IA de todos sus clientes
+router.get('/partner-ai-costs', authenticateTenant, async (req, res) => {
+    const tenantId = req.tenant.id;
+    const { period = 'month' } = req.query; // month | week | all
+
+    // Verificar que este tenant ES un partner
+    const { data: partner } = await supabase
+        .from('partners')
+        .select('id')
+        .eq('user_id', tenantId)
+        .single();
+
+    if (!partner) {
+        return res.status(403).json({ error: 'Solo los partners pueden ver estos datos' });
+    }
+
+    // Obtener todos los tenants gestionados por este partner
+    const { data: managedTenants } = await supabase
+        .from('users')
+        .select('id, email, company_name')
+        .eq('managed_by_partner_id', partner.id);
+
+    if (!managedTenants?.length) {
+        return res.json({ costs: [], total_usd: 0 });
+    }
+
+    const tenantIds = managedTenants.map(t => t.id);
+
+    // Fecha de inicio según el período
+    const since = new Date();
+    if (period === 'month') since.setDate(1);
+    if (period === 'week')  since.setDate(since.getDate() - 7);
+    if (period === 'all')   since.setFullYear(2020);
+
+    // Obtener costos de IA por tenant
+    const { data: costs } = await supabase
+        .from('ai_usage_logs')
+        .select('tenant_id, cost_usd, tokens_in, tokens_out, provider, model, created_at')
+        .in('tenant_id', tenantIds)
+        .gte('created_at', since.toISOString());
+
+    // Agrupar por tenant
+    const costsByTenant = {};
+    managedTenants.forEach(t => {
+        costsByTenant[t.id] = {
+            tenant_id:    t.id,
+            company_name: t.company_name || t.email,
+            cost_usd:     0,
+            tokens_total: 0,
+            messages:     0,
+        };
+    });
+
+    (costs || []).forEach(log => {
+        if (costsByTenant[log.tenant_id]) {
+            costsByTenant[log.tenant_id].cost_usd     += log.cost_usd || 0;
+            costsByTenant[log.tenant_id].tokens_total += (log.tokens_in || 0) + (log.tokens_out || 0);
+            costsByTenant[log.tenant_id].messages     += 1;
+        }
+    });
+
+    const result = Object.values(costsByTenant)
+        .sort((a, b) => b.cost_usd - a.cost_usd); // ordenar por mayor gasto
+
+    const totalUsd = result.reduce((sum, t) => sum + t.cost_usd, 0);
+
+    res.json({
+        period,
+        costs: result,
+        total_usd: Math.round(totalUsd * 10000) / 10000, // 4 decimales
+        tenant_count: result.length,
+    });
+});
 
 module.exports = router;
 
