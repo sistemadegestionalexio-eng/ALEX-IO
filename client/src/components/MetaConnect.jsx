@@ -95,6 +95,7 @@ export default function MetaConnect() {
     }
 
     // Pasos 3 a 5: Ya pasó por OAuth
+    if (metaConnected) {
         const daysRemaining = metaStatus.expires_at 
             ? Math.ceil((new Date(metaStatus.expires_at) - new Date()) / (1000 * 60 * 60 * 24))
             : 59;

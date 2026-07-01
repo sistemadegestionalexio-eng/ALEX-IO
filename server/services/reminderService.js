@@ -129,7 +129,24 @@ async function processDueReminders() {
 
         } catch (err) {
             console.error(`[ReminderService] Failed to send reminder id ${rem.id}:`, err.message);
-            // Optionally count retry attempts here, but for now it will retry on the next interval
+            // Mark as sent after max retries to prevent infinite loop
+            const MAX_RETRIES = 5;
+            const { data: current } = await supabase
+                .from('appointment_reminders')
+                .select('retry_count')
+                .eq('id', rem.id)
+                .single();
+            const retryCount = (current?.retry_count || 0) + 1;
+            if (retryCount >= MAX_RETRIES) {
+                console.error(`[ReminderService] Max retries (${MAX_RETRIES}) reached for reminder ${rem.id}, marking as failed.`);
+                await supabase.from('appointment_reminders')
+                    .update({ sent_at: new Date().toISOString(), error: err.message })
+                    .eq('id', rem.id);
+            } else {
+                await supabase.from('appointment_reminders')
+                    .update({ retry_count: retryCount })
+                    .eq('id', rem.id);
+            }
         }
     }
 }

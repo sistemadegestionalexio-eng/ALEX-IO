@@ -180,6 +180,7 @@ function getAdapter(config, socketMap = null, hooks = {}) {
                 break;
 
             case 'webchat':
+            case 'web':
                 logInfo(`[AdapterFactory] Creating Webchat adapter for ${config.instanceId}`);
                 instance = new WebchatAPI(config);
                 break;
