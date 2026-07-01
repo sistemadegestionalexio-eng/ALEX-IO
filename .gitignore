@@ -58,3 +58,19 @@ sessions/
 dist/
 
 *.zip
+
+server/reset-password.js
+server/investigate-*.js
+server/probe-*.js
+server/security-investigation.js
+server/debug_*.js
+server/check-*.js
+server/find-accessible-resources.js
+apply_diffs.js
+patch.diff
+diagnostics_v8.html
+scratch/
+client/dist/
+client/build/
+*.bundle
+gitleaks-report.json
