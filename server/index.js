@@ -38,6 +38,14 @@ global.FLAGS = {
 console.log('🚩 Feature Flags:', global.FLAGS);
 
 const app = express();
+
+const rateLimit = require('express-rate-limit');
+const limiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 500, // Límite generoso para SaaS, pero bloquea ataques de fuerza bruta
+    message: 'Demasiadas peticiones desde esta IP, intente de nuevo en 15 minutos.'
+});
+app.use(limiter);
 const http = require('http');
 const { Server } = require('socket.io');
 
