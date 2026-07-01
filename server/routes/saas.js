@@ -232,6 +232,25 @@ router.get('/leads', async (req, res) => {
 });
 
 // ============================================
+// GET CONVERSATIONS (LiveChat Optimizado)
+// ============================================
+router.get('/conversations', async (req, res) => {
+  try {
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'Auth required' });
+    const { data, error } = await supabase.rpc('get_conversations', {
+      p_tenant_id: tenantId,
+      p_limit: 50
+    });
+    if (error) throw error;
+    res.json({ conversations: data || [] });
+  } catch (error) {
+    console.error('[CONVERSATIONS] Error:', error.message);
+    res.status(500).json({ error: safeError(error) });
+  }
+});
+
+// ============================================
 // GET LEAD TAGS
 // ============================================
 router.get('/leads/tags', async (req, res) => {

@@ -102,20 +102,15 @@ export default function LiveChat({ instanceId, tenantId }) {
 
         const loadRecentLeads = async () => {
             try {
-                const { response, data } = await fetchJsonWithApiFallback(`/api/saas/messages?instance_id=${instanceId}&limit=500`);
+                const { response, data } = await fetchJsonWithApiFallback(`/api/saas/conversations`);
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 
-                const uniqueLeads = new Map();
-                (data.messages || []).forEach(msg => {
-                    if (!uniqueLeads.has(msg.remote_jid)) {
-                        uniqueLeads.set(msg.remote_jid, {
-                            jid: msg.remote_jid,
-                            lastMessageAt: msg.created_at,
-                            preview: (msg.content || '').substring(0, 30)
-                        });
-                    }
-                });
-                setLeads(Array.from(uniqueLeads.values()));
+                const formattedLeads = (data.conversations || []).map(conv => ({
+                    jid: conv.remote_jid,
+                    lastMessageAt: conv.last_message_at,
+                    preview: (conv.last_message || '').substring(0, 30)
+                }));
+                setLeads(formattedLeads);
             } catch (e) {
                 console.error('Error loading recent leads:', e);
             }
