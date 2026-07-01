@@ -237,17 +237,10 @@ router.get('/leads', async (req, res) => {
 router.get('/leads/tags', async (req, res) => {
   try {
     const tenantId = req.tenant?.id;
-    let query = supabase.from('leads').select('tags');
-    if (tenantId) query = query.eq('tenant_id', tenantId);
-    const { data, error } = await query;
+    if (!tenantId) return res.status(401).json({ error: 'Auth required' });
+    const { data, error } = await supabase.rpc('get_lead_tags', { p_tenant_id: tenantId });
     if (error) throw error;
-    const allTags = new Set();
-    (data || []).forEach(item => {
-      if (Array.isArray(item.tags)) {
-        item.tags.forEach(t => allTags.add(t));
-      }
-    });
-    res.json({ tags: Array.from(allTags) });
+    res.json({ tags: (data || []).map(r => r.tag) });
   } catch (error) {
     console.error('[LEADS_TAGS] Error:', error.message);
     res.status(500).json({ error: safeError(error) });

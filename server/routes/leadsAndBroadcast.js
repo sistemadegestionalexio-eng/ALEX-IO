@@ -389,22 +389,9 @@ router.delete('/bots/:id', async (req, res) => {
 router.get('/leads/tags', async (req, res) => {
     try {
         const tenantId = req.tenant.id;
-        // Obtenemos etiquetas únicas de la tabla leads
-        const { data, error } = await supabase
-            .from('leads')
-            .select('tags')
-            .eq('tenant_id', tenantId);
-
+        const { data, error } = await supabase.rpc('get_lead_tags', { p_tenant_id: tenantId });
         if (error) throw error;
-        
-        const allTags = new Set();
-        data.forEach(item => {
-            if (Array.isArray(item.tags)) {
-                item.tags.forEach(t => allTags.add(t));
-            }
-        });
-
-        res.json({ tags: Array.from(allTags) });
+        res.json({ tags: (data || []).map(r => r.tag) });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
