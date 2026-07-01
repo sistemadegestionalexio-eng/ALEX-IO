@@ -2692,6 +2692,25 @@ router.post('/broadcast/preflight', async (req, res) => {
 
             // 4. Validar accesibilidad URL
             try {
+                const { URL: NodeURL } = require('url');
+                const dns = require('dns').promises;
+
+                async function validateMediaUrl(urlStr) {
+                    let u;
+                    try { u = new NodeURL(urlStr); }
+                    catch { throw new Error('URL de media inválida'); }
+                    if (!['http:','https:'].includes(u.protocol))
+                        throw new Error('Protocol no permitido');
+                    const privateRanges =
+                        /^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|127\.|169\.254\.)/;
+                    try {
+                        const ips = await dns.resolve4(u.hostname);
+                        if (ips.some(ip => privateRanges.test(ip)))
+                            throw new Error('IP privada no permitida');
+                    } catch(e) { if (e.message.includes('permitida')) throw e; }
+                }
+
+                await validateMediaUrl(mediaUrl);
                 const headRes = await axios.head(mediaUrl, { timeout: 5000 });
                 if (headRes.status >= 400) {
                     return res.status(400).json({ valid: false, error: `La URL multimedia retornó HTTP ${headRes.status}` });
