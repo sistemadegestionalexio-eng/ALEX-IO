@@ -260,17 +260,25 @@ router.get('/leads/tags', async (req, res) => {
 // SECURITY FIX: Added tenant_id filter to prevent cross-tenant memory access
 router.get('/api/memories', async (req, res) => {
   try {
-    const { customer_id } = req.query;
+    const { customer_id, phone } = req.query;
     const tenantId = req.tenant?.id;
     if (!tenantId) return res.status(401).json({ error: 'Auth required' });
-    if (!customer_id) return res.status(400).json({ error: 'customer_id requerido' });
+    if (!customer_id && !phone) return res.status(400).json({ error: 'customer_id o phone requerido' });
 
-    const { data, error } = await supabase
-      .from('customer_memories')
-      .select('*')
-      .eq('customer_id', customer_id)
-      .eq('tenant_id', tenantId)
-      .order('created_at', { ascending: false });
+    let data, error;
+    if (phone) {
+        const result = await supabase.rpc('get_client_memories', { p_phone: phone });
+        data = result.data; error = result.error;
+    } else {
+        const result = await supabase
+          .from('customer_memories')
+          .select('*')
+          .eq('customer_id', customer_id)
+          .eq('tenant_id', tenantId)
+          .order('created_at', { ascending: false });
+        data = result.data; error = result.error;
+    }
+
     if (error) throw error;
     res.json(data || []);
   } catch (error) {
