@@ -804,7 +804,7 @@ router.get('/my-connectors', async (req, res) => {
 });
 // POST /api/saas/support/ask
 // El cliente pregunta al bot de soporte antes de abrir un ticket
-router.post('/support/ask', authenticateTenant, async (req, res) => {
+router.post('/support/ask', async (req, res) => {
     const { question } = req.body;
     const tenantId = req.tenant.id;
 
@@ -886,7 +886,7 @@ NO inventes información que no sabés con certeza.`;
 
 // GET /api/saas/partner-ai-costs
 // El Partner ve costos de IA de todos sus clientes
-router.get('/partner-ai-costs', authenticateTenant, async (req, res) => {
+router.get('/partner-ai-costs', async (req, res) => {
     const tenantId = req.tenant.id;
     const { period = 'month' } = req.query; // month | week | all
 
