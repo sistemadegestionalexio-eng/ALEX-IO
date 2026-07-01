@@ -278,7 +278,7 @@ app.use(requestLogger);
 
 // --- CORS CONFIGURATION (STRICT) ---
 // --- DYNAMIC CORS SYSTEM (Hardened) ---
-const { supabase } = require('./services/supabaseClient');
+const { supabase, isSupabaseEnabled } = require('./services/supabaseClient');
 
 // Cache de dominios autorizados (se refresca cada 5 minutos)
 let authorizedDomains = new Set();
@@ -529,7 +529,7 @@ global.responseCache = global.responseCache || new NodeCache({ stdTTL: 3600, che
 
 // --- AUTH ROUTES (Public) ---
 const bcrypt = require('bcryptjs');
-const { supabase, isSupabaseEnabled } = require('./services/supabaseClient');
+// supabase already imported above (line ~281)
 
 const ADMIN_EMAILS = getConfiguredAdminEmails();
 const TENANT_ID = '11111111-1111-1111-1111-111111111111';
