@@ -769,6 +769,39 @@ app.post('/api/auth/register', sensitiveLimiter, async (req, res) => {
             throw error;
         }
 
+        // --- LICENSE LIMIT CHECK & COUNT UPDATE ---
+        if (partner) {
+            try {
+                const { count } = await supabaseAdmin
+                    .from('users')
+                    .select('id', { count: 'exact', head: true })
+                    .eq('managed_by_partner_id', partner.id);
+                
+                const { data: prt } = await supabaseAdmin
+                    .from('partners')
+                    .select('reseller_package_limit, company_name, white_label_brand_name')
+                    .eq('id', partner.id)
+                    .single();
+                
+                const activeCount = count || 0;
+                if (prt && activeCount >= prt.reseller_package_limit) {
+                    await supabaseAdmin.from('lead_alerts').insert({
+                        tenant_id: 'superadmin',
+                        type: 'partner_limit_exceeded',
+                        message: `⚠️ "${prt.white_label_brand_name || prt.company_name}" superó su límite de ${prt.reseller_package_limit} licencias (tiene ${activeCount}). Considerar actualizar paquete.`
+                    }).catch(() => {});
+                }
+                
+                await supabaseAdmin
+                    .from('partners')
+                    .update({ reseller_package_active_count: activeCount })
+                    .eq('id', partner.id)
+                    .catch(() => {});
+            } catch (limitErr) {
+                console.error('[WhiteLabel] Limit check error:', limitErr.message);
+            }
+        }
+
         res.json({ success: true, message: 'Usuario creado y confirmado automáticamente.', user: data.user });
     } catch (err) {
         console.error('Registration error:', err.message);

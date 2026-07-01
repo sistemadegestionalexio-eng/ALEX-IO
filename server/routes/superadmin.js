@@ -1142,16 +1142,13 @@ router.post('/partners/:id/link-tenant', async (req, res) => {
         // Get partner data
         const { data: partner, error: pError } = await db
             .from('partners')
-            .select('reseller_package_limit, reseller_package_active_count, is_white_label')
+            .select('reseller_package_limit, reseller_package_active_count, is_white_label, company_name, white_label_brand_name')
             .eq('id', id)
             .single();
 
         if (pError || !partner) throw new Error('Partner no encontrado');
         if (!partner.is_white_label) throw new Error('El partner no es una agencia White Label');
 
-        // Check limit warning
-        const limitReached = partner.reseller_package_active_count >= partner.reseller_package_limit;
-        
         // Assign to user
         const { error: userUpdateError } = await db
             .from('users')
@@ -1160,19 +1157,34 @@ router.post('/partners/:id/link-tenant', async (req, res) => {
 
         if (userUpdateError) throw userUpdateError;
 
-        // Increment counter
-        const newCount = partner.reseller_package_active_count + 1;
+        // Recount and check limit warning
+        const { count } = await db
+            .from('users')
+            .select('id', { count: 'exact', head: true })
+            .eq('managed_by_partner_id', id);
+        
+        const activeCount = count || 0;
+        const limitReached = activeCount >= partner.reseller_package_limit;
+        
+        if (limitReached) {
+            await db.from('lead_alerts').insert({
+                tenant_id: 'superadmin',
+                type: 'partner_limit_exceeded',
+                message: `⚠️ "${partner.white_label_brand_name || partner.company_name}" superó su límite de ${partner.reseller_package_limit} licencias (tiene ${activeCount}). Considerar actualizar paquete.`,
+            }).catch(() => {});
+        }
+        
         const { error: partnerUpdateError } = await db
             .from('partners')
-            .update({ reseller_package_active_count: newCount })
+            .update({ reseller_package_active_count: activeCount })
             .eq('id', id);
 
         if (partnerUpdateError) throw partnerUpdateError;
 
         res.json({ 
             success: true, 
-            warning: limitReached ? 'El partner superará su límite de paquete con esta asignación.' : null,
-            newCount 
+            warning: limitReached ? 'El partner superó o alcanzó su límite de paquete con esta asignación.' : null,
+            newCount: activeCount 
         });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/link-tenant error:', e.message);

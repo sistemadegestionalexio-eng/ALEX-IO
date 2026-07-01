@@ -6,6 +6,12 @@ const { redis, isRedisEnabled } = require('../services/redisService');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY);
 
+function normalizeHostname(raw) {
+    return (raw || '')
+        .replace(/^https?:\/\//,'').replace(/^www\./,'')
+        .replace(/\/$/,'').toLowerCase().trim();
+}
+
 // Rate limiter for this specific endpoint (30 reqs per hour per IP)
 const sensitiveLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hour
@@ -96,14 +102,15 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
         }
 
         // 2. Anonymous/Public resolution by Domain or Slug
-        if (!agency || typeof agency !== 'string') {
+        let agencySource = agency;
+        if (!agencySource || typeof agencySource !== 'string') {
+            agencySource = req.hostname || req.headers.host;
+        }
+        if (!agencySource) {
             return res.status(400).json({ error: 'Agency slug or active token is required' });
         }
 
-        // Domain normalization: Strip protocol, www, path and trailing slashes
-        let normalizedAgency = agency.trim().toLowerCase();
-        normalizedAgency = normalizedAgency.replace(/^(https?:\/\/)?(www\.)?/, ''); // strip http://, https://, www.
-        normalizedAgency = normalizedAgency.split('/')[0]; // strip path and trailing slash
+        const normalizedAgency = normalizeHostname(agencySource);
 
         const cacheKey = `wl_config:${normalizedAgency}`;
 
@@ -123,7 +130,7 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
         const { data, error } = await supabase
             .from('partners')
             .select('id, is_white_label, company_name, referral_slug, white_label_brand_name, white_label_logo_url, logo_url, white_label_brand_color, white_label_primary_color, brand_color, white_label_secondary_color, white_label_support_email')
-            .or(`custom_domain.eq.${normalizedAgency},referral_slug.eq.${normalizedAgency.toLowerCase()}`)
+            .or(`custom_domain.ilike.${normalizedAgency},referral_slug.ilike.${normalizedAgency}`)
             .limit(1)
             .maybeSingle();
 
