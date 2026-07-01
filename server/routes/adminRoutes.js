@@ -145,6 +145,8 @@ router.delete('/tenants/:tenantId', async (req, res) => {
         try { await supabaseAdmin.from('tenant_connector_permissions').delete().eq('tenant_id', tenantId); } catch (e) {}
         try { await supabaseAdmin.from('appointment_booking_states').delete().eq('tenant_id', tenantId); } catch (e) {}
         try { await supabaseAdmin.from('appointments').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('provider_notifications').delete().eq('tenant_id', tenantId); } catch (e) {}
+        try { await supabaseAdmin.from('patient_attendance_history').delete().eq('tenant_id', tenantId); } catch (e) {}
         // -----------------------------
         
         // La tabla 'tenants' existe pero tiene 0 registros y no se usa
