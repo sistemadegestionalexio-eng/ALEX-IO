@@ -7,13 +7,19 @@ const crypto = require('crypto');
 
 const ALGORITHM = 'aes-256-gcm';
 
+const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY;
+if (!ENCRYPTION_KEY && process.env.NODE_ENV === 'production') {
+    throw new Error(
+        '[encryptionHelper] ENCRYPTION_KEY must be set. ' +
+        'Run: openssl rand -hex 16 and add to Render environment.'
+    );
+}
+const KEY = ENCRYPTION_KEY || 'dev-only-not-for-production';
+
 function encrypt(text) {
     if (!text) return '';
-    if (!process.env.ENCRYPTION_KEY) {
-        throw new Error('ENCRYPTION_KEY must be set');
-    }
     try {
-        const key = Buffer.from(process.env.ENCRYPTION_KEY.substring(0, 32).padEnd(32, '0'));
+        const key = Buffer.from(KEY.substring(0, 32).padEnd(32, '0'));
         const iv  = crypto.randomBytes(12); // GCM usa IV de 12 bytes
         
         const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
@@ -32,10 +38,6 @@ function encrypt(text) {
 
 function decrypt(encryptedData) {
     if (!encryptedData || !encryptedData.includes(':')) return encryptedData;
-    if (!process.env.ENCRYPTION_KEY) {
-        throw new Error('ENCRYPTION_KEY must be set');
-    }
-    
     try {
         const parts = encryptedData.split(':');
         // Si tiene solo 2 partes (iv:encrypted), probablemente es el formato viejo CBC.
@@ -45,7 +47,7 @@ function decrypt(encryptedData) {
             return encryptedData; 
         }
 
-        const key = Buffer.from(process.env.ENCRYPTION_KEY.substring(0, 32).padEnd(32, '0'));
+        const key = Buffer.from(KEY.substring(0, 32).padEnd(32, '0'));
         const [ivHex, authTagHex, encrypted] = parts;
         
         const iv      = Buffer.from(ivHex, 'hex');
