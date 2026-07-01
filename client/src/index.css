@@ -12,30 +12,34 @@
 /* ── Dark Mode (por defecto) ── */
 :root,
 [data-theme="dark"] {
-  /* Fondos */
-  --bg-base:        #09090d;
-  --bg-surface:     #0f0f16;
-  --bg-surface-2:   #16161f;
-  --bg-elevated:    #1c1c28;
+  /* Fondos - Gris Oscuro (Charcoal Slate) */
+  --bg-base:        #181a1f;
+  --bg-surface:     #21232b;
+  --bg-surface-2:   #282b35;
+  --bg-elevated:    #30343f;
   --bg-overlay:     rgba(0,0,0,0.7);
 
   /* Bordes */
   --border:         rgba(255,255,255,0.07);
   --border-strong:  rgba(255,255,255,0.13);
-  --border-accent:  rgba(99,102,241,0.35);
+  --border-accent:  rgba(14,165,233,0.35);
 
   /* Texto */
   --text-primary:   #f0f0f4;
   --text-secondary: #94949f;
   --text-muted:     #55555f;
-  --text-accent:    #818cf8; /* indigo-400 */
+  --text-accent:    #38bdf8; /* celeste claro (sky-400) */
 
-  /* Accent — indigo → violet (único en el mercado Latam) */
-  --accent:         #6366f1;
-  --accent-hover:   #5254cc;
-  --accent-from:    #6366f1;
-  --accent-to:      #8b5cf6;
-  --accent-subtle:  rgba(99,102,241,0.12);
+  /* Accent — celeste claro (sky-500 -> cyan-400) */
+  --accent:         #0ea5e9;
+  --accent-hover:   #0284c7;
+  --accent-from:    #0ea5e9;
+  --accent-to:      #22d3ee;
+  --accent-subtle:  rgba(14,165,233,0.12);
+
+  /* Acentos específicos para botones/inputs legacy */
+  --accent-cyan:    #22d3ee;
+  --accent-blue:    #0ea5e9;
 
   /* Semánticos */
   --success:        #10b981;
@@ -44,14 +48,14 @@
   --warning-subtle: rgba(245,158,11,0.1);
   --danger:         #ef4444;
   --danger-subtle:  rgba(239,68,68,0.1);
-  --info:           #3b82f6;
-  --info-subtle:    rgba(59,130,246,0.1);
+  --info:           #0ea5e9;
+  --info-subtle:    rgba(14,165,233,0.1);
 
   /* Sombras */
   --shadow-sm:      0 1px 3px rgba(0,0,0,0.5);
   --shadow-md:      0 4px 16px rgba(0,0,0,0.6);
   --shadow-lg:      0 8px 40px rgba(0,0,0,0.7);
-  --shadow-accent:  0 0 32px rgba(99,102,241,0.18);
+  --shadow-accent:  0 0 32px rgba(14,165,233,0.18);
 
   /* Tipografía */
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
