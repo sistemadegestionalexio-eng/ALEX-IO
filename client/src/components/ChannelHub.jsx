@@ -9,6 +9,11 @@ import TikTokConnect from './TikTokConnect';
 import DiscordConnect from './DiscordConnect';
 import Dialog360Connect from './Dialog360Connect';
 import LineConnect from './LineConnect';
+import TelegramConnect from './TelegramConnect';
+import KakaoConnect from './KakaoConnect';
+import QQConnect from './QQConnect';
+import TelnyxConnect from './TelnyxConnect';
+
 const CHANNELS = [
   {
     id: 'whatsapp',
@@ -18,6 +23,15 @@ const CHANNELS = [
     color: '#25D366',
     status: 'available',
     tag: 'Core',
+  },
+  {
+    id: 'telegram',
+    name: 'Telegram Bot',
+    desc: 'Conecta tu bot de Telegram oficial a la IA usando el token de BotFather.',
+    icon: '✈️',
+    color: '#0088cc',
+    status: 'available',
+    tag: 'Bot API',
   },
   {
     id: 'line',
@@ -33,7 +47,7 @@ const CHANNELS = [
     name: 'Bot en tu Web',
     desc: 'Instalá tu asistente IA en cualquier web. Sin costos de API. Código listo en 2 minutos.',
     icon: '🌐',
-    color: '#6366f1',
+    color: '#0ea5e9',
     status: 'available',
     tag: '🎁 Gratis con Pro',
     highlight: true,
@@ -103,6 +117,33 @@ const CHANNELS = [
     color: '#5865F2',
     status: 'available',
     tag: 'Bot API',
+  },
+  {
+    id: 'kakao',
+    name: 'KakaoTalk',
+    desc: 'Mensajería oficial de Kakao para el mercado asiático.',
+    icon: '🟡',
+    color: '#fee500',
+    status: 'available',
+    tag: 'Kakao API',
+  },
+  {
+    id: 'qq',
+    name: 'QQ Chat',
+    desc: 'Canal de mensajería QQ. Configuración instantánea.',
+    icon: '🐧',
+    color: '#12b7f5',
+    status: 'available',
+    tag: 'Tencent API',
+  },
+  {
+    id: 'telnyx',
+    name: 'SMS / Telnyx',
+    desc: 'Conectá SMS bidireccional y WhatsApp oficial via Telnyx.',
+    icon: '📱',
+    color: '#1b365d',
+    status: 'available',
+    tag: 'SMS API',
   }
 ];
 
@@ -122,6 +163,15 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
         <WhatsAppConnect instanceId={instanceId} initialCompanyName={initialCompanyName} />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'telegram') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <TelegramConnect instanceId={instanceId} botName={initialCompanyName} />
       </div>
     );
   }
@@ -157,7 +207,7 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
     return (
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+        <div style={{ padding: '20px', background: 'var(--bg-surface)', borderRadius: 16, border: '1px solid var(--border)' }}>
            <EmailConnect companyName={initialCompanyName} />
         </div>
       </div>
@@ -168,7 +218,7 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
     return (
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <div style={{ padding: '20px', background: 'rgba(255,255,255,0.02)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.06)' }}>
+        <div style={{ padding: '20px', background: 'var(--bg-surface)', borderRadius: 16, border: '1px solid var(--border)' }}>
            <MetaConnect instanceId={instanceId} companyName={initialCompanyName} />
         </div>
       </div>
@@ -193,6 +243,33 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
     );
   }
 
+  if (activeChannel === 'kakao') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <KakaoConnect instanceId={instanceId} botName={initialCompanyName} />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'qq') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <QQConnect instanceId={instanceId} botName={initialCompanyName} />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'telnyx') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <TelnyxConnect instanceId={instanceId} botName={initialCompanyName} />
+      </div>
+    );
+  }
+
   if (activeChannel === '360dialog') {
     return (
       <div>
@@ -204,11 +281,11 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
 
   // Main hub view
   return (
-    <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+    <div style={{ maxWidth: 1100, margin: '0 auto', color: 'var(--text-primary)' }}>
       {/* Header */}
       <div style={S.header}>
         <div style={S.headerIcon}>
-          <Globe size={24} style={{ color: '#C5A028' }} />
+          <Globe size={24} style={{ color: 'var(--accent)' }} />
         </div>
         <div>
           <h2 style={S.title}>Centro de Canales</h2>
@@ -319,33 +396,33 @@ const BackButton = ({ onClick, label }) => (
 const S = {
   header: {
     display: 'flex', alignItems: 'center', gap: 16, marginBottom: 28,
-    padding: '24px 28px', background: 'rgba(255,255,255,0.02)',
-    border: '1px solid rgba(255,255,255,0.06)', borderRadius: 20,
+    padding: '24px 28px', background: 'var(--bg-surface)',
+    border: '1px solid var(--border)', borderRadius: 20,
   },
   headerIcon: {
     width: 52, height: 52, borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center',
-    background: 'rgba(197,160,40,0.08)', border: '1px solid rgba(197,160,40,0.25)',
+    background: 'var(--accent-subtle)', border: '1px solid var(--border-accent)',
   },
   title: {
-    fontSize: 22, fontWeight: 900, color: '#F2F0E8', margin: 0,
+    fontSize: 22, fontWeight: 900, color: 'var(--text-primary)', margin: 0,
     fontFamily: "'Playfair Display', serif", letterSpacing: '-0.02em',
   },
-  subtitle: { fontSize: 12, color: '#8A8880', margin: '4px 0 0', fontFamily: "'Instrument Sans', sans-serif" },
+  subtitle: { fontSize: 12, color: 'var(--text-secondary)', margin: '4px 0 0', fontFamily: "'Instrument Sans', sans-serif" },
   statsRow: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 28 },
   statCard: {
-    padding: '16px 20px', background: 'rgba(255,255,255,0.02)',
-    border: '1px solid rgba(255,255,255,0.06)', borderRadius: 16,
+    padding: '16px 20px', background: 'var(--bg-surface)',
+    border: '1px solid var(--border)', borderRadius: 16,
     display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, textAlign: 'center',
   },
   statValue: { fontSize: 26, fontWeight: 900, fontFamily: "'Playfair Display', serif" },
-  statLabel: { fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#8A8880' },
+  statLabel: { fontSize: 10, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--text-secondary)' },
   grid: {
     display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))',
     gap: 16, marginBottom: 24,
   },
   card: {
-    padding: '28px 24px', background: 'rgba(255,255,255,0.02)',
-    border: '1px solid rgba(255,255,255,0.06)', borderRadius: 20,
+    padding: '28px 24px', background: 'var(--bg-surface)',
+    border: '1px solid var(--border)', borderRadius: 20,
     display: 'flex', flexDirection: 'column', gap: 14,
     transition: 'all 0.3s ease', position: 'relative',
   },
@@ -362,16 +439,16 @@ const S = {
     alignItems: 'center', justifyContent: 'center', border: '1px solid',
   },
   channelName: {
-    fontSize: 17, fontWeight: 800, color: '#F2F0E8', margin: 0,
+    fontSize: 17, fontWeight: 800, color: 'var(--text-primary)', margin: 0,
     fontFamily: "'Instrument Sans', sans-serif",
   },
   channelDesc: {
-    fontSize: 12, color: '#8A8880', margin: 0, lineHeight: 1.5,
+    fontSize: 12, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5,
     minHeight: 36,
   },
   blockerBadge: {
-    fontSize: 10, color: '#F59E0B', background: 'rgba(245,158,11,0.06)',
-    border: '1px solid rgba(245,158,11,0.15)', borderRadius: 8,
+    fontSize: 10, color: 'var(--warning)', background: 'var(--warning-subtle)',
+    border: '1px solid var(--border)', borderRadius: 8,
     padding: '6px 10px', fontFamily: "'DM Mono', monospace",
     fontWeight: 500,
   },
@@ -383,12 +460,12 @@ const S = {
   },
   footer: {
     display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center',
-    fontSize: 11, color: '#6B7280', padding: '12px 0',
+    fontSize: 11, color: 'var(--text-muted)', padding: '12px 0',
   },
   backBtn: {
     display: 'inline-flex', alignItems: 'center', gap: 6,
-    background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
-    borderRadius: 12, padding: '8px 16px', color: '#8A8880', fontSize: 11,
+    background: 'var(--bg-surface-2)', border: '1px solid var(--border)',
+    borderRadius: 12, padding: '8px 16px', color: 'var(--text-secondary)', fontSize: 11,
     fontWeight: 600, cursor: 'pointer', marginBottom: 20, transition: 'all .2s',
     letterSpacing: '0.03em',
   },

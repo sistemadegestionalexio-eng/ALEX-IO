@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Download, RefreshCw, AlertCircle, CheckCircle, Clock, Settings, X } from 'lucide-react';
-import api from '../../services/api';
+import api from '../../api';
 
 import TelegramConnect from '../TelegramConnect';
 import LineConnect from '../LineConnect';
 import KakaoConnect from '../KakaoConnect';
 import QQConnect from '../QQConnect';
 import TelnyxConnect from '../TelnyxConnect';
-import api from '../../services/api';
 
 const ConnectorManager = () => {
     const [data, setData] = useState({ overview: [], summary: {} });
@@ -52,7 +51,7 @@ const ConnectorManager = () => {
             case 'connected': return <CheckCircle size={14} color="#22C55E" />;
             case 'error': return <AlertCircle size={14} color="#EF4444" />;
             case 'pending': return <Clock size={14} color="#F59E0B" />;
-            default: return <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'rgba(255,255,255,0.2)' }} />;
+            default: return <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--text-muted)', opacity: 0.3 }} />;
         }
     };
 
@@ -135,7 +134,7 @@ const ConnectorManager = () => {
                     <button 
                         key={f}
                         onClick={() => setFilter(f)}
-                        style={{...S.filterBtn, background: filter === f ? 'rgba(255,255,255,0.1)' : 'transparent'}}
+                        style={{...S.filterBtn, background: filter === f ? 'var(--accent-subtle)' : 'transparent', borderColor: filter === f ? 'var(--accent)' : 'var(--border)'}}
                     >
                         {f === 'all' ? 'Todos' : f === 'active' ? 'Con Canales' : f === 'errors' ? 'Con Errores' : 'Sin Canales'}
                     </button>
@@ -160,8 +159,8 @@ const ConnectorManager = () => {
                         {filteredOverview.map(t => (
                             <tr key={t.tenant_id} style={S.tr}>
                                 <td style={S.td}>
-                                    <div style={{ fontWeight: 600 }}>{t.company_name || 'Sin Empresa'}</div>
-                                    <div style={{ fontSize: 11, color: '#888' }}>{t.email}</div>
+                                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{t.company_name || 'Sin Empresa'}</div>
+                                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{t.email}</div>
                                 </td>
                                 <td style={S.td}>
                                     <span style={S.planBadge}>{t.plan || 'free'}</span>
@@ -178,9 +177,9 @@ const ConnectorManager = () => {
                                                         onClick={() => toggleChannel(t.tenant_id, ch, c?.is_enabled)}
                                                         style={{
                                                             width: 32, height: 18, borderRadius: 10,
-                                                            background: c?.is_enabled ? '#22C55E' : 'rgba(255,255,255,0.1)',
+                                                            background: c?.is_enabled ? 'var(--success)' : 'var(--bg-surface-2)',
                                                             position: 'relative', cursor: 'pointer', display: 'inline-block',
-                                                            transition: '0.2s', border: '1px solid rgba(255,255,255,0.1)'
+                                                            transition: '0.2s', border: '1px solid var(--border)'
                                                         }}
                                                         title={c?.is_enabled ? 'Deshabilitar canal' : 'Habilitar canal'}
                                                     >
@@ -191,7 +190,7 @@ const ConnectorManager = () => {
                                                     </div>
                                                     <button 
                                                         onClick={() => setConfigModal({ isOpen: true, channel: ch, tenantId: t.tenant_id, companyName: t.company_name })}
-                                                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#888', padding: 0 }}
+                                                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 0 }}
                                                         title="Configurar credenciales"
                                                     >
                                                         <Settings size={14} />
@@ -203,9 +202,9 @@ const ConnectorManager = () => {
                                                     style={{
                                                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                                                         width: 24, height: 24, borderRadius: '50%',
-                                                        background: c?.status === 'connected' ? 'rgba(34,197,94,0.1)' : 
-                                                                    c?.status === 'error' ? 'rgba(239,68,68,0.1)' : 'transparent',
-                                                        border: `1px solid ${c?.status !== 'not_configured' ? getStatusColor(c?.status) : 'rgba(255,255,255,0.05)'}`
+                                                        background: c?.status === 'connected' ? 'var(--success-subtle)' : 
+                                                                    c?.status === 'error' ? 'var(--danger-subtle)' : 'transparent',
+                                                        border: `1px solid ${c?.status !== 'not_configured' ? getStatusColor(c?.status) : 'var(--border)'}`
                                                     }}
                                                 >
                                                     {getStatusIcon(c?.status)}
@@ -214,28 +213,28 @@ const ConnectorManager = () => {
                                         </td>
                                     );
                                 })}
-                                <td style={{...S.td, fontWeight: 'bold'}}>{t.connected_count}</td>
+                                <td style={{...S.td, fontWeight: 'bold', color: 'var(--text-primary)'}}>{t.connected_count}</td>
                             </tr>
                         ))}
                     </tbody>
                 </table>
                 {filteredOverview.length === 0 && !loading && (
-                    <div style={{ padding: 40, textAlign: 'center', color: '#888' }}>
+                    <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
                         No hay resultados para el filtro actual.
                     </div>
                 )}
             </div>
 
             {configModal.isOpen && (
-                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-                    <div style={{ background: '#1c1c1c', borderRadius: 16, width: 600, maxWidth: '90%', maxHeight: '90vh', overflowY: 'auto', border: '1px solid rgba(255,255,255,0.1)' }}>
-                        <div style={{ padding: '20px', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <h3 style={{ margin: 0, color: '#fff', fontSize: 18, textTransform: 'capitalize' }}>Configurar {configModal.channel} - {configModal.companyName || configModal.tenantId}</h3>
-                            <button onClick={() => setConfigModal({ isOpen: false, channel: null, tenantId: null, companyName: null })} style={{ background: 'transparent', border: 'none', color: '#888', cursor: 'pointer' }}>
+                <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'var(--bg-overlay)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, backdropFilter: 'blur(4px)' }}>
+                    <div style={{ background: 'var(--bg-surface)', borderRadius: 16, width: 600, maxWidth: '90%', maxHeight: '90vh', overflowY: 'auto', border: '1px solid var(--border)' }}>
+                        <div style={{ padding: '20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <h3 style={{ margin: 0, color: 'var(--text-primary)', fontSize: 18, textTransform: 'capitalize' }}>Configurar {configModal.channel} - {configModal.companyName || configModal.tenantId}</h3>
+                            <button onClick={() => setConfigModal({ isOpen: false, channel: null, tenantId: null, companyName: null })} style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}>
                                 <X size={20} />
                             </button>
                         </div>
-                        <div style={{ padding: '20px' }}>
+                        <div style={{ padding: '20px', color: 'var(--text-primary)' }}>
                             {configModal.channel === 'telegram' && <TelegramConnect instanceId={configModal.tenantId} />}
                             {configModal.channel === 'line' && <LineConnect instanceId={configModal.tenantId} />}
                             {configModal.channel === 'kakao' && <KakaoConnect instanceId={configModal.tenantId} />}
@@ -250,24 +249,24 @@ const ConnectorManager = () => {
 };
 
 const S = {
-    container: { padding: 20, color: '#F2F0E8' },
+    container: { padding: 20, color: 'var(--text-primary)' },
     header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
     title: { fontSize: 24, margin: 0, fontWeight: 800 },
-    subtitle: { color: '#8A8880', margin: '4px 0 0 0', fontSize: 14 },
-    btnPrimary: { display: 'flex', alignItems: 'center', gap: 8, background: '#C5A028', color: '#000', border: 'none', padding: '8px 16px', borderRadius: 8, fontWeight: 600, cursor: 'pointer' },
-    btnSecondary: { display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.05)', color: '#fff', border: '1px solid rgba(255,255,255,0.1)', padding: '8px 16px', borderRadius: 8, cursor: 'pointer' },
+    subtitle: { color: 'var(--text-secondary)', margin: '4px 0 0 0', fontSize: 14 },
+    btnPrimary: { display: 'flex', alignItems: 'center', gap: 8, background: 'var(--accent)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 8, fontWeight: 600, cursor: 'pointer' },
+    btnSecondary: { display: 'flex', alignItems: 'center', gap: 8, background: 'var(--bg-surface-2)', color: 'var(--text-primary)', border: '1px solid var(--border)', padding: '8px 16px', borderRadius: 8, cursor: 'pointer' },
     summaryGrid: { display: 'flex', gap: 16, marginBottom: 24, flexWrap: 'wrap' },
-    summaryCard: { flex: 1, minWidth: 150, background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 12, padding: 16 },
-    summaryLabel: { fontSize: 11, color: '#8A8880', textTransform: 'uppercase', letterSpacing: '0.05em' },
-    summaryValue: { fontSize: 28, fontWeight: 800, margin: '8px 0 0 0' },
+    summaryCard: { flex: 1, minWidth: 150, background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 16 },
+    summaryLabel: { fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' },
+    summaryValue: { fontSize: 28, fontWeight: 800, margin: '8px 0 0 0', color: 'var(--text-primary)' },
     filters: { display: 'flex', gap: 8, marginBottom: 16 },
-    filterBtn: { border: '1px solid rgba(255,255,255,0.1)', color: '#fff', padding: '6px 16px', borderRadius: 20, cursor: 'pointer', fontSize: 12 },
-    tableContainer: { background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 16, overflowX: 'auto' },
+    filterBtn: { border: '1px solid var(--border)', color: 'var(--text-primary)', padding: '6px 16px', borderRadius: 20, cursor: 'pointer', fontSize: 12, transition: '0.2s' },
+    tableContainer: { background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 16, overflowX: 'auto' },
     table: { width: '100%', borderCollapse: 'collapse', fontSize: 13 },
-    th: { textAlign: 'left', padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.05)', color: '#8A8880', fontWeight: 600, textTransform: 'uppercase', fontSize: 11, letterSpacing: '0.05em' },
-    td: { padding: '16px 20px', borderBottom: '1px solid rgba(255,255,255,0.03)' },
+    th: { textAlign: 'left', padding: '16px 20px', borderBottom: '1px solid var(--border)', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase', fontSize: 11, letterSpacing: '0.05em' },
+    td: { padding: '16px 20px', borderBottom: '1px solid var(--border)', color: 'var(--text-secondary)' },
     tr: { transition: 'background 0.2s' },
-    planBadge: { background: 'rgba(255,255,255,0.1)', padding: '4px 8px', borderRadius: 6, fontSize: 11, textTransform: 'uppercase', fontWeight: 600 }
+    planBadge: { background: 'var(--bg-surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)', padding: '4px 8px', borderRadius: 6, fontSize: 11, textTransform: 'uppercase', fontWeight: 600 }
 };
 
 export default ConnectorManager;
