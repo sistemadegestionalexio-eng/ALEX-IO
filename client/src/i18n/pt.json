@@ -1,0 +1,26 @@
+{
+  "nav": {
+    "dashboard": "Painel", "bots": "Meus Bots", "crm": "CRM",
+    "campaigns": "Campanhas", "channels": "Canais",
+    "analytics": "Análises", "billing": "Faturamento",
+    "settings": "Configurações", "support": "Suporte"
+  },
+  "dashboard": {
+    "welcome": "Bem-vindo, {{name}}", "messages_today": "Mensagens hoje",
+    "active_bots": "Bots ativos", "leads_today": "Novos leads",
+    "ai_spend": "Gasto com IA este mês"
+  },
+  "channels": {
+    "connect": "Conectar", "connected": "Conectado",
+    "locked": "Entre em contato com o suporte para ativar",
+    "coming_soon": "Em breve"
+  },
+  "common": {
+    "save": "Salvar", "cancel": "Cancelar", "delete": "Excluir",
+    "edit": "Editar", "loading": "Carregando...",
+    "error_generic": "Algo deu errado. Tente novamente.",
+    "confirm_delete": "Tem certeza? Esta ação não pode ser desfeita.",
+    "copied": "Copiado!", "back": "Voltar"
+  },
+  "theme": { "dark": "Modo escuro", "light": "Modo claro" }
+}

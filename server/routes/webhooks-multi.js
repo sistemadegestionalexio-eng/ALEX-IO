@@ -85,6 +85,32 @@ const handleTikTokWebhook = async (req, res) => {
         // 1. Verify HMAC signature (skipped in dev if no TIKTOK_APP_SECRET)
         verifyTikTokSignature(req);
 
+        // --- TAREA 1: Anti-replay y Bloqueo Regional (TikTok) ---
+        const tsHeader = req.headers['x-tiktok-timestamp'];
+        if (tsHeader) {
+            const tsSeconds = parseInt(tsHeader, 10);
+            const ageSeconds = Math.floor(Date.now() / 1000) - tsSeconds;
+            if (ageSeconds > 300) {
+                console.warn('[TikTok] Replay attack detectado — timestamp viejo');
+                return res.status(400).send('Timestamp expired');
+            }
+        }
+
+        const nonce = req.headers['x-tiktok-nonce'];
+        if (nonce) {
+            const { redis } = require('../services/redisService');
+            if (redis) {
+                const nonceKey = `tiktok:nonce:${nonce}`;
+                const exists = await redis.get(nonceKey);
+                if (exists) {
+                    console.warn('[TikTok] Nonce duplicado — posible replay attack');
+                    return res.status(400).send('Duplicate request');
+                }
+                await redis.setex(nonceKey, 600, '1'); // TTL 10 min
+            }
+        }
+        // --------------------------------------------------------
+
         // 2. Parse raw body to JSON (body arrives as Buffer due to express.raw())
         const body = Buffer.isBuffer(req.body)
             ? JSON.parse(req.body.toString('utf8'))
@@ -628,13 +654,24 @@ router.post('/discord', async (req, res) => {
                 type: 5 // DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE — Discord shows "Bot is thinking..."
             });
 
+            // --- TAREA 3: Discord Timeout Protection ---
+            const DISCORD_TOKEN_TTL = 14 * 60 * 1000; // 14 min max
+            const startTime = Date.now();
+
             // Process in background and send follow-up
             setImmediate(async () => {
                 try {
                     const replyText = await messageRouterModule.processMessageLocally(stdMessage);
+                    
+                    if (Date.now() - startTime > DISCORD_TOKEN_TTL) {
+                        console.warn('[Discord] Interaction token expiró antes de responder');
+                        return; // Discord ya no aceptará el PATCH
+                    }
+
                     const axios = require('axios');
+                    const appId = body.application_id || process.env.DISCORD_APP_ID; // Fallback
                     await axios.patch(
-                        `https://discord.com/api/v10/webhooks/${process.env.DISCORD_APP_ID || clientId}/${body.token}/messages/@original`,
+                        `https://discord.com/api/v10/webhooks/${appId}/${body.token}/messages/@original`,
                         { content: replyText || '✅ Procesado' },
                         { headers: { 'Content-Type': 'application/json' }, timeout: 10000 }
                     );
@@ -668,13 +705,22 @@ router.post('/discord', async (req, res) => {
  * Receives WhatsApp messages forwarded by 360Dialog and routes them through ALEX IO.
  * Security: validates webhook secret token (query param or header).
  */
-router.post('/360dialog', async (req, res) => {
+const d360Limiter = require('express-rate-limit')({ windowMs: 60_000, max: 200, message: 'Rate limit exceeded' });
+
+router.post('/360dialog', d360Limiter, async (req, res) => {
     // ── Security: Validate webhook secret ────────────────────────────────────
     const webhookSecret = process.env.DIALOG360_WEBHOOK_SECRET;
     if (webhookSecret) {
-        const incomingToken = req.query.token || req.headers['x-360dialog-token'];
-        if (!incomingToken || incomingToken !== webhookSecret) {
-            logError('[360Dialog] ❌ Unauthorized webhook — invalid or missing token');
+        const incomingToken = req.query.token || req.headers['x-360dialog-token'] || '';
+        
+        // --- TAREA 2: 360dialog timing-safe comparison ---
+        const crypto = require('crypto');
+        const expectedBuf = Buffer.from(webhookSecret);
+        // Pad the received token to match length for safe comparison
+        const receivedBuf = Buffer.from(incomingToken.padEnd(expectedBuf.length, '\0').slice(0, expectedBuf.length));
+        
+        if (!crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
+            logError('[360Dialog] ❌ Unauthorized webhook — invalid token (timing-safe)');
             return res.status(401).send('Unauthorized');
         }
     }

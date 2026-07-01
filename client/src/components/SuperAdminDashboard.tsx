@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Shield, Users, Server, Activity, DollarSign, Megaphone, Loader2, Settings } from 'lucide-react';
+import { ThemeToggle } from './ui/ThemeToggle';
+import { LanguageSelector } from './ui/LanguageSelector';
 import api from '../api';
 
 // Nuevos componentes modulares
@@ -128,6 +130,10 @@ export default function SuperAdminDashboard() {
         <div className="p-6 border-b border-slate-800 flex items-center gap-3">
           <Shield size={24} className="text-amber-500" />
           <h1 className="text-xl font-black tracking-widest text-amber-500 uppercase">SuperAdmin</h1>
+          <div className="ml-auto flex items-center gap-2 hidden md:flex">
+            <ThemeToggle />
+            <LanguageSelector />
+          </div>
         </div>
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
           {navItems.map(item => {

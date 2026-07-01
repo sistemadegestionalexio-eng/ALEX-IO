@@ -1,0 +1,35 @@
+{
+  "nav": {
+    "dashboard": "Dashboard", "bots": "My Bots", "crm": "CRM",
+    "campaigns": "Campaigns", "channels": "Channels",
+    "analytics": "Analytics", "billing": "Billing",
+    "settings": "Settings", "support": "Support"
+  },
+  "dashboard": {
+    "welcome": "Welcome, {{name}}", "messages_today": "Messages today",
+    "active_bots": "Active bots", "leads_today": "New leads",
+    "ai_spend": "AI spend this month"
+  },
+  "support": {
+    "title": "Support Center", "new_ticket": "New Ticket",
+    "subject": "Subject", "message": "Problem details",
+    "priority": "Priority", "send": "Send Ticket",
+    "sent_ok": "Ticket sent! We'll reply within {{time}}.",
+    "whatsapp_cta": "Continue on WhatsApp →",
+    "open": "Open", "in_progress": "In progress", "resolved": "Resolved"
+  },
+  "channels": {
+    "connect": "Connect", "connected": "Connected",
+    "locked": "Contact support to activate",
+    "coming_soon": "Coming soon"
+  },
+  "common": {
+    "save": "Save", "cancel": "Cancel", "delete": "Delete",
+    "edit": "Edit", "loading": "Loading...",
+    "error_generic": "Something went wrong. Please try again.",
+    "confirm_delete": "Are you sure? This action cannot be undone.",
+    "copied": "Copied!", "back": "Back"
+  },
+  "theme": { "dark": "Dark mode", "light": "Light mode" },
+  "lang": { "es": "Español", "en": "English", "pt": "Português", "zh": "中文" }
+}

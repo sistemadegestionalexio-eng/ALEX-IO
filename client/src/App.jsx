@@ -2,7 +2,7 @@ import { HashRouter as Router, Routes, Route, Navigate, useLocation } from 'reac
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
 import { AuthProvider } from './auth/AuthContext';
-
+import { ThemeProvider } from './contexts/ThemeContext';
 const Login = lazy(() => import('./components/Login'));
 const LandingPage = lazy(() => import('./components/LandingPage'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
@@ -259,8 +259,9 @@ function App() {
   })();
 
   return (
-    <AuthProvider>
-      <Router>
+    <ThemeProvider>
+      <AuthProvider>
+        <Router>
         <div className="min-h-screen selection:bg-cyan-500/30" style={{ background: '#050510' }}>
           <Suspense fallback={<FullPageLoader />}>
             <Routes>
@@ -361,6 +362,7 @@ function App() {
         </div>
       </Router>
     </AuthProvider>
+    </ThemeProvider>
   );
 }
 

@@ -55,9 +55,15 @@ const getAuthHeaders = () => {
   };
 };
 
+import { LanguageSelector } from './ui/LanguageSelector';
+import { ThemeToggle } from './ui/ThemeToggle';
+import { supabase } from '../supabaseClient';
+import { useTranslation } from 'react-i18next';
+
 import apiClient from '../api/apiClient';
 
 const SaasDashboard = () => {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [showWizard, setShowWizard] = useState(false);
   const [bots, setBots] = useState([]);
@@ -470,6 +476,9 @@ const SaasDashboard = () => {
             </div>
             
             <div className="flex items-center gap-6">
+              <ThemeToggle />
+              <LanguageSelector />
+              {/* Bot Selector */}
               {/* Bot Selector */}
               <div className="flex items-center gap-3 bg-[var(--bg-card)] px-5 py-3 rounded-2xl border border-[var(--border)] hover:border-[#C5A028]/30 transition-all">
                 <Bot size={18} className="text-[#C5A028]" />

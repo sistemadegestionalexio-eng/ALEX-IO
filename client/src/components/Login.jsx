@@ -421,8 +421,9 @@ export default function Login() {
                 <form onSubmit={handleAuth} className="space-y-4">
                     {!isUpdatingPassword && (
                     <div>
-                        <label className="block text-white/40 text-xs font-bold mb-2 uppercase tracking-wider">Email</label>
+                        <label htmlFor="login-email" className="block text-white/40 text-xs font-bold mb-2 uppercase tracking-wider">Email</label>
                         <input
+                            id="login-email"
                             type="email"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
@@ -436,7 +437,7 @@ export default function Login() {
                     {!isResetting && (
                     <div>
                         <div className="flex justify-between items-center mb-2">
-                            <label className="block text-white/40 text-xs font-bold uppercase tracking-wider">Contraseña</label>
+                            <label htmlFor="login-password" className="block text-white/40 text-xs font-bold uppercase tracking-wider">Contraseña</label>
                             {!isSignUp && !isUpdatingPassword && (
                                 <button type="button" onClick={() => { setIsResetting(true); setMessage(''); }} className="text-xs font-semibold underline decoration-1 underline-offset-2" style={{ color: '#22d3ee', textShadow: '0 0 8px rgba(34,211,238,0.4)' }}>
                                     ¿Olvidaste tu clave?
@@ -444,6 +445,7 @@ export default function Login() {
                             )}
                         </div>
                         <input
+                            id="login-password"
                             type="password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}

@@ -1,0 +1,15 @@
+{
+  "nav": {
+    "dashboard": "控制台", "bots": "我的机器人", "crm": "客户管理",
+    "campaigns": "营销活动", "channels": "渠道", "settings": "设置",
+    "support": "支持"
+  },
+  "channels": {
+    "connect": "连接", "connected": "已连接",
+    "locked": "请联系支持以激活", "coming_soon": "即将推出"
+  },
+  "common": {
+    "save": "保存", "cancel": "取消", "loading": "加载中...",
+    "error_generic": "出了点问题，请重试。", "back": "返回"
+  }
+}

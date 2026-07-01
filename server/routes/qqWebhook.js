@@ -4,6 +4,28 @@ const { logInfo, logError } = require('../utils/logger');
 const messageRouter = require('../services/messageRouter');
 const { checkMessageLimit } = require('../middleware/messageLimit');
 const { supabase } = require('../services/supabaseClient');
+const { createVerify } = require('crypto');
+
+function verifyQQSignature(body, signature, publicKey) {
+    if (!signature || !publicKey) return false;
+    try {
+        const verify = createVerify('ed25519');
+        verify.update(Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)));
+        return verify.verify(publicKey, signature, 'hex');
+    } catch {
+        return false;
+    }
+}
+
+// GET / — verificación inicial de Tencent
+router.get('/:appId?', (req, res) => {
+    const { challenge } = req.query;
+    if (challenge) {
+        // Tencent espera el challenge de vuelta en JSON o plain text
+        return res.json({ plain: challenge });
+    }
+    res.sendStatus(200);
+});
 
 // POST /: recibe webhooks de QQ
 // Para multi-tenant pasamos el botId o appId en la ruta o lo buscamos en BD
@@ -13,6 +35,18 @@ router.post('/:appId?', async (req, res) => {
 
     try {
         const body = req.body;
+        const signature = req.headers['x-signature-ed25519'];
+
+        // --- TAREA 6: Verificar Firma Ed25519 de Tencent ---
+        const QQ_PUBLIC_KEY = process.env.QQ_APP_PUBLIC_KEY; 
+        if (QQ_PUBLIC_KEY) {
+            const isValid = verifyQQSignature(req.rawBody || body, signature, QQ_PUBLIC_KEY);
+            if (!isValid) {
+                console.warn('[QQ] Invalid Ed25519 Signature. Ignorando mensaje.');
+                return; // Silently drop since we already 200 OK'd
+            }
+        }
+
         const appId = req.params.appId;
 
         if (!body.t || !body.d) {

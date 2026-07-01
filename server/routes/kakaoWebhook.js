@@ -4,6 +4,22 @@ const { logInfo, logError } = require('../utils/logger');
 const { processMessageLocally } = require('../services/messageRouter');
 const { checkMessageLimit } = require('../middleware/messageLimit');
 const { supabase } = require('../services/supabaseClient');
+const { trackAIUsage } = require('../services/aiCostTracker');
+const axios = require('axios');
+
+async function sendKakaoPushMessage(userId, text) {
+    if (!process.env.KAKAO_ADMIN_KEY) return;
+    await axios.post('https://kapi.kakao.com/v1/api/talk/friends/message/send', {
+        receiver_uuids: [userId],
+        template_object: {
+            object_type: 'text',
+            text,
+            link: {}
+        }
+    }, {
+        headers: { Authorization: `KakaoAK ${process.env.KAKAO_ADMIN_KEY}` }
+    }).catch(err => console.warn('[Kakao] Push message error:', err.message));
+}
 
 // POST /: KakaoTalk Skill Callback
 // Puede incluir el ID del bot en la URL para enrutamiento multi-tenant.
@@ -61,17 +77,38 @@ router.post('/:botId?', async (req, res) => {
             }
         };
 
-        // Procesar mensaje con Timeout de 4.5 segundos
+        // --- TAREA 4: Kakao Promise.race Hardening ---
         let aiResponseText = '';
+        let isTimeout = false;
+        
+        const aiPromise = processMessageLocally(normalizedPayload).then(reply => {
+            // --- TAREA 7: Track AI Cost ---
+            trackAIUsage({
+                tenantId,
+                instanceId,
+                provider: 'openai', // Default platform provider
+                model: 'gpt-4o-mini',
+                tokensIn: Math.ceil(text.length / 4),
+                tokensOut: Math.ceil((reply || '').length / 4)
+            }).catch(() => {});
+            return reply;
+        });
+
+        const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 4500));
+
         try {
-            aiResponseText = await Promise.race([
-                processMessageLocally(normalizedPayload),
-                new Promise((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 4500))
-            ]);
+            aiResponseText = await Promise.race([aiPromise, timeoutPromise]);
         } catch (e) {
             if (e.message === 'TIMEOUT') {
+                isTimeout = true;
                 logInfo(`[KAKAO] Timeout alcanzado para mensaje de ${userKey}`);
-                aiResponseText = 'Estoy procesando tu solicitud, por favor dame un momento y vuelve a escribirme...';
+                aiResponseText = 'Estoy procesando tu solicitud, dame un momento... ⏳';
+
+                // Procesar en background y enviar por push
+                aiPromise.then((realReply) => {
+                    if (realReply) sendKakaoPushMessage(userKey, realReply);
+                }).catch(err => logError('[Kakao] Error en background:', err.message));
+
             } else {
                 logError(`[KAKAO] Error procesando mensaje: ${e.message}`);
                 aiResponseText = 'Hubo un error procesando tu solicitud.';

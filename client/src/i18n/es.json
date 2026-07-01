@@ -1,0 +1,66 @@
+{
+  "nav": {
+    "dashboard":    "Panel Principal",
+    "bots":         "Mis Bots",
+    "crm":          "CRM",
+    "campaigns":    "Campañas",
+    "channels":     "Canales",
+    "analytics":    "Analítica",
+    "billing":      "Facturación",
+    "settings":     "Configuración",
+    "support":      "Soporte"
+  },
+  "dashboard": {
+    "welcome":        "Bienvenido, {{name}}",
+    "messages_today": "Mensajes hoy",
+    "active_bots":    "Bots activos",
+    "leads_today":    "Leads nuevos",
+    "ai_spend":       "Gasto IA este mes"
+  },
+  "bots": {
+    "create":         "Crear Bot",
+    "no_bots":        "Aún no tenés bots. ¡Creá el primero!",
+    "status_online":  "En línea",
+    "status_offline": "Desconectado"
+  },
+  "support": {
+    "title":          "Centro de Soporte",
+    "new_ticket":     "Nuevo Ticket",
+    "subject":        "Asunto",
+    "message":        "Detalle del problema",
+    "priority":       "Prioridad",
+    "send":           "Enviar Ticket",
+    "sent_ok":        "¡Ticket enviado! Te responderemos en {{time}}.",
+    "whatsapp_cta":   "Continuar por WhatsApp →",
+    "open":           "Abierto",
+    "in_progress":    "En proceso",
+    "resolved":       "Resuelto"
+  },
+  "channels": {
+    "connect":        "Conectar",
+    "connected":      "Conectado",
+    "locked":         "Contactá a soporte para activarlo",
+    "coming_soon":    "Próximamente"
+  },
+  "common": {
+    "save":           "Guardar",
+    "cancel":         "Cancelar",
+    "delete":         "Eliminar",
+    "edit":           "Editar",
+    "loading":        "Cargando...",
+    "error_generic":  "Algo salió mal. Intentá de nuevo.",
+    "confirm_delete": "¿Estás seguro? Esta acción no se puede deshacer.",
+    "copied":         "¡Copiado!",
+    "back":           "Volver"
+  },
+  "theme": {
+    "dark":  "Modo oscuro",
+    "light": "Modo claro"
+  },
+  "lang": {
+    "es": "Español",
+    "en": "English",
+    "pt": "Português",
+    "zh": "中文"
+  }
+}

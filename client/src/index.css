@@ -1,90 +1,111 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* ═══════════════════════════════════════════════════════
-   ALEX IO — Glassmorphism Design System
-   ═══════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════
+   ALEX IO — Design System Tokens
+   Referencia visual: Stripe Dashboard + Linear
+   ═══════════════════════════════════════ */
 
-:root {
-  /* GLOBAL TOKENS */
-  --transition-speed: 700ms;
-  --font-title: 'Playfair Display', serif;
-  --font-body: 'Instrument Sans', sans-serif;
-  --accent-gold: #C5A028;
-  --accent-gold-glow: rgba(197, 160, 40, 0.4);
+/* ── Dark Mode (por defecto) ── */
+:root,
+[data-theme="dark"] {
+  /* Fondos */
+  --bg-base:        #09090d;
+  --bg-surface:     #0f0f16;
+  --bg-surface-2:   #16161f;
+  --bg-elevated:    #1c1c28;
+  --bg-overlay:     rgba(0,0,0,0.7);
 
-  /* DEFAULT THEME: SILVER LUXURY */
-  --bg-primary: #E2E8F0;
-  --bg-secondary: #CBD5E1;
-  --bg-card: rgba(255, 255, 255, 0.7);
-  --border: rgba(0, 0, 0, 0.1);
-  --text-primary: #080808;
-  --text-secondary: #475569;
-  --glass-bg: rgba(255, 255, 255, 0.4);
-  --glass-border: rgba(255, 255, 255, 0.5);
+  /* Bordes */
+  --border:         rgba(255,255,255,0.07);
+  --border-strong:  rgba(255,255,255,0.13);
+  --border-accent:  rgba(99,102,241,0.35);
+
+  /* Texto */
+  --text-primary:   #f0f0f4;
+  --text-secondary: #94949f;
+  --text-muted:     #55555f;
+  --text-accent:    #818cf8; /* indigo-400 */
+
+  /* Accent — indigo → violet (único en el mercado Latam) */
+  --accent:         #6366f1;
+  --accent-hover:   #5254cc;
+  --accent-from:    #6366f1;
+  --accent-to:      #8b5cf6;
+  --accent-subtle:  rgba(99,102,241,0.12);
+
+  /* Semánticos */
+  --success:        #10b981;
+  --success-subtle: rgba(16,185,129,0.1);
+  --warning:        #f59e0b;
+  --warning-subtle: rgba(245,158,11,0.1);
+  --danger:         #ef4444;
+  --danger-subtle:  rgba(239,68,68,0.1);
+  --info:           #3b82f6;
+  --info-subtle:    rgba(59,130,246,0.1);
+
+  /* Sombras */
+  --shadow-sm:      0 1px 3px rgba(0,0,0,0.5);
+  --shadow-md:      0 4px 16px rgba(0,0,0,0.6);
+  --shadow-lg:      0 8px 40px rgba(0,0,0,0.7);
+  --shadow-accent:  0 0 32px rgba(99,102,241,0.18);
+
+  /* Tipografía */
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+  /* Radio */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  /* Transiciones */
+  --transition: 150ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* ONYX BLACK THEME */
-[data-theme="onyx"] {
-  --bg-primary: #080808;
-  --bg-secondary: #121212;
-  --bg-card: rgba(20, 20, 20, 0.8);
-  --border: rgba(255, 255, 255, 0.05);
-  --text-primary: #F8FAFC;
-  --text-secondary: #94A3B8;
-  --glass-bg: rgba(20, 20, 20, 0.6);
-  --glass-border: rgba(255, 255, 255, 0.1);
+/* ── Light Mode ── */
+[data-theme="light"] {
+  --bg-base:        #f8f8fc;
+  --bg-surface:     #ffffff;
+  --bg-surface-2:   #f1f1f7;
+  --bg-elevated:    #ffffff;
+  --bg-overlay:     rgba(0,0,0,0.4);
+
+  --border:         rgba(0,0,0,0.07);
+  --border-strong:  rgba(0,0,0,0.13);
+  --border-accent:  rgba(99,102,241,0.3);
+
+  --text-primary:   #0f0f14;
+  --text-secondary: #5a5a6e;
+  --text-muted:     #9898a8;
+  --text-accent:    #6366f1;
+
+  --shadow-sm:      0 1px 3px rgba(0,0,0,0.08);
+  --shadow-md:      0 4px 16px rgba(0,0,0,0.1);
+  --shadow-lg:      0 8px 40px rgba(0,0,0,0.12);
+  --shadow-accent:  0 0 32px rgba(99,102,241,0.12);
 }
 
+/* ── Base global ── */
 body {
-  font-family: var(--font-body);
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  background: var(--bg-primary);
+  background-color: var(--bg-base);
   color: var(--text-primary);
-  transition: background-color var(--transition-speed) ease, color var(--transition-speed) ease;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-title);
-  font-weight: 700;
+/* ── Scrollbar personalizada (solo dark) ── */
+[data-theme="dark"] ::-webkit-scrollbar { width: 6px; }
+[data-theme="dark"] ::-webkit-scrollbar-track { background: var(--bg-base); }
+[data-theme="dark"] ::-webkit-scrollbar-thumb { 
+  background: var(--border-strong); border-radius: 3px; 
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-primary: var(--dark-bg);
-    --bg-secondary: #1E293B;
-    --bg-card: var(--dark-card);
-    --border: #334155;
-    --text-primary: #F8FAFC;
-    --text-secondary: #94A3B8;
-    --accent: var(--dark-gold);
-    --accent-hover: #FACC15;
-  }
-}
-
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  transition: background-color 0.3s ease, color 0.3s ease;
-}
-
-input, textarea, select {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  color: var(--text-primary);
-}
-
-/* ─── SCROLLBAR ─── */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
 
 /* ═══════════════════════════════════════════════════════
    GLASS UTILITIES (Tailwind @layer)
@@ -284,4 +305,21 @@ input, textarea, select {
 @keyframes pulse-glow {
   0%, 100% { opacity: 0.4; transform: scale(1); }
   50% { opacity: 0.7; transform: scale(1.1); }
+}
+
+/* WCAG 2.4.7 — Focus visible */
+*:focus-visible {
+    outline: 2px solid var(--accent, #6366f1) !important;
+    outline-offset: 2px !important;
+    border-radius: 4px;
+}
+*:focus:not(:focus-visible) { outline: none; }
+
+/* WCAG prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }

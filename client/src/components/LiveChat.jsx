@@ -339,7 +339,7 @@ export default function LiveChat({ instanceId, tenantId }) {
                             </div>
                         </div>
 
-                        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                        <div className="flex-1 overflow-y-auto p-4 space-y-4" aria-live="polite" aria-label="Mensajes de la conversación" role="log">
                             {messages.map((msg, idx) => {
                                 const isUser = msg.direction === 'INBOUND';
                                 const content = cleanContent(msg.content);

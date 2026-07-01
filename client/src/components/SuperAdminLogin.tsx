@@ -77,10 +77,11 @@ const SuperAdminLogin = () => {
 
                 <form onSubmit={handleLogin} className="space-y-4">
                     <div className="space-y-1.5">
-                        <label className="text-xs font-bold uppercase tracking-widest text-slate-500 ml-1">Admin Email</label>
+                        <label htmlFor="sa-email" className="text-xs font-bold uppercase tracking-widest text-slate-500 ml-1">Admin Email</label>
                         <div className="relative">
                             <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
                             <input
+                                id="sa-email"
                                 type="email"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
@@ -92,10 +93,11 @@ const SuperAdminLogin = () => {
                     </div>
 
                     <div className="space-y-1.5">
-                        <label className="text-xs font-bold uppercase tracking-widest text-slate-500 ml-1">Master Password</label>
+                        <label htmlFor="sa-password" className="text-xs font-bold uppercase tracking-widest text-slate-500 ml-1">Master Password</label>
                         <div className="relative">
                             <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
                             <input
+                                id="sa-password"
                                 type="password"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}

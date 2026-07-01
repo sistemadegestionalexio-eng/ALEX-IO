@@ -5,6 +5,7 @@ const axios   = require('axios');
 const { supabase } = require('../services/supabaseClient');
 const alexBrain    = require('../services/alexBrain');
 const { analyzeAndUpdateProfile, adaptResponse } = require('../services/inclusiveProfileService');
+const { trackAIUsage } = require('../services/aiCostTracker');
 
 // ── Verificación de firma HMAC-SHA256 ──────────────────────
 // OBLIGATORIA según docs de LINE — sin esto cualquiera puede
@@ -134,10 +135,25 @@ router.post('/', async (req, res) => {
             const reply = result?.reply || result?.text || 
                           result?.response || 'Lo siento, no pude procesar tu mensaje.';
 
+            // --- TAREA 7: Track AI Cost ---
+            trackAIUsage({
+                tenantId,
+                instanceId: botConfig.id,
+                provider: 'openai',
+                model: 'gpt-4o-mini',
+                tokensIn: Math.ceil(((botConfig.prompt || '') + text).length / 4),
+                tokensOut: Math.ceil(reply.length / 4)
+            }).catch(() => {});
+
             // Adaptar según perfil de accesibilidad
             let adapted = { text: reply };
             if (adaptResponse) {
                 adapted = adaptResponse(reply, accessProfile) || { text: reply };
+            }
+            
+            // --- TAREA 5: LINE Inclusive UI ---
+            if (accessProfile?.profile_type === 'senior_dual') {
+                adapted.text = '🔵 ' + adapted.text;
             }
             const finalText  = adapted.text || reply;
 
@@ -160,7 +176,7 @@ router.post('/', async (req, res) => {
                     quickReply: {
                         items: adapted.quickReplies.slice(0, 13).map(qr => ({
                             type:   'action',
-                            action: { type: 'message', label: qr, text: qr }
+                            action: { type: 'message', label: qr.slice(0, 20), text: qr }
                         }))
                     }
                 } : {})
