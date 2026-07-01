@@ -341,7 +341,7 @@ const corsOptions = {
         if (!origin) return callback(null, true);
         
         // Localhost solo en desarrollo
-        if (process.env.NODE_ENV !== 'production' && origin.includes('localhost')) {
+        if (process.env.NODE_ENV !== 'production' && origin && origin.includes('localhost')) {
             return callback(null, true);
         }
 

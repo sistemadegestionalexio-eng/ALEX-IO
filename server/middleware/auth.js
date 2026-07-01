@@ -194,7 +194,7 @@ const authenticateTenant = async (req, res, next) => {
 
         // 3. Fallback to Local JWT
         console.log('[Auth] Validating as local JWT...');
-        const decoded = jwt.verify(token, getJwtSecret());
+        const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
 
         await setAuthContext({
             id: decoded.tenantId,
