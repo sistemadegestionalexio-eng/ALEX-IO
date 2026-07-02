@@ -1,114 +1,134 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+:root {
+  /* ─ Sidebar (oscuro en ambos modos) ─ */
+  --sidebar-bg:           #111827;
+  --sidebar-bg-hover:     #1F2937;
+  --sidebar-bg-active:    rgba(249,115,22,0.10);
+  --sidebar-border:       rgba(255,255,255,0.06);
+  --sidebar-text:         #9CA3AF;
+  --sidebar-text-active:  #F9FAFB;
+  --sidebar-accent:       #F97316;
 
-/* ═══════════════════════════════════════
-   ALEX IO — Design System Tokens
-   Referencia visual: Stripe Dashboard + Linear
-   ═══════════════════════════════════════ */
+  /* ─ Contenido claro ─ */
+  --bg-base:      #F8FAFC;
+  --bg-surface:   #FFFFFF;
+  --bg-surface-2: #F1F5F9;
+  --bg-elevated:  #FFFFFF;
 
-/* ── Dark Mode (por defecto) ── */
-:root,
-[data-theme="dark"] {
-  /* Fondos - Gris Oscuro (Charcoal Slate) */
-  --bg-base:        #181a1f;
-  --bg-surface:     #21232b;
-  --bg-surface-2:   #282b35;
-  --bg-elevated:    #30343f;
-  --bg-overlay:     rgba(0,0,0,0.7);
+  /* ─ Bordes ─ */
+  --border:        #E5E7EB;
+  --border-strong: #D1D5DB;
+  --border-accent: rgba(249,115,22,0.25);
 
-  /* Bordes */
-  --border:         rgba(255,255,255,0.07);
-  --border-strong:  rgba(255,255,255,0.13);
-  --border-accent:  rgba(14,165,233,0.35);
+  /* ─ Texto — negro fuerte como Figma ─ */
+  --text-primary:   #0F172A;
+  --text-secondary: #374151;
+  --text-muted:     #9CA3AF;
+  --text-accent:    #F97316;
+  --text-on-accent: #FFFFFF;
+  --text-on-dark:   #F9FAFB;
 
-  /* Texto */
-  --text-primary:   #f0f0f4;
-  --text-secondary: #94949f;
-  --text-muted:     #55555f;
-  --text-accent:    #38bdf8; /* celeste claro (sky-400) */
+  /* ─ Naranja — único acento del sistema ─ */
+  --accent:         #F97316;
+  --accent-hover:   #EA6C0A;
+  --accent-light:   #FB923C;
+  --accent-subtle:  #FFF7ED;
+  --accent-border:  #FED7AA;
 
-  /* Accent — celeste claro (sky-500 -> cyan-400) */
-  --accent:         #0ea5e9;
-  --accent-hover:   #0284c7;
-  --accent-from:    #0ea5e9;
-  --accent-to:      #22d3ee;
-  --accent-subtle:  rgba(14,165,233,0.12);
+  /* ─ Semánticos ─ */
+  --success:        #16A34A;
+  --success-bg:     #F0FDF4;
+  --success-border: #BBF7D0;
+  --warning:        #D97706;
+  --warning-bg:     #FFFBEB;
+  --warning-border: #FDE68A;
+  --danger:         #DC2626;
+  --danger-bg:      #FEF2F2;
+  --danger-border:  #FECACA;
+  --info:           #2563EB;
+  --info-bg:        #EFF6FF;
+  --info-border:    #BFDBFE;
 
-  /* Acentos específicos para botones/inputs legacy */
-  --accent-cyan:    #22d3ee;
-  --accent-blue:    #0ea5e9;
+  /* ─ Sombras ─ */
+  --shadow-xs: 0 1px 2px rgba(15,23,42,0.04);
+  --shadow-sm: 0 1px 3px rgba(15,23,42,0.08);
+  --shadow-md: 0 4px 8px rgba(15,23,42,0.08);
+  --shadow-accent: 0 4px 14px rgba(249,115,22,0.22);
 
-  /* Semánticos */
-  --success:        #10b981;
-  --success-subtle: rgba(16,185,129,0.1);
-  --warning:        #f59e0b;
-  --warning-subtle: rgba(245,158,11,0.1);
-  --danger:         #ef4444;
-  --danger-subtle:  rgba(239,68,68,0.1);
-  --info:           #0ea5e9;
-  --info-subtle:    rgba(14,165,233,0.1);
-
-  /* Sombras */
-  --shadow-sm:      0 1px 3px rgba(0,0,0,0.5);
-  --shadow-md:      0 4px 16px rgba(0,0,0,0.6);
-  --shadow-lg:      0 8px 40px rgba(0,0,0,0.7);
-  --shadow-accent:  0 0 32px rgba(14,165,233,0.18);
-
-  /* Tipografía */
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  /* ─ Tipografía ─ */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
 
-  /* Radio */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
+  /* ─ Radios ─ */
+  --radius-sm:   6px;
+  --radius-md:   10px;
+  --radius-lg:   14px;
+  --radius-full: 9999px;
 
-  /* Transiciones */
-  --transition: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  /* ─ Transiciones ─ */
+  --t: 150ms cubic-bezier(0.4,0,0.2,1);
 }
 
-/* ── Light Mode ── */
-[data-theme="light"] {
-  --bg-base:        #f8f8fc;
-  --bg-surface:     #ffffff;
-  --bg-surface-2:   #f1f1f7;
-  --bg-elevated:    #ffffff;
-  --bg-overlay:     rgba(0,0,0,0.4);
-
-  --border:         rgba(0,0,0,0.07);
-  --border-strong:  rgba(0,0,0,0.13);
-  --border-accent:  rgba(99,102,241,0.3);
-
-  --text-primary:   #0f0f14;
-  --text-secondary: #5a5a6e;
-  --text-muted:     #9898a8;
-  --text-accent:    #6366f1;
-
-  --shadow-sm:      0 1px 3px rgba(0,0,0,0.08);
-  --shadow-md:      0 4px 16px rgba(0,0,0,0.1);
-  --shadow-lg:      0 8px 40px rgba(0,0,0,0.12);
-  --shadow-accent:  0 0 32px rgba(99,102,241,0.12);
+/* Dark mode (sidebar siempre oscuro — el contenido cambia) */
+[data-theme="dark"] {
+  --bg-base:      #0F172A;
+  --bg-surface:   #1E293B;
+  --bg-surface-2: #0F172A;
+  --border:       #1E293B;
+  --border-strong:#334155;
+  --text-primary: #F8FAFC;
+  --text-secondary:#94A3B8;
+  --text-muted:   #475569;
+  /* Naranja igual en ambos modos */
 }
 
-/* ── Base global ── */
+/* Reset y base */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
 body {
-  background-color: var(--bg-base);
-  color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.6;
+  color: var(--text-primary);
+  background: var(--bg-base);
   -webkit-font-smoothing: antialiased;
 }
 
-/* ── Scrollbar personalizada (solo dark) ── */
-[data-theme="dark"] ::-webkit-scrollbar { width: 6px; }
-[data-theme="dark"] ::-webkit-scrollbar-track { background: var(--bg-base); }
-[data-theme="dark"] ::-webkit-scrollbar-thumb { 
-  background: var(--border-strong); border-radius: 3px; 
+/* Scrollbar */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-full);
+}
+
+/* Focus visible — WCAG */
+*:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+  border-radius: 4px;
+}
+*:focus:not(:focus-visible) { outline: none; }
+
+/* Animaciones */
+@keyframes fadeIn {
+  from { opacity:0; transform:translateY(4px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+@keyframes pulse {
+  0%,100% { opacity:1; }
+  50%      { opacity:0.5; }
+}
+@keyframes skeleton {
+  0%,100% { opacity:1; }
+  50%      { opacity:0.4; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after {
+    animation-duration:0.01ms !important;
+    transition-duration:0.01ms !important;
+  }
 }
 
 /* ═══════════════════════════════════════════════════════
