@@ -3,7 +3,7 @@ import { Settings, MessageCircle, AlertCircle, Clock, ChevronRight } from 'lucid
 import api from '../../api';
 
 // Reusa los componentes de conexión existentes si se seleccionan
-import ChannelHub from './ChannelHub';
+import ChannelHub from '../ChannelHub';
 
 const MyConnectors = ({ instanceId, initialCompanyName }) => {
     const [connectors, setConnectors] = useState([]);

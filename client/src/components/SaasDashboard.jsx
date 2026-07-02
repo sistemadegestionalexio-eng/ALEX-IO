@@ -36,6 +36,7 @@ import EnterpriseWizard from './EnterpriseWizard';
 import OnboardingFlow from './OnboardingFlow';
 import CrmProTab from './CrmProTab';
 import InclusiveInsights from './dashboard/InclusiveInsights';
+import MyConnectors from './dashboard/MyConnectors';
 import SettingsTab from './SettingsTab';
 import LiveChat from './LiveChat';
 import BroadcastCampaign from './BroadcastCampaign';
@@ -301,7 +302,7 @@ const SaasDashboard = () => {
       case 'channels':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         const botForChannel = bots.find(b => (b.instance_id || b.id) === selectedBotId);
-        return <ChannelHub instanceId={selectedBotId} initialCompanyName={botForChannel?.name || botForChannel?.company_name} />;
+        return <MyConnectors instanceId={selectedBotId} initialCompanyName={botForChannel?.name || botForChannel?.company_name} />;
       case 'livechat':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         return <LiveChat instanceId={selectedBotId} />;
