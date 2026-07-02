@@ -567,7 +567,6 @@ const SaasDashboard = () => {
           {renderContent()}
         </main>
       </div>
-    </div>
 
       {/* Wizard Modal */}
       {showWizard && (
