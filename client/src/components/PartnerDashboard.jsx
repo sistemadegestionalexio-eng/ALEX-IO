@@ -1,6 +1,90 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import AgencySubPanel from './AgencySubPanel';
 import WhiteLabelSettings from './WhiteLabelSettings';
+import { NavItem } from './ui/EnterpriseUI';
+import { ThemeToggle } from './ui/ThemeToggle';
+import { LanguageSelector } from './ui/LanguageSelector';
+import { 
+  LayoutDashboard, 
+  Users, 
+  CreditCard, 
+  TrendingUp, 
+  Tag, 
+  Briefcase, 
+  Building2,
+  LogOut
+} from 'lucide-react';
+
+const LAYOUT = {
+  wrapper: {
+    display:'flex', minHeight:'100vh',
+    fontFamily:'var(--font-sans)',
+    background:'var(--bg-base)',
+    color:'var(--text-primary)',
+  },
+  sidebar: {
+    width:230,
+    minHeight:'100vh',
+    background:'var(--sidebar-bg)',
+    display:'flex', flexDirection:'column',
+    position:'fixed', top:0, left:0, bottom:0,
+    zIndex:50,
+    borderRight:'1px solid var(--sidebar-border)',
+  },
+  sidebarLogo: {
+    padding:'20px 16px 16px',
+    borderBottom:'1px solid var(--sidebar-border)',
+    display:'flex', alignItems:'center', gap:10,
+  },
+  sidebarLogoMark: {
+    width:30, height:30, borderRadius:8,
+    background:'var(--accent)',
+    display:'flex', alignItems:'center', justifyContent:'center',
+    color:'white', fontSize:15, fontWeight:800, flexShrink:0,
+  },
+  sidebarLogoText: {
+    color:'var(--sidebar-text-active)',
+    fontSize:14, fontWeight:800, letterSpacing:'-0.3px',
+  },
+  sidebarNav: {
+    flex:1, padding:'10px 0', overflowY:'auto',
+  },
+  sidebarFooter: {
+    padding:'14px 16px',
+    borderTop:'1px solid var(--sidebar-border)',
+    display:'flex', alignItems:'center', gap:10,
+  },
+  avatar: {
+    width:30, height:30, borderRadius:'50%',
+    background:'var(--accent)',
+    display:'flex', alignItems:'center', justifyContent:'center',
+    color:'white', fontSize:12, fontWeight:700, flexShrink:0,
+  },
+  content: {
+    flex:1, marginLeft:230,
+    display:'flex', flexDirection:'column', minHeight:'100vh',
+  },
+  header: {
+    background:'var(--bg-surface)',
+    borderBottom:'1px solid var(--border)',
+    padding:'13px 28px',
+    display:'flex', alignItems:'center', justifyContent:'space-between',
+    boxShadow:'var(--shadow-xs)',
+    position:'sticky', top:0, zIndex:40,
+  },
+  headerTitle: {
+    fontSize:15, fontWeight:800,
+    color:'var(--text-primary)', margin:0, letterSpacing:'-0.3px',
+  },
+  statsGrid: {
+    display:'grid',
+    gridTemplateColumns:'repeat(4, minmax(0,1fr))',
+    gap:12,
+  },
+  mainPadding: {
+    padding:'20px 28px',
+  },
+};
 
 const API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com');
 
@@ -307,26 +391,99 @@ const PartnerDashboard = () => {
     value: commissions.filter(c => c.billing_period === m && c.status !== 'refunded').reduce((s, c) => s + parseFloat(c.commission_amount), 0),
   }));
 
+  const handleLogout = () => {
+    localStorage.removeItem('alex_io_token');
+    sessionStorage.removeItem('alex_io_token');
+    window.location.reload();
+  };
+
+  const navItems = [
+    { id: 'overview', label: 'Resumen', icon: LayoutDashboard },
+    { id: 'clients', label: 'Clientes', icon: Users },
+    { id: 'commissions', label: 'Comisiones', icon: CreditCard },
+    { id: 'payments', label: 'Pagos y Retiros', icon: TrendingUp },
+    { id: 'coupons', label: 'Cupones', icon: Tag },
+    ...(partner.is_white_label ? [{ id: 'whitelabel', label: 'Mi Marca', icon: Briefcase }] : []),
+    ...(partner.type === 'agency' ? [{ id: 'agency', label: 'Panel de Agencia', icon: Building2 }] : []),
+  ];
+
   return (
-    <div className="pd-root">
+    <div style={LAYOUT.wrapper}>
       <style>{styles}</style>
 
-      {/* HEADER */}
-      <div style={{ padding: '20px 40px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-surface)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <div style={{ width: 36, height: 36, background: 'linear-gradient(135deg, var(--accent-from), var(--accent-to))', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, color: '#fff', fontSize: 16, transform: 'rotate(6deg)', boxShadow: 'var(--shadow-accent)' }}>A</div>
-          <div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)' }}>ALEX <span style={{ color: 'var(--text-accent)' }}>IO</span></div>
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', letterSpacing: '.15em', textTransform: 'uppercase', fontWeight: 600 }}>Partner Program</div>
+      {/* Sidebar */}
+      <div style={LAYOUT.sidebar}>
+        {/* Logo */}
+        <div style={LAYOUT.sidebarLogo}>
+          <div style={LAYOUT.sidebarLogoMark}>🤖</div>
+          <div style={LAYOUT.sidebarLogoText}>
+            ALEX <span style={{ color: 'var(--accent)' }}>IO</span>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <Badge status={partner.status} />
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)', fontWeight: 500 }}>{partner.company_name || 'Mi Cuenta'}</div>
+
+        {/* Navigation */}
+        <div style={LAYOUT.sidebarNav}>
+          {navItems.map((item) => (
+            <NavItem
+              key={item.id}
+              icon={<item.icon size={16} />}
+              label={item.label}
+              active={tab === item.id}
+              onClick={() => setTab(item.id)}
+            />
+          ))}
+        </div>
+
+        {/* Footer */}
+        <div style={LAYOUT.sidebarFooter}>
+          <div style={LAYOUT.avatar}>
+            {partner.company_name?.charAt(0).toUpperCase() || 'P'}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--sidebar-text-active)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+              {partner.company_name || 'Partner Account'}
+            </span>
+            <span style={{ fontSize: 9, color: 'var(--sidebar-text)' }}>{partner.type?.toUpperCase()}</span>
+          </div>
+          <button
+            onClick={handleLogout}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--sidebar-text)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              padding: 4,
+              borderRadius: 4,
+              transition: 'color var(--t)',
+            }}
+            onMouseEnter={e => e.currentTarget.style.color = 'var(--danger)'}
+            onMouseLeave={e => e.currentTarget.style.color = 'var(--sidebar-text)'}
+            title="Cerrar Sesión"
+          >
+            <LogOut size={16} />
+          </button>
         </div>
       </div>
 
-      <div style={{ maxWidth: 1200, margin: '0 auto', padding: '40px' }}>
+      {/* Content */}
+      <div style={LAYOUT.content}>
+        {/* Header */}
+        <header style={LAYOUT.header}>
+          <h2 style={LAYOUT.headerTitle}>
+            {navItems.find(i => i.id === tab)?.label || 'Partner Program'}
+          </h2>
+          
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <ThemeToggle />
+            <LanguageSelector />
+            <Badge status={partner.status} />
+          </div>
+        </header>
+
+        {/* Main Content */}
+        <main style={LAYOUT.mainPadding}>
 
         {/* PENDING APPROVAL NOTICE */}
         {partner.status === 'pending_approval' && (
@@ -597,6 +754,7 @@ const PartnerDashboard = () => {
         {tab === 'whitelabel' && partner.is_white_label && (
           <WhiteLabelSettings partner={partner} subTenants={subTenants} />
         )}
+        </main>
       </div>
     </div>
   );
