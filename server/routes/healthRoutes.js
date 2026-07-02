@@ -1,24 +1,82 @@
 const express = require('express');
 const router = express.Router();
 const isolationManager = require('../utils/tenantIsolation');
+const { supabase } = require('../services/supabaseClient');
+const { redis } = require('../services/redisService');
+const { campaignQueue } = require('../services/campaignQueueService');
 
 // Basic Health Check (No auth, used by Render)
-router.get('/', (req, res) => {
-    res.json({
-        status: "ok",
-        uptime_seconds: process.uptime(),
-        worker_id: process.env.WORKER_ID || "worker-01",
-        environment: process.env.NODE_ENV || "production",
-        timestamp: new Date().toISOString()
-    });
+router.get('/', async (req, res) => {
+    try {
+        // Ping Supabase to ensure connection
+        await Promise.race([
+            supabase.from('profiles').select('id').limit(1),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('Supabase timeout')), 2000))
+        ]);
+        res.json({
+            status: "ok",
+            uptime_seconds: process.uptime(),
+            worker_id: process.env.WORKER_ID || "worker-01",
+            environment: process.env.NODE_ENV || "production",
+            timestamp: new Date().toISOString()
+        });
+    } catch (err) {
+        res.status(503).json({
+            status: "error",
+            reason: "database_unavailable",
+            message: err.message,
+            timestamp: new Date().toISOString()
+        });
+    }
 });
 
 // Detailed Health Check (Requires Admin Token)
-router.get('/detailed', (req, res) => {
+router.get('/detailed', async (req, res) => {
     const token = req.headers.authorization?.split(' ')[1];
     
     if (token !== process.env.ADMIN_HEALTH_TOKEN && process.env.NODE_ENV === 'production') {
         return res.status(401).json({ error: 'Unauthorized' });
+    }
+
+    const checks = { supabase: 'unknown', redis: 'unknown', bull: 'unknown' };
+    let overallStatus = 'ok';
+
+    // Check Supabase
+    try {
+        await Promise.race([
+            supabase.from('profiles').select('id').limit(1),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('Supabase timeout')), 2000))
+        ]);
+        checks.supabase = 'ok';
+    } catch(e) {
+        checks.supabase = 'error';
+        overallStatus = 'degraded';
+    }
+
+    // Check Redis
+    try {
+        if (redis) {
+            const pong = await redis.ping();
+            checks.redis = pong === 'PONG' ? 'ok' : 'error';
+            if (pong !== 'PONG') overallStatus = 'degraded';
+        } else {
+            checks.redis = 'disabled';
+        }
+    } catch(e) {
+        checks.redis = 'error';
+        overallStatus = 'degraded';
+    }
+
+    // Check Bull
+    try {
+        if (campaignQueue) {
+            const counts = await campaignQueue.getJobCounts();
+            checks.bull = counts ? 'ok' : 'error';
+        } else {
+            checks.bull = 'disabled';
+        }
+    } catch(e) {
+        checks.bull = 'error';
     }
 
     const instancesStatus = isolationManager.getStatus();
@@ -34,10 +92,12 @@ router.get('/detailed', (req, res) => {
     });
 
     const memoryUsage = process.memoryUsage();
+    const httpStatus = overallStatus === 'ok' ? 200 : 503;
     
-    res.json({
-        status: "ok",
+    res.status(httpStatus).json({
+        status: overallStatus,
         worker_id: process.env.WORKER_ID || "worker-01",
+        dependencies: checks,
         bots: {
             total: Object.keys(instancesStatus).length,
             active,

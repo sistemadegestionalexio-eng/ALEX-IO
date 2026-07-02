@@ -79,7 +79,7 @@ router.get('/callback', metaCallbackLimiter, async (req, res) => {
 
     try {
         // Verify state
-        const decoded = jwt.verify(state, META_TOKEN_SECRET);
+        const decoded = jwt.verify(state, META_TOKEN_SECRET, { algorithms: ['HS256'] });
         const tenantId = decoded.tenantId;
 
         // Exchange code for short-lived token

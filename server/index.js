@@ -122,7 +122,7 @@ logger.info('✅ Express trust proxy enabled');
 // --- SECURITY MIDDLEWARES ---
 const rateLimit = require('express-rate-limit');
 const RedisStore = require('rate-limit-redis').default;
-const { authenticateTenant } = require('./middleware/auth');
+const { authenticateTenant, requireRole } = require('./middleware/auth');
 const { getHealthSnapshot, getMetrics } = require('./services/observability');
 const { requestLogger } = require('./middleware/requestLogger');
 const botPool = (() => { try { return require('./services/botPoolRouter'); } catch(e) { return { getPoolStatus: () => [], hydratePool: async () => {}, startHealthMonitor: () => {} }; } })();
@@ -146,7 +146,7 @@ io.use(async (socket, next) => {
     try {
         // 1. Try ALEX IO Local JWT
         try {
-            const decoded = jwt.verify(token, getJwtSecret());
+            const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
             socket.tenant = {
                 id: decoded.tenantId,
                 role: decoded.role || 'OWNER'
@@ -362,7 +362,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 // Endpoint para refrescar cache de CORS manualmente
-app.post('/api/superadmin/refresh-cors-cache', async (req, res) => {
+app.post('/api/superadmin/refresh-cors-cache', authenticateTenant, requireRole('SUPERADMIN'), async (req, res) => {
     domainsLastRefreshed = 0; // forzar refresh en próxima request
     await refreshAuthorizedDomains();
     res.json({ success: true, domains: authorizedDomains.size });
@@ -966,6 +966,9 @@ app.use('/api/qq/webhook', qqWebhookRouter);
 // NOTE: req.rawBody is captured globally by express.json({ verify }) above,
 //       so Stripe signature verification works without special route ordering.
 app.use('/api/payments', billingWebhookRouter);
+app.use('/api/webhooks/stripe', require('./routes/stripeWebhook'));
+app.use('/api/saas', authenticateTenant, require('./routes/api_generate'));
+app.use('/api', require('./routes/api_generate'));
 
 // ── BILLING PORTAL (authenticated) ───────────────────────────────────────────
 app.use('/api/billing', authenticateTenant, billingPortalRouter);
@@ -1212,68 +1215,8 @@ app.delete('/api/saas/bots/:id', authenticateTenant, async (req, res) => {
 // TAGS: Handled by enterpriseRouter (leadsAndBroadcast.js) and saasRouter (saas.js)
 
 // MEMORIES — protected, tenant-isolated
-app.get('/api/memories', authenticateTenant, async (req, res) => {
-  try {
-    const { customer_id } = req.query;
-    const tenantId = req.tenant.id;
-    const { data, error } = await supabase
-      .from('customer_memories')
-      .select('id, content, category, importance, created_at, last_accessed')
-      .eq('customer_id', customer_id)
-      .eq('tenant_id', tenantId)
-      .order('importance', { ascending: false })
-      .order('last_accessed', { ascending: false });
-    if (error) throw error;
-    res.json(data || []);
-  } catch (error) {
-    const isProd = process.env.NODE_ENV === 'production';
-    res.status(500).json({ error: isProd ? 'Error al obtener memorias' : error.message });
-  }
-});
-
-app.post('/api/memories', authenticateTenant, async (req, res) => {
-  try {
-    const { customer_id, memory, bot_id } = req.body;
-    const tenantId = req.tenant.id;
-    const { data, error } = await supabase
-      .from('customer_memories')
-      .insert([{ customer_id, content: memory, bot_id, tenant_id: tenantId }])
-      .select()
-      .single();
-    if (error) throw error;
-    res.json({ success: true, data });
-  } catch (error) {
-    const isProd = process.env.NODE_ENV === 'production';
-    res.status(500).json({ error: isProd ? 'Error al guardar memoria' : error.message });
-  }
-});
-
-// GET /api/memories/summary/:customerId — used by MemoryManager.jsx
-app.get('/api/memories/summary/:customerId', authenticateTenant, async (req, res) => {
-  try {
-    const { customerId } = req.params;
-    const tenantId = req.tenant.id;
-    const memoryService = require('./services/memoryService');
-    const summary = await memoryService.getMemorySummary(tenantId, customerId);
-    res.json(summary);
-  } catch (error) {
-    const isProd = process.env.NODE_ENV === 'production';
-    res.status(500).json({ error: isProd ? 'Error al obtener resumen' : error.message });
-  }
-});
-
-// DELETE /api/memories/:id — delete a specific memory
-app.delete('/api/memories/:id', authenticateTenant, async (req, res) => {
-  try {
-    const memoryService = require('./services/memoryService');
-    const deleted = await memoryService.deleteMemory(req.params.id, req.tenant.id);
-    if (!deleted) return res.status(404).json({ error: 'Memoria no encontrada' });
-    res.json({ success: true });
-  } catch (error) {
-    const isProd = process.env.NODE_ENV === 'production';
-    res.status(500).json({ error: isProd ? 'Error al eliminar memoria' : error.message });
-  }
-});
+// MEMORIES — modular router mount
+app.use('/api/memories', authenticateTenant, require('./routes/memories'));
 
 // DEBUG endpoint — REMOVED (security audit: exposed internal system data)
 
@@ -1534,7 +1477,7 @@ app.get('/api/metrics/:instance_id/:channel', authenticateTenant, (req, res) => 
 
 // --- SUPERADMIN ROUTES ---
 const adminRoutes = require('./routes/adminRoutes');
-app.use('/api/admin', adminRoutes);
+app.use('/api/admin', authenticateTenant, requireRole('SUPERADMIN'), adminRoutes);
 
 // --- SPA CATCH-ALL (CONSOLIDATED) ---
 // This must be the VERY LAST route
