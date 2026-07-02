@@ -75,6 +75,7 @@ Si estás en el panel de control (Dashboard) y tienes una duda, encuentras un er
 const CustomerSupport = () => {
   const [showChat, setShowChat] = useState(false);
   const [chatMessage, setChatMessage] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
   const [chatHistory, setChatHistory] = useState([
     { role: 'bot', content: '¡Hola! Soy el bot de soporte técnico de ALEX IO. ¿En qué te puedo ayudar hoy? Si encontraste un error o necesitas una modificación a tu bot, escríbelo aquí y yo abriré un ticket con el equipo de humanos.' }
   ]);
