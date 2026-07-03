@@ -1,5 +1,6 @@
 import React from 'react';
 import api from '../../api';
+import { safeDateTime } from '../../utils/format';
 
 const CampaignAudit = ({ campaigns, fetchCampaigns }) => {
     
@@ -38,7 +39,7 @@ const CampaignAudit = ({ campaigns, fetchCampaigns }) => {
 
                             return (
                                 <tr key={c.id} className="hover:bg-slate-750">
-                                    <td className="px-4 py-2 text-xs">{new Date(c.created_at).toLocaleString()}</td>
+                                    <td className="px-4 py-2 text-xs">{safeDateTime(c.created_at)}</td>
                                     <td className="px-4 py-2 font-medium text-white">{c.tenants?.nombre || c.tenant_id}</td>
                                     <td className="px-4 py-2 text-center text-blue-300 font-bold">{c.recipients_count}</td>
                                     <td className="px-4 py-2 text-center">{c.credits_used}</td>

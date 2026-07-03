@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertCircle, CheckCircle, CreditCard } from 'lucide-react';
+import { safeLocaleNumber } from '../../utils/format';
 
 export default function CampaignCostEstimator({ recipientsCount, currentBalance, onConfirm, onBuyCredits }) {
     const isSufficient = currentBalance >= recipientsCount;
@@ -34,7 +35,7 @@ export default function CampaignCostEstimator({ recipientsCount, currentBalance,
                         <div>
                             <p className="text-red-300 font-bold text-sm">Saldo insuficiente</p>
                             <p className="text-red-400/80 text-xs mt-1">
-                                Te faltan {((recipientsCount || 0) - (currentBalance || 0)).toLocaleString()} créditos para realizar este envío.
+                                Te faltan {safeLocaleNumber((recipientsCount || 0) - (currentBalance || 0))} créditos para realizar este envío.
                             </p>
                         </div>
                     </div>

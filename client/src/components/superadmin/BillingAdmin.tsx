@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { DollarSign, TrendingUp, AlertCircle, CheckCircle, Clock, RefreshCw, ChevronDown, ChevronUp, CreditCard, Zap } from 'lucide-react';
 import api from '../../api';
+import { safeLocaleNumber } from '../../utils/format';
 
 const PLAN_COLORS = {
     pro:        'text-indigo-400 bg-indigo-900/30',
@@ -186,14 +187,14 @@ export default function BillingAdmin() {
                                                 />
                                             </div>
                                             <span className="text-[10px] text-slate-400 font-mono">
-                                                {(t.monthly_messages_used || 0).toLocaleString()}/{(t.monthly_message_limit || 0).toLocaleString()}
+                                                {safeLocaleNumber(t.monthly_messages_used || 0)}/{safeLocaleNumber(t.monthly_message_limit || 0)}
                                             </span>
                                         </div>
                                     </td>
                                     <td className="px-4 py-3">
                                         <div className="flex items-center gap-1 text-xs text-slate-300">
                                             <Zap size={12} className="text-amber-400" />
-                                            {(t.campaign_credits_balance || 0).toLocaleString()}
+                                            {safeLocaleNumber(t.campaign_credits_balance || 0)}
                                         </div>
                                     </td>
                                     <td className="px-4 py-3">
@@ -255,14 +256,14 @@ export default function BillingAdmin() {
                                                 {/* Credits */}
                                                 <div>
                                                     <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3">
-                                                        Créditos de Campaña — Balance actual: {(t.campaign_credits_balance || 0).toLocaleString()}
+                                                        Créditos de Campaña — Balance actual: {safeLocaleNumber(t.campaign_credits_balance || 0)}
                                                     </h4>
                                                     <div className="flex flex-wrap gap-2">
                                                         {[100, 500, 1000, 5000].map(c => (
                                                             <button key={c}
                                                                 onClick={() => addCredits(t.id, c)}
                                                                 className="px-3 py-1.5 bg-emerald-900 hover:bg-emerald-800 text-emerald-300 text-xs font-bold rounded-lg">
-                                                                +{c.toLocaleString()}
+                                                                +{safeLocaleNumber(c)}
                                                             </button>
                                                         ))}
                                                     </div>

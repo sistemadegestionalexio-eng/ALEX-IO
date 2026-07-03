@@ -16,6 +16,7 @@ import {
     Bell, Settings, Users, Bot
 } from 'lucide-react';
 import api from '../../api';
+import { safeLocaleNumber } from '../../utils/format';
 import SupportTickets from './SupportTickets';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -232,7 +233,7 @@ function CostsTab({ costs, workers, showMsg }: { costs: TenantCost[], workers: W
                                         </span>
                                     </td>
                                     <td className="px-4 py-3">
-                                        <span className="text-xs text-slate-500 font-mono">{(c.tokens || 0).toLocaleString()}</span>
+                                        <span className="text-xs text-slate-500 font-mono">{safeLocaleNumber(c.tokens || 0)}</span>
                                     </td>
                                 </tr>
                             );

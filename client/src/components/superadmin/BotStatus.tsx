@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import api from '../../api';
+import { safeDateTime } from '../../utils/format';
 
 const BotStatus = ({ sessions, fetchSessions }) => {
     const [reconnecting, setReconnecting] = useState(null);
@@ -83,7 +84,7 @@ const BotStatus = ({ sessions, fetchSessions }) => {
                                     <td className="px-4 py-2 font-medium text-white">{s.tenants?.nombre || s.tenant_id || "⚠️ Sin tenant asignado"}</td>
                                     <td className="px-4 py-2 text-xs font-mono">{s.instance_id}</td>
                                     <td className="px-4 py-2 text-xs text-blue-300">{s.worker_id || 'N/A'}</td>
-                                    <td className="px-4 py-2 text-xs">{new Date(s.last_seen).toLocaleString()}</td>
+                                    <td className="px-4 py-2 text-xs">{safeDateTime(s.last_seen)}</td>
                                     <td className="px-4 py-2 text-center">
                                         <span className={`px-2 py-1 rounded text-xs font-bold flex items-center justify-center gap-1 w-28 mx-auto ${statusColor} ${statusBg}`}>
                                             {dot} {s.status?.toUpperCase()}

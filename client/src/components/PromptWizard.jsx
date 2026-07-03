@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, ChevronRight, ChevronLeft, Loader, Wand2, Copy, CheckCircle2, Shield, MessageSquare, BarChart3, Search, Zap } from 'lucide-react';
 import { fetchJsonWithApiFallback } from '../api';
+import { safeDateTime } from '../utils/format';
 
 const BRAIN_MODES = [
     { id: 'messaging', icon: <MessageSquare size={20} />, title: 'Messaging', subtitle: 'Ventas, chat, soporte al cliente', color: 'from-blue-600 to-cyan-600', border: 'border-blue-500', bg: 'bg-blue-600/20', text: 'text-blue-300' },
@@ -306,7 +307,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                             </div>
                             <div className="bg-slate-900 border border-slate-700 rounded-lg p-4 max-h-64 overflow-auto">
                                 {generatedPromptMeta?.version && (
-                                    <p className="text-xs text-cyan-300 mb-2">Versión: {generatedPromptMeta.version} · {generatedPromptMeta?.fecha_creacion ? new Date(generatedPromptMeta.fecha_creacion).toLocaleString() : ''}</p>
+                                    <p className="text-xs text-cyan-300 mb-2">Versión: {generatedPromptMeta.version} · {generatedPromptMeta?.fecha_creacion ? safeDateTime(generatedPromptMeta.fecha_creacion) : ''}</p>
                                 )}
                                 <pre className="text-sm text-slate-200 whitespace-pre-wrap font-mono">{generatedPrompt}</pre>
                             </div>
