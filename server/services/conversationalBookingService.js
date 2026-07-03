@@ -233,7 +233,7 @@ async function executeCancellation(db, appointmentId, tenantId, reason = 'patien
         .single();
     if (error) throw error;
 
-    await db.from('scheduled_reminders').delete().eq('appointment_id', appointmentId).catch(() => {});
+    await db.from('appointment_reminders').delete().eq('appointment_id', appointmentId).catch(() => {});
     
     await db.from('patient_attendance_history').insert({
         tenant_id: tenantId,
@@ -401,7 +401,7 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
                 throw error;
             }
 
-            await db.from('scheduled_reminders').delete().eq('appointment_id', session.target_appointment_id).catch(() => {});
+            await db.from('appointment_reminders').delete().eq('appointment_id', session.target_appointment_id).catch(() => {});
             await scheduleReminders(tenantId, session.target_appointment_id, new Date(chosenSlot.start), 'whatsapp');
 
             await db.from('provider_notifications').insert({
