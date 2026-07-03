@@ -905,17 +905,37 @@ NO inventes información que no sabés con certeza.`;
         if (answer.startsWith('ESCALATE:')) {
             const escalateReason = answer.replace('ESCALATE:', '').trim();
             
-            const { data: ticket } = await supabase
+            // Fetch user info to get email and managed_by_partner_id
+            const { data: dbUser } = await supabase
+                .from('users')
+                .select('email, managed_by_partner_id')
+                .eq('id', tenantId)
+                .single()
+                .catch(() => ({ data: null }));
+
+            const { data: ticket, error } = await supabase
                 .from('support_tickets')
                 .insert({
-                    tenant_id: tenantId,
-                    subject:   `Auto-escalado: ${question.slice(0, 80)}`,
-                    message:   `Pregunta original: ${question}\n\nMotivo del escalado: ${escalateReason}`,
-                    priority:  'normal',
-                    status:    'open'
+                    tenant_id:  tenantId,
+                    partner_id: dbUser?.managed_by_partner_id || null,
+                    subject:    `Auto-escalado: ${question.slice(0, 80)}`,
+                    message:    `Pregunta: ${question}\n\nMotivo: ${escalateReason}`,
+                    priority:   'normal',
+                    status:     'open'
                 })
                 .select()
                 .single();
+
+            if (error) {
+                console.error('[Soporte] Error creando ticket:', error.message);
+            }
+
+            // Notificar al SuperAdmin via lead_alerts
+            await supabase.from('lead_alerts').insert({
+                tenant_id: 'superadmin',
+                type:      'new_support_ticket',
+                message:   `🎫 Nuevo ticket de soporte de ${dbUser?.email || req.tenant.email || 'Usuario'}: ${question.slice(0, 100)}`
+            }).catch(() => {});
 
             return res.json({
                 resolved: false,

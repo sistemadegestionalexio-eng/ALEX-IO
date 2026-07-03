@@ -16,6 +16,7 @@ import {
     Bell, Settings, Users, Bot
 } from 'lucide-react';
 import api from '../../api';
+import SupportTickets from './SupportTickets';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Worker { id: string; name: string; url: string; max_bots: number; current_bots: number; status: string; cost_usd?: number; region?: string; }
@@ -28,7 +29,7 @@ const PLAN_LIMITS: Record<string, number>      = { free: 0, starter: 1500, pro: 
 
 // ── Main Component ────────────────────────────────────────────────────────────
 export default function ControlCenter() {
-    const [activeTab, setActiveTab] = useState<'costs' | 'workers' | 'plans' | 'alerts'>('costs');
+    const [activeTab, setActiveTab] = useState<'costs' | 'workers' | 'plans' | 'alerts' | 'tickets'>('costs');
     const [loading, setLoading]     = useState(false);
     const [msg, setMsg]             = useState('');
 
@@ -42,6 +43,7 @@ export default function ControlCenter() {
         enterprise: { price: 297, discount: 0, limit: 40000 }
     });
     const [promos, setPromos]   = useState<any[]>([]);
+    const [tickets, setTickets] = useState<any[]>([]);
 
     const showMsg = (m: string) => { setMsg(m); setTimeout(() => setMsg(''), 4000); };
 
@@ -49,14 +51,16 @@ export default function ControlCenter() {
     const fetchAll = useCallback(async () => {
         setLoading(true);
         try {
-            const [costsRes, workersRes, alertsRes] = await Promise.allSettled([
+            const [costsRes, workersRes, alertsRes, ticketsRes] = await Promise.allSettled([
                 api.get('/api/superadmin/ai-costs-detail'),
                 api.get('/api/superadmin/workers'),
                 api.get('/api/superadmin/alerts'),
+                api.get('/api/superadmin/support-tickets'),
             ]);
             if (costsRes.status === 'fulfilled')   setCosts(costsRes.value.data.costs || []);
             if (workersRes.status === 'fulfilled')  setWorkers(workersRes.value.data.workers || []);
             if (alertsRes.status === 'fulfilled')   setAlerts(alertsRes.value.data.alerts || []);
+            if (ticketsRes.status === 'fulfilled')  setTickets(ticketsRes.value.data.tickets || []);
         } finally {
             setLoading(false);
         }
@@ -68,7 +72,8 @@ export default function ControlCenter() {
         { id: 'costs',   label: '💰 Costos IA',   badge: costs.filter(c => c.margin < 0).length },
         { id: 'workers', label: '🖥️ Workers',      badge: workers.filter(w => w.current_bots >= w.max_bots * 0.9).length },
         { id: 'plans',   label: '📋 Planes',       badge: 0 },
-        { id: 'alerts',  label: '🔔 Alertas',      badge: alerts.length }
+        { id: 'alerts',  label: '🔔 Alertas',      badge: alerts.length },
+        { id: 'tickets', label: '🎫 Tickets',      badge: tickets.filter(t => t.status === 'open').length }
     ];
 
     return (
@@ -112,6 +117,7 @@ export default function ControlCenter() {
             {activeTab === 'workers' && <WorkersTab  workers={workers} costs={costs}     showMsg={showMsg} onRefresh={fetchAll} />}
             {activeTab === 'plans'   && <PlansTab    plans={plans}     setPlans={setPlans} promos={promos} setPromos={setPromos} showMsg={showMsg} />}
             {activeTab === 'alerts'  && <AlertsTab   alerts={alerts}   showMsg={showMsg} onRefresh={fetchAll} />}
+            {activeTab === 'tickets' && <SupportTickets tickets={tickets} onRefresh={fetchAll} showMsg={showMsg} />}
         </div>
     );
 }
