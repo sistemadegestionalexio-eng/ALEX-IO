@@ -523,38 +523,40 @@ const LandingPage = () => {
         
         .hero-mini {
           display: grid;
-          grid-template-columns: repeat(2, 1fr);
-          gap: 16px;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 20px;
           width: 100%;
-          margin-bottom: 44px;
+          max-width: 1280px;
+          margin: 64px auto 0;
+          padding: 0;
         }
         .mini-card {
           display: flex;
           flex-direction: column;
           align-items: flex-start;
-          gap: 12px;
-          padding: 24px;
+          gap: 16px;
+          padding: 28px 24px;
           border: 1px solid rgba(249, 115, 22, 0.12);
           background: rgba(249, 115, 22, 0.03);
-          border-radius: 20px;
+          border-radius: 24px;
           transition: all 0.3s ease;
           text-align: left;
         }
         .mini-card:hover {
-          transform: translateY(-4px);
+          transform: translateY(-5px);
           border-color: var(--gold);
           background: rgba(249, 115, 22, 0.05);
-          box-shadow: 0 10px 25px rgba(249, 115, 22, 0.08);
+          box-shadow: 0 12px 30px rgba(249, 115, 22, 0.12);
         }
         .mini-icon {
           color: var(--gold);
-          font-size: 32px;
+          font-size: 38px;
           line-height: 1;
         }
         .mini-txt {
-          font-size: 13px;
+          font-size: 15px;
           font-weight: 700;
-          line-height: 1.4;
+          line-height: 1.45;
           color: var(--tm);
         }
         
@@ -880,6 +882,11 @@ const LandingPage = () => {
           .hero-col-center {
             display: none; /* Hide logo on tablets */
           }
+          .hero-mini {
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+            margin-top: 48px;
+          }
         }
         @media (max-width: 768px) {
           .timeline{grid-template-columns:1fr;}
@@ -905,13 +912,16 @@ const LandingPage = () => {
             margin-top: 40px;
           }
           .hero-mini {
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, 1fr);
             gap: 12px;
+            margin-top: 40px;
           }
         }
         @media (max-width: 480px) {
           .hero-mini {
             grid-template-columns: 1fr;
+            gap: 12px;
+            margin-top: 32px;
           }
         }
       `}</style>
@@ -981,15 +991,6 @@ const LandingPage = () => {
             <h1 className="hero-h1">{t.h1[0]}<br/>{t.h1[1]}<br/><em>{t.h1[2]}</em></h1>
             <p className="hero-sub">{t.sub}</p>
             <p className="hero-p">{t.p}</p>
-            
-            <div className="hero-mini">
-              {t.mini.map((m, i) => (
-                <div key={i} className="mini-card">
-                  <div className="mini-icon">{m.icon}</div>
-                  <div className="mini-txt">{m.txt}</div>
-                </div>
-              ))}
-            </div>
 
             <div className="hero-btns" style={{marginTop:'30px', display:'flex', gap:'14px', flexWrap:'wrap'}}>
               <button 
@@ -1048,6 +1049,15 @@ const LandingPage = () => {
               </button>
             </div>
           </div>
+        </div>
+
+        <div className="hero-mini">
+          {t.mini.map((m, i) => (
+            <div key={i} className="mini-card">
+              <div className="mini-icon">{m.icon}</div>
+              <div className="mini-txt">{m.txt}</div>
+            </div>
+          ))}
         </div>
       </section>
 
