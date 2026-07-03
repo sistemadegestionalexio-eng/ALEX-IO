@@ -1,26 +1,91 @@
 {
   "nav": {
-    "dashboard": "Painel", "bots": "Meus Bots", "crm": "CRM",
-    "campaigns": "Campanhas", "channels": "Canais",
-    "analytics": "Análises", "billing": "Faturamento",
-    "settings": "Configurações", "support": "Suporte"
+    "dashboard": "Painel de Controle",
+    "bots": "Meus Bots",
+    "crm": "CRM PRO Pipeline",
+    "campaigns": "Campanhas de Growth",
+    "channels": "Canais",
+    "analytics": "Análises SRE",
+    "billing": "Faturamento Premium",
+    "settings": "Configurações",
+    "support": "Suporte",
+    "livechat": "Chat ao Vivo (Gold)",
+    "knowledge": "Base de Conhecimento",
+    "connectors": "Conectores",
+    "whatsapp": "WhatsApp QR",
+    "logout": "Sair",
+    "manage": "Gerenciar"
   },
   "dashboard": {
-    "welcome": "Bem-vindo, {{name}}", "messages_today": "Mensagens hoje",
-    "active_bots": "Bots ativos", "leads_today": "Novos leads",
-    "ai_spend": "Gasto com IA este mês"
+    "welcome": "Bem-vindo, {{name}}",
+    "messages_today": "Mensagens hoje",
+    "active_bots": "Bots ativos",
+    "leads_today": "Novos leads",
+    "ai_spend": "Gasto com IA este mês",
+    "title": "Neural Command Center",
+    "subtitle": "Orquestando inteligência autônoma em escala global.",
+    "neuralLoad": "Carga Neural Total",
+    "initAgent": "Inicializar Agente",
+    "noBots": "Nenhum agente ativo.",
+    "precision": "Precisão de IA",
+    "latency": "Latência",
+    "leads": "Leads",
+    "uptime": "Tempo de Atividade"
+  },
+  "bots": {
+    "create": "Criar Bot",
+    "no_bots": "Você ainda não tem bots. Crie o primeiro!",
+    "status_online": "Online",
+    "status_offline": "Offline"
+  },
+  "support": {
+    "title": "Centro de Suporte",
+    "new_ticket": "Novo Ticket",
+    "subject": "Assunto",
+    "message": "Detalhes do problema",
+    "priority": "Prioridade",
+    "send": "Enviar Ticket",
+    "sent_ok": "Ticket enviado! Responderemos em {{time}}.",
+    "whatsapp_cta": "Continuar no WhatsApp →",
+    "open": "Aberto",
+    "in_progress": "Em andamento",
+    "resolved": "Resolvido"
   },
   "channels": {
-    "connect": "Conectar", "connected": "Conectado",
+    "connect": "Conectar",
+    "connected": "Conectado",
     "locked": "Entre em contato com o suporte para ativar",
     "coming_soon": "Em breve"
   },
   "common": {
-    "save": "Salvar", "cancel": "Cancelar", "delete": "Excluir",
-    "edit": "Editar", "loading": "Carregando...",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "delete": "Excluir",
+    "edit": "Editar",
+    "loading": "Carregando...",
     "error_generic": "Algo deu errado. Tente novamente.",
     "confirm_delete": "Tem certeza? Esta ação não pode ser desfeita.",
-    "copied": "Copiado!", "back": "Voltar"
+    "copied": "Copiado!",
+    "back": "Voltar"
   },
-  "theme": { "dark": "Modo escuro", "light": "Modo claro" }
+  "theme": {
+    "dark": "Modo escuro",
+    "light": "Modo claro"
+  },
+  "lang": {
+    "es": "Español",
+    "en": "English",
+    "fr": "Français",
+    "de": "Deutsch",
+    "pt": "Português",
+    "zh": "中文"
+  },
+  "bot_config": {
+    "initiator": "Iniciador do Bot",
+    "business_type": "O que você vende?",
+    "objective": "Objetivo Principal",
+    "tone": "Tom de Voz",
+    "save": "Salvar Estratégia",
+    "readiness": "Estado de Preparação"
+  }
 }

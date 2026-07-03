@@ -6,13 +6,21 @@ import es from './es.json';
 import en from './en.json';
 import pt from './pt.json';
 import zh from './zh.json';
+import fr from './fr.json';
+import de from './de.json';
 
 i18n
     .use(LanguageDetector)
     .use(initReactI18next)
     .init({
-        resources: { es: { translation: es }, en: { translation: en }, 
-                     pt: { translation: pt }, zh: { translation: zh } },
+        resources: { 
+            es: { translation: es }, 
+            en: { translation: en }, 
+            pt: { translation: pt }, 
+            zh: { translation: zh },
+            fr: { translation: fr },
+            de: { translation: de }
+        },
         fallbackLng: 'es',
         lng: localStorage.getItem('alexio-lang') || 'es',
         interpolation: { escapeValue: false },

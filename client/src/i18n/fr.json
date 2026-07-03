@@ -1,0 +1,91 @@
+{
+  "nav": {
+    "dashboard": "Centre de Commandement",
+    "bots": "Mes Bots",
+    "crm": "Pipeline CRM PRO",
+    "campaigns": "Campagnes de Growth",
+    "channels": "Canales",
+    "analytics": "Analyses SRE",
+    "billing": "Facturation Premium",
+    "settings": "Configurations",
+    "support": "Support",
+    "livechat": "Chat en Direct (Gold)",
+    "knowledge": "Base de Connaissances",
+    "connectors": "Connecteurs",
+    "whatsapp": "WhatsApp QR",
+    "logout": "Se Déconnecter",
+    "manage": "Gérer"
+  },
+  "dashboard": {
+    "welcome": "Bienvenue, {{name}}",
+    "messages_today": "Messages aujourd'hui",
+    "active_bots": "Bots actifs",
+    "leads_today": "Nouveaux prospects",
+    "ai_spend": "Dépenses IA ce mois",
+    "title": "Neural Command Center",
+    "subtitle": "Orchestrer l'intelligence autonome à l'échelle mondiale.",
+    "neuralLoad": "Charge Neurale Totale",
+    "initAgent": "Initialiser l'Agent",
+    "noBots": "Aucun agent actif.",
+    "precision": "Précision de l'IA",
+    "latency": "Latence",
+    "leads": "Prospects",
+    "uptime": "Temps de Fonctionnement"
+  },
+  "bots": {
+    "create": "Créer un Bot",
+    "no_bots": "Vous n'avez pas encore de bots. Créez le premier !",
+    "status_online": "En ligne",
+    "status_offline": "Hors ligne"
+  },
+  "support": {
+    "title": "Centre de Support",
+    "new_ticket": "Nouveau Ticket",
+    "subject": "Sujet",
+    "message": "Détails du problème",
+    "priority": "Priorité",
+    "send": "Envoyer le Ticket",
+    "sent_ok": "Ticket envoyé ! Nous vous répondrons dans {{time}}.",
+    "whatsapp_cta": "Continuer sur WhatsApp →",
+    "open": "Ouvert",
+    "in_progress": "En cours",
+    "resolved": "Résolu"
+  },
+  "channels": {
+    "connect": "Connecter",
+    "connected": "Connecté",
+    "locked": "Contactez le support pour activer",
+    "coming_soon": "Bientôt disponible"
+  },
+  "common": {
+    "save": "Sauvegarder",
+    "cancel": "Annuler",
+    "delete": "Supprimer",
+    "edit": "Modifier",
+    "loading": "Chargement...",
+    "error_generic": "Quelque chose s'est mal passé. Veuillez réessayer.",
+    "confirm_delete": "Êtes-vous sûr ? Cette action est irréversible.",
+    "copied": "Copié !",
+    "back": "Retour"
+  },
+  "theme": {
+    "dark": "Mode sombre",
+    "light": "Mode clair"
+  },
+  "lang": {
+    "es": "Español",
+    "en": "English",
+    "fr": "Français",
+    "de": "Deutsch",
+    "pt": "Português",
+    "zh": "中文"
+  },
+  "bot_config": {
+    "initiator": "Initiateur du Bot",
+    "business_type": "Qu'est-ce que vous vendez ?",
+    "objective": "Objectif Principal",
+    "tone": "Ton de Voix",
+    "save": "Enregistrer la Stratégie",
+    "readiness": "État de Préparation"
+  }
+}

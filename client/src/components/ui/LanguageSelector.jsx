@@ -1,10 +1,12 @@
 import { useTranslation } from 'react-i18next';
 
 const LANGUAGES = [
-    { code: 'es', label: 'ES', flag: '🇦🇷' },
+    { code: 'es', label: 'ES', flag: '🇪🇸' },
     { code: 'en', label: 'EN', flag: '🇺🇸' },
+    { code: 'fr', label: 'FR', flag: '🇫🇷' },
+    { code: 'de', label: 'DE', flag: '🇩🇪' },
     { code: 'pt', label: 'PT', flag: '🇧🇷' },
-    { code: 'zh', label: '中', flag: '🇨🇳' },
+    { code: 'zh', label: 'ZH', flag: '🇨🇳' },
 ];
 
 export function LanguageSelector() {

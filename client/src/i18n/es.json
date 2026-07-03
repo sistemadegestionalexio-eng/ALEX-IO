@@ -1,66 +1,91 @@
 {
   "nav": {
-    "dashboard":    "Panel Principal",
-    "bots":         "Mis Bots",
-    "crm":          "CRM",
-    "campaigns":    "Campañas",
-    "channels":     "Canales",
-    "analytics":    "Analítica",
-    "billing":      "Facturación",
-    "settings":     "Configuración",
-    "support":      "Soporte"
+    "dashboard": "Command Center",
+    "bots": "Mis Bots",
+    "crm": "CRM PRO Pipeline",
+    "campaigns": "Campañas de Growth",
+    "channels": "Canales",
+    "analytics": "Analíticas SRE",
+    "billing": "Facturación Premium",
+    "settings": "Configuración",
+    "support": "Soporte",
+    "livechat": "Chat en Vivo (Gold)",
+    "knowledge": "Base de Conocimiento",
+    "connectors": "Conectores",
+    "whatsapp": "WhatsApp QR",
+    "logout": "Cerrar Sesión",
+    "manage": "Gestionar"
   },
   "dashboard": {
-    "welcome":        "Bienvenido, {{name}}",
+    "welcome": "Bienvenido, {{name}}",
     "messages_today": "Mensajes hoy",
-    "active_bots":    "Bots activos",
-    "leads_today":    "Leads nuevos",
-    "ai_spend":       "Gasto IA este mes"
+    "active_bots": "Bots activos",
+    "leads_today": "Leads nuevos",
+    "ai_spend": "Gasto IA este mes",
+    "title": "Neural Command Center",
+    "subtitle": "Orquestando inteligencia autónoma a escala global.",
+    "neuralLoad": "Carga Neural Total",
+    "initAgent": "Inicializar Agente",
+    "noBots": "No hay agentes activos.",
+    "precision": "Precisión AI",
+    "latency": "Latencia",
+    "leads": "Leads",
+    "uptime": "Uptime"
   },
   "bots": {
-    "create":         "Crear Bot",
-    "no_bots":        "Aún no tenés bots. ¡Creá el primero!",
-    "status_online":  "En línea",
+    "create": "Crear Bot",
+    "no_bots": "Aún no tenés bots. ¡Creá el primero!",
+    "status_online": "En línea",
     "status_offline": "Desconectado"
   },
   "support": {
-    "title":          "Centro de Soporte",
-    "new_ticket":     "Nuevo Ticket",
-    "subject":        "Asunto",
-    "message":        "Detalle del problema",
-    "priority":       "Prioridad",
-    "send":           "Enviar Ticket",
-    "sent_ok":        "¡Ticket enviado! Te responderemos en {{time}}.",
-    "whatsapp_cta":   "Continuar por WhatsApp →",
-    "open":           "Abierto",
-    "in_progress":    "En proceso",
-    "resolved":       "Resuelto"
+    "title": "Centro de Soporte",
+    "new_ticket": "Nuevo Ticket",
+    "subject": "Asunto",
+    "message": "Detalle del problema",
+    "priority": "Prioridad",
+    "send": "Enviar Ticket",
+    "sent_ok": "¡Ticket enviado! Te responderemos en {{time}}.",
+    "whatsapp_cta": "Continuar por WhatsApp →",
+    "open": "Abierto",
+    "in_progress": "En proceso",
+    "resolved": "Resuelto"
   },
   "channels": {
-    "connect":        "Conectar",
-    "connected":      "Conectado",
-    "locked":         "Contactá a soporte para activarlo",
-    "coming_soon":    "Próximamente"
+    "connect": "Conectar",
+    "connected": "Conectado",
+    "locked": "Contactá a soporte para activarlo",
+    "coming_soon": "Próximamente"
   },
   "common": {
-    "save":           "Guardar",
-    "cancel":         "Cancelar",
-    "delete":         "Eliminar",
-    "edit":           "Editar",
-    "loading":        "Cargando...",
-    "error_generic":  "Algo salió mal. Intentá de nuevo.",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "delete": "Eliminar",
+    "edit": "Editar",
+    "loading": "Cargando...",
+    "error_generic": "Algo salió mal. Intentá de nuevo.",
     "confirm_delete": "¿Estás seguro? Esta acción no se puede deshacer.",
-    "copied":         "¡Copiado!",
-    "back":           "Volver"
+    "copied": "¡Copiado!",
+    "back": "Volver"
   },
   "theme": {
-    "dark":  "Modo oscuro",
+    "dark": "Modo oscuro",
     "light": "Modo claro"
   },
   "lang": {
     "es": "Español",
     "en": "English",
+    "fr": "Français",
+    "de": "Deutsch",
     "pt": "Português",
     "zh": "中文"
+  },
+  "bot_config": {
+    "initiator": "Iniciador del Bot",
+    "business_type": "¿Qué vendes?",
+    "objective": "Objetivo Principal",
+    "tone": "Tono de Voz",
+    "save": "Guardar Estrategia",
+    "readiness": "Estado de Preparación"
   }
 }
