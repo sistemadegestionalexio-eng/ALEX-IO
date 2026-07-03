@@ -259,7 +259,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                             <p className="text-white/70 text-xs">Configurá tu bot en 7 minutos</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="text-white/60 hover:text-white text-sm">✕</button>
+                    <button onClick={onClose} aria-label="Cerrar" className="text-white/60 hover:text-white text-sm">✕</button>
                 </div>
 
                 {/* Brain Mode Selector */}
