@@ -1,6 +1,8 @@
 const { getTenantDb } = require('../utils/tenantHelper');
 const { getAdapterByInstanceId } = require('./adapterFactory');
 const { supabase, supabaseAdmin } = require('./supabaseClient');
+const { redis } = require('./redisService');
+const { withLock } = require('../utils/redisLock');
 
 /**
  * Schedules reminders in the database based on business settings.
@@ -54,101 +56,103 @@ async function scheduleReminders(tenantId, appointmentId, startTime, channel = '
  * Periodically processes all due reminders and sends them via the appropriate bot instance adapter.
  */
 async function processDueReminders() {
-    const now = new Date().toISOString();
+    return withLock(redis, 'reminder_processor', 250, async () => {
+        const now = new Date().toISOString();
 
-    // Query due reminders across ALL tenants (service role bypass client)
-    const { data: reminders, error } = await supabase
-        .from('appointment_reminders')
-        .select(`
-            id,
-            channel,
-            appointment_id,
-            appointments (
-                tenant_id,
-                instance_id,
-                customer_name,
-                customer_phone,
-                start_time,
-                services (
-                    name
+        // Query due reminders across ALL tenants (service role bypass client)
+        const { data: reminders, error } = await supabase
+            .from('appointment_reminders')
+            .select(`
+                id,
+                channel,
+                appointment_id,
+                appointments (
+                    tenant_id,
+                    instance_id,
+                    customer_name,
+                    customer_phone,
+                    start_time,
+                    services (
+                        name
+                    )
                 )
-            )
-        `)
-        .is('sent_at', null)
-        .lte('scheduled_at', now)
-        .limit(50); // limit batch size
+            `)
+            .is('sent_at', null)
+            .lte('scheduled_at', now)
+            .limit(50); // limit batch size
 
-    if (error) {
-        console.error('[ReminderService] Failed to query due reminders:', error.message);
-        return;
-    }
-
-    if (!reminders || reminders.length === 0) return;
-
-    console.log(`[ReminderService] Processing ${reminders.length} due reminders...`);
-
-    for (const rem of reminders) {
-        const apt = rem.appointments;
-        if (!apt) {
-            // Orphaned reminder, mark it sent to prevent loop
-            await supabase.from('appointment_reminders').update({ sent_at: now }).eq('id', rem.id);
-            continue;
+        if (error) {
+            console.error('[ReminderService] Failed to query due reminders:', error.message);
+            return;
         }
 
-        const formattedTime = new Date(apt.start_time).toLocaleString('es-MX', { 
-            timeZone: 'America/Mexico_City', 
-            hour: '2-digit', 
-            minute: '2-digit', 
-            day: '2-digit', 
-            month: '2-digit',
-            year: 'numeric'
-        });
+        if (!reminders || reminders.length === 0) return;
 
-        const serviceName = apt.services?.name || 'su cita';
-        const msgText = `🔔 Hola ${apt.customer_name}, te recordamos tu cita de *${serviceName}* para el día *${formattedTime}*. ¿Confirmas tu asistencia?`;
+        console.log(`[ReminderService] Processing ${reminders.length} due reminders...`);
 
-        try {
-            // Retrieve adapter using the specific instance_id the appointment was booked on
-            const adapter = await getAdapterByInstanceId(apt.instance_id);
-            if (!adapter) {
-                throw new Error(`No adapter found for instanceId: ${apt.instance_id}`);
+        for (const rem of reminders) {
+            const apt = rem.appointments;
+            if (!apt) {
+                // Orphaned reminder, mark it sent to prevent loop
+                await supabase.from('appointment_reminders').update({ sent_at: now }).eq('id', rem.id);
+                continue;
             }
 
-            // Dispatch message via adapter
-            const cleanPhone = String(apt.customer_phone).trim();
-            // Handle Baileys or native send
-            await adapter.sendMessage(cleanPhone, msgText);
+            const formattedTime = new Date(apt.start_time).toLocaleString('es-MX', { 
+                timeZone: 'America/Mexico_City', 
+                hour: '2-digit', 
+                minute: '2-digit', 
+                day: '2-digit', 
+                month: '2-digit',
+                year: 'numeric'
+            });
 
-            // Update sent_at timestamp in database
-            await supabase
-                .from('appointment_reminders')
-                .update({ sent_at: new Date().toISOString() })
-                .eq('id', rem.id);
+            const serviceName = apt.services?.name || 'su cita';
+            const msgText = `🔔 Hola ${apt.customer_name}, te recordamos tu cita de *${serviceName}* para el día *${formattedTime}*. ¿Confirmas tu asistencia?`;
 
-            console.log(`[ReminderService] Reminder sent successfully to ${cleanPhone} for appointment ${rem.appointment_id}`);
+            try {
+                // Retrieve adapter using the specific instance_id the appointment was booked on
+                const adapter = await getAdapterByInstanceId(apt.instance_id);
+                if (!adapter) {
+                    throw new Error(`No adapter found for instanceId: ${apt.instance_id}`);
+                }
 
-        } catch (err) {
-            console.error(`[ReminderService] Failed to send reminder id ${rem.id}:`, err.message);
-            // Mark as sent after max retries to prevent infinite loop
-            const MAX_RETRIES = 5;
-            const { data: current } = await supabase
-                .from('appointment_reminders')
-                .select('retry_count')
-                .eq('id', rem.id)
-                .single();
-            const retryCount = (current?.retry_count || 0) + 1;
-            if (retryCount >= MAX_RETRIES) {
-                console.error(`[ReminderService] Max retries (${MAX_RETRIES}) reached for reminder ${rem.id}, marking as failed.`);
-                await supabase.from('appointment_reminders')
-                    .update({ sent_at: new Date().toISOString(), error: err.message })
+                // Dispatch message via adapter
+                const cleanPhone = String(apt.customer_phone).trim();
+                // Handle Baileys or native send
+                await adapter.sendMessage(cleanPhone, msgText);
+
+                // Update sent_at timestamp in database
+                await supabase
+                    .from('appointment_reminders')
+                    .update({ sent_at: new Date().toISOString() })
                     .eq('id', rem.id);
-            } else {
-                await supabase.from('appointment_reminders')
-                    .update({ retry_count: retryCount })
-                    .eq('id', rem.id);
+
+                console.log(`[ReminderService] Reminder sent successfully to ${cleanPhone} for appointment ${rem.appointment_id}`);
+
+            } catch (err) {
+                console.error(`[ReminderService] Failed to send reminder id ${rem.id}:`, err.message);
+                // Mark as sent after max retries to prevent infinite loop
+                const MAX_RETRIES = 5;
+                const { data: current } = await supabase
+                    .from('appointment_reminders')
+                    .select('retry_count')
+                    .eq('id', rem.id)
+                    .single();
+                const retryCount = (current?.retry_count || 0) + 1;
+                if (retryCount >= MAX_RETRIES) {
+                    console.error(`[ReminderService] Max retries (${MAX_RETRIES}) reached for reminder ${rem.id}, marking as failed.`);
+                    await supabase.from('appointment_reminders')
+                        .update({ sent_at: new Date().toISOString(), error: err.message })
+                        .eq('id', rem.id);
+                } else {
+                    await supabase.from('appointment_reminders')
+                        .update({ retry_count: retryCount })
+                        .eq('id', rem.id);
+                }
             }
         }
-    }
+    });
 }
 
 // Start polling execution every 60 seconds

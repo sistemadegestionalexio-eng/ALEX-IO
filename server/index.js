@@ -1517,11 +1517,14 @@ app.use((err, req, res, next) => {
 
 const { refreshExpiringTokens } = require('./services/metaTokenRefreshService');
 const cron = require('node-cron');
+const { withLock } = require('./utils/redisLock');
 
 // Correr diariamente a las 3am
 cron.schedule('0 3 * * *', () => {
     console.log('🔄 [Cron] Verificando tokens de Meta próximos a vencer...');
-    refreshExpiringTokens().catch(err => 
+    withLock(redis, 'meta_token_refresh', 3500, async () => {
+        await refreshExpiringTokens();
+    }).catch(err => 
         console.error('[Cron] Error en refreshExpiringTokens:', err.message)
     );
 });
