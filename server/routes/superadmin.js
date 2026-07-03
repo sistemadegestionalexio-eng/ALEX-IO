@@ -11,6 +11,20 @@
 const express = require('express');
 const router = express.Router();
 const { supabase, supabaseAdmin } = require('../services/supabaseClient');
+const { redis, isRedisEnabled } = require('../services/redisService');
+const rateLimit = require('express-rate-limit');
+const RedisStore = require('rate-limit-redis').default;
+
+const resetPasswordLimiter = rateLimit({
+    store: isRedisEnabled && redis ? new RedisStore({
+        sendCommand: (...args) => redis.call(...args),
+    }) : undefined,
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    limit: 5, // Max 5 requests per 15 minutes
+    message: { error: 'Demasiadas solicitudes de reseteo de contraseña. Por favor, intenta de nuevo más tarde.' },
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+});
 
 // ── Pricing constants (used for margin calculations) ──────────
 // SECURITY FIX (ISSUE-008): PLAN_PRICES was referenced but never defined, causing ReferenceError
@@ -373,7 +387,7 @@ router.post('/tenant-action', async (req, res) => {
 
 // ── POST /api/superadmin/reset-password ──────────────────────
 // Reset a single tenant's password via Supabase Admin API
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
     const { tenantId, newPassword } = req.body;
 
     if (!tenantId) return res.status(400).json({ error: 'tenantId requerido' });
