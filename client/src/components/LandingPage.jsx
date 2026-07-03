@@ -440,6 +440,443 @@ const LandingPage = () => {
         input: 'Type your question...',
         cta: 'TALK TO ALEX IO NOW'
       }
+    },
+    fr: {
+      nav: ['Canaux', 'Architecture', 'Tarifs', 'Roadmap v2'],
+      badge: 'Plus de 400 entreprises ont déjà automatisé leurs ventes avec ALEX IO',
+      h1: ['Chaque message sans réponse', 'est un client qui part', 'chez votre concurrent.'],
+      sub: 'ALEX IO répond, qualifie et convertit les clients sur WhatsApp, Instagram et Email — 24h/24, sans que vous ayez à intervenir.',
+      p: 'ALEX IO répond, qualifie et convertit les clients automatiquement sur WhatsApp et les réseaux sociaux, 24h/24 et 7j/7.',
+      mini: [
+        { icon: '⚡', txt: 'Répond en quelques secondes, pas en heures' },
+        { icon: '📈', txt: 'Qualifie les leads et prend des rendez-vous automatiquement' },
+        { icon: '👥', txt: 'Conclut des ventes pendant que vous dormez' },
+        { icon: '🌐', txt: 'Détecte la langue de chaque client et y répond automatiquement' }
+      ],
+      btns: ['Je veux automatiser mes ventes', 'Voir comment ça fonctionne en 2 minutes →'],
+      kicker1: 'Vision du produit · 2025–2026',
+      secH1: ['Un seul cerveau.', 'Trois produits.'],
+      products: [
+        { 
+          ghost: 'IO', 
+          status: '● En production', 
+          title: 'ALEX IO', 
+          sub: 'Automatisation commerciale · Ventes · CRM', 
+          tag: 'Le premier assistant d’IA qui répond, qualifie et conclut des ventes sur WhatsApp, Instagram et Email sans que vous ayez à intervenir.', 
+          feat: [
+            'Répond avec les connaissances réelles de votre entreprise — n’invente jamais',
+            'WhatsApp, Instagram, Facebook, TikTok et Email depuis un seul panneau',
+            'CRM natif : chaque lead avec score, historique et prochaine action',
+            'Audit en arrière-plan — détecte les erreurs avant vous',
+            'Détecte la langue de votre client et y répond automatiquement',
+            'Ne tombe jamais en panne — redondance automatique sans intervention'
+          ], 
+          pct: '100%' 
+        },
+        { 
+          ghost: 'IN', 
+          status: '● En production', 
+          title: 'ALEX Inclusive', 
+          sub: 'Accessibilité universelle · AIO Engine', 
+          tag: 'La première IA qui s’adresse à ceux que tout le monde ignore. Plus de 20 millions de personnes en Amérique latine souffrant de perte auditive, de troubles de la parole ou de difficultés motrices utilisent WhatsApp chaque jour. La plupart des bots les frustrent. ALEX Inclusive les détecte et s’adapte — sans que l’utilisateur ou l’entreprise n’ait rien à configurer.', 
+          feat: [
+            'Pour les personnes sourdes : mode texte automatique, sans audio',
+            'Pour les difficultés motrices : réponses rapides générées par l’IA',
+            'Pour les personnes âgées : ton simple, réponses courtes',
+            'Avatar en langue des signes (Hand Talk SDK · En développement)',
+            'Profil adaptatif qui apprend en silence',
+            'LSA en développement — partenaires ANDIS · CILSA'
+          ], 
+          pct: '100%' 
+        },
+        { 
+          ghost: 'NP', 
+          status: '● En production', 
+          title: 'ALEX Predictive', 
+          sub: 'Intelligence commerciale · Lead scoring', 
+          tag: 'Votre bot répond déjà. Désormais, il saura aussi qui est prêt à acheter. Chaque conversation contient des signaux d’achat que personne ne lit aujourd’hui. ALEX Predictive les détecte en temps réel et vous alerte avant que le lead ne se refroidisse.', 
+          feat: [
+            'Score d’intention d’achat de 1 à 10 par conversation',
+            'Alerte immédiate lorsque la probabilité de clôture dépasse 65%',
+            'Message exact suggéré pour conclure la vente à ce moment-là',
+            'Analyse du point d’abandon — vous savez où la vente est perdue',
+            'Intégration native — sans configuration'
+          ], 
+          pct: '100%' 
+        }
+      ],
+      demo: { kicker: 'Démo en direct', h: 'Parlez avec ALEX maintenant.', p: 'Testez comment ALEX qualifie les leads en temps réel. Répondez aux questions et découvrez le système de diagnostic intelligent.', btn: 'Démarrer le diagnostic IA →' },
+      roadmap: { 
+        h: 'Roadmap v2', 
+        date: 'En développement', 
+        phases: [
+          { ghost: '01', tag: 'Phase 01', week: 'Semaines 1–2 · Supabase', title: 'Fondations adaptatives', items: ['Préférences utilisateur', 'Logs d’interaction', 'Événements d’accessibilité'] },
+          { ghost: '02', tag: 'Phase 02', week: 'Semaines 3–4 · Détection', title: 'Layer de détection', items: ['Whisper STT', 'Détection de langue', 'Behavior tracker'] },
+          { ghost: '03', tag: 'Phase 03', week: 'Semaines 5–6 · AIO Engine', title: 'AIO Engine', items: ['Sélecteur de format', 'Réponse contextuelle', 'TTS premium'] },
+          { ghost: '04', tag: 'Phase 04', week: 'Semaines 7–8 · Signes', title: 'Langue des signes', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partenaires ANDIS · CILSA'] },
+          { ghost: '05', tag: 'Phase 05', week: 'Semaines 9–10 · Intelligence de marché', title: 'ALEX Market Intel', items: ['Analyse de viabilité de produit avec IA', 'Score de potentiel de marché (0–100)', 'Analyse comparative automatique vs concurrents', 'Prévision de la demande par segment'] },
+          { ghost: '06', tag: 'Phase 06', week: 'Semaines 11–12 · Écosystème', title: 'Partner Network', items: ['Intégration avec Apollo.io (275M+ contacts B2B)', 'Intégration avec Hunter.io (emails vérifiés)', 'Leads avec email, site web et WhatsApp inclus', 'Synchronisation directe au CRM d’ALEX IO'] }
+        ]
+      },
+      cta: { 
+        h: 'Combien de ventes supplémentaires vous faut-il pour qu’ALEX IO s’autofinance ?', 
+        p: 'Si un nouveau client vaut 200 $ pour votre entreprise, ALEX IO est rentabilisé dès le premier client du mois. Le reste, c’est du bénéfice net.', 
+        btn: 'Je veux automatiser mes ventes maintenant' 
+      },
+      access: 'Démarrer',
+      pricing: {
+        promoBadge: '🔥 Tarifs de lancement',
+        title: '🔥 Tarifs — de lancement',
+        sub: 'Dernières places avec 50% de réduction. Le tarif augmentera une fois les 100 premiers clients atteints. ⏳ Il reste 23 places au prix de lancement.',
+        recommended: 'Le plus choisi',
+        perMonth: '/mois',
+        limit: 'jusqu’à',
+        limitDesc: 'messages/mois par canal',
+        convs: 'messages',
+        cta: 'Commencer maintenant',
+        plans: [
+          {
+            title: 'Starter',
+            price: '39',
+            limitNum: '1 500',
+            desc: 'Pour les professionnels et petites entreprises qui souhaitent automatiser leurs premiers canaux.',
+            features: [
+              '1 Bot d’IA avec connaissance de votre entreprise',
+              'WhatsApp + Instagram',
+              'Base de connaissances propre (RAG)',
+              'Soutien par e-mail standard'
+            ]
+          },
+          {
+            title: 'Pro',
+            price: '147',
+            limitNum: '15 000',
+            desc: 'Pour les entreprises en croissance qui ont besoin de centraliser leurs canaux et de conclure plus de ventes.',
+            features: [
+              'Jusqu’à 5 Bots d’IA actifs',
+              'WhatsApp, Instagram, Facebook, TikTok, Email',
+              'CRM natif avec lead scoring automatique',
+              'Audit intelligent en arrière-plan',
+              'Support prioritaire 24h/24, 7j/7',
+              'ALEX Inclusive inclus dès sa disponibilité'
+            ]
+          },
+          {
+            title: 'Enterprise',
+            price: '297',
+            limitNum: '40 000',
+            desc: 'Pour les opérations à grande échelle avec plusieurs bots, équipes et clients propres.',
+            features: [
+              'Jusqu’à 10 Bots d’IA actifs',
+              'Routage intelligent entre bots',
+              'Modèles et prompts personnalisés',
+              'API White Label pour les revendeurs',
+              'Gestionnaire de compte dédié',
+              'ALEX Inclusive + ALEX Predictive inclus au lancement'
+            ]
+          }
+        ]
+      },
+      chatDemo: {
+        status: 'En ligne',
+        msg1: 'Bonjour ! Je suis ALEX IO. Comment puis-je vous aider aujourd’hui ?',
+        msg2: 'Combien ça coûte ? J’ai une boutique en ligne.',
+        msg3: 'Pour une boutique en ligne, le forfait Pro à 147 $/mois est idéal. Il inclut WhatsApp, Instagram, TikTok et le CRM. Voulez-vous le voir en action ?',
+        input: 'Écrivez votre question...',
+        cta: 'PARLER À ALEX IO MAINTENANT'
+      }
+    },
+    de: {
+      nav: ['Kanäle', 'Architektur', 'Preise', 'Roadmap v2'],
+      badge: 'Über 400 Unternehmen haben ihren Vertrieb bereits mit ALEX IO automatisiert',
+      h1: ['Jede unbeantwortete Nachricht', 'ist ein Kunde, der geht', '– direkt zu Ihrer Konkurrenz.'],
+      sub: 'ALEX IO beantwortet, qualifiziert und gewinnt Kunden auf WhatsApp, Instagram und per E-Mail – rund um die Uhr, ohne Ihr Zutun.',
+      p: 'ALEX IO antwortet, qualifiziert und konvertiert Kunden automatisch auf WhatsApp und in sozialen Medien, 24/7.',
+      mini: [
+        { icon: '⚡', txt: 'Antwortet in Sekunden, nicht in Stunden' },
+        { icon: '📈', txt: 'Qualifiziert Leads und bucht Termine automatisch' },
+        { icon: '👥', txt: 'Schließt Verkäufe ab, während Sie schlafen' },
+        { icon: '🌐', txt: 'Erkennt die Sprache jedes Kunden und antwortet darin' }
+      ],
+      btns: ['Ich will meinen Vertrieb automatisieren', 'In 2 Minuten sehen wie es funktioniert →'],
+      kicker1: 'Produktvision · 2025–2026',
+      secH1: ['Ein Gehirn.', 'Drei Produkte.'],
+      products: [
+        { 
+          ghost: 'IO', 
+          status: '● In Produktion', 
+          title: 'ALEX IO', 
+          sub: 'Vertriebsautomatisierung · Sales · CRM', 
+          tag: 'Der erste KI-Assistent, der Kunden auf WhatsApp, Instagram und per E-Mail ohne Ihr Zutun antwortet, qualifiziert und Abschlüsse erzielt.', 
+          feat: [
+            'Antwortet mit dem echten Wissen Ihres Unternehmens – halluziniert nie',
+            'WhatsApp, Instagram, Facebook, TikTok und E-Mail in einem Dashboard',
+            'Natives CRM: Jeder Lead mit Score, Verlauf und nächster Aktion',
+            'Hintergrund-Audit – findet Fehler, bevor Sie es tun',
+            'Erkennt die Sprache Ihres Kunden und antwortet natürlich darin',
+            'Fällt nie aus – automatische Redundanz ohne Eingriff'
+          ], 
+          pct: '100%' 
+        },
+        { 
+          ghost: 'IN', 
+          status: '● In Produktion', 
+          title: 'ALEX Inclusive', 
+          sub: 'Universelle Barrierefreiheit · AIO Engine', 
+          tag: 'Die erste KI, die denen hilft, die sonst ignoriert werden. Über 20 Millionen Menschen in Lateinamerika mit Hörverlust, Sprachstörungen oder motorischen Einschränkungen nutzen täglich WhatsApp. Die meisten Bots frustrieren sie. ALEX Inclusive erkennt dies und passt sich an – ohne dass der Nutzer oder das Unternehmen etwas konfigurieren muss.', 
+          feat: [
+            'Für Gehörlose: automatischer Textmodus, kein Audio',
+            'Für motorisch Eingeschränkte: KI-generierte Schnellantworten',
+            'Für Senioren: einfacher Ton, kurze Antworten',
+            'Gebärdensprachen-Avatar (Hand Talk SDK · In Entwicklung)',
+            'Adaptives Profil, das im Stillen lernt',
+            'LSA in Entwicklung – ANDIS · CILSA als Partner'
+          ], 
+          pct: '100%' 
+        },
+        { 
+          ghost: 'NP', 
+          status: '● In Produktion', 
+          title: 'ALEX Predictive', 
+          sub: 'Vertriebsintelligenz · Lead Scoring', 
+          tag: 'Ihr Bot antwortet bereits. Jetzt weiß er auch, wer kaufbereit ist. Jedes Gespräch enthält Kaufsignale, die heute niemand liest. ALEX Predictive erkennt sie in Echtzeit und alarmiert Sie, bevor der Lead abkühlt.', 
+          feat: [
+            'Kaufabsichts-Score von 1 bis 10 pro Gespräch',
+            'Sofortige Warnung, wenn Abschlusswahrscheinlichkeit 65% übersteigt',
+            'Konkreter Nachrichtenvorschlag für den Abschluss im richtigen Moment',
+            'Abbruch-Analyse – Sie wissen, wo der Verkauf verloren geht',
+            'Nativ integriert – keine Einrichtung erforderlich'
+          ], 
+          pct: '100%' 
+        }
+      ],
+      demo: { kicker: 'Live-Demo', h: 'Sprechen Sie jetzt mit ALEX.', p: 'Testen Sie, wie ALEX Leads in Echtzeit qualifiziert. Beantworten Sie Fragen und erleben Sie das intelligente Diagnosesystem.', btn: 'KI-Diagnose starten →' },
+      roadmap: { 
+        h: 'Roadmap v2', 
+        date: 'In Entwicklung', 
+        phases: [
+          { ghost: '01', tag: 'Phase 01', week: 'Woche 1–2 · Supabase', title: 'Adaptive Grundlagen', items: ['Benutzerpräferenzen', 'Interaktions-Logs', 'Barrierefreiheits-Events'] },
+          { ghost: '02', tag: 'Phase 02', week: 'Woche 3–4 · Erkennung', title: 'Erkennungsebene', items: ['Whisper STT', 'Spracherkennung', 'Behavior Tracker'] },
+          { ghost: '03', tag: 'Phase 03', week: 'Woche 5–6 · AIO Engine', title: 'AIO Engine', items: ['Format-Wähler', 'Kontextuelle Antwort', 'Premium TTS'] },
+          { ghost: '04', tag: 'Phase 04', week: 'Woche 7–8 · Gebärden', title: 'Gebärdensprache', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] },
+          { ghost: '05', tag: 'Phase 05', week: 'Woche 9–10 · Marktforschung', title: 'ALEX Market Intel', items: ['Produkt-Machbarkeitsanalyse mit KI', 'Marktpotenzial-Score (0–100)', 'Automatisches Benchmarking vs. Wettbewerber', 'Nachfrageprognose nach Segmenten'] },
+          { ghost: '06', tag: 'Phase 06', week: 'Woche 11–12 · Ökosystem', title: 'Partner Network', items: ['Integration mit Apollo.io (275M+ B2B-Kontakte)', 'Integration mit Hunter.io (verifizierte E-Mails)', 'Leads mit E-Mail, Website und WhatsApp inklusive', 'Direkte Synchronisation mit ALEX IO CRM'] }
+        ]
+      },
+      cta: { 
+        h: 'Wie viele zusätzliche Verkäufe brauchen Sie, damit sich ALEX IO selbst bezahlt?', 
+        p: 'Wenn ein neuer Kunde für Ihr Unternehmen 200 $ wert ist, hat sich ALEX IO bereits ab dem ersten Kunden des Monats amortisiert. Der Rest ist reiner Gewinn.', 
+        btn: 'Ich will meinen Vertrieb jetzt automatisieren' 
+      },
+      access: 'Starten',
+      pricing: {
+        promoBadge: '🔥 Einführungspreise',
+        title: '🔥 Preise — Einführungspreise',
+        sub: 'Letzte Plätze mit 50% Rabatt. Der Preis steigt, sobald die ersten 100 Kunden erreicht sind. ⏳ Nur noch 23 Plätze zum Einführungspreis verfügbar.',
+        recommended: 'Am beliebtesten',
+        perMonth: '/Monat',
+        limit: 'bis zu',
+        limitDesc: 'Nachrichten/Monat pro Kanal',
+        convs: 'Nachrichten',
+        cta: 'Jetzt starten',
+        plans: [
+          {
+            title: 'Starter',
+            price: '39',
+            limitNum: '1.500',
+            desc: 'Für Freiberufler und kleine Unternehmen, die ihre ersten Kanäle automatisieren möchten.',
+            features: [
+              '1 aktiver KI-Bot mit Unternehmenswissen',
+              'WhatsApp + Instagram',
+              'Eigene Wissensdatenbank (RAG)',
+              'Standard-E-Mail-Support'
+            ]
+          },
+          {
+            title: 'Pro',
+            price: '147',
+            limitNum: '15.000',
+            desc: 'Für wachsende Unternehmen, die Kanäle zentralisieren und mehr Verkäufe abschließen müssen.',
+            features: [
+              'Bis zu 5 aktive KI-Bots',
+              'WhatsApp, Instagram, Facebook, TikTok, E-Mail',
+              'Natives CRM mit automatischem Lead Scoring',
+              'Intelligentes Hintergrund-Audit',
+              'Priorisierter Support rund um die Uhr, 7 Tage die Woche',
+              'ALEX Inclusive inklusive, sobald verfügbar'
+            ]
+          },
+          {
+            title: 'Enterprise',
+            price: '297',
+            limitNum: '40.000',
+            desc: 'Für Großbetriebe mit mehreren Bots, Teams und eigenen Kunden.',
+            features: [
+              'Bis zu 10 active KI-Bots',
+              'Intelligentes Multi-Bot-Routing',
+              'Erweiterte Shadow-Audits mit Claude',
+              'Benutzerdefinierte Modelle & maßgeschneiderte Prompts',
+              'White Label API für Wiederverkäufer',
+              'Dedizierter Account Manager',
+              'ALEX Inclusive + ALEX Predictive zum Start enthalten'
+            ]
+          }
+        ]
+      },
+      chatDemo: {
+        status: 'Jetzt online',
+        msg1: 'Hallo! Ich bin ALEX IO. Wie kann ich Ihnen heute helfen?',
+        msg2: 'Wie viel kostet es? Ich habe einen Online-Shop',
+        msg3: 'Für einen Online-Shop ist der Pro-Tarif für 147 $/Monat ideal. Er enthält WhatsApp, Instagram, TikTok und CRM. Möchten Sie es in Aktion sehen?',
+        input: 'Geben Sie Ihre Frage ein...',
+        cta: 'JETZT MIT ALEX IO SPRECHEN'
+      }
+    },
+    pt: {
+      nav: ['Canais', 'Arquitetura', 'Preços', 'Roadmap v2'],
+      badge: 'Mais de 400 empresas já automatizaram suas vendas com o ALEX IO',
+      h1: ['Cada mensagem sem resposta', 'é um cliente que vai embora', 'para o seu concorrente.'],
+      sub: 'O ALEX IO responde, qualifica e fecha clientes no WhatsApp, Instagram e E-mail — 24 horas por dia, sem você precisar fazer nada.',
+      p: 'O ALEX IO responde, qualifica e converte clientes automaticamente no WhatsApp e redes sociais, 24 horas por dia, 7 dias por semana.',
+      mini: [
+        { icon: '⚡', txt: 'Responde em segundos, não em horas' },
+        { icon: '📈', txt: 'Qualifica leads e agenda reuniões automaticamente' },
+        { icon: '👥', txt: 'Fecha vendas enquanto você dorme' },
+        { icon: '🌐', txt: 'Detecta o idioma de cada cliente e responde no mesmo' }
+      ],
+      btns: ['Quero automatizar minhas vendas', 'Ver como funciona em 2 minutos →'],
+      kicker1: 'Visão do produto · 2025–2026',
+      secH1: ['Um único cérebro.', 'Três produtos.'],
+      products: [
+        { 
+          ghost: 'IO', 
+          status: '● Em produção', 
+          title: 'ALEX IO', 
+          sub: 'Automação Comercial · Vendas · CRM', 
+          tag: 'O primeiro assistente de IA que responde, qualifica e fecha vendas no WhatsApp, Instagram e E-mail sem que você precise intervir.', 
+          feat: [
+            'Responde com o conhecimento real do seu negócio — nunca inventa',
+            'WhatsApp, Instagram, Facebook, TikTok e E-mail em um só painel',
+            'CRM Nativo: cada lead com pontuação, histórico e próxima ação',
+            'Auditoria em segundo plano — detecta erros antes de você',
+            'Detecta o idioma do seu cliente e responde naturalmente nele',
+            'Nunca cai — redundância automática sem necessidade de intervenção'
+          ], 
+          pct: '100%' 
+        },
+        { 
+          ghost: 'IN', 
+          status: '● Em produção', 
+          title: 'ALEX Inclusive', 
+          sub: 'Acessibilidade universal · AIO Engine', 
+          tag: 'A primeira IA que atende a quem todos ignoram. Mais de 20 milhões de pessoas na América Latina com perda auditiva, problemas na fala ou dificuldades motoras usam o WhatsApp todos os dias. A maioria dos bots os frustra. O ALEX Inclusive os detecta e se adapta — sem que o usuário ou a empresa configurem nada.', 
+          feat: [
+            'Para pessoas surdas: modo de texto automático, sem áudio',
+            'Para dificuldades motoras: respostas rápidas geradas por IA',
+            'Para idosos: tom simples, respostas curtas',
+            'Avatar em língua de sinais (Hand Talk SDK · Em desenvolvimento)',
+            'Perfil adaptável que aprende em silêncio',
+            'LSA em desenvolvimento — parceiros ANDIS · CILSA'
+          ], 
+          pct: '100%' 
+        },
+        { 
+          ghost: 'NP', 
+          status: '● Em produção', 
+          title: 'ALEX Predictive', 
+          sub: 'Inteligência comercial · Lead scoring', 
+          tag: 'Seu bot já responde. Agora ele também vai saber quem está pronto para comprar. Cada conversa tem sinais de compra que hoje ninguém lê. O ALEX Predictive os detecta em tempo real e alerta você antes que o lead esfrie.', 
+          feat: [
+            'Pontuação de intenção de compra de 1 a 10 por conversa',
+            'Alerta imediato quando a probabilidade de fechar supera 65%',
+            'Mensagem exata sugerida para fechar a venda naquele momento',
+            'Análise de desistência — você sabe onde a venda foi perdida',
+            'Integração nativa — sem configuração necessária'
+          ], 
+          pct: '100%' 
+        }
+      ],
+      demo: { kicker: 'Demonstração ao Vivo', h: 'Fale com o ALEX agora.', p: 'Teste como o ALEX qualifica leads em tempo real. Responda às perguntas e veja o sistema de diagnóstico inteligente em ação.', btn: 'Iniciar Diagnóstico de IA →' },
+      roadmap: { 
+        h: 'Roadmap v2', 
+        date: 'Em desenvolvimento', 
+        phases: [
+          { ghost: '01', tag: 'Fase 01', week: 'Semanas 1–2 · Supabase', title: 'Fundações Adaptáveis', items: ['Preferências do usuário', 'Logs de interação', 'Eventos de acessibilidade'] },
+          { ghost: '02', tag: 'Fase 02', week: 'Semanas 3–4 · Detecção', title: 'Camada de Detecção', items: ['Whisper STT', 'Detecção de idioma', 'Behavior tracker'] },
+          { ghost: '03', tag: 'Fase 03', week: 'Semanas 5–6 · AIO Engine', title: 'AIO Engine', items: ['Seletor de formato', 'Resposta contextual', 'TTS premium'] },
+          { ghost: '04', tag: 'Fase 04', week: 'Semanas 7–8 · Sinais', title: 'Língua de Sinais', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Parceiros ANDIS · CILSA'] },
+          { ghost: '05', tag: 'Fase 05', week: 'Semanas 9–10 · Inteligência de Mercado', title: 'ALEX Market Intel', items: ['Análise de viabilidade do produto com IA', 'Pontuação de potencial de mercado (0–100)', 'Benchmarking automático vs concorrentes', 'Previsão de demanda por segmento'] },
+          { ghost: '06', tag: 'Fase 06', week: 'Semanas 11–12 · Ecossistema', title: 'Partner Network', items: ['Integração com o Apollo.io (275M+ contatos B2B)', 'Integração com o Hunter.io (e-mails verificados)', 'Leads com e-mail, site e WhatsApp inclusos', 'Sincronização direta com o CRM do ALEX IO'] }
+        ]
+      },
+      cta: { 
+        h: 'De quantas vendas adicionais você precisa para que o ALEX IO se pague sozinho?', 
+        p: 'Se um novo cliente vale R$ 200 para o seu negócio, o ALEX IO se paga com o primeiro cliente do mês. O resto é lucro líquido.', 
+        btn: 'Quero automatizar minhas vendas agora' 
+      },
+      access: 'Começar',
+      pricing: {
+        promoBadge: '🔥 Preços de lançamento',
+        title: '🔥 Preços — de lançamento',
+        sub: 'Últimas vagas com 50% de desconto. O preço aumentará assim que preenchermos os primeiros 100 clientes. ⏳ Restam 23 vagas no preço de lançamento.',
+        recommended: 'Mais escolhido',
+        perMonth: '/mês',
+        limit: 'até',
+        limitDesc: 'mensagens/mês por canal',
+        convs: 'mensagens',
+        cta: 'Começar Agora',
+        plans: [
+          {
+            title: 'Starter',
+            price: '39',
+            limitNum: '1.500',
+            desc: 'Para profissionais e pequenas empresas que buscam automatizar seus primeiros canais.',
+            features: [
+              '1 Bot de IA ativo com conhecimento da sua empresa',
+              'WhatsApp + Instagram',
+              'Base de conhecimento própria (RAG)',
+              'Suporte básico por e-mail'
+            ]
+          },
+          {
+            title: 'Pro',
+            price: '147',
+            limitNum: '15.000',
+            desc: 'Para empresas em crescimento que precisam centralizar canais e fechar mais vendas.',
+            features: [
+              'Até 5 Bots de IA ativos',
+              'WhatsApp, Instagram, Facebook, TikTok, E-mail',
+              'CRM nativo com lead scoring automático',
+              'Auditoria inteligente em segundo plano',
+              'Suporte prioritário 24/7',
+              'ALEX Inclusive incluso quando disponível'
+            ]
+          },
+          {
+            title: 'Enterprise',
+            price: '297',
+            limitNum: '40.000',
+            desc: 'Para operações em grande escala com múltiplos bots, equipes e clientes próprios.',
+            features: [
+              'Até 10 Bots de IA ativos',
+              'Roteamento multi-bot inteligente',
+              'Auditoria de sombra avançada com Claude',
+              'Modelos customizados e prompts sob medida',
+              'API White Label para revendedores',
+              'Gerente de conta dedicado',
+              'ALEX Inclusive + ALEX Predictive inclusos no lançamento'
+            ]
+          }
+        ]
+      },
+      chatDemo: {
+        status: 'Online agora',
+        msg1: 'Olá! Sou o ALEX IO. Como posso ajudar você hoje?',
+        msg2: 'Quanto custa? Eu tenho uma loja online',
+        msg3: 'Para uma loja online, o plano Pro por $147/mês é ideal. Ele inclui WhatsApp, Instagram, TikTok e CRM. Gostaria de ver em ação?',
+        input: 'Digite sua pergunta...',
+        cta: 'FALAR COM O ALEX IO AGORA'
+      }
     }
   };
 
