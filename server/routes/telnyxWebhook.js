@@ -11,13 +11,24 @@ router.post('/', async (req, res) => {
     const sig  = req.headers['telnyx-signature-ed25519'];
     const ts   = req.headers['telnyx-timestamp'];
     const pub  = process.env.TELNYX_PUBLIC_KEY;
-    if (pub && sig && ts) {
+    if (pub) {
+        // Fail-closed: if key is configured, signature is MANDATORY
+        if (!sig || !ts) {
+            console.warn('[Telnyx] Firma ausente — rechazando request');
+            return res.sendStatus(403);
+        }
         try {
             const msg = `${ts}|${JSON.stringify(req.body)}`;
-            const ok  = crypto.createVerify('ed25519')
+            const ok = crypto.createVerify('ed25519')
                 .update(msg).verify(pub, sig, 'base64');
-            if (!ok) return res.sendStatus(403);
-        } catch { return res.sendStatus(403); }
+            if (!ok) {
+                console.warn('[Telnyx] Firma inválida — rechazando');
+                return res.sendStatus(403);
+            }
+        } catch (e) {
+            console.warn('[Telnyx] Error verificando firma:', e.message);
+            return res.sendStatus(403);
+        }
     }
 
     // Responder 200 OK inmediatamente
