@@ -13,7 +13,7 @@ const AlexIoLogo = ({ size = 42 }) => {
       <defs>
         <path id="logo-text-path" d="M 16,50 A 34,34 0 0,0 84,50" fill="none" />
         <filter id="logo-glow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="var(--logo-ring)" floodOpacity="0.25" />
+          <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#f97316" floodOpacity="0.25" />
         </filter>
       </defs>
       
@@ -22,8 +22,8 @@ const AlexIoLogo = ({ size = 42 }) => {
         cx="50" 
         cy="50" 
         r="48" 
-        fill="var(--bg-logo)" 
-        stroke="var(--logo-ring)" 
+        fill="#000000" 
+        stroke="#f97316" 
         strokeWidth="1"
         filter="url(#logo-glow)"
       />
@@ -34,7 +34,7 @@ const AlexIoLogo = ({ size = 42 }) => {
         cy="50" 
         r="44" 
         fill="none" 
-        stroke="var(--logo-ring)" 
+        stroke="#f97316" 
         strokeWidth="0.75" 
         opacity="0.8"
       />
@@ -48,7 +48,7 @@ const AlexIoLogo = ({ size = 42 }) => {
         fontSize="24"
         fontWeight="900"
         fontStyle="italic"
-        fill="var(--logo-text)"
+        fill="#ffffff"
         letterSpacing="-1"
       >
         ALEX
@@ -63,7 +63,7 @@ const AlexIoLogo = ({ size = 42 }) => {
         fontSize="22"
         fontWeight="900"
         fontStyle="italic"
-        fill="var(--logo-text)"
+        fill="#ffffff"
       >
         IO
       </text>
@@ -74,7 +74,7 @@ const AlexIoLogo = ({ size = 42 }) => {
         fontSize="5"
         fontWeight="800"
         fontStyle="italic"
-        fill="var(--logo-text)"
+        fill="#f97316"
         letterSpacing="0.18em"
       >
         <textPath href="#logo-text-path" startOffset="50%" textAnchor="middle">
