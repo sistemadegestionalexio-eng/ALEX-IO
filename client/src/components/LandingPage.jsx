@@ -701,7 +701,7 @@ const LandingPage = () => {
           display: grid;
           grid-template-columns: 1.2fr 0.8fr 1fr;
           gap: 40px;
-          align-items: center;
+          align-items: start;
           width: 100%;
           max-width: 1280px;
           margin: 0 auto;
@@ -716,12 +716,14 @@ const LandingPage = () => {
           display: flex;
           justify-content: center;
           align-items: center;
+          margin-top: 80px;
         }
         .hero-col-right {
           display: flex;
           justify-content: center;
           align-items: center;
           width: 100%;
+          margin-top: 40px;
         }
         .hero-logo-container {
           animation: logo-float 4s ease-in-out infinite;
@@ -896,9 +898,11 @@ const LandingPage = () => {
           .hero-col-center {
             display: flex;
             order: 3; /* text -> chat -> robot */
+            margin-top: 40px;
           }
           .hero-col-right {
             order: 2;
+            margin-top: 40px;
           }
           .hero-mini {
             grid-template-columns: 1fr 1fr;
