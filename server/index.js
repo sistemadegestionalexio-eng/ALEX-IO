@@ -82,7 +82,7 @@ const io = new Server(server, {
                 process.env.RENDER_EXTERNAL_URL,
                 ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim()) : [])
             ].filter(Boolean);
-            if (allowedList.includes(origin) || origin.endsWith('alexio.online') || origin.includes('localhost')) return callback(null, true);
+            if (allowedList.includes(origin) || origin.endsWith('alexio.online') || (process.env.NODE_ENV !== 'production' && origin && origin.includes('localhost'))) return callback(null, true);
             console.warn(`[SECURITY] Socket.IO blocked origin: ${origin}`);
             callback(new Error('Not allowed by CORS'));
         },
