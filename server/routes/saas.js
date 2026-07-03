@@ -805,7 +805,7 @@ router.get('/my-connectors', async (req, res) => {
 // POST /api/saas/support/ask
 // El cliente pregunta al bot de soporte antes de abrir un ticket
 router.post('/support/ask', async (req, res) => {
-    const { question } = req.body;
+    const { question, history } = req.body;
     const tenantId = req.tenant.id;
 
     if (!question?.trim()) {
@@ -830,10 +830,59 @@ o algo que requiere acceso a la cuenta del usuario, respondé:
 "ESCALATE: [descripción breve del problema]"
 (solo esa línea, nada más)
 
-Si podés responder, hacelo en máximo 3 oraciones claras y directas.
+También tenés que ESCALAR de inmediato (responder con "ESCALATE: [motivo]") si el usuario:
+- Manifiesta no entender las explicaciones dadas ("no entiendo", "sigo sin entender", "explicame de nuevo", "no te entiendo", etc.)
+- Expresa frustración, enojo o insatisfacción ("no funciona", "es una basura", "no me sirve de nada", "sigue fallando", etc.)
+- Solicita de forma explícita hablar con soporte humano, hablar con un asesor, abrir un ticket o soporte técnico.
+
+Si podés responder y resolver la duda, hacelo en máximo 3 oraciones claras y directas en español.
 NO inventes información que no sabés con certeza.`;
 
     try {
+        let anthropicMessages = [];
+        if (Array.isArray(history) && history.length > 0) {
+            // Map roles to 'user' and 'assistant'
+            anthropicMessages = history.map(msg => ({
+                role: msg.role === 'bot' ? 'assistant' : 'user',
+                content: msg.content
+            }));
+            
+            // Ensure the last message matches the current question
+            const lastMsg = anthropicMessages[anthropicMessages.length - 1];
+            if (lastMsg && lastMsg.role === 'user' && lastMsg.content !== question) {
+                anthropicMessages.push({ role: 'user', content: question });
+            } else if (!lastMsg || lastMsg.role !== 'user') {
+                anthropicMessages.push({ role: 'user', content: question });
+            }
+        } else {
+            anthropicMessages = [{ role: 'user', content: question }];
+        }
+
+        // Limit history to last 8 messages
+        if (anthropicMessages.length > 8) {
+            anthropicMessages = anthropicMessages.slice(-8);
+        }
+        
+        // Anthropic requires the first message to be from 'user'
+        while (anthropicMessages.length > 0 && anthropicMessages[0].role !== 'user') {
+            anthropicMessages.shift();
+        }
+        
+        // Ensure alternating user/assistant messages
+        const finalMessages = [];
+        for (const msg of anthropicMessages) {
+            if (finalMessages.length === 0) {
+                finalMessages.push(msg);
+            } else {
+                const prev = finalMessages[finalMessages.length - 1];
+                if (prev.role !== msg.role) {
+                    finalMessages.push(msg);
+                } else {
+                    prev.content += "\n" + msg.content;
+                }
+            }
+        }
+
         const response = await fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST',
             headers: {
@@ -844,9 +893,7 @@ NO inventes información que no sabés con certeza.`;
             body: JSON.stringify({
                 model: 'claude-haiku-4-5-20251001', // modelo más barato para soporte
                 max_tokens: 300,
-                messages: [
-                    { role: 'user', content: question }
-                ],
+                messages: finalMessages.length > 0 ? finalMessages : [{ role: 'user', content: question }],
                 system: SUPPORT_SYSTEM_PROMPT
             })
         });

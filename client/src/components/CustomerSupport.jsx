@@ -103,7 +103,10 @@ const CustomerSupport = () => {
           'Content-Type': 'application/json',
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ question: text })
+        body: JSON.stringify({ 
+          question: text,
+          history: chatHistory.map(m => ({ role: m.role, content: m.content }))
+        })
       });
 
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
