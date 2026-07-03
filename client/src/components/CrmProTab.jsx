@@ -1,3 +1,4 @@
+import { safeCurrency } from '../utils/format';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw } from 'lucide-react';
@@ -90,7 +91,7 @@ export default function CrmProTab() {
   const stats = [
     { label: 'Leads Totales', value: leads.length.toString(), change: '+0%', icon: Users, color: 'text-blue-400' },
     { label: 'Tasa de Conversión', value: '18.4%', change: '+0%', icon: Target, color: 'text-emerald-400' },
-    { label: 'Valor Estimado', value: `$${((leads?.length || 0) * 150).toLocaleString()}`, change: '+0%', icon: TrendingUp, color: 'text-amber-400' }
+    { label: 'Valor Estimado', value: safeCurrency((leads?.length || 0) * 150), change: '+0%', icon: TrendingUp, color: 'text-amber-400' }
   ];
 
   return (
