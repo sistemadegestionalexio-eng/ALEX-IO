@@ -16,6 +16,7 @@
     "@opentelemetry/auto-instrumentations-node": "^0.73.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.215.0",
     "@opentelemetry/sdk-node": "^0.215.0",
+    "@socket.io/redis-adapter": "^8.3.0",
     "@supabase/supabase-js": "^2.97.0",
     "@whiskeysockets/baileys": "^6.17.16",
     "axios": "^1.6.5",

@@ -139,6 +139,18 @@ const agencyRouter = require('./routes/agencyRoutes');
 // Redis Client (centralized service)
 const { redis, isRedisEnabled } = require('./services/redisService');
 
+if (isRedisEnabled && redis) {
+    try {
+        const { createAdapter } = require('@socket.io/redis-adapter');
+        const pubClient = redis;
+        const subClient = redis.duplicate();
+        io.adapter(createAdapter(pubClient, subClient));
+        console.log('✅ Socket.IO Redis adapter configurado');
+    } catch (e) {
+        console.error('❌ Error configurando Socket.IO Redis adapter:', e.message);
+    }
+}
+
 // Socket.io Auth Middleware (Supports ALEX IO JWT and Supabase Tokens)
 io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
