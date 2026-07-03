@@ -306,7 +306,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                             </div>
                             <div className="bg-slate-900 border border-slate-700 rounded-lg p-4 max-h-64 overflow-auto">
                                 {generatedPromptMeta?.version && (
-                                    <p className="text-xs text-cyan-300 mb-2">Versión: {generatedPromptMeta.version} · {generatedPromptMeta.fecha_creacion ? new Date(generatedPromptMeta.fecha_creacion).toLocaleString() : ''}</p>
+                                    <p className="text-xs text-cyan-300 mb-2">Versión: {generatedPromptMeta.version} · {generatedPromptMeta?.fecha_creacion ? new Date(generatedPromptMeta.fecha_creacion).toLocaleString() : ''}</p>
                                 )}
                                 <pre className="text-sm text-slate-200 whitespace-pre-wrap font-mono">{generatedPrompt}</pre>
                             </div>

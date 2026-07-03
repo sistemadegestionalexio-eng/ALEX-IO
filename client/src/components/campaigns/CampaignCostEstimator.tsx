@@ -11,18 +11,18 @@ export default function CampaignCostEstimator({ recipientsCount, currentBalance,
             <div className="flex flex-col space-y-3 mb-6">
                 <div className="flex justify-between items-center bg-slate-900/50 p-3 rounded-lg border border-slate-800">
                     <span className="text-slate-400 text-sm">Destinatarios totales</span>
-                    <span className="text-white font-bold">{recipientsCount.toLocaleString()}</span>
+                    <span className="text-white font-bold">{(recipientsCount ?? 0).toLocaleString()}</span>
                 </div>
                 
                 <div className="flex justify-between items-center bg-slate-900/50 p-3 rounded-lg border border-slate-800">
                     <span className="text-slate-400 text-sm">Costo de la campaña</span>
-                    <span className="text-amber-400 font-bold">{recipientsCount.toLocaleString()} créditos</span>
+                    <span className="text-amber-400 font-bold">{(recipientsCount ?? 0).toLocaleString()} créditos</span>
                 </div>
 
                 <div className="flex justify-between items-center bg-slate-900/50 p-3 rounded-lg border border-slate-800">
                     <span className="text-slate-400 text-sm">Tu saldo actual</span>
                     <span className={`${isSufficient ? 'text-emerald-400' : 'text-red-400'} font-bold`}>
-                        {currentBalance.toLocaleString()} créditos
+                        {(currentBalance ?? 0).toLocaleString()} créditos
                     </span>
                 </div>
             </div>
@@ -34,7 +34,7 @@ export default function CampaignCostEstimator({ recipientsCount, currentBalance,
                         <div>
                             <p className="text-red-300 font-bold text-sm">Saldo insuficiente</p>
                             <p className="text-red-400/80 text-xs mt-1">
-                                Te faltan {(recipientsCount - currentBalance).toLocaleString()} créditos para realizar este envío.
+                                Te faltan {((recipientsCount || 0) - (currentBalance || 0)).toLocaleString()} créditos para realizar este envío.
                             </p>
                         </div>
                     </div>

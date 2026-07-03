@@ -252,7 +252,7 @@ const BillingTab = () => {
                 Uso Mensual de Mensajes
               </span>
               <span className="font-semibold text-white">
-                {status.used.toLocaleString()} / {status.limit === 999999 ? 'Ilimitado' : status.limit.toLocaleString()}
+                {(status.used ?? 0).toLocaleString()} / {(status.limit ?? 0) === 999999 ? 'Ilimitado' : (status.limit ?? 0).toLocaleString()}
               </span>
             </div>
             <div className="w-full bg-slate-900 rounded-full h-3 overflow-hidden border border-white/5 p-[2px]">
@@ -300,7 +300,7 @@ const BillingTab = () => {
                 <div className="mb-6">
                   <h4 className="text-xl font-bold text-white capitalize">{p.name}</h4>
                   <div className="flex items-baseline mt-3">
-                    <span className="text-3xl font-black text-white">${currency === 'ars' ? p.price_ars.toLocaleString() : p.price_usd}</span>
+                    <span className="text-3xl font-black text-white">${currency === 'ars' ? (p.price_ars ?? 0).toLocaleString() : p.price_usd}</span>
                     <span className="text-slate-500 text-xs ml-1.5">/{currency === 'ars' ? 'ars' : 'usd'} mes</span>
                   </div>
                   <p className="text-slate-400 mt-3 text-xs leading-relaxed min-h-[36px]">{p.description}</p>
@@ -311,7 +311,7 @@ const BillingTab = () => {
                     <div className="p-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                       <Check size={12} />
                     </div>
-                    <span>Hasta <strong>{p.limit.toLocaleString()}</strong> mensajes/mes</span>
+                    <span>Hasta <strong>{(p.limit ?? 0).toLocaleString()}</strong> mensajes/mes</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <div className="p-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">

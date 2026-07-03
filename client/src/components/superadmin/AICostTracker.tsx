@@ -41,7 +41,7 @@ const AICostTracker = ({ aiCosts }) => {
                                     <td className={`px-4 py-2 font-bold ${isDeficit ? 'text-red-400' : 'text-slate-300'}`}>
                                         ${cost.toFixed(4)}
                                     </td>
-                                    <td className="px-4 py-2 text-xs text-slate-500">{c.tokens.toLocaleString()}</td>
+                                    <td className="px-4 py-2 text-xs text-slate-500">{(c.tokens ?? 0).toLocaleString()}</td>
                                     <td className="px-4 py-2 text-right">
                                         <span className={`px-2 py-1 rounded text-xs font-bold ${margin > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
                                             ${margin.toFixed(2)}

@@ -83,7 +83,7 @@ export default function DataCompliance({ instanceId, tenantId }) {
                             return (
                                 <tr key={msg.id} className="hover:bg-slate-800/30 transition-colors">
                                     <td className="p-3 text-slate-400 align-top max-w-[100px] whitespace-nowrap">
-                                        {new Date(msg.created_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}
+                                        {msg.created_at ? new Date(msg.created_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) : '—'}
                                     </td>
                                     <td className="p-3 align-top font-mono text-slate-400">
                                         {msg.direction === 'OUTBOUND' ? <span className="text-blue-400 mr-1">↑</span> : <span className="text-green-400 mr-1">↓</span>}

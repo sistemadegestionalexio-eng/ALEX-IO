@@ -45,7 +45,7 @@ export default function AICostsDashboard() {
                     </div>
                     <div>
                         <h2 className="text-xl font-bold text-[var(--text-primary)]">Costos de IA (Desglosado)</h2>
-                        <p className="text-[var(--text-secondary)] text-sm">Gasto total: ${totalUsd.toFixed(4)} USD</p>
+                        <p className="text-[var(--text-secondary)] text-sm">Gasto total: ${(totalUsd ?? 0).toFixed(4)} USD</p>
                     </div>
                 </div>
 
@@ -98,8 +98,8 @@ export default function AICostsDashboard() {
                                     return (
                                         <tr key={c.tenant_id} className="border-b border-[var(--border)]/50 hover:bg-[var(--bg-surface-2)]/50 transition-colors">
                                             <td className="py-3 px-4 text-sm font-medium text-[var(--text-primary)]">{c.company_name}</td>
-                                            <td className="py-3 px-4 text-sm font-mono text-indigo-400">${c.cost_usd.toFixed(4)}</td>
-                                            <td className="py-3 px-4 text-sm font-mono text-[var(--text-secondary)]">{c.tokens_total.toLocaleString()}</td>
+                                            <td className="py-3 px-4 text-sm font-mono text-indigo-400">${(c.cost_usd ?? 0).toFixed(4)}</td>
+                                            <td className="py-3 px-4 text-sm font-mono text-[var(--text-secondary)]">{(c.tokens_total ?? 0).toLocaleString()}</td>
                                             <td className="py-3 px-4 text-sm text-[var(--text-secondary)]">{c.messages}</td>
                                             <td className="py-3 px-4">
                                                 <div className="flex items-center gap-2">
@@ -109,7 +109,7 @@ export default function AICostsDashboard() {
                                                             style={{ width: `${pct}%` }}
                                                         />
                                                     </div>
-                                                    <span className="text-xs text-[var(--text-secondary)] w-10 text-right">{pct.toFixed(1)}%</span>
+                                                    <span className="text-xs text-[var(--text-secondary)] w-10 text-right">{(pct ?? 0).toFixed(1)}%</span>
                                                 </div>
                                             </td>
                                         </tr>

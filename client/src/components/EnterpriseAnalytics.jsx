@@ -109,10 +109,10 @@ const EnterpriseAnalytics = ({ tenantId }) => {
       {/* Hero Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Conversations (30d)', value: totalMessages.toLocaleString(), icon: Users, color: 'text-blue-400' },
-          { label: 'Total Tokens (30d)', value: totalTokens.toLocaleString(), icon: ShieldCheck, color: 'text-emerald-400' },
+          { label: 'Conversations (30d)', value: (totalMessages ?? 0).toLocaleString(), icon: Users, color: 'text-blue-400' },
+          { label: 'Total Tokens (30d)', value: (totalTokens ?? 0).toLocaleString(), icon: ShieldCheck, color: 'text-emerald-400' },
           { label: 'Avg Latency (30d)', value: `${avgLatency}ms`, icon: Zap, color: 'text-amber-400' },
-          { label: 'AI Cost (30d)', value: `$${totalCost.toFixed(4)}`, icon: DollarSign, color: 'text-rose-400' },
+          { label: 'AI Cost (30d)', value: `$${(totalCost ?? 0).toFixed(4)}`, icon: DollarSign, color: 'text-rose-400' },
         ].map((stat, i) => (
           <div key={i} className="bg-slate-900/50 border border-white/5 p-6 rounded-2xl backdrop-blur-sm hover:border-blue-500/30 transition-all group">
             <div className="flex justify-between items-start">
