@@ -151,119 +151,238 @@ const LandingPage = () => {
   const content = {
     es: {
       nav: ['Canales', 'Arquitectura', 'Inversión', 'Roadmap v2'],
-      badge: 'La nueva frontera del cierre automático',
-      h1: ['Cada mensaje que no', 'respondes es', 'dinero perdido.'],
-      sub: 'ALEX IO convierte esos mensajes en clientes pagos, automáticamente.',
+      badge: 'Más de 400 negocios ya automatizaron sus ventas con ALEX IO',
+      h1: ['Cada mensaje sin respuesta', 'es un cliente que se va', 'con tu competencia.'],
+      sub: 'ALEX IO responde, califica y cierra clientes en WhatsApp, Instagram y Email — las 24 horas, sin que toques nada.',
       p: 'ALEX IO responde, califica y convierte clientes automáticamente en WhatsApp y redes sociales, las 24 horas, los 7 días.',
       mini: [
-        { icon: '⚡', txt: 'Respuestas en segundos' },
-        { icon: '📈', txt: 'Seguimiento automático' },
-        { icon: '👥', txt: 'Más ventas sin equipo' },
-        { icon: '🌐', txt: 'IA multilingüe con contexto' }
+        { icon: '⚡', txt: 'Responde en segundos, no en horas' },
+        { icon: '📈', txt: 'Califica leads y agenda citas automáticamente' },
+        { icon: '👥', txt: 'Cierra ventas mientras dormís' },
+        { icon: '🌐', txt: 'Detecta el idioma de cada cliente y responde en el mismo' }
       ],
-      btns: ['HABLAR CON ALEX AHORA', 'Ver demo en vivo'],
+      btns: ['Quiero automatizar mis ventas', 'Ver cómo funciona en 2 minutos →'],
       kicker1: 'Visión de producto · 2025–2026',
       secH1: ['Un solo cerebro.', 'Tres productos.'],
       products: [
-        { ghost: 'IO', status: '● En Producción', title: 'ALEX IO', sub: 'Automatización comercial · Ventas · CRM', tag: 'El primer asistente de IA que responde, califica y cierra clientes en WhatsApp, Instagram y Email sin que toques nada.', feat: ['Inteligencia con redundancia automática — nunca se cae', 'Todos tus canales, un solo cerebro (WhatsApp, Instagram, Facebook, TikTok, Email)', 'CRM nativo con lead scoring automático', 'Auditoría inteligente en segundo plano', 'Responde con el conocimiento de tu negocio, no con inventos', 'Habla el idioma de cada cliente, solo'], pct: '100%' },
-        { ghost: 'IN', status: '⬡ Próximamente', title: 'ALEX INCLUSIVE', sub: 'Accesibilidad universal · AIO Engine', tag: 'La primera plataforma de IA que detecta automáticamente cómo puede comunicarse cada persona y se adapta — sin configurar nada.', feat: ['Visual First: modo texto para usuarios sordos', 'Audio First: TTS con ElevenLabs + detección de idioma', 'Low Input: quick replies IA para motricidad reducida', 'Avatar en lengua de señas (Hand Talk SDK)', 'Perfil adaptativo que aprende en silencio', 'LSA en desarrollo'], pct: '35%' },
-        { ghost: 'NP', status: '⬡ Próximamente', title: 'ALEX PREDICTIVE', sub: 'En desarrollo', tag: 'Estamos construyendo el próximo nivel en automatización e IA. Próximamente revelaremos los detalles.', feat: ['Integración nativa con el ecosistema ALEX', 'Innovación continua', 'Nuevas capacidades cognitivas'], pct: '0%' }
+        { 
+          ghost: 'IO', 
+          status: '● En producción', 
+          title: 'ALEX IO', 
+          sub: 'Automatización comercial · Ventas · CRM', 
+          tag: 'El primer asistente de IA que responde, califica y cierra clientes en WhatsApp, Instagram y Email sin que toques nada.', 
+          feat: [
+            'Responde con el conocimiento real de tu negocio — nunca inventa',
+            'WhatsApp, Instagram, Facebook, TikTok y Email desde un solo panel',
+            'CRM nativo: cada lead con score, historial y próxima acción',
+            'Auditoría en segundo plano — detecta errores antes que vos',
+            'Detecta el idioma de tu cliente y responde en el mismo, solo',
+            'Nunca se cae — redundancia automática sin intervención'
+          ], 
+          pct: '100%' 
+        },
+        { 
+          ghost: 'IN', 
+          status: '⬡ Próximamente', 
+          title: 'ALEX Inclusive', 
+          sub: 'Accesibilidad universal · AIO Engine', 
+          tag: 'La primera IA que atiende a quien todos ignoran. Más de 20 millones de personas en Latinoamérica con pérdida auditiva, problemas del habla o dificultades motrices usan WhatsApp todos los días. La mayoría de los bots los frustra. ALEX Inclusive los detecta y se adapta — sin que el usuario diga nada ni el negocio configure nada.', 
+          feat: [
+            'Para personas sordas: modo texto automático, sin audio',
+            'Para dificultades motrices: quick replies generados por IA',
+            'Para adultos mayores: tono simple, respuestas cortas',
+            'Avatar en lengua de señas (Hand Talk SDK · En desarrollo)',
+            'Perfil adaptativo que aprende en silencio',
+            'LSA en desarrollo — ANDIS · CILSA como partners'
+          ], 
+          pct: '35%' 
+        },
+        { 
+          ghost: 'NP', 
+          status: '⬡ Próximamente', 
+          title: 'ALEX Predictive', 
+          sub: 'Inteligencia comercial · Lead scoring', 
+          tag: 'Tu bot ya responde. Ahora también va a saber quién está listo para comprar. Cada conversación tiene señales de compra que hoy nadie está leyendo. ALEX Predictive las detecta en tiempo real y te avisa antes de que el lead se enfríe.', 
+          feat: [
+            'Score de intención de compra del 1 al 10 por conversación',
+            'Alerta inmediata cuando la probabilidad de cierre supera 65%',
+            'Mensaje exacto sugerido para cerrar la venta en ese momento',
+            'Análisis de punto de abandono — sabés dónde se pierde la venta',
+            'Integrado nativamente — sin configuración cuando esté disponible'
+          ], 
+          pct: '10%' 
+        }
       ],
       demo: { kicker: 'Demo en vivo', h: 'Hablá con ALEX ahora.', p: 'Probá cómo ALEX califica leads en tiempo real. Respondé las preguntas y mirá cómo funciona el sistema de diagnóstico inteligente.', btn: 'Iniciar diagnóstico IA →' },
-      roadmap: { h: 'Roadmap v2', date: 'En desarrollo', phases: [
-        { ghost: '01', tag: 'Fase 01', week: 'Semanas 1–2 · Supabase', title: 'Cimientos adaptativos', items: ['Preferencias por usuario', 'Logs de interacción', 'Eventos accesibilidad'] },
-        { ghost: '02', tag: 'Fase 02', week: 'Semanas 3–4 · Detection', title: 'Detection Layer', items: ['Whisper STT', 'Detección de idioma', 'Behavior tracker'] },
-        { ghost: '03', tag: 'Fase 03', week: 'Semanas 5–6 · AIO Engine', title: 'AIO Engine', items: ['Selector de formato', 'Respuesta por contexto', 'TTS premium'] },
-        { ghost: '04', tag: 'Fase 04', week: 'Semanas 7–8 · Sign', title: 'Lengua de Señas', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] }
-      ]},
-      cta: { h: '¿Cuántos clientes estás perdiendo hoy?', p: 'Cada día sin ALEX IO es dinero que no vuelve. Automatizá conversación, seguimiento y cierre con arquitectura lista para escalar.', btn: 'HABLAR CON ALEX AHORA' },
+      roadmap: { 
+        h: 'Roadmap v2', 
+        date: 'En desarrollo', 
+        phases: [
+          { ghost: '01', tag: 'Fase 01', week: 'Semanas 1–2 · Supabase', title: 'Cimientos adaptativos', items: ['Preferencias por usuario', 'Logs de interacción', 'Eventos accesibilidad'] },
+          { ghost: '02', tag: 'Fase 02', week: 'Semanas 3–4 · Detection', title: 'Detection Layer', items: ['Whisper STT', 'Detección de idioma', 'Behavior tracker'] },
+          { ghost: '03', tag: 'Fase 03', week: 'Semanas 5–6 · AIO Engine', title: 'AIO Engine', items: ['Selector de formato', 'Respuesta por contexto', 'TTS premium'] },
+          { ghost: '04', tag: 'Fase 04', week: 'Semanas 7–8 · Sign', title: 'Lengua de Señas', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] },
+          { ghost: '05', tag: 'Fase 05', week: 'Semanas 9–10 · Market Intelligence', title: 'ALEX Market Intel', items: ['Análisis de viabilidad de producto con IA', 'Score de potencial de mercado (0–100)', 'Benchmarking automático vs competidores', 'Predicción de demanda por segmento'] },
+          { ghost: '06', tag: 'Fase 06', week: 'Semanas 11–12 · Ecosistema', title: 'Partner Network', items: ['Integración con Apollo.io (275M+ contactos B2B)', 'Integración con Hunter.io (emails verificados)', 'Leads con email, sitio web y WhatsApp incluidos', 'Sincronización directa al CRM de ALEX IO'] }
+        ]
+      },
+      cta: { 
+        h: '¿Cuántas ventas más necesitás para que ALEX IO se pague solo?', 
+        p: 'Si un cliente nuevo vale $200 para tu negocio, ALEX IO se paga con el primer cliente del mes. El resto es ganancia pura.', 
+        btn: 'Quiero automatizar mis ventas ahora' 
+      },
       access: 'Comienza Ahora',
       pricing: {
-        promoBadge: '🔥 PRECIOS TRANSPARENTES',
-        title: 'PLANES — PRECIOS DE LANZAMIENTO',
-        sub: 'Últimos cupos con 50% de descuento. Elige el plan ideal para automatizar tus ventas y atención al cliente.',
-        recommended: 'recomendado',
+        promoBadge: '🔥 Precios de lanzamiento',
+        title: '🔥 Precios — de lanzamiento',
+        sub: 'Últimos cupos con 50% de descuento. El precio sube cuando se llenen los primeros 100 clientes. ⏳ Quedan 23 cupos al precio de lanzamiento',
+        recommended: 'Más elegido',
         perMonth: '/mes',
         limit: 'hasta',
         limitDesc: 'mensajes/mes por canal',
         convs: 'mensajes',
-        cta: 'Comenzar Ahora',
+        cta: 'Empezar ahora',
         plans: [
           {
             title: 'Starter',
             price: '39',
             limitNum: '1.500',
-            desc: 'Ideal para profesionales independientes y pequeños negocios que buscan automatizar sus primeros canales.',
+            desc: 'Para profesionales y negocios chicos que quieren automatizar sus primeros canales.',
             features: [
-              '1 Bot de IA Activo',
-              'Canales: WhatsApp + Instagram',
-              'Base de Conocimientos propia (RAG)',
-              'Soporte estándar por email'
+              '1 Bot de IA con conocimiento de tu negocio',
+              'WhatsApp + Instagram',
+              'Base de conocimientos propia (RAG)',
+              'Soporte por email'
             ]
           },
           {
             title: 'Pro',
             price: '147',
             limitNum: '15.000',
-            desc: 'Para empresas en crecimiento que necesitan centralizar múltiples canales y sincronizar leads con CRM.',
+            desc: 'Para negocios en crecimiento que necesitan centralizar canales y cerrar más ventas.',
             features: [
-              'Hasta 5 Bots de IA Activos',
-              'Canales: WhatsApp, Instagram, Facebook, TikTok, Email',
-              'CRM Integrado con Lead Scoring automático',
+              'Hasta 5 Bots de IA activos',
+              'WhatsApp, Instagram, Facebook, TikTok, Email',
+              'CRM nativo con lead scoring automático',
               'Auditoría inteligente en segundo plano',
-              'Soporte prioritario 24/7'
+              'Soporte prioritario 24/7',
+              'ALEX Inclusive incluido cuando esté disponible'
             ]
           },
           {
             title: 'Enterprise',
             price: '297',
             limitNum: '40.000',
-            desc: 'Para corporaciones y operaciones a gran escala que requieren múltiples bots con enrutamiento avanzado.',
+            desc: 'Para operaciones a gran escala con múltiples bots, equipos y clientes propios.',
             features: [
-              'Hasta 10 Bots de IA Activos',
+              'Hasta 10 Bots de IA activos',
               'Enrutamiento inteligente entre bots',
               'Shadow Audit avanzado con Claude',
-              'Modelos a medida y prompts personalizados',
-              'Soporte VIP y Account Manager dedicado'
+              'Modelos y prompts personalizados',
+              'API de White Label para revendedores',
+              'Account Manager dedicado',
+              'ALEX Inclusive + ALEX Predictive incluidos al lanzar'
             ]
           }
         ]
+      },
+      chatDemo: {
+        status: 'En línea ahora',
+        msg1: 'Hola! Soy ALEX IO. ¿En qué puedo ayudarte hoy?',
+        msg2: '¿Cuánto cuesta? Tengo una tienda online',
+        msg3: 'Para una tienda online, el plan Pro a $147/mes es perfecto. Incluye WhatsApp, Instagram, TikTok y CRM. ¿Querés verlo en acción?',
+        input: 'Escribí tu pregunta...',
+        cta: 'HABLAR CON ALEX IO AHORA'
       }
     },
     en: {
       nav: ['Channels', 'Architecture', 'Pricing', 'Roadmap v2'],
-      badge: 'The new frontier of automated closing',
-      h1: ['Every message you', 'dont answer is', 'lost money.'],
-      sub: 'ALEX IO turns those messages into paying customers, automatically.',
+      badge: 'Over 400 businesses already automated their sales with ALEX IO',
+      h1: ['Every unanswered message', 'is a customer leaving', 'for your competitor.'],
+      sub: 'ALEX IO answers, qualifies and closes customers on WhatsApp, Instagram and Email — 24 hours a day, without you touching anything.',
       p: 'ALEX IO answers, qualifies, and converts customers automatically on WhatsApp and social media, 24/7.',
       mini: [
-        { icon: '⚡', txt: 'Responses in seconds' },
-        { icon: '📈', txt: 'Automated follow-up' },
-        { icon: '👥', txt: 'More sales without a team' },
-        { icon: '🌐', txt: 'Multilingual AI with context' }
+        { icon: '⚡', txt: 'Responds in seconds, not hours' },
+        { icon: '📈', txt: 'Qualifies leads and schedules appointments automatically' },
+        { icon: '👥', txt: 'Closes sales while you sleep' },
+        { icon: '🌐', txt: 'Detects each customer language and responds in it' }
       ],
-      btns: ['TALK TO ALEX NOW', 'Watch live demo'],
+      btns: ['I want to automate my sales', 'See how it works in 2 minutes →'],
       kicker1: 'Product Vision · 2025–2026',
       secH1: ['One single brain.', 'Three products.'],
       products: [
-        { ghost: 'IO', status: '● In Production', title: 'ALEX IO', sub: 'Commercial Automation · Sales · CRM', tag: 'The first AI assistant that answers, qualifies, and closes customers on WhatsApp, Instagram and Email without you touching anything.', feat: ['Intelligence with automatic redundancy — never goes down', 'All your channels, one single brain (WhatsApp, Instagram, Facebook, TikTok, Email)', 'Native CRM with automatic lead scoring', 'Intelligent background auditing', 'Answers with the knowledge of your business, not make-ups', 'Speaks the language of each customer, naturally'], pct: '100%' },
-        { ghost: 'IN', status: '⬡ Coming Soon', title: 'ALEX INCLUSIVE', sub: 'Universal Accessibility · AIO Engine', tag: 'The first AI platform that automatically detects how each person can communicate and adapts — without configuring anything.', feat: ['Visual First: text mode for deaf users', 'Audio First: TTS with ElevenLabs + language detection', 'Low Input: AI quick replies for reduced motor skills', 'Sign language avatar (Hand Talk SDK)', 'Adaptive profile that learns in silence', 'LSA in development'], pct: '35%' },
-        { ghost: 'NP', status: '⬡ Coming Soon', title: 'ALEX PREDICTIVE', sub: 'In development', tag: 'We are building the next level in automation and AI. Details will be revealed soon.', feat: ['Native integration with ALEX ecosystem', 'Continuous innovation', 'New cognitive capabilities'], pct: '0%' }
+        { 
+          ghost: 'IO', 
+          status: '● In production', 
+          title: 'ALEX IO', 
+          sub: 'Commercial Automation · Sales · CRM', 
+          tag: 'The first AI assistant that answers, qualifies and closes customers on WhatsApp, Instagram and Email without you touching anything.', 
+          feat: [
+            'Responds with the real knowledge of your business — never invents',
+            'WhatsApp, Instagram, Facebook, TikTok and Email from a single panel',
+            'Native CRM: each lead with score, history and next action',
+            'Background auditing — detects errors before you do',
+            'Detects the language of your customer and responds in it, naturally',
+            'Never goes down — automatic redundancy without intervention'
+          ], 
+          pct: '100%' 
+        },
+        { 
+          ghost: 'IN', 
+          status: '⬡ Coming Soon', 
+          title: 'ALEX Inclusive', 
+          sub: 'Universal accessibility · AIO Engine', 
+          tag: 'The first AI that assists those whom everyone ignores. Over 20 million people in Latin America with hearing loss, speech problems or motor difficulties use WhatsApp every day. Most bots frustrate them. ALEX Inclusive detects and adapts — without the user saying anything or the business configuring anything.', 
+          feat: [
+            'For deaf people: automatic text mode, no audio',
+            'For motor difficulties: quick replies generated by AI',
+            'For seniors: simple tone, short answers',
+            'Sign language avatar (Hand Talk SDK · In development)',
+            'Adaptive profile that learns in silence',
+            'LSA in development — ANDIS · CILSA as partners'
+          ], 
+          pct: '35%' 
+        },
+        { 
+          ghost: 'NP', 
+          status: '⬡ Coming Soon', 
+          title: 'ALEX Predictive', 
+          sub: 'Sales intelligence · Lead scoring', 
+          tag: 'Your bot already responds. Now it will also know who is ready to buy. Every conversation has buying signals that no one is reading today. ALEX Predictive detects them in real-time and alerts you before the lead cools down.', 
+          feat: [
+            'Purchase intent score from 1 to 10 per conversation',
+            'Immediate alert when the close probability exceeds 65%',
+            'Exact message suggested to close the sale at that moment',
+            'Drop-off point analysis — you know where the sale is lost',
+            'Natively integrated — no setup when available'
+          ], 
+          pct: '10%' 
+        }
       ],
       demo: { kicker: 'Live Demo', h: 'Talk with ALEX now.', p: 'Test how ALEX qualifies leads in real-time. Answer the questions and see how the intelligent diagnostic system works.', btn: 'Start AI Diagnostic →' },
-      roadmap: { h: 'Roadmap v2', date: 'In development', phases: [
-        { ghost: '01', tag: 'Phase 01', week: 'Weeks 1–2 · Supabase', title: 'Adaptive Foundations', items: ['User preferences', 'Interaction logs', 'Accessibility events'] },
-        { ghost: '02', tag: 'Phase 02', week: 'Weeks 3–4 · Detection', title: 'Detection Layer', items: ['Whisper STT', 'Language detection', 'Behavior tracker'] },
-        { ghost: '03', tag: 'Phase 03', week: 'Weeks 5–6 · AIO Engine', title: 'AIO Engine', items: ['Format selector', 'Contextual response', 'Premium TTS'] },
-        { ghost: '04', tag: 'Phase 04', week: 'Weeks 7–8 · Sign', title: 'Sign Language', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] }
-      ]},
-      cta: { h: 'How many customers are you losing today?', p: 'Every day without ALEX IO is money that doesnt return. Automate conversation, follow-up and closing with architecture ready to scale.', btn: 'TALK TO ALEX NOW' },
+      roadmap: { 
+        h: 'Roadmap v2', 
+        date: 'In development', 
+        phases: [
+          { ghost: '01', tag: 'Phase 01', week: 'Weeks 1–2 · Supabase', title: 'Adaptive Foundations', items: ['User preferences', 'Interaction logs', 'Accessibility events'] },
+          { ghost: '02', tag: 'Phase 02', week: 'Weeks 3–4 · Detection', title: 'Detection Layer', items: ['Whisper STT', 'Language detection', 'Behavior tracker'] },
+          { ghost: '03', tag: 'Phase 03', week: 'Weeks 5–6 · AIO Engine', title: 'AIO Engine', items: ['Format selector', 'Contextual response', 'Premium TTS'] },
+          { ghost: '04', tag: 'Phase 04', week: 'Weeks 7–8 · Sign', title: 'Sign Language', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] },
+          { ghost: '05', tag: 'Phase 05', week: 'Weeks 9–10 · Market Intelligence', title: 'ALEX Market Intel', items: ['Product feasibility analysis with AI', 'Market potential score (0–100)', 'Automatic benchmarking vs competitors', 'Demand forecasting by segment'] },
+          { ghost: '06', tag: 'Phase 06', week: 'Weeks 11–12 · Ecosystem', title: 'Partner Network', items: ['Integration with Apollo.io (275M+ B2B contacts)', 'Integration with Hunter.io (verified emails)', 'Leads with email, website and WhatsApp included', 'Direct sync to ALEX IO CRM'] }
+        ]
+      },
+      cta: { 
+        h: 'How many more sales do you need for ALEX IO to pay for itself?', 
+        p: 'If a new customer is worth $200 to your business, ALEX IO pays for itself with the first customer of the month. The rest is pure profit.', 
+        btn: 'I want to automate my sales now' 
+      },
       access: 'Get Started',
       pricing: {
-        promoBadge: '🔥 TRANSPARENT PRICING',
-        title: 'PLANS — LAUNCH PRICING',
-        sub: 'Last spots with 50% discount. Choose the ideal plan to automate your sales and customer service.',
-        recommended: 'recommended',
+        promoBadge: '🔥 Launch pricing',
+        title: '🔥 Prices — Launch pricing',
+        sub: 'Last spots with 50% discount. The price goes up when the first 100 customers are filled. ⏳ 23 spots left at launch price',
+        recommended: 'Most chosen',
         perMonth: '/mo',
         limit: 'up to',
         limitDesc: 'messages/month per channel',
@@ -274,7 +393,7 @@ const LandingPage = () => {
             title: 'Starter',
             price: '39',
             limitNum: '1,500',
-            desc: 'Ideal for independent professionals and small businesses looking to automate their first channels.',
+            desc: 'For professionals and small businesses looking to automate their first channels.',
             features: [
               '1 Active AI Bot',
               'Channels: WhatsApp + Instagram',
@@ -286,29 +405,40 @@ const LandingPage = () => {
             title: 'Pro',
             price: '147',
             limitNum: '15,000',
-            desc: 'For growing companies that need to centralize multiple channels and sync leads with CRM.',
+            desc: 'For growing businesses that need to centralize channels and close more sales.',
             features: [
               'Up to 5 Active AI Bots',
-              'Channels: WhatsApp, Instagram, Facebook, TikTok, Email',
-              'Integrated CRM with auto Lead Scoring',
+              'WhatsApp, Instagram, Facebook, TikTok, Email',
+              'Native CRM with auto lead scoring',
               'Intelligent background auditing',
-              '24/7 priority support'
+              '24/7 priority support',
+              'ALEX Inclusive included when available'
             ]
           },
           {
             title: 'Enterprise',
             price: '297',
-            limitNum: '40.000',
-            desc: 'For corporations and large-scale operations requiring multiple bots with advanced routing.',
+            limitNum: '40,000',
+            desc: 'For large-scale operations with multiple bots, teams and own clients.',
             features: [
               'Up to 10 Active AI Bots',
               'Intelligent multi-bot routing',
               'Advanced Shadow Audit with Claude',
               'Custom models and tailored prompts',
-              'VIP support and dedicated Account Manager'
+              'White Label API for resellers',
+              'Dedicated Account Manager',
+              'ALEX Inclusive + ALEX Predictive included at launch'
             ]
           }
         ]
+      },
+      chatDemo: {
+        status: 'Online now',
+        msg1: 'Hi! I am ALEX IO. How can I help you today?',
+        msg2: 'How much does it cost? I have an online store',
+        msg3: 'For an online store, the Pro plan at $147/mo is perfect. It includes WhatsApp, Instagram, TikTok, and CRM. Want to see it in action?',
+        input: 'Type your question...',
+        cta: 'TALK TO ALEX IO NOW'
       }
     }
   };
@@ -322,12 +452,12 @@ const LandingPage = () => {
 
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         :root { 
-          --gold:#C97B53; /* Terracotta */
-          --gold2:#D68B63; 
-          --gold3:#E29B75; 
-          --gold-glow:rgba(201, 123, 83, 0.35); 
-          --gold-dim:rgba(201, 123, 83, 0.06); 
-          --gold-mid:rgba(201, 123, 83, 0.15); 
+          --gold:#f97316; /* Figma Orange */
+          --gold2:#ea580c; 
+          --gold3:#ff802b; 
+          --gold-glow:rgba(249, 115, 22, 0.35); 
+          --gold-dim:rgba(249, 115, 22, 0.06); 
+          --gold-mid:rgba(249, 115, 22, 0.15); 
           --ff:'Outfit', 'Plus Jakarta Sans', sans-serif; 
           --fb:'Plus Jakarta Sans', 'Outfit', sans-serif; 
           --fm:'DM Mono',monospace; 
@@ -343,29 +473,29 @@ const LandingPage = () => {
           --glass:rgba(0,0,0,0.02); 
           --glass-h:rgba(0,0,0,0.04); 
           --bg-logo:#ECE6DE; 
-          --logo-ring:#C97B53; 
-          --logo-text:#C97B53; 
+          --logo-ring:#f97316; 
+          --logo-text:#f97316; 
         }
         
         [data-theme="claude-dark"] { 
-          --bg:#332A27; /* Slightly lighter/softer dark cocoa background */
-          --bg2:#3D332F; /* Card background */
-          --bg3:#493E39; /* Card borders */
+          --bg:#0a0a0f; /* Pure dark black */
+          --bg2:#111827; /* Dark slate card background */
+          --bg3:#1f2937; /* Borders */
           --tx:#FFFFFF; /* Pure white text */
-          --tm:#D9D2C9; 
-          --td:#9E938A; 
-          --glass:rgba(255,255,255,0.03); 
-          --glass-h:rgba(255,255,255,0.05); 
-          --bg-logo:#2B2421; 
-          --logo-ring:#C97B53; 
-          --logo-text:#C97B53; 
+          --tm:#9ca3af; 
+          --td:#6b7280; 
+          --glass:rgba(255,255,255,0.02); 
+          --glass-h:rgba(255,255,255,0.04); 
+          --bg-logo:#0a0a0f; 
+          --logo-ring:#f97316; 
+          --logo-text:#f97316; 
         }
         
         body{background:var(--bg);color:var(--tx);font-family:var(--fb);overflow-x:hidden;}
         .landing-root { background: var(--bg); color: var(--tx); font-family: var(--fb); }
         
         nav{position:fixed;top:0;left:0;right:0;z-index:100;padding:0 5vw;height:68px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid transparent;transition:all .4s;backdrop-filter:blur(0)}
-        nav.stuck{background:var(--bg2);backdrop-filter:blur(20px);border-color:var(--b2);box-shadow: 0 4px 20px rgba(0,0,0,0.02);}
+        nav.stuck{background:var(--bg2);backdrop-filter:blur(20px);border-color:var(--bg3);box-shadow: 0 4px 20px rgba(0,0,0,0.02);}
         
         .nav-links{display:flex;gap:32px;font-size:10px;font-weight:800;letter-spacing:.2em;text-transform:uppercase}
         .nav-links a{color:var(--tm);text-decoration:none;transition:color .2s;cursor:pointer}
@@ -375,7 +505,7 @@ const LandingPage = () => {
         .btn-gd:hover{box-shadow: 0 0 18px var(--gold-glow); transform: translateY(-1px); background: var(--gold2); }
         
         .hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:120px 5vw 80px;position:relative;
-          background: radial-gradient(ellipse at top center, rgba(201, 123, 83, 0.05) 0%, transparent 60%);}
+          background: radial-gradient(ellipse at top center, rgba(249, 115, 22, 0.05) 0%, transparent 60%);}
         
         h1, h2, h3, h4, h5, h6 {
           font-family: var(--ff) !important;
@@ -386,21 +516,21 @@ const LandingPage = () => {
           font-style: normal !important;
           color: var(--gold) !important;
         }
-
-        .hero-h1{font-size:clamp(52px,8.5vw,110px);line-height:.92;margin-bottom:28px;}
+ 
+        .hero-h1{font-size:clamp(40px,5vw,72px);line-height:.95;margin-bottom:28px;}
         .hero-sub{font-size:clamp(16px,1.8vw,22px);color:var(--tm);max-width:600px;line-height:1.75;margin-bottom:20px;font-weight:700;}
         .hero-p{font-size:clamp(14px,1.5vw,18px);color:var(--tm);max-width:600px;line-height:1.8;margin-bottom:44px;font-weight:500;opacity:0.85;}
         
-        .hero-mini{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;max-width:800px;margin-bottom:44px;}
-        .mini-card{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 16px;border:1px solid rgba(201, 123, 83, 0.12);background:rgba(201, 123, 83, 0.02);border-radius:16px;transition: transform 0.3s ease; }
+        .hero-mini{display:grid;grid-template-columns:1fr;gap:12px;width:100%;margin-bottom:44px;}
+        .mini-card{display:flex;flex-direction:row;align-items:center;gap:12px;padding:16px 20px;border:1px solid rgba(249, 115, 22, 0.12);background:rgba(249, 115, 22, 0.02);border-radius:16px;transition: transform 0.3s ease; text-align: left;}
         .mini-card:hover{transform: translateY(-3px); border-color: var(--gold); }
         .mini-icon{color:var(--gold);font-size:20px}
-        .mini-txt{font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--tm)}
+        .mini-txt{font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:none;color:var(--tm)}
         
-        .section{padding:100px 5vw;border-top:1px solid var(--b1);}
+        .section{padding:100px 5vw;border-top:1px solid var(--bg3);}
         .sec-h{font-size:clamp(40px,5vw,72px);line-height:.93;margin-bottom:20px;}
         .timeline{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;margin-top:64px;}
-        .prod-card{padding:52px 44px;border:1px solid var(--b2);background:var(--bg2);position:relative;transition:all .35s;border-radius:16px;}
+        .prod-card{padding:52px 44px;border:1px solid var(--bg3);background:var(--bg2);position:relative;transition:all .35s;border-radius:16px;}
         .prod-card.featured{background:var(--gold-dim);border-color:var(--gold)}
         .prod-ghost{position:absolute;bottom:-30px;right:10px;font-family:var(--ff);font-size:180px;font-weight:900;color:var(--gold);opacity:0.03;line-height:1;}
         .prod-status{font-family:var(--fm);font-size:9px;letter-spacing:.12em;text-transform:uppercase;padding:4px 10px;border-radius:100px;width:fit-content;margin-bottom:24px;border:1px solid var(--gold-mid);color:var(--gold)}
@@ -409,14 +539,16 @@ const LandingPage = () => {
         .pfeat{display:flex;gap:12px;font-size:12px;color:var(--tm);line-height:1.6;align-items:flex-start}
         .pfeat::before{content:'';width:4px;height:4px;border-radius:50%;background:var(--gold);margin-top:6px;flex-shrink:0}
         
-        .roadmap-phases{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin-top:40px}
-        .rphase{padding:36px 28px;background:var(--bg2);border:1px solid var(--b2);position:relative;overflow:hidden;border-radius:16px;}
+        .roadmap-phases{display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:16px;margin-top:40px}
+        .rphase{padding:36px 28px;background:var(--bg2);border:1px solid var(--bg3);position:relative;overflow:hidden;border-radius:16px;}
+        .rphase-ghost { position: absolute; bottom:-20px; right:10px; font-family:var(--ff); font-size:120px; font-weight:900; color:var(--gold); opacity:0.03; line-height:1; }
+        .rphase-tag { font-family:var(--fm); font-size:9px; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); margin-bottom:8px; }
         
         .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; max-width: 1200px; margin: 40px auto 0; }
-        .price-card { padding: 44px 36px; border: 1px solid var(--b2); background: var(--bg2); border-radius: 24px; position: relative; transition: all 0.3s ease; display: flex; flex-direction: column; text-align: left; }
-        .price-card.featured { border-color: var(--gold); box-shadow: 0 10px 30px rgba(201, 123, 83, 0.08); }
+        .price-card { padding: 44px 36px; border: 1px solid var(--bg3); background: var(--bg2); border-radius: 24px; position: relative; transition: all 0.3s ease; display: flex; flex-direction: column; text-align: left; }
+        .price-card.featured { border-color: var(--gold); box-shadow: 0 10px 30px rgba(249, 115, 22, 0.08); }
         .price-badge { position: absolute; top: 24px; right: 24px; padding: 4px 12px; border-radius: 100px; font-size: 11px; font-weight: 800; text-transform: uppercase; font-family: var(--fm); }
-        .price-badge.blue { background: rgba(201, 123, 83, 0.1); color: var(--gold); border: 1px solid var(--gold-mid); }
+        .price-badge.blue { background: rgba(249, 115, 22, 0.15); color: var(--gold); border: 1px solid rgba(249, 115, 22, 0.3); }
         .price-header { margin-bottom: 24px; }
         .price-title { font-size: 20px; font-weight: 800; color: var(--tx); margin-bottom: 8px; }
         .price-amount { font-size: 48px; line-height: 1; color: var(--tx); }
@@ -424,10 +556,10 @@ const LandingPage = () => {
         .price-limit { font-size: 14px; color: var(--tx); margin-top: 12px; font-weight: 600; }
         .price-limit small{font-size:11px;color:var(--td);margin-left:4px;}
         .price-desc { font-size: 13px; color: var(--tm); line-height: 1.5; margin-bottom: 24px; min-height: 60px; }
-        .price-features { border-top: 1px solid var(--b2); padding-top: 24px; margin-top: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 32px; list-style: none; }
+        .price-features { border-top: 1px solid var(--bg3); padding-top: 24px; margin-top: auto; display: flex; flex-direction: column; gap: 12px; margin-bottom: 32px; list-style: none; }
         .price-feature { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: var(--tm); line-height: 1.4; }
         .price-feature::before { content: '✓'; color: var(--gold); font-weight: bold; flex-shrink: 0; }
-        .price-btn { width: 100%; padding: 14px; border-radius: 100px; border: 1px solid var(--b2); background: var(--glass); color: var(--tx); font-size: 12px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; cursor: pointer; transition: all 0.2s ease; text-align: center; }
+        .price-btn { width: 100%; padding: 14px; border-radius: 100px; border: 1px solid var(--bg3); background: var(--glass); color: var(--tx); font-size: 12px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; cursor: pointer; transition: all 0.2s ease; text-align: center; }
         .price-btn:hover { background: var(--tx); color: var(--bg); border-color: var(--tx); }
         .price-card.featured .price-btn { background: var(--gold); color: #fff; border-color: var(--gold); }
         .price-card.featured .price-btn:hover { background: var(--gold2); border-color: var(--gold2); }
@@ -437,8 +569,8 @@ const LandingPage = () => {
           align-items: center;
           gap: 8px;
           padding: 8px 20px;
-          background: rgba(201, 123, 83, 0.08);
-          border: 1px solid rgba(201, 123, 83, 0.25);
+          background: rgba(249, 115, 22, 0.08);
+          border: 1px solid rgba(249, 115, 22, 0.25);
           border-radius: 100px;
           font-family: var(--fm);
           font-size: 11px;
@@ -450,8 +582,8 @@ const LandingPage = () => {
           margin-bottom: 24px;
         }
         @keyframes promo-pulse-glow {
-          0%, 100% { box-shadow: 0 0 5px rgba(201, 123, 83, 0.05); border-color: rgba(201, 123, 83, 0.25); }
-          50% { box-shadow: 0 0 15px rgba(201, 123, 83, 0.15); border-color: rgba(201, 123, 83, 0.5); }
+          0%, 100% { box-shadow: 0 0 5px rgba(249, 115, 22, 0.05); border-color: rgba(249, 115, 22, 0.25); }
+          50% { box-shadow: 0 0 15px rgba(249, 115, 22, 0.15); border-color: rgba(249, 115, 22, 0.5); }
         }
         
         @keyframes logo-float {
@@ -459,11 +591,11 @@ const LandingPage = () => {
           50% { transform: translateY(-8px); }
         }
         
-        /* Custom overrides for the global floating chat widget and WhatsApp float to match the gold/black logo */
+        /* Custom overrides for the global floating chat widget and WhatsApp float to match the orange/black logo */
         a[href*="wa.me"] {
           background-color: var(--bg) !important;
           border: 2px solid var(--gold) !important;
-          box-shadow: 0 0 18px rgba(201, 123, 83, 0.4) !important;
+          box-shadow: 0 0 18px rgba(249, 115, 22, 0.4) !important;
           color: var(--gold) !important;
           bottom: 100px !important;
           transition: all 0.3s ease !important;
@@ -474,28 +606,28 @@ const LandingPage = () => {
         }
         a[href*="wa.me"]:hover {
           transform: scale(1.1) rotate(6deg) !important;
-          box-shadow: 0 0 25px rgba(201, 123, 83, 0.6) !important;
+          box-shadow: 0 0 25px rgba(249, 115, 22, 0.6) !important;
         }
-
+ 
         div[style*="zIndex: 9999"] > button {
           background: var(--bg) !important;
           border: 2px solid var(--gold) !important;
-          box-shadow: 0 0 18px rgba(201, 123, 83, 0.4) !important;
+          box-shadow: 0 0 18px rgba(249, 115, 22, 0.4) !important;
           color: var(--gold) !important;
           font-size: 24px !important;
           transition: all 0.3s ease !important;
         }
         div[style*="zIndex: 9999"] > button:hover {
           transform: scale(1.1) !important;
-          box-shadow: 0 0 25px rgba(201, 123, 83, 0.6) !important;
+          box-shadow: 0 0 25px rgba(249, 115, 22, 0.6) !important;
         }
-
+ 
         div[style*="zIndex: 9999"] > div[style*="width: 380px"] {
           background-color: var(--bg2) !important;
           border: 2px solid var(--gold) !important;
-          box-shadow: 0 10px 40px rgba(201, 123, 83, 0.25) !important;
+          box-shadow: 0 10px 40px rgba(249, 115, 22, 0.25) !important;
         }
-
+ 
         div[style*="zIndex: 9999"] > div[style*="width: 380px"] > div:first-child {
           background-color: var(--bg) !important;
           border-bottom: 2px solid var(--gold) !important;
@@ -506,19 +638,19 @@ const LandingPage = () => {
         div[style*="zIndex: 9999"] > div[style*="width: 380px"] > div:first-child span:last-child {
           color: var(--gold) !important;
         }
-
+ 
         .alex-bubble-user {
           background: linear-gradient(135deg, var(--gold) 0%, var(--gold2) 100%) !important;
           color: #ffffff !important;
           font-weight: 600 !important;
         }
-
+ 
         .alex-bubble-bot {
           background: var(--bg) !important;
-          border: 1px solid var(--b2) !important;
+          border: 1px solid var(--bg3) !important;
           color: var(--tx) !important;
         }
-
+ 
         div[style*="zIndex: 9999"] form {
           background-color: var(--bg) !important;
           border-top: 2px solid var(--gold) !important;
@@ -526,14 +658,196 @@ const LandingPage = () => {
         div[style*="zIndex: 9999"] form input {
           background-color: var(--bg2) !important;
           color: var(--tx) !important;
-          border: 1px solid var(--b2) !important;
+          border: 1px solid var(--bg3) !important;
         }
         div[style*="zIndex: 9999"] form button {
           background-color: var(--gold) !important;
           color: #ffffff !important;
         }
-
+        
+        /* Hero 3-column Layout styling */
+        .hero-grid {
+          display: grid;
+          grid-template-columns: 1.2fr 0.8fr 1fr;
+          gap: 40px;
+          align-items: center;
+          width: 100%;
+          max-width: 1280px;
+          margin: 0 auto;
+          text-align: left;
+        }
+        .hero-col-left {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+        }
+        .hero-col-center {
+          display: flex;
+          justify-content: center;
+          align-items: center;
+        }
+        .hero-col-right {
+          display: flex;
+          justify-content: center;
+          align-items: center;
+          width: 100%;
+        }
+        .hero-logo-container {
+          animation: logo-float 4s ease-in-out infinite;
+        }
+        
+        /* Demo Chat Card Styling */
+        .demo-chat-card {
+          width: 100%;
+          max-width: 360px;
+          background: var(--bg2);
+          border: 1px solid var(--bg3);
+          border-radius: 24px;
+          box-shadow: 0 20px 40px rgba(0, 0, 0, 0.15);
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          font-family: var(--fb);
+        }
+        .chat-header {
+          padding: 16px 20px;
+          background: rgba(249, 115, 22, 0.08);
+          border-bottom: 1px solid var(--bg3);
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+        .chat-avatar {
+          width: 36px;
+          height: 36px;
+          border-radius: 50%;
+          background: var(--gold);
+          color: #fff;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-family: var(--ff);
+          font-weight: 900;
+          font-size: 18px;
+        }
+        .chat-meta {
+          flex: 1;
+        }
+        .chat-name {
+          font-size: 14px;
+          font-weight: 800;
+          color: var(--tx);
+        }
+        .chat-status {
+          font-size: 11px;
+          color: var(--td);
+          display: flex;
+          align-items: center;
+          gap: 5px;
+        }
+        .status-dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: #10b981;
+          display: inline-block;
+        }
+        .chat-badge {
+          padding: 3px 8px;
+          background: rgba(249, 115, 22, 0.15);
+          color: var(--gold);
+          border-radius: 100px;
+          font-size: 9px;
+          font-weight: 800;
+          text-transform: uppercase;
+        }
+        .chat-messages {
+          padding: 20px;
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          height: 240px;
+          overflow-y: auto;
+        }
+        .chat-bubble {
+          padding: 12px 16px;
+          border-radius: 18px;
+          font-size: 12.5px;
+          line-height: 1.45;
+          max-width: 85%;
+        }
+        .chat-bubble.bot {
+          background: var(--bg3);
+          color: var(--tx);
+          align-self: flex-start;
+          border-bottom-left-radius: 4px;
+        }
+        .chat-bubble.user {
+          background: var(--gold);
+          color: #fff;
+          align-self: flex-end;
+          border-bottom-right-radius: 4px;
+          font-weight: 500;
+        }
+        .chat-input-wrapper {
+          padding: 12px 16px;
+          border-top: 1px solid var(--bg3);
+          display: flex;
+          gap: 10px;
+          align-items: center;
+        }
+        .chat-input-wrapper input {
+          flex: 1;
+          background: var(--bg3);
+          border: none;
+          border-radius: 12px;
+          padding: 10px 14px;
+          font-size: 12px;
+          color: var(--tx);
+          outline: none;
+        }
+        .chat-input-wrapper input::placeholder {
+          color: var(--td);
+        }
+        .send-btn {
+          width: 34px;
+          height: 34px;
+          border-radius: 10px;
+          background: var(--gold);
+          color: #fff;
+          border: none;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+        }
+        .chat-cta-btn {
+          margin: 0 16px 16px;
+          padding: 14px;
+          background: rgba(249, 115, 22, 0.1);
+          border: 1px solid var(--gold);
+          border-radius: 100px;
+          color: var(--gold);
+          font-size: 11px;
+          font-weight: 800;
+          letter-spacing: 0.05em;
+          cursor: pointer;
+          transition: all 0.2s ease;
+        }
+        .chat-cta-btn:hover {
+          background: var(--gold);
+          color: #fff;
+        }
+ 
         /* Responsive */
+        @media (max-width: 1024px) {
+          .hero-grid {
+            grid-template-columns: 1fr 1fr;
+          }
+          .hero-col-center {
+            display: none; /* Hide logo on tablets */
+          }
+        }
         @media (max-width: 768px) {
           .hero-mini{grid-template-columns:1fr 1fr;gap:10px;}
           .timeline{grid-template-columns:1fr;}
@@ -541,6 +855,24 @@ const LandingPage = () => {
           .pricing-grid{grid-template-columns:1fr;}
           .nav-links{gap:20px;font-size:9px;}
           .hero{padding:140px 5vw 60px;}
+          
+          .hero-grid {
+            grid-template-columns: 1fr;
+            text-align: center;
+          }
+          .hero-col-left {
+            align-items: center;
+          }
+          .hero-col-center {
+            display: flex;
+            order: 3; /* text -> chat -> robot */
+          }
+          .hero-col-right {
+            order: 2;
+          }
+          .hero-mini {
+            grid-template-columns: 1fr 1fr;
+          }
         }
       `}</style>
 
@@ -602,39 +934,80 @@ const LandingPage = () => {
 
       {/* HERO */}
       <section className="hero">
-        <div className="hero-logo-container" style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginBottom: '36px',
-          animation: 'logo-float 4s ease-in-out infinite'
-        }}>
-          <AlexIoLogo size={120} />
-        </div>
-
-        <div className="hero-badge" style={{display:'inline-flex', padding:'8px 18px', border:'1px solid var(--b2)', borderRadius:'100px', fontFamily:'var(--fm)', fontSize:'11px', color:'var(--tm)', marginBottom:'40px'}}>{t.badge}</div>
-        <h1 className="hero-h1">{t.h1[0]}<br/>{t.h1[1]}<br/><em>{t.h1[2]}</em></h1>
-        <p className="hero-sub">{t.sub}</p>
-        <p className="hero-p">{t.p}</p>
-        
-        <div className="hero-mini">
-          {t.mini.map((m, i) => (
-            <div key={i} className="mini-card">
-              <div className="mini-icon">{m.icon}</div>
-              <div className="mini-txt">{m.txt}</div>
+        <div className="hero-grid">
+          {/* Columna 1: Texto */}
+          <div className="hero-col-left">
+            <div className="hero-badge" style={{display:'inline-flex', padding:'8px 18px', border:'1px solid var(--bg3)', borderRadius:'100px', fontFamily:'var(--fm)', fontSize:'11px', color:'var(--tm)', marginBottom:'30px'}}>{t.badge}</div>
+            <h1 className="hero-h1">{t.h1[0]}<br/>{t.h1[1]}<br/><em>{t.h1[2]}</em></h1>
+            <p className="hero-sub">{t.sub}</p>
+            <p className="hero-p">{t.p}</p>
+            
+            <div className="hero-mini">
+              {t.mini.map((m, i) => (
+                <div key={i} className="mini-card">
+                  <div className="mini-icon">{m.icon}</div>
+                  <div className="mini-txt">{m.txt}</div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
 
-        <div className="hero-btns" style={{marginTop:'50px', display:'flex', gap:'14px'}}>
-          <button 
-            className="btn-gd" 
-            style={{padding:'18px 44px', fontSize:'14px'}}
-            onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}
-          >
-            {t.btns[0]}
-          </button>
-          <button className="hbtn-s" onClick={() => scroll2('productos')} style={{padding:'18px 36px', background:'none', border:'1px solid var(--b2)', borderRadius:'100px', color:'var(--tm)', cursor:'pointer'}}>{t.btns[1]}</button>
+            <div className="hero-btns" style={{marginTop:'30px', display:'flex', gap:'14px', flexWrap:'wrap'}}>
+              <button 
+                className="btn-gd" 
+                style={{padding:'18px 44px', fontSize:'14px'}}
+                onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}
+              >
+                {t.btns[0]}
+              </button>
+              <button className="hbtn-s" onClick={() => scroll2('productos')} style={{padding:'18px 36px', background:'none', border:'1px solid var(--bg3)', borderRadius:'100px', color:'var(--tm)', cursor:'pointer'}}>{t.btns[1]}</button>
+            </div>
+          </div>
+
+          {/* Columna 2: Robot */}
+          <div className="hero-col-center">
+            <div className="hero-logo-container">
+              <AlexIoLogo size={180} />
+            </div>
+          </div>
+
+          {/* Columna 3: Chat Demo */}
+          <div className="hero-col-right">
+            <div className="demo-chat-card">
+              <div className="chat-header">
+                <div className="chat-avatar">A</div>
+                <div className="chat-meta">
+                  <div className="chat-name">ALEX IO</div>
+                  <div className="chat-status">
+                    <span className="status-dot"></span> {t.chatDemo?.status || 'En línea ahora'}
+                  </div>
+                </div>
+                <div className="chat-badge">Demo</div>
+              </div>
+              <div className="chat-messages">
+                <div className="chat-bubble bot">
+                  {t.chatDemo?.msg1}
+                </div>
+                <div className="chat-bubble user">
+                  {t.chatDemo?.msg2}
+                </div>
+                <div className="chat-bubble bot">
+                  {t.chatDemo?.msg3}
+                </div>
+              </div>
+              <div className="chat-input-wrapper">
+                <input type="text" placeholder={t.chatDemo?.input} readOnly />
+                <button type="button" className="send-btn" onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                </button>
+              </div>
+              <button 
+                className="chat-cta-btn"
+                onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}
+              >
+                {t.chatDemo?.cta}
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
