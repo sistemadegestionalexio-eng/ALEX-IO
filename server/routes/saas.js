@@ -1,6 +1,21 @@
 const express = require('express');
 const router = express.Router();
 const { supabaseAdmin: supabase } = require('../services/supabaseClient');
+const { redis, isRedisEnabled } = require('../services/redisService');
+const rateLimit = require('express-rate-limit');
+const RedisStore = require('rate-limit-redis').default;
+
+const aiEndpointLimiter = rateLimit({
+    store: isRedisEnabled && redis ? new RedisStore({
+        sendCommand: (...args) => redis.call(...args),
+    }) : undefined,
+    windowMs: 60 * 1000, // 60s window
+    limit: 5, // Max 5 queries/min
+    message: { error: 'Límite de solicitudes de IA excedido (máximo 5 por minuto). Por favor, espera antes de reintentar.' },
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => req.tenant?.id || req.ip,
+});
 const multer = require('multer');
 const pdfParse = require('pdf-parse');
 const fs = require('fs');
@@ -651,7 +666,7 @@ router.get('/telemetry/stats', async (req, res) => {
 const analysisService = require('../services/conversationAnalysisService');
 
 // Analyze a specific conversation
-router.post('/analyze-conversation', async (req, res) => {
+router.post('/analyze-conversation', aiEndpointLimiter, async (req, res) => {
   const { remoteJid } = req.body;
   const tenantId = req.tenant.id;
   if (!remoteJid) {
@@ -804,7 +819,7 @@ router.get('/my-connectors', async (req, res) => {
 });
 // POST /api/saas/support/ask
 // El cliente pregunta al bot de soporte antes de abrir un ticket
-router.post('/support/ask', async (req, res) => {
+router.post('/support/ask', aiEndpointLimiter, async (req, res) => {
     const { question, history } = req.body;
     const tenantId = req.tenant.id;
 
