@@ -138,30 +138,64 @@ const KEY_COOLDOWN_MS = 3600000; // 1 hour
 const providerLastError = {}; // Stores last error reason per provider
 
 async function checkQuota(tenantId) {
-    if (!tenantId || tenantId === 'default' || tenantId === 'tenant_superadmin') return { allowed: true };
+    if (!tenantId || tenantId === 'default' || tenantId === 'tenant_superadmin') {
+        return { allowed: true, plan: 'free', monthly_ai_cost: 0 };
+    }
+
+    const key = `quota:${tenantId}`;
+    if (global.responseCache) {
+        const cached = global.responseCache.get(key);
+        if (cached !== undefined) return cached;
+    }
+
     try {
-        const { data, error } = await supabase
+        const { data: metricData, error: metricError } = await supabase
             .from('tenant_usage_metrics')
             .select('messages_sent, plan_limit, tokens_consumed')
             .eq('tenant_id', tenantId)
             .limit(1);
 
-        if (error) {
-            console.error('⚠️ [QuotaCheck] DB Error:', error.message);
-            return { allowed: true }; // Permissive fallback
+        const { data: userData, error: userError } = await supabase
+            .from('users')
+            .select('plan, monthly_ai_cost')
+            .eq('id', tenantId)
+            .limit(1);
+
+        if (metricError || userError) {
+            console.error('⚠️ [QuotaCheck] DB Error:', metricError?.message || userError?.message);
+            return { allowed: true, plan: 'free', monthly_ai_cost: 0 }; // Permissive fallback
         }
 
-        const metrics = data?.[0];
-        if (!metrics) {
-            return { allowed: true };
+        const metrics = metricData?.[0];
+        const user = userData?.[0];
+
+        let allowed = true;
+        let reason = null;
+        let limit = null;
+
+        if (metrics) {
+            if (metrics.plan_limit && metrics.messages_sent >= metrics.plan_limit) {
+                allowed = false;
+                reason = 'QUOTA_EXCEEDED';
+                limit = metrics.plan_limit;
+            }
         }
 
-        if (metrics.plan_limit && metrics.messages_sent >= metrics.plan_limit) {
-            return { allowed: false, reason: 'QUOTA_EXCEEDED', limit: metrics.plan_limit };
+        const result = {
+            allowed,
+            reason,
+            limit,
+            plan: user?.plan || 'free',
+            monthly_ai_cost: Number(user?.monthly_ai_cost || 0),
+            data: metrics
+        };
+
+        if (global.responseCache) {
+            global.responseCache.set(key, result, 60); // 60s TTL
         }
-        return { allowed: true, data: metrics };
+        return result;
     } catch (e) {
-        return { allowed: true };
+        return { allowed: true, plan: 'free', monthly_ai_cost: 0 };
     }
 }
 
@@ -282,6 +316,36 @@ async function generateResponse({ message, history = [], botConfig = {}, isAudio
     const customerId  = botConfig.customerId || botConfig.remoteJid || 'unknown';
     const normalizedUserMsg = String(message || "").trim();
     const cacheKey = `${botConfig.instanceId || 'default'}:${customerId}:${normalizedUserMsg.substring(0, 50)}`;
+    const tenantId = botConfig.tenantId || 'default';
+    const quotaStatus = await checkQuota(tenantId);
+
+    // FIX 4.1: Hard cap de gasto IA por tenant
+    if (tenantId && tenantId !== 'default') {
+        const PLAN_LIMITS = {
+            starter:    5.00,  // $5 USD/mes
+            pro:       50.00,  // $50 USD/mes
+            enterprise: 200.00 // $200 USD/mes
+        };
+        const limit = PLAN_LIMITS[quotaStatus?.plan] || 5.00;
+
+        if ((quotaStatus?.monthly_ai_cost || 0) >= limit) {
+            console.warn(`[alexBrain] Tenant ${tenantId} superó límite de IA: $${quotaStatus.monthly_ai_cost} >= $${limit}`);
+            return {
+                text: 'Lo siento, alcanzaste el límite de uso de IA de tu plan. Contactá a soporte para actualizar tu plan.',
+                trace: { model: 'quota_hard_cap', timestamp: new Date().toISOString() },
+                botPaused: true,
+            };
+        }
+    }
+
+    // FIX 2.1: Cache HIT check
+    if (global.responseCache) {
+        const cached = global.responseCache.get(cacheKey);
+        if (cached) {
+            console.log('[alexBrain] Cache HIT — ahorrando llamada IA');
+            return cached;
+        }
+    }
 
     // ── CROSS-PROMPTING FIX ───────────────────────────────────────────────────
     // Priority order (strict):
@@ -512,9 +576,7 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
     // Force conciseness
     systemPrompt += `\n\nREGLA ESTRICTA: Tu respuesta DEBE tener como MÁXIMO ${maxWords} palabras. Sé muy conciso y directo.`;
 
-    // --- QUOTA CHECK ---
-    const tenantId = botConfig.tenantId || 'default';
-    const quotaStatus = await checkQuota(tenantId);
+    // tenantId and quotaStatus already defined at top
     if (!quotaStatus.allowed) {
         console.warn(`🛑 [${botName}] Quota BLOQUEADA para ${tenantId}.`);
         return {
