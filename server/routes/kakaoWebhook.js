@@ -24,6 +24,21 @@ async function sendKakaoPushMessage(userId, text) {
 // POST /: KakaoTalk Skill Callback
 // Puede incluir el ID del bot en la URL para enrutamiento multi-tenant.
 router.post('/:botId?', async (req, res) => {
+    const crypto = require('crypto');
+    const received = req.headers['x-kakao-signature'] || '';
+    const kakaoSecret = process.env.KAKAO_WEBHOOK_SECRET;
+    if (kakaoSecret && received) {
+        const expected = crypto
+            .createHmac('sha256', kakaoSecret)
+            .update(JSON.stringify(req.body))
+            .digest('hex');
+        const safe = crypto.timingSafeEqual(
+            Buffer.from(received.padEnd(expected.length)),
+            Buffer.from(expected)
+        );
+        if (!safe) return res.sendStatus(403);
+    }
+
     try {
         const body = req.body;
         const botId = req.params.botId;

@@ -7,6 +7,19 @@ const { supabase } = require('../services/supabaseClient');
 
 // POST /: recibe webhooks de Telnyx
 router.post('/', async (req, res) => {
+    const crypto = require('crypto');
+    const sig  = req.headers['telnyx-signature-ed25519'];
+    const ts   = req.headers['telnyx-timestamp'];
+    const pub  = process.env.TELNYX_PUBLIC_KEY;
+    if (pub && sig && ts) {
+        try {
+            const msg = `${ts}|${JSON.stringify(req.body)}`;
+            const ok  = crypto.createVerify('ed25519')
+                .update(msg).verify(pub, sig, 'base64');
+            if (!ok) return res.sendStatus(403);
+        } catch { return res.sendStatus(403); }
+    }
+
     // Responder 200 OK inmediatamente
     res.status(200).send('OK');
 

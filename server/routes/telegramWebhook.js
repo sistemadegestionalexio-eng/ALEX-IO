@@ -11,6 +11,13 @@ router.post('/', async (req, res) => {
     // Si tardamos más de 30s, Telegram reintenta y genera duplicados
     res.sendStatus(200);
 
+    const secret = req.headers['x-telegram-bot-api-secret-token'];
+    const expected = process.env.TELEGRAM_WEBHOOK_SECRET;
+    if (expected && secret !== expected) {
+        console.warn('[Telegram] Secret token inválido — ignorando');
+        return;
+    }
+
     const update = req.body;
 
     // Solo procesar mensajes de texto (ignorar edits, reactions, etc.)
