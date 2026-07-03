@@ -207,7 +207,7 @@ const authenticateTenant = async (req, res, next) => {
         next();
     } catch (error) {
         const authError = buildAuthError(error);
-        console.error('❌ Auth FAILED:', authError.reason, '| Token preview:', token?.substring(0, 20));
+        console.error('❌ Auth FAILED:', authError.reason, '| Token preview: [REDACTED]');
         return res.status(403).json({
             error: 'Token inválido o expirado.',
             code: authError.code,

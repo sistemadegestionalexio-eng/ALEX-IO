@@ -293,15 +293,10 @@ export default function Login() {
                     throw new Error(`Error de sincronización: ${backendErr.message}`);
                 }
 
-                localStorage.setItem('alex_io_token', backendToken);
-                localStorage.setItem('demo_email', data.user.email);
-                localStorage.setItem('alex_io_role', backendRole);
-                localStorage.setItem('alex_io_tenant', backendTenant);
-
-                if (!rememberSession) {
-                    sessionStorage.setItem('alex_io_token', backendToken);
-                    localStorage.removeItem('alex_io_token');
-                }
+                sessionStorage.setItem('alex_io_token', backendToken);
+                sessionStorage.setItem('demo_email', data.user.email);
+                sessionStorage.setItem('alex_io_role', backendRole);
+                sessionStorage.setItem('alex_io_tenant', backendTenant);
 
                 // Redirect based on role and white label status
                 if (backendRole === 'SUPERADMIN') navigate('/superadmin');

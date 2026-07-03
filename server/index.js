@@ -379,7 +379,7 @@ app.use(helmet({
             defaultSrc: ["'self'"],
             scriptSrc: [
                 "'self'",
-                "'unsafe-inline'",          // Vite HMR en dev
+                ...(isProd ? [] : ["'unsafe-inline'"]), // Solo dev HMR
                 "https://connect.facebook.net",
                 "https://*.facebook.net",
                 "https://www.facebook.com",
