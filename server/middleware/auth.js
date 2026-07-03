@@ -90,7 +90,7 @@ const authenticateTenant = async (req, res, next) => {
 
     // Diagnostic log for debugging (only in non-production)
     if (process.env.NODE_ENV !== 'production') {
-        console.log(`[Auth] Validating token: ${token.substring(0, 10)}...`);
+        console.log(`[Auth] Validating token: [REDACTED]`);
     }
 
     const buildAuthError = (error, fallbackCode = 'INVALID_TOKEN') => {
@@ -152,7 +152,9 @@ const authenticateTenant = async (req, res, next) => {
 
     try {
         const unverified = jwt.decode(token);
-        console.log(`[Auth] Token decoded. aud=${unverified?.aud}, tenantId=${unverified?.tenantId}, exp=${unverified?.exp ? new Date(unverified.exp * 1000).toISOString() : 'none'}`);
+        if (process.env.NODE_ENV !== 'production') {
+            console.log(`[Auth] Token decoded. aud=${unverified?.aud}, tenantId=${unverified?.tenantId}, exp=${unverified?.exp ? new Date(unverified.exp * 1000).toISOString() : 'none'}`);
+        }
 
         // 1. Check if it's a bypass token (must be configured via env var, disabled if not set)
         const BYPASS_TOKEN = process.env.SUPERADMIN_BYPASS_TOKEN;
