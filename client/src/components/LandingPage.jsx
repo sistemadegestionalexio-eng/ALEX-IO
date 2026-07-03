@@ -183,7 +183,7 @@ const LandingPage = () => {
         },
         { 
           ghost: 'IN', 
-          status: '⬡ Próximamente', 
+          status: '● En producción', 
           title: 'ALEX Inclusive', 
           sub: 'Accesibilidad universal · AIO Engine', 
           tag: 'La primera IA que atiende a quien todos ignoran. Más de 20 millones de personas en Latinoamérica con pérdida auditiva, problemas del habla o dificultades motrices usan WhatsApp todos los días. La mayoría de los bots los frustra. ALEX Inclusive los detecta y se adapta — sin que el usuario diga nada ni el negocio configure nada.', 
@@ -195,11 +195,11 @@ const LandingPage = () => {
             'Perfil adaptativo que aprende en silencio',
             'LSA en desarrollo — ANDIS · CILSA como partners'
           ], 
-          pct: '35%' 
+          pct: '100%' 
         },
         { 
           ghost: 'NP', 
-          status: '⬡ Próximamente', 
+          status: '● En producción', 
           title: 'ALEX Predictive', 
           sub: 'Inteligencia comercial · Lead scoring', 
           tag: 'Tu bot ya responde. Ahora también va a saber quién está listo para comprar. Cada conversación tiene señales de compra que hoy nadie está leyendo. ALEX Predictive las detecta en tiempo real y te avisa antes de que el lead se enfríe.', 
@@ -210,7 +210,7 @@ const LandingPage = () => {
             'Análisis de punto de abandono — sabés dónde se pierde la venta',
             'Integrado nativamente — sin configuración cuando esté disponible'
           ], 
-          pct: '10%' 
+          pct: '100%' 
         }
       ],
       demo: { kicker: 'Demo en vivo', h: 'Hablá con ALEX ahora.', p: 'Probá cómo ALEX califica leads en tiempo real. Respondé las preguntas y mirá cómo funciona el sistema de diagnóstico inteligente.', btn: 'Iniciar diagnóstico IA →' },
@@ -329,7 +329,7 @@ const LandingPage = () => {
         },
         { 
           ghost: 'IN', 
-          status: '⬡ Coming Soon', 
+          status: '● In production', 
           title: 'ALEX Inclusive', 
           sub: 'Universal accessibility · AIO Engine', 
           tag: 'The first AI that assists those whom everyone ignores. Over 20 million people in Latin America with hearing loss, speech problems or motor difficulties use WhatsApp every day. Most bots frustrate them. ALEX Inclusive detects and adapts — without the user saying anything or the business configuring anything.', 
@@ -341,11 +341,11 @@ const LandingPage = () => {
             'Adaptive profile that learns in silence',
             'LSA in development — ANDIS · CILSA as partners'
           ], 
-          pct: '35%' 
+          pct: '100%' 
         },
         { 
           ghost: 'NP', 
-          status: '⬡ Coming Soon', 
+          status: '● In production', 
           title: 'ALEX Predictive', 
           sub: 'Sales intelligence · Lead scoring', 
           tag: 'Your bot already responds. Now it will also know who is ready to buy. Every conversation has buying signals that no one is reading today. ALEX Predictive detects them in real-time and alerts you before the lead cools down.', 
@@ -356,7 +356,7 @@ const LandingPage = () => {
             'Drop-off point analysis — you know where the sale is lost',
             'Natively integrated — no setup when available'
           ], 
-          pct: '10%' 
+          pct: '100%' 
         }
       ],
       demo: { kicker: 'Live Demo', h: 'Talk with ALEX now.', p: 'Test how ALEX qualifies leads in real-time. Answer the questions and see how the intelligent diagnostic system works.', btn: 'Start AI Diagnostic →' },
@@ -521,11 +521,42 @@ const LandingPage = () => {
         .hero-sub{font-size:clamp(16px,1.8vw,22px);color:var(--tm);max-width:600px;line-height:1.75;margin-bottom:20px;font-weight:700;}
         .hero-p{font-size:clamp(14px,1.5vw,18px);color:var(--tm);max-width:600px;line-height:1.8;margin-bottom:44px;font-weight:500;opacity:0.85;}
         
-        .hero-mini{display:grid;grid-template-columns:1fr;gap:12px;width:100%;margin-bottom:44px;}
-        .mini-card{display:flex;flex-direction:row;align-items:center;gap:12px;padding:16px 20px;border:1px solid rgba(249, 115, 22, 0.12);background:rgba(249, 115, 22, 0.02);border-radius:16px;transition: transform 0.3s ease; text-align: left;}
-        .mini-card:hover{transform: translateY(-3px); border-color: var(--gold); }
-        .mini-icon{color:var(--gold);font-size:20px}
-        .mini-txt{font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:none;color:var(--tm)}
+        .hero-mini {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 16px;
+          width: 100%;
+          margin-bottom: 44px;
+        }
+        .mini-card {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 12px;
+          padding: 24px;
+          border: 1px solid rgba(249, 115, 22, 0.12);
+          background: rgba(249, 115, 22, 0.03);
+          border-radius: 20px;
+          transition: all 0.3s ease;
+          text-align: left;
+        }
+        .mini-card:hover {
+          transform: translateY(-4px);
+          border-color: var(--gold);
+          background: rgba(249, 115, 22, 0.05);
+          box-shadow: 0 10px 25px rgba(249, 115, 22, 0.08);
+        }
+        .mini-icon {
+          color: var(--gold);
+          font-size: 32px;
+          line-height: 1;
+        }
+        .mini-txt {
+          font-size: 13px;
+          font-weight: 700;
+          line-height: 1.4;
+          color: var(--tm);
+        }
         
         .section{padding:100px 5vw;border-top:1px solid var(--bg3);}
         .sec-h{font-size:clamp(40px,5vw,72px);line-height:.93;margin-bottom:20px;}
@@ -849,7 +880,6 @@ const LandingPage = () => {
           }
         }
         @media (max-width: 768px) {
-          .hero-mini{grid-template-columns:1fr 1fr;gap:10px;}
           .timeline{grid-template-columns:1fr;}
           .roadmap-phases{grid-template-columns:1fr;}
           .pricing-grid{grid-template-columns:1fr;}
@@ -872,6 +902,12 @@ const LandingPage = () => {
           }
           .hero-mini {
             grid-template-columns: 1fr 1fr;
+            gap: 12px;
+          }
+        }
+        @media (max-width: 480px) {
+          .hero-mini {
+            grid-template-columns: 1fr;
           }
         }
       `}</style>
