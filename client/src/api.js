@@ -19,7 +19,7 @@ const getApiBases = () => {
   // En producción (Vercel, Netlify, o Render estático), el frontend no tiene los endpoints del backend.
   // Siempre forzamos la URL del backend real si no hay envBase válido.
   const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-  const backendUrl = 'https://whatsapp-fullstack-ylsx.onrender.com';
+  const backendUrl = import.meta.env.VITE_API_URL || '';
   
   const primaryBase = isLocalhost ? originBase : (envBase || backendUrl);
 

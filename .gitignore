@@ -50,6 +50,10 @@ seeds/
 *.log
 .env
 .env.*
+.env.production
+.env.development
+.env.local
+.env.*.local
 !.env.example
 server/auth_info_baileys/
 server/tunnel.log

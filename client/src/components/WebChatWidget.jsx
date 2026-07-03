@@ -12,7 +12,7 @@ const BACKEND_URL = (() => {
     if (envUrl && !envUrl.includes('supabase.co')) return envUrl.replace(/\/$/, '');
     // Fallback — reads from window if injected by widget.js script tag
     if (typeof window !== 'undefined' && window.__ALEX_IO_API_URL__) return window.__ALEX_IO_API_URL__;
-    return import.meta.env.VITE_BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+    return import.meta.env.VITE_BACKEND_URL || import.meta.env.VITE_API_URL || '';
 })();
 
 const INITIAL_MESSAGE = `👋 ¡Hola! ¿Cómo estás hoy? Soy ALEX IO.

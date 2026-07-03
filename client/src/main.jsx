@@ -39,7 +39,7 @@ const originalFetch = window.fetch;
 window.fetch = async function() {
     let [resource, config] = arguments;
     if (typeof resource === 'string' && resource.startsWith('/api/')) {
-        const backendUrl = 'https://whatsapp-fullstack-ylsx.onrender.com';
+        const backendUrl = import.meta.env.VITE_API_URL || '';
         resource = `${backendUrl}${resource}`;
     }
     return originalFetch(resource, config);

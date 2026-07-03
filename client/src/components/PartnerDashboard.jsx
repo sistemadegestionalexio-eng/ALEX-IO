@@ -86,7 +86,7 @@ const LAYOUT = {
   },
 };
 
-const API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com');
+const API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || '');
 
 async function apiFetch(path, opts = {}) {
   const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
