@@ -817,6 +817,125 @@ router.get('/my-connectors', async (req, res) => {
         res.status(500).json({ error: e.message });
     }
 });
+
+// ============================================
+// AVAILABLE CHANNELS & ACTIVATION (SaaS v5)
+// ============================================
+router.get('/available-channels', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const ALWAYS_ON = ['whatsapp', 'webbot', 'meta', 'manychat', '360dialog'];
+        const GATED = {
+            telegram: !!process.env.TELEGRAM_BOT_TOKEN,
+            line:     !!(process.env.LINE_CHANNEL_ACCESS_TOKEN &&
+                         process.env.LINE_CHANNEL_SECRET),
+            discord:  !!(process.env.DISCORD_BOT_TOKEN &&
+                         process.env.DISCORD_PUBLIC_KEY),
+            kakao:    !!process.env.KAKAO_REST_API_KEY,
+            telnyx:   !!process.env.TELNYX_API_KEY,
+        };
+
+        // Ver cuáles tiene activados este tenant en la tabla bots o permisos
+        const { data: perms } = await supabase
+            .from('tenant_channel_permissions')
+            .select('*')
+            .eq('tenant_id', tenantId)
+            .catch(() => ({ data: [] }));
+
+        const permMap = {};
+        (perms || []).forEach(p => { permMap[p.channel] = p.is_enabled || p.enabled; });
+
+        // También ver si ya creó un bot en 'bots'
+        const { data: bots } = await supabase
+            .from('bots')
+            .select('provider, status')
+            .eq('tenant_id', tenantId)
+            .catch(() => ({ data: [] }));
+        const botMap = {};
+        (bots || []).forEach(b => { botMap[b.provider] = b.status === 'active' || b.status === 'online' || b.status === 'connected'; });
+
+        const channels = [
+            // Canales siempre activos
+            ...ALWAYS_ON.map(ch => ({
+                id: ch, always_on: true,
+                available: true, activated: true,
+                ui_status: 'active',
+            })),
+            // Canales avanzados
+            ...Object.entries(GATED).map(([ch, globalConfigured]) => {
+                const isActivated = botMap[ch] || permMap[ch] || false;
+                return {
+                    id: ch,
+                    always_on: false,
+                    available: globalConfigured,   // ¿el SuperAdmin lo configuró?
+                    activated: isActivated,        // ¿este tenant lo activó?
+                    ui_status: !globalConfigured ? 'coming_soon'
+                             : isActivated ? 'active'
+                             : 'available',
+                    lock_message: !globalConfigured ? '🔒 Próximamente' : null,
+                };
+            }),
+            { id: 'tiktok', always_on: false, available: false, activated: false, ui_status: 'coming_soon', lock_message: '🔒 Próximamente' }
+        ];
+
+        res.json({ channels });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+router.post('/channels/:channel/activate', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const { channel } = req.params;
+        const GATED = ['telegram','line','discord','kakao','telnyx'];
+
+        if (!GATED.includes(channel)) {
+            return res.status(400).json({ error: 'Canal no válido' });
+        }
+
+        // Verificar que el SuperAdmin lo habilitó en variables globales
+        const globalConfigured = {
+            telegram: !!process.env.TELEGRAM_BOT_TOKEN,
+            line:     !!(process.env.LINE_CHANNEL_ACCESS_TOKEN && process.env.LINE_CHANNEL_SECRET),
+            discord:  !!(process.env.DISCORD_BOT_TOKEN && process.env.DISCORD_PUBLIC_KEY),
+            kakao:    !!process.env.KAKAO_REST_API_KEY,
+            telnyx:   !!process.env.TELNYX_API_KEY,
+        }[channel];
+
+        if (!globalConfigured) {
+            return res.status(403).json({
+                error: 'Este canal aún no ha sido configurado globalmente por el administrador.'
+            });
+        }
+
+        // Crear el bot en la tabla bots para este tenant
+        const { data: bot, error } = await supabase.from('bots').upsert({
+            tenant_id: tenantId,
+            provider: channel,
+            name: `${channel.charAt(0).toUpperCase() + channel.slice(1)} Bot`,
+            status: 'active',
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'tenant_id,provider' }).select().single();
+
+        if (error) {
+            console.error('[ACTIVATE-CHANNEL] Error upserting bot:', error);
+            return res.status(500).json({ error: 'Error al activar canal en la base de datos' });
+        }
+
+        // También habilitar en tenant_channel_permissions si existe esa tabla
+        await supabase.from('tenant_channel_permissions').upsert({
+            tenant_id: tenantId,
+            channel: channel,
+            is_enabled: true
+        }, { onConflict: 'tenant_id,channel' }).catch(() => {});
+
+        res.json({ success: true, bot });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 // POST /api/saas/support/ask
 // El cliente pregunta al bot de soporte antes de abrir un ticket
 router.post('/support/ask', aiEndpointLimiter, async (req, res) => {
