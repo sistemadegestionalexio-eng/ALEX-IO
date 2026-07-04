@@ -65,7 +65,7 @@ router.post('/', async (req, res) => {
         const isValid = verifyLineSignature(
             rawBody, 
             signature, 
-            botConfig.line_channel_secret
+            botConfig.line_channel_secret || process.env.LINE_CHANNEL_SECRET
         );
         if (!isValid) {
             console.warn(`[LINE] Invalid signature for bot ${botId}`);
@@ -188,7 +188,7 @@ router.post('/', async (req, res) => {
                 {
                     headers: {
                         'Content-Type':  'application/json',
-                        'Authorization': `Bearer ${botConfig.line_channel_access_token}`
+                        'Authorization': `Bearer ${botConfig.line_channel_access_token || process.env.LINE_CHANNEL_ACCESS_TOKEN}`
                     },
                     timeout: 10000
                 }

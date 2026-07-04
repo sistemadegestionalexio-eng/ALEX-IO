@@ -72,7 +72,7 @@ router.post('/', async (req, res) => {
         if (user?.monthly_message_limit > 0 && 
             user?.monthly_messages_used >= user?.monthly_message_limit) {
             await sendTelegramMessage(
-                botConfig.telegram_bot_token,
+                botConfig.telegram_bot_token || process.env.TELEGRAM_BOT_TOKEN,
                 chatId,
                 'Lo siento, el servicio está temporalmente no disponible.'
             );
@@ -165,14 +165,14 @@ router.post('/', async (req, res) => {
         // Si hay quick replies (ALEX Inclusive), enviar como botones
         if (adapted.quickReplies?.length > 0) {
             await sendTelegramMessageWithButtons(
-                botConfig.telegram_bot_token,
+                botConfig.telegram_bot_token || process.env.TELEGRAM_BOT_TOKEN,
                 chatId,
                 finalText,
                 adapted.quickReplies
             );
         } else {
             await sendTelegramMessage(
-                botConfig.telegram_bot_token,
+                botConfig.telegram_bot_token || process.env.TELEGRAM_BOT_TOKEN,
                 chatId,
                 finalText
             );
