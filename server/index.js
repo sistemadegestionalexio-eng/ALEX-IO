@@ -974,6 +974,9 @@ app.use('/api/kakao/webhook', kakaoWebhookRouter);
 const qqWebhookRouter = require('./routes/qqWebhook');
 app.use('/api/qq/webhook', qqWebhookRouter);
 
+const discordWebhookRouter = require('./routes/discordWebhook');
+app.use('/api/discord/webhook', discordWebhookRouter);
+
 // ── BILLING WEBHOOKS (public — no auth) ──────────────────────────────────────
 // NOTE: req.rawBody is captured globally by express.json({ verify }) above,
 //       so Stripe signature verification works without special route ordering.
