@@ -2,6 +2,9 @@ import React, { useState } from 'react';
 import { QrCode, MessageSquare, Instagram, Facebook, Mail, Music2, Globe, ChevronRight, Zap, Shield } from 'lucide-react';
 import api from '../api';
 import WhatsAppConnect from './WhatsAppConnect';
+import TelegramConnect from './TelegramConnect';
+import LineConnect from './LineConnect';
+import DiscordConnect from './DiscordConnect';
 import ManychatConnect from './ManychatConnect';
 import WebBotConnect from './WebBotConnect';
 import EmailConnect from './EmailConnect';
@@ -208,10 +211,34 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
     );
   }
 
+  if (activeChannel === 'telegram') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <TelegramConnect instanceId={instanceId} botName={initialCompanyName} />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'line') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <LineConnect instanceId={instanceId} botName={initialCompanyName} />
+      </div>
+    );
+  }
+
+  if (activeChannel === 'discord') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <DiscordConnect instanceId={instanceId} />
+      </div>
+    );
+  }
+
   const GATED_CHANNELS = {
-    telegram: { name: 'Telegram Bot', icon: '✈️' },
-    line:     { name: 'LINE Official', icon: '🟢' },
-    discord:  { name: 'Discord Bot', icon: '🎮' },
     kakao:    { name: 'KakaoTalk', icon: '🟡' },
     qq:       { name: 'QQ Chat', icon: '🐧' },
     telnyx:   { name: 'SMS / Telnyx', icon: '📱' },
