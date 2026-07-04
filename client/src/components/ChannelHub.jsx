@@ -1,18 +1,12 @@
 import React, { useState } from 'react';
 import { QrCode, MessageSquare, Instagram, Facebook, Mail, Music2, Globe, ChevronRight, Zap, Shield } from 'lucide-react';
+import api from '../api';
 import WhatsAppConnect from './WhatsAppConnect';
 import ManychatConnect from './ManychatConnect';
 import WebBotConnect from './WebBotConnect';
 import EmailConnect from './EmailConnect';
 import MetaConnect from './MetaConnect';
-import TikTokConnect from './TikTokConnect';
-import DiscordConnect from './DiscordConnect';
 import Dialog360Connect from './Dialog360Connect';
-import LineConnect from './LineConnect';
-import TelegramConnect from './TelegramConnect';
-import KakaoConnect from './KakaoConnect';
-import QQConnect from './QQConnect';
-import TelnyxConnect from './TelnyxConnect';
 
 const CHANNELS = [
   {
@@ -154,6 +148,53 @@ const STATUS_CONFIG = {
   coming_soon:  { label: 'Próximamente',  dotColor: '#6B7280', badgeBg: 'rgba(107,114,128,0.08)',badgeBorder: 'rgba(107,114,128,0.2)',badgeColor: '#6B7280' },
 };
 
+const GlobalChannelActivate = ({ channelId, channelName, channelIcon, onBack }) => {
+  const [loading, setLoading] = useState(false);
+  const [activated, setActivated] = useState(false);
+
+  const handleActivate = async () => {
+    setLoading(true);
+    try {
+      await api.post(`/api/saas/channels/${channelId}/activate`);
+      setActivated(true);
+    } catch (e) {
+      alert('❌ Error: ' + (e.response?.data?.error || e.message));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div style={{ padding: '32px', background: 'var(--bg-surface)', borderRadius: 16, border: '1px solid var(--border)', maxWidth: 500, margin: '40px auto', textAlign: 'center', color: 'white' }}>
+      <div style={{ fontSize: 48, marginBottom: 16 }}>{channelIcon}</div>
+      <h2 style={{ fontSize: 24, fontWeight: 800, marginBottom: 12 }}>Conectar {channelName}</h2>
+      {activated ? (
+        <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', padding: 20, borderRadius: 12, marginTop: 20 }}>
+          <div style={{ color: '#22C55E', fontSize: 18, fontWeight: 'bold', marginBottom: 8 }}>✅ {channelName} activado</div>
+          <p style={{ color: '#9CA3AF', fontSize: 14 }}>Tu bot ya está respondiendo automáticamente por este canal.</p>
+          <button onClick={onBack} style={{ marginTop: 16, padding: '10px 20px', background: '#22C55E', color: 'white', border: 0, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>
+            Volver al Centro de Canales
+          </button>
+        </div>
+      ) : (
+        <>
+          <p style={{ color: '#9CA3AF', fontSize: 14, lineHeight: 1.6, marginBottom: 24 }}>
+            Este canal está gestionado globalmente por la plataforma. Al activarlo, tu asistente de IA empezará a responder automáticamente por este canal sin necesidad de configurar tokens técnicos.
+          </p>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+            <button onClick={onBack} style={{ padding: '10px 20px', background: 'transparent', border: '1px solid var(--border)', color: '#9CA3AF', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>
+              Cancelar
+            </button>
+            <button onClick={handleActivate} disabled={loading} style={{ padding: '10px 20px', background: 'var(--accent)', color: 'white', border: 0, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
+              {loading ? 'Activando...' : 'Activar Canal ➔'}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
 const ChannelHub = ({ instanceId, initialCompanyName }) => {
   const [activeChannel, setActiveChannel] = useState(null);
 
@@ -167,20 +208,26 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
     );
   }
 
-  if (activeChannel === 'telegram') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <TelegramConnect instanceId={instanceId} botName={initialCompanyName} />
-      </div>
-    );
-  }
+  const GATED_CHANNELS = {
+    telegram: { name: 'Telegram Bot', icon: '✈️' },
+    line:     { name: 'LINE Official', icon: '🟢' },
+    discord:  { name: 'Discord Bot', icon: '🎮' },
+    kakao:    { name: 'KakaoTalk', icon: '🟡' },
+    qq:       { name: 'QQ Chat', icon: '🐧' },
+    telnyx:   { name: 'SMS / Telnyx', icon: '📱' },
+    tiktok:   { name: 'TikTok Shop', icon: '🎵' },
+  };
 
-  if (activeChannel === 'line') {
+  if (GATED_CHANNELS[activeChannel]) {
     return (
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <LineConnect instanceId={instanceId} botName={initialCompanyName} />
+        <GlobalChannelActivate
+          channelId={activeChannel}
+          channelName={GATED_CHANNELS[activeChannel].name}
+          channelIcon={GATED_CHANNELS[activeChannel].icon}
+          onBack={() => setActiveChannel(null)}
+        />
       </div>
     );
   }
@@ -221,51 +268,6 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
         <div style={{ padding: '20px', background: 'var(--bg-surface)', borderRadius: 16, border: '1px solid var(--border)' }}>
            <MetaConnect instanceId={instanceId} companyName={initialCompanyName} />
         </div>
-      </div>
-    );
-  }
-
-  if (activeChannel === 'tiktok') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <TikTokConnect />
-      </div>
-    );
-  }
-
-  if (activeChannel === 'discord') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <DiscordConnect instanceId={instanceId} />
-      </div>
-    );
-  }
-
-  if (activeChannel === 'kakao') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <KakaoConnect instanceId={instanceId} botName={initialCompanyName} />
-      </div>
-    );
-  }
-
-  if (activeChannel === 'qq') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <QQConnect instanceId={instanceId} botName={initialCompanyName} />
-      </div>
-    );
-  }
-
-  if (activeChannel === 'telnyx') {
-    return (
-      <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <TelnyxConnect instanceId={instanceId} botName={initialCompanyName} />
       </div>
     );
   }
