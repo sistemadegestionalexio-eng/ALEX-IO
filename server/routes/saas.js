@@ -930,7 +930,40 @@ router.post('/channels/:channel/activate', async (req, res) => {
             is_enabled: true
         }, { onConflict: 'tenant_id,channel' }).catch(() => {});
 
-        res.json({ success: true, bot });
+        let activationPayload = {};
+
+        if (channel === 'telegram') {
+            const botUsername = process.env.TELEGRAM_BOT_USERNAME || 'Alexio_saas_bot';
+            const deepLink = `https://t.me/${botUsername}?start=${tenantId}`;
+            activationPayload = {
+                deepLink,
+                qrUrl: `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(deepLink)}`,
+                instructions: 'Compartí este link con tus clientes. Cuando lo abran, ALEX IO responderá con el conocimiento de tu negocio.',
+            };
+        }
+
+        if (channel === 'line') {
+            const lineId = process.env.LINE_CHANNEL_ID || '';
+            activationPayload = {
+                deepLink: `https://line.me/R/ti/p/@${lineId}`,
+                qrUrl: `https://qr-official.line.me/gs/M_${lineId}_BW.png`,
+                instructions: 'Compartí este QR con tus clientes para conectarse a tu bot de LINE.',
+            };
+        }
+
+        if (channel === 'discord') {
+            const appId = process.env.DISCORD_APPLICATION_ID || '';
+            activationPayload = {
+                deepLink: `https://discord.com/api/oauth2/authorize?client_id=${appId}&permissions=2048&scope=bot`,
+                instructions: 'Usá este link para agregar el bot a tu servidor de Discord.',
+            };
+        }
+
+        res.json({
+            success: true,
+            bot,
+            ...activationPayload,
+        });
     } catch (e) {
         res.status(500).json({ error: e.message });
     }
