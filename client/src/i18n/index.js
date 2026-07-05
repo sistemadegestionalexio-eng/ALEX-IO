@@ -26,4 +26,13 @@ i18n
         interpolation: { escapeValue: false },
     });
 
+i18n.on('languageChanged', (lng) => {
+    if (typeof document !== 'undefined') {
+        document.documentElement.setAttribute('lang', lng || 'es');
+    }
+});
+if (typeof document !== 'undefined') {
+    document.documentElement.setAttribute('lang', i18n.language || 'es');
+}
+
 export default i18n;

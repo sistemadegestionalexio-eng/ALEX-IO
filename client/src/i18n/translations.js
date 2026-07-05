@@ -169,8 +169,14 @@ export const setLanguage = (lang) => {
   if (translations[lang]) {
     currentLang = lang;
     localStorage.setItem('alex_io_lang', lang);
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('lang', lang);
+    }
   }
 };
+if (typeof document !== 'undefined') {
+  document.documentElement.setAttribute('lang', currentLang);
+}
 
 export const t = (path) => {
   const keys = path.split('.');
