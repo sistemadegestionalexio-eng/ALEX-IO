@@ -11,15 +11,22 @@ const { verifyChannelStartToken } = require('../utils/channelLinkToken');
 function resolveTenantFromStart(startPayload) {
   if (!startPayload) return null;
 
-  // Formato nuevo: token firmado
   const verified = verifyChannelStartToken(startPayload, 'telegram');
   if (verified) return verified.tenantId;
 
-  // Formato legacy: tenantId plano (links ya distribuidos antes de este fix)
-  // TODO: remover este fallback pasados ~60 días de esta migración
-  if (/^[0-9a-fA-F-]{36}$/.test(startPayload)) {
-    console.warn('[telegram] deep link legacy sin firmar, tenantId:', startPayload);
+  // Legacy: solo se acepta fuera de producción, y nunca se loguea el valor.
+  // TODO: remover este bloque completo (opción A) cuando ya no haya links
+  // legacy en circulación.
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    /^[0-9a-fA-F-]{36}$/.test(startPayload)
+  ) {
+    console.warn('[telegram] legacy unsigned deep link accepted (non-production only)');
     return startPayload;
+  }
+
+  if (/^[0-9a-fA-F-]{36}$/.test(startPayload)) {
+    console.warn('[telegram] legacy unsigned deep link rejected in production policy');
   }
 
   return null;
