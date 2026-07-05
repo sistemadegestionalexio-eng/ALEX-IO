@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import QRCode from 'react-qr-code';
 import { QrCode, MessageSquare, Instagram, Facebook, Mail, Music2, Globe, ChevronRight, Zap, Shield } from 'lucide-react';
 import api from '../api';
 import WhatsAppConnect from './WhatsAppConnect';
@@ -201,23 +202,31 @@ const GlobalChannelActivate = ({ channelId, channelName, channelIcon, onBack, on
                 </button>
               </div>
 
-              {activationData.qrUrl && (
+              {(activationData.qrData || activationData.qrUrl) && (
                 <div style={{ textAlign: 'center', marginTop: 16, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
                   <div style={{ fontSize: 13, color: '#D1D5DB', fontWeight: 'bold', marginBottom: 12 }}>
                     O compartí este QR code:
                   </div>
-                  <img src={activationData.qrUrl} alt="QR Code" style={{ width: 160, height: 160, borderRadius: 12, background: 'white', padding: 8, margin: '0 auto 12px', display: 'block' }} />
-                  <div>
-                    <a 
-                      href={activationData.qrUrl} 
-                      target="_blank" 
-                      rel="noopener noreferrer" 
-                      download={`QR-${channelName}.png`}
-                      style={{ display: 'inline-block', padding: '8px 16px', background: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}
-                    >
-                      ⬇️ Descargar QR
-                    </a>
+                  <div style={{ background: 'white', padding: 12, borderRadius: 12, width: 160, height: 160, margin: '0 auto 12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {activationData.qrData ? (
+                      <QRCode value={activationData.qrData} size={136} />
+                    ) : (
+                      <img src={activationData.qrUrl} alt="QR Code" style={{ width: 136, height: 136 }} />
+                    )}
                   </div>
+                  {activationData.qrUrl && (
+                    <div>
+                      <a 
+                        href={activationData.qrUrl} 
+                        target="_blank" 
+                        rel="noopener noreferrer" 
+                        download={`QR-${channelName}.png`}
+                        style={{ display: 'inline-block', padding: '8px 16px', background: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}
+                      >
+                        ⬇️ Descargar QR
+                      </a>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
