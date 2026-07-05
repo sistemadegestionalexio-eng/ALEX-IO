@@ -6,6 +6,24 @@ const alexBrain    = require('../services/alexBrain');
 const { analyzeAndUpdateProfile, getProfile, adaptResponse } = require('../services/inclusiveProfileService');
 const { authenticateTenant } = require('../middleware/auth');
 const { redis: redisClient } = require('../services/redisService');
+const { verifyChannelStartToken } = require('../utils/channelLinkToken');
+
+function resolveTenantFromStart(startPayload) {
+  if (!startPayload) return null;
+
+  // Formato nuevo: token firmado
+  const verified = verifyChannelStartToken(startPayload, 'telegram');
+  if (verified) return verified.tenantId;
+
+  // Formato legacy: tenantId plano (links ya distribuidos antes de este fix)
+  // TODO: remover este fallback pasados ~60 días de esta migración
+  if (/^[0-9a-fA-F-]{36}$/.test(startPayload)) {
+    console.warn('[telegram] deep link legacy sin firmar, tenantId:', startPayload);
+    return startPayload;
+  }
+
+  return null;
+}
 
 router.post('/', async (req, res) => {
     // Responder 200 inmediatamente — Telegram requiere respuesta rápida
@@ -41,8 +59,8 @@ router.post('/', async (req, res) => {
         if (text.startsWith('/start')) {
             const parts = text.split(' ');
             if (parts[1]) {
-                tenantId = parts[1];
-                if (redisClient) {
+                tenantId = resolveTenantFromStart(parts[1]);
+                if (tenantId && redisClient) {
                     await redisClient.set(`telegram:chat:${chatId}:tenant`, tenantId, 'EX', 60 * 60 * 24 * 30).catch(() => {});
                 }
             }

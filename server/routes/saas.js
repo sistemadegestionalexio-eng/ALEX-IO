@@ -22,6 +22,7 @@ const fs = require('fs');
 const os = require('os');
 const upload = multer({ dest: os.tmpdir() });
 const ragService = require('../services/ragService');
+const { createChannelStartToken } = require('../utils/channelLinkToken');
 
 // SECURITY FIX (ISSUE-007): Never expose internal error details in production
 const isDev = process.env.NODE_ENV !== 'production';
@@ -934,10 +935,11 @@ router.post('/channels/:channel/activate', async (req, res) => {
 
         if (channel === 'telegram') {
             const botUsername = process.env.TELEGRAM_BOT_USERNAME || 'Alexio_saas_bot';
-            const deepLink = `https://t.me/${botUsername}?start=${tenantId}`;
+            const startToken = createChannelStartToken({ tenantId, channel: 'telegram' });
+            const deepLink = `https://t.me/${botUsername}?start=${encodeURIComponent(startToken)}`;
             activationPayload = {
                 deepLink,
-                qrUrl: `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(deepLink)}`,
+                qrData: deepLink,
                 instructions: 'Compartí este link con tus clientes. Cuando lo abran, ALEX IO responderá con el conocimiento de tu negocio.',
             };
         }
