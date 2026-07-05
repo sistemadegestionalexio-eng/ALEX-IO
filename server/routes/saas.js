@@ -934,7 +934,10 @@ router.post('/channels/:channel/activate', async (req, res) => {
         let activationPayload = {};
 
         if (channel === 'telegram') {
-            const botUsername = process.env.TELEGRAM_BOT_USERNAME || 'Alexio_saas_bot';
+            const botUsername = process.env.TELEGRAM_BOT_USERNAME;
+            if (!botUsername) {
+                return res.status(503).json({ error: 'TELEGRAM_BOT_USERNAME no configurado' });
+            }
             const startToken = createChannelStartToken({ tenantId, channel: 'telegram' });
             const deepLink = `https://t.me/${botUsername}?start=${encodeURIComponent(startToken)}`;
             activationPayload = {
@@ -945,7 +948,10 @@ router.post('/channels/:channel/activate', async (req, res) => {
         }
 
         if (channel === 'line') {
-            const lineId = process.env.LINE_CHANNEL_ID || '';
+            const lineId = process.env.LINE_CHANNEL_ID;
+            if (!lineId) {
+                return res.status(503).json({ error: 'LINE_CHANNEL_ID no configurado' });
+            }
             activationPayload = {
                 deepLink: `https://line.me/R/ti/p/@${lineId}`,
                 qrUrl: `https://qr-official.line.me/gs/M_${lineId}_BW.png`,
@@ -954,7 +960,10 @@ router.post('/channels/:channel/activate', async (req, res) => {
         }
 
         if (channel === 'discord') {
-            const appId = process.env.DISCORD_APPLICATION_ID || '';
+            const appId = process.env.DISCORD_APPLICATION_ID;
+            if (!appId) {
+                return res.status(503).json({ error: 'DISCORD_APPLICATION_ID no configurado' });
+            }
             activationPayload = {
                 deepLink: `https://discord.com/api/oauth2/authorize?client_id=${appId}&permissions=2048&scope=bot`,
                 instructions: 'Usá este link para agregar el bot a tu servidor de Discord.',
