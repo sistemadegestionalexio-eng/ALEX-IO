@@ -151,14 +151,16 @@ const STATUS_CONFIG = {
   coming_soon:  { label: 'Próximamente',  dotColor: '#6B7280', badgeBg: 'rgba(107,114,128,0.08)',badgeBorder: 'rgba(107,114,128,0.2)',badgeColor: '#6B7280' },
 };
 
-const GlobalChannelActivate = ({ channelId, channelName, channelIcon, onBack }) => {
+const GlobalChannelActivate = ({ channelId, channelName, channelIcon, onBack, onCustomConnect }) => {
   const [loading, setLoading] = useState(false);
   const [activated, setActivated] = useState(false);
+  const [activationData, setActivationData] = useState(null);
 
   const handleActivate = async () => {
     setLoading(true);
     try {
-      await api.post(`/api/saas/channels/${channelId}/activate`);
+      const res = await api.post(`/api/saas/channels/${channelId}/activate`);
+      setActivationData(res.data);
       setActivated(true);
     } catch (e) {
       alert('❌ Error: ' + (e.response?.data?.error || e.message));
@@ -167,31 +169,91 @@ const GlobalChannelActivate = ({ channelId, channelName, channelIcon, onBack }) 
     }
   };
 
+  const copyLink = () => {
+    if (activationData?.deepLink) {
+      navigator.clipboard.writeText(activationData.deepLink);
+      alert('¡Link copiado al portapapeles!');
+    }
+  };
+
   return (
-    <div style={{ padding: '32px', background: 'var(--bg-surface)', borderRadius: 16, border: '1px solid var(--border)', maxWidth: 500, margin: '40px auto', textAlign: 'center', color: 'white' }}>
+    <div style={{ padding: '32px', background: 'var(--bg-surface)', borderRadius: 16, border: '1px solid var(--border)', maxWidth: 520, margin: '40px auto', textAlign: 'center', color: 'white' }}>
       <div style={{ fontSize: 48, marginBottom: 16 }}>{channelIcon}</div>
       <h2 style={{ fontSize: 24, fontWeight: 800, marginBottom: 12 }}>Conectar {channelName}</h2>
       {activated ? (
-        <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', padding: 20, borderRadius: 12, marginTop: 20 }}>
-          <div style={{ color: '#22C55E', fontSize: 18, fontWeight: 'bold', marginBottom: 8 }}>✅ {channelName} activado</div>
-          <p style={{ color: '#9CA3AF', fontSize: 14 }}>Tu bot ya está respondiendo automáticamente por este canal.</p>
-          <button onClick={onBack} style={{ marginTop: 16, padding: '10px 20px', background: '#22C55E', color: 'white', border: 0, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>
+        <div style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', padding: 24, borderRadius: 12, marginTop: 20 }}>
+          <div style={{ color: '#22C55E', fontSize: 20, fontWeight: 'bold', marginBottom: 12 }}>✅ ¡{channelName} activado!</div>
+          
+          {activationData?.deepLink ? (
+            <div style={{ marginTop: 16, textAlign: 'left', background: 'rgba(0,0,0,0.3)', padding: 16, borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)' }}>
+              <div style={{ fontSize: 13, color: '#D1D5DB', fontWeight: 'bold', marginBottom: 8 }}>
+                Compartí este link con tus clientes:
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 16 }}>
+                <input 
+                  type="text" 
+                  readOnly 
+                  value={activationData.deepLink} 
+                  style={{ flex: 1, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', background: '#111827', color: 'white', fontSize: 13 }}
+                />
+                <button onClick={copyLink} style={{ padding: '8px 16px', background: 'var(--accent)', color: 'white', border: 0, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', fontSize: 13 }}>
+                  Copiar link
+                </button>
+              </div>
+
+              {activationData.qrUrl && (
+                <div style={{ textAlign: 'center', marginTop: 16, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                  <div style={{ fontSize: 13, color: '#D1D5DB', fontWeight: 'bold', marginBottom: 12 }}>
+                    O compartí este QR code:
+                  </div>
+                  <img src={activationData.qrUrl} alt="QR Code" style={{ width: 160, height: 160, borderRadius: 12, background: 'white', padding: 8, margin: '0 auto 12px', display: 'block' }} />
+                  <div>
+                    <a 
+                      href={activationData.qrUrl} 
+                      target="_blank" 
+                      rel="noopener noreferrer" 
+                      download={`QR-${channelName}.png`}
+                      style={{ display: 'inline-block', padding: '8px 16px', background: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 8, fontWeight: 'bold', textDecoration: 'none', fontSize: 13 }}
+                    >
+                      ⬇️ Descargar QR
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p style={{ color: '#9CA3AF', fontSize: 14 }}>Tu bot ya está respondiendo automáticamente por este canal.</p>
+          )}
+
+          <p style={{ color: '#9CA3AF', fontSize: 13, marginTop: 16, fontStyle: 'italic' }}>
+            Cuando tus clientes lo escaneen o hagan click, el bot les va a responder con el conocimiento de tu negocio automáticamente.
+          </p>
+
+          <button onClick={onBack} style={{ marginTop: 20, padding: '10px 20px', background: '#22C55E', color: 'white', border: 0, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', width: '100%' }}>
             Volver al Centro de Canales
           </button>
         </div>
       ) : (
         <>
           <p style={{ color: '#9CA3AF', fontSize: 14, lineHeight: 1.6, marginBottom: 24 }}>
-            Este canal está gestionado globalmente por la plataforma. Al activarlo, tu asistente de IA empezará a responder automáticamente por este canal sin necesidad de configurar tokens técnicos.
+            Activa el bot oficial compartido de ALEX IO para tu negocio en 1 click (sin configurar tokens técnicos). Generaremos tu link y QR personalizado al instante.
           </p>
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginBottom: 16 }}>
             <button onClick={onBack} style={{ padding: '10px 20px', background: 'transparent', border: '1px solid var(--border)', color: '#9CA3AF', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>
               Cancelar
             </button>
             <button onClick={handleActivate} disabled={loading} style={{ padding: '10px 20px', background: 'var(--accent)', color: 'white', border: 0, borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
-              {loading ? 'Activando...' : 'Activar Canal ➔'}
+              {loading ? 'Activando...' : '⚡ Activar Bot Oficial (Recomendado) ➔'}
             </button>
           </div>
+          {onCustomConnect && (
+            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 16 }}>
+              <p style={{ fontSize: 13, color: '#6B7280', marginBottom: 8 }}>¿Prefieres conectar un bot propio con tu token privado?</p>
+              <button onClick={onCustomConnect} style={{ background: 'transparent', border: 0, color: '#60A5FA', textDecoration: 'underline', cursor: 'pointer', fontSize: 13, fontWeight: 'bold' }}>
+                ⚙️ Configurar Bot Propio (Avanzado)
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -200,12 +262,13 @@ const GlobalChannelActivate = ({ channelId, channelName, channelIcon, onBack }) 
 
 const ChannelHub = ({ instanceId, initialCompanyName }) => {
   const [activeChannel, setActiveChannel] = useState(null);
+  const [customMode, setCustomMode] = useState(false);
 
   // If a channel is selected, show its full component
   if (activeChannel === 'whatsapp') {
     return (
       <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <BackButton onClick={() => { setActiveChannel(null); setCustomMode(false); }} label="Volver al Centro de Canales" />
         <WhatsAppConnect instanceId={instanceId} initialCompanyName={initialCompanyName} />
       </div>
     );
@@ -214,8 +277,12 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
   if (activeChannel === 'telegram') {
     return (
       <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <TelegramConnect instanceId={instanceId} botName={initialCompanyName} />
+        <BackButton onClick={() => { setActiveChannel(null); setCustomMode(false); }} label="Volver al Centro de Canales" />
+        {customMode ? (
+          <TelegramConnect instanceId={instanceId} botName={initialCompanyName} />
+        ) : (
+          <GlobalChannelActivate channelId="telegram" channelName="Telegram" channelIcon="✈️" onBack={() => { setActiveChannel(null); setCustomMode(false); }} onCustomConnect={() => setCustomMode(true)} />
+        )}
       </div>
     );
   }
@@ -223,8 +290,12 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
   if (activeChannel === 'line') {
     return (
       <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <LineConnect instanceId={instanceId} botName={initialCompanyName} />
+        <BackButton onClick={() => { setActiveChannel(null); setCustomMode(false); }} label="Volver al Centro de Canales" />
+        {customMode ? (
+          <LineConnect instanceId={instanceId} botName={initialCompanyName} />
+        ) : (
+          <GlobalChannelActivate channelId="line" channelName="LINE" channelIcon="💬" onBack={() => { setActiveChannel(null); setCustomMode(false); }} onCustomConnect={() => setCustomMode(true)} />
+        )}
       </div>
     );
   }
@@ -232,8 +303,12 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
   if (activeChannel === 'discord') {
     return (
       <div>
-        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <DiscordConnect instanceId={instanceId} />
+        <BackButton onClick={() => { setActiveChannel(null); setCustomMode(false); }} label="Volver al Centro de Canales" />
+        {customMode ? (
+          <DiscordConnect instanceId={instanceId} />
+        ) : (
+          <GlobalChannelActivate channelId="discord" channelName="Discord" channelIcon="🎮" onBack={() => { setActiveChannel(null); setCustomMode(false); }} onCustomConnect={() => setCustomMode(true)} />
+        )}
       </div>
     );
   }

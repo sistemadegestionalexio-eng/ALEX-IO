@@ -5,6 +5,7 @@ const { supabase } = require('../services/supabaseClient');
 const alexBrain    = require('../services/alexBrain');
 const { analyzeAndUpdateProfile, getProfile, adaptResponse } = require('../services/inclusiveProfileService');
 const { authenticateTenant } = require('../middleware/auth');
+const { redis: redisClient } = require('../services/redisService');
 
 router.post('/', async (req, res) => {
     // Responder 200 inmediatamente — Telegram requiere respuesta rápida
@@ -35,6 +36,22 @@ router.post('/', async (req, res) => {
         // 1. Buscar qué bot de ALEX IO atiende este chat
         const botId = req.query.botId;
 
+        // PASO 2: Detectar el comando /start con el parámetro del tenant (Deep link)
+        let tenantId = null;
+        if (text.startsWith('/start')) {
+            const parts = text.split(' ');
+            if (parts[1]) {
+                tenantId = parts[1];
+                if (redisClient) {
+                    await redisClient.set(`telegram:chat:${chatId}:tenant`, tenantId, 'EX', 60 * 60 * 24 * 30).catch(() => {});
+                }
+            }
+        }
+
+        if (!tenantId && redisClient) {
+            tenantId = await redisClient.get(`telegram:chat:${chatId}:tenant`).catch(() => null);
+        }
+
         let botConfig = null;
         if (botId) {
             const { data: bot } = await supabase
@@ -43,29 +60,76 @@ router.post('/', async (req, res) => {
                 .eq('id', botId)
                 .single();
             botConfig = bot;
+            if (botConfig) tenantId = botConfig.tenant_id;
         } else {
-            // Fallback: buscar por chat_id en sesiones previas
-            const { data: session } = await supabase
-                .from('telegram_sessions')
-                .select('bot_id, tenant_id')
-                .eq('chat_id', chatId)
-                .single();
-            if (session) {
+            // Fallback: buscar por chat_id en sesiones previas si no hubo start
+            if (!tenantId) {
+                const { data: session } = await supabase
+                    .from('telegram_sessions')
+                    .select('bot_id, tenant_id')
+                    .eq('chat_id', chatId)
+                    .single();
+                if (session) {
+                    tenantId = session.tenant_id;
+                    if (session.bot_id) {
+                        const { data: bot } = await supabase
+                            .from('bots')
+                            .select('*')
+                            .eq('id', session.bot_id)
+                            .single();
+                        botConfig = bot;
+                    }
+                }
+            }
+
+            // PASO 3: Obtener la personalidad del tenant
+            if (!botConfig && tenantId) {
                 const { data: bot } = await supabase
                     .from('bots')
-                    .select('*')
-                    .eq('id', session.bot_id)
-                    .single();
-                botConfig = bot;
+                    .select('*, users!inner(id, plan, monthly_messages_used, monthly_message_limit)')
+                    .eq('tenant_id', tenantId)
+                    .eq('provider', 'telegram')
+                    .eq('status', 'active')
+                    .single()
+                    .catch(() => ({ data: null }));
+
+                let activeBot = bot;
+                if (!activeBot) {
+                    const { data: anyBot } = await supabase
+                        .from('bots')
+                        .select('*, users!inner(id, plan, monthly_messages_used, monthly_message_limit)')
+                        .eq('tenant_id', tenantId)
+                        .eq('status', 'active')
+                        .order('created_at', { ascending: true })
+                        .limit(1)
+                        .single()
+                        .catch(() => ({ data: null }));
+                    activeBot = anyBot;
+                }
+                botConfig = activeBot;
             }
         }
 
-        if (!botConfig) {
-            console.warn(`[Telegram] No bot found for chatId=${chatId} botId=${botId}`);
+        // Si todavía no hay tenantId ni botConfig, mensaje de bienvenida genérico
+        if (!tenantId && !botConfig) {
+            await sendTelegramMessage(
+                process.env.TELEGRAM_BOT_TOKEN,
+                chatId,
+                'Hola! Para conectarte con un negocio, usá el link que te compartieron.'
+            );
             return;
         }
 
-        const tenantId = botConfig.tenant_id;
+        if (!botConfig) {
+            await sendTelegramMessage(
+                process.env.TELEGRAM_BOT_TOKEN,
+                chatId,
+                'Lo siento, este servicio no está disponible en este momento.'
+            );
+            return;
+        }
+
+        if (!tenantId) tenantId = botConfig.tenant_id;
 
         // 2. Verificar límite de mensajes del plan
         const user = botConfig.users;
@@ -113,21 +177,27 @@ router.post('/', async (req, res) => {
         // 6. Llamar a alexBrain
         const result = await alexBrain.generateResponse({
             message: text,
+            botId:   botConfig.id,
+            tenantId: tenantId,
+            userId:  userId,
+            platform: 'telegram',
+            chatId:  String(chatId),
             history: (history || []).reverse().map(m => ({
                 role:    m.role,
                 content: m.content
             })),
             botConfig: {
                 bot_name:     botConfig.name,
-                customPrompt: botConfig.prompt,
-                prompt:       botConfig.prompt,
+                customPrompt: botConfig.prompt || botConfig.system_prompt,
+                prompt:       botConfig.prompt || botConfig.system_prompt,
+                welcome_message: botConfig.welcome_message,
                 tenantId,
                 instanceId:   botConfig.id,
                 customerId:   chatId,
                 platform:     'telegram',
                 personality: {
                     botName:      botConfig.name,
-                    systemPrompt: botConfig.prompt,
+                    systemPrompt: botConfig.prompt || botConfig.system_prompt,
                 }
             }
         });

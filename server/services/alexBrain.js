@@ -347,6 +347,22 @@ async function generateResponse({ message, history = [], botConfig = {}, isAudio
         }
     }
 
+    // PASO 6: Personalización del saludo inicial por tenant en Telegram / LINE / Discord
+    const isFirstMessage = !history || history.length === 0;
+    if (isFirstMessage && ['telegram', 'line', 'discord'].includes(botConfig.platform)) {
+        let companyName = botName;
+        if (companyName === 'Asistente' || !companyName) {
+            companyName = 'este negocio';
+        }
+        const greeting = botConfig.welcome_message || `Hola! Soy el asistente virtual de ${companyName}. ¿En qué te puedo ayudar?`;
+        return {
+            text: greeting,
+            reply: greeting,
+            response: greeting,
+            trace: { model: 'welcome_message', timestamp: new Date().toISOString() }
+        };
+    }
+
     // ── CROSS-PROMPTING FIX ───────────────────────────────────────────────────
     // Priority order (strict):
     //   1. customPrompt from DB (SELECT prompt FROM bots WHERE instance_id = X)
