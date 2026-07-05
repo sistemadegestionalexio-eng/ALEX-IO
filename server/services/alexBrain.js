@@ -299,12 +299,12 @@ global.responseCache = global.responseCache || new NodeCache({ stdTTL: 1800, che
 // OpenAI Client (for TTS)
 const openai = OPENAI_KEY ? new OpenAI({ apiKey: OPENAI_KEY }) : null;
 
-const mask = (key) => key ? `${key.substring(0, 7)}...${key.substring(key.length - 4)}` : 'MISSING';
+const configured = (key) => key ? 'CONFIGURED' : 'MISSING';
 console.log(`🧠 [CASCADE] Inicializando Cerebro:`);
-console.log(`   - Gemini: ${mask(GEMINI_KEY)}`);
-console.log(`   - OpenAI: ${mask(OPENAI_KEY)} (CRÍTICO PARA VOZ Y FALLBACK)`);
-console.log(`   - DeepSeek: ${mask(DEEPSEEK_KEY)}`);
-console.log(`   - Anthropic/Claude: ${mask(ANTHROPIC_KEY)} (AUDITORÍA DE COMPLIANCE)`);
+console.log(`   - Gemini: ${configured(GEMINI_KEY)}`);
+console.log(`   - OpenAI: ${configured(OPENAI_KEY)} (CRÍTICO PARA VOZ Y FALLBACK)`);
+console.log(`   - DeepSeek: ${configured(DEEPSEEK_KEY)}`);
+console.log(`   - Anthropic/Claude: ${configured(ANTHROPIC_KEY)} (AUDITORÍA DE COMPLIANCE)`);
 
 /**
  * ARCHITECTURE: Smart Router (V6 Hardened)
@@ -1312,11 +1312,11 @@ function getAiDiagnostics() {
     );
 
     return {
-        gemini: { configured: !!(GEMINI_KEY && GEMINI_KEY.length > 20), masked: mask(GEMINI_KEY), dead: deadKeys.has('GEMINI') },
-        openai: { configured: !!(OPENAI_KEY && OPENAI_KEY.length > 10), masked: mask(OPENAI_KEY), dead: deadKeys.has('OPENAI'), last_error: providerLastError['OPENAI'] || null },
-        deepseek: { configured: !!(DEEPSEEK_KEY && DEEPSEEK_KEY.length > 10), masked: mask(DEEPSEEK_KEY), dead: deadKeys.has('DEEPSEEK'), last_error: providerLastError['DEEPSEEK'] || null },
+        gemini: { configured: !!(GEMINI_KEY && GEMINI_KEY.length > 20), dead: deadKeys.has('GEMINI') },
+        openai: { configured: !!(OPENAI_KEY && OPENAI_KEY.length > 10), dead: deadKeys.has('OPENAI'), last_error: providerLastError['OPENAI'] || null },
+        deepseek: { configured: !!(DEEPSEEK_KEY && DEEPSEEK_KEY.length > 10), dead: deadKeys.has('DEEPSEEK'), last_error: providerLastError['DEEPSEEK'] || null },
         minimax: { configured: !!(MINIMAX_KEY && MINIMAX_KEY.length > 10), dead: deadKeys.has('MINIMAX') },
-        anthropic: { configured: !!(ANTHROPIC_KEY && ANTHROPIC_KEY.length > 10), masked: mask(ANTHROPIC_KEY), dead: deadKeys.has('ANTHROPIC') },
+        anthropic: { configured: !!(ANTHROPIC_KEY && ANTHROPIC_KEY.length > 10), dead: deadKeys.has('ANTHROPIC') },
         budgets_usd: normalizedBudgets,
         smart_router: { budget_per_request: BUDGET_PER_REQUEST, costs: MODEL_COST_PER_1K },
         cache: global.responseCache ? global.responseCache.getStats() : null
