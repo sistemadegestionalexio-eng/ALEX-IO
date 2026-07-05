@@ -8,8 +8,8 @@ router.get('/', (req, res) => {
     res.json({ status: 'ok', uptime: Math.round(process.uptime()) });
 });
 
-// GET /health/ready — readiness (verifica dependencias con latencia y métricas)
-router.get('/ready', async (req, res) => {
+// GET /health/ready and /health/detailed — readiness (verifica dependencias con latencia y métricas)
+router.get(['/ready', '/detailed'], async (req, res) => {
     const start = Date.now();
     const checks = {};
     let status = 'ok';
@@ -56,10 +56,25 @@ router.get('/ready', async (req, res) => {
         rss_mb: Math.round(mem.rss / 1024 / 1024),
     };
 
+    // Bots activos
+    let bots = { active: 0, total: 0 };
+    try {
+        const [{ count: total }, { count: active }] = await Promise.all([
+            supabase.from('bots').select('*', { count: 'exact', head: true }),
+            supabase.from('bots').select('*', { count: 'exact', head: true }).eq('status', 'active')
+        ]);
+        bots = { active: active || 0, total: total || 0 };
+    } catch (e) {
+        // Fallback o ignorar si la estructura difiere
+    }
+
     res.status(status === 'ok' ? 200 : 503).json({
         status,
         checks,
+        memory: checks.memory,
+        bots,
         uptime_s: Math.round(process.uptime()),
+        uptime_seconds: Math.round(process.uptime()),
         response_ms: Date.now() - start,
         version: process.env.npm_package_version || '5.0.0',
         env: process.env.NODE_ENV || 'production',

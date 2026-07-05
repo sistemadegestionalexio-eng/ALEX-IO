@@ -6,14 +6,14 @@ export default function SystemHealth() {
     const [healthData, setHealthData] = useState(null);
     const [errorLogs, setErrorLogs] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [autoRefresh, setAutoRefresh] = useState(false);
+    const [autoRefresh, setAutoRefresh] = useState(true);
 
     const loadData = useCallback(async () => {
         try {
             // Note: In real app, make sure to pass the ADMIN_HEALTH_TOKEN if required
             // Or proxy through /api/admin/health to inject token internally
             const [healthRes, errorsRes] = await Promise.all([
-                api.get('/health/detailed'),
+                api.get('/health/ready'),
                 // Simulamos la carga de errores desde admin
                 api.get('/api/admin/bot-errors').catch(() => ({ data: { data: [] } }))
             ]);
@@ -34,7 +34,7 @@ export default function SystemHealth() {
     useEffect(() => {
         let interval;
         if (autoRefresh) {
-            interval = setInterval(loadData, 60000);
+            interval = setInterval(loadData, 30000);
         }
         return () => clearInterval(interval);
     }, [autoRefresh, loadData]);
@@ -51,19 +51,24 @@ export default function SystemHealth() {
     if (loading && !healthData) return <div className="p-8 text-center text-slate-400">Cargando métricas de salud...</div>;
     if (!healthData) return <div className="p-8 text-center text-red-400">No se pudo conectar al endpoint de salud.</div>;
 
-    const { bots, memory, instances, uptime_seconds } = healthData;
+    const { bots, memory, instances, uptime_seconds, checks, version } = healthData;
     const criticalUnresolved = errorLogs.filter(e => e.critical && !e.resolved).length;
 
     return (
         <div className="space-y-6">
             <div className="flex justify-between items-center mb-4">
-                <h2 className="text-2xl font-black text-white flex items-center gap-2">
-                    <Activity className="text-amber-500" /> Salud del Sistema
-                </h2>
+                <div className="flex items-center gap-3">
+                    <h2 className="text-2xl font-black text-white flex items-center gap-2">
+                        <Activity className="text-amber-500" /> Salud del Sistema
+                    </h2>
+                    <span className="text-xs bg-slate-800 text-amber-400 font-mono px-2.5 py-1 rounded-md border border-amber-500/30 font-bold">
+                        v{version || '5.0.0'}
+                    </span>
+                </div>
                 <div className="flex items-center gap-4">
                     <label className="flex items-center gap-2 text-sm text-slate-400 cursor-pointer">
                         <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} className="rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-amber-500" />
-                        Auto-refresh (60s)
+                        Auto-refresh (30s)
                     </label>
                     <button onClick={loadData} className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition-colors" title="Refrescar">
                         <RefreshCw size={18} />
@@ -72,37 +77,53 @@ export default function SystemHealth() {
             </div>
 
             {/* Tarjetas de Resumen */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 <div className="bg-slate-900 border border-slate-700 p-4 rounded-xl flex items-center justify-between">
                     <div>
                         <p className="text-slate-400 text-xs font-bold uppercase mb-1">Uptime Worker</p>
-                        <p className="text-xl font-black text-white">{Math.floor(uptime_seconds / 3600)}h {Math.floor((uptime_seconds % 3600) / 60)}m</p>
+                        <p className="text-lg font-black text-white">{Math.floor((uptime_seconds || 0) / 3600)}h {Math.floor(((uptime_seconds || 0) % 3600) / 60)}m</p>
                     </div>
-                    <Server className="text-slate-500 opacity-50" size={32} />
+                    <Server className="text-slate-500 opacity-50" size={26} />
                 </div>
                 
                 <div className="bg-slate-900 border border-emerald-900/50 p-4 rounded-xl flex items-center justify-between">
                     <div>
                         <p className="text-emerald-400 text-xs font-bold uppercase mb-1">Bots Activos</p>
-                        <p className="text-xl font-black text-white">{bots?.active || 0} / {bots?.total || 0}</p>
+                        <p className="text-lg font-black text-white">{bots?.active || 0} / {bots?.total || 0}</p>
                     </div>
-                    <CheckCircle className="text-emerald-500 opacity-50" size={32} />
+                    <CheckCircle className="text-emerald-500 opacity-50" size={26} />
                 </div>
 
                 <div className="bg-slate-900 border border-red-900/50 p-4 rounded-xl flex items-center justify-between relative overflow-hidden">
                     <div className="relative z-10">
                         <p className="text-red-400 text-xs font-bold uppercase mb-1">Alertas Críticas</p>
-                        <p className="text-xl font-black text-white">{criticalUnresolved}</p>
+                        <p className="text-lg font-black text-white">{criticalUnresolved}</p>
                     </div>
-                    <AlertOctagon className={`text-red-500 absolute right-4 top-1/2 -translate-y-1/2 opacity-50 ${criticalUnresolved > 0 ? 'animate-pulse' : ''}`} size={32} />
+                    <AlertOctagon className={`text-red-500 absolute right-3 top-1/2 -translate-y-1/2 opacity-50 ${criticalUnresolved > 0 ? 'animate-pulse' : ''}`} size={26} />
                 </div>
 
                 <div className="bg-slate-900 border border-slate-700 p-4 rounded-xl flex items-center justify-between">
                     <div>
                         <p className="text-slate-400 text-xs font-bold uppercase mb-1">Memoria (RSS)</p>
-                        <p className="text-xl font-black text-white">{memory?.rss_mb || 0} MB</p>
+                        <p className="text-lg font-black text-white">{memory?.rss_mb || 0} MB</p>
                     </div>
-                    <Cpu className="text-blue-500 opacity-50" size={32} />
+                    <Cpu className="text-blue-500 opacity-50" size={26} />
+                </div>
+
+                <div className="bg-slate-900 border border-indigo-900/50 p-4 rounded-xl flex items-center justify-between">
+                    <div>
+                        <p className="text-indigo-400 text-xs font-bold uppercase mb-1">Supabase DB</p>
+                        <p className="text-lg font-black text-white">{checks?.supabase?.latency_ms !== undefined ? `${checks.supabase.latency_ms} ms` : 'N/A'}</p>
+                    </div>
+                    <Database className="text-indigo-400 opacity-50" size={26} />
+                </div>
+
+                <div className="bg-slate-900 border border-amber-900/50 p-4 rounded-xl flex items-center justify-between">
+                    <div>
+                        <p className="text-amber-400 text-xs font-bold uppercase mb-1">Redis Cache</p>
+                        <p className="text-lg font-black text-white">{checks?.redis?.latency_ms !== undefined ? `${checks.redis.latency_ms} ms` : checks?.redis?.status || 'N/A'}</p>
+                    </div>
+                    <Activity className="text-amber-400 opacity-50" size={26} />
                 </div>
             </div>
 
