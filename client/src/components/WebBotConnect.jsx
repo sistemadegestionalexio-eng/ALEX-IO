@@ -88,7 +88,7 @@ export default function WebBotConnect({ instanceId, botName }) {
 
     const backendUrl = import.meta.env.VITE_API_URL
         || import.meta.env.VITE_RENDER_BACKEND_URL
-        || 'https://whatsapp-fullstack-ylsx.onrender.com';
+        || import.meta.env.VITE_API_URL || '';
 
     // Load current config
     useEffect(() => {

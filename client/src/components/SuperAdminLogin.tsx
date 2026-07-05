@@ -52,9 +52,9 @@ const SuperAdminLogin = () => {
             const backendData = await resp.json();
 
             // 3. Persistir sesión compatible con AuthContext
-            localStorage.setItem('alex_io_token', backendData.token);
-            localStorage.setItem('demo_email', email.trim().toLowerCase());
-            localStorage.setItem('alex_io_role', backendData.role);
+            sessionStorage.setItem('alex_io_token', backendData.token);
+            sessionStorage.setItem('demo_email', email.trim().toLowerCase());
+            sessionStorage.setItem('alex_io_role', backendData.role);
 
             navigate('/superadmin');
             window.location.reload();

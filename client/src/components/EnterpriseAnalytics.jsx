@@ -1,3 +1,4 @@
+import { safeNumber, safePercent, safeCurrency } from '../utils/format';
 import React, { useState, useEffect } from 'react';
 import { 
   BarChart3, 
@@ -109,10 +110,10 @@ const EnterpriseAnalytics = ({ tenantId }) => {
       {/* Hero Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Conversations (30d)', value: totalMessages.toLocaleString(), icon: Users, color: 'text-blue-400' },
-          { label: 'Total Tokens (30d)', value: totalTokens.toLocaleString(), icon: ShieldCheck, color: 'text-emerald-400' },
+          { label: 'Conversations (30d)', value: safeNumber(totalMessages, 0), icon: Users, color: 'text-blue-400' },
+          { label: 'Total Tokens (30d)', value: safeNumber(totalTokens, 0), icon: ShieldCheck, color: 'text-emerald-400' },
           { label: 'Avg Latency (30d)', value: `${avgLatency}ms`, icon: Zap, color: 'text-amber-400' },
-          { label: 'AI Cost (30d)', value: `$${totalCost.toFixed(4)}`, icon: DollarSign, color: 'text-rose-400' },
+          { label: 'AI Cost (30d)', value: safeCurrency(totalCost), icon: DollarSign, color: 'text-rose-400' },
         ].map((stat, i) => (
           <div key={i} className="bg-slate-900/50 border border-white/5 p-6 rounded-2xl backdrop-blur-sm hover:border-blue-500/30 transition-all group">
             <div className="flex justify-between items-start">
@@ -218,7 +219,7 @@ const EnterpriseAnalytics = ({ tenantId }) => {
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-emerald-400 text-xs font-bold">{(lead.score * 100).toFixed(0)}%</p>
+                  <p className="text-emerald-400 text-xs font-bold">{safeNumber(lead.score * 100, 0)}%</p>
                   <div className="w-12 h-1 bg-slate-800 rounded-full mt-1 overflow-hidden">
                     <div className="h-full bg-emerald-500" style={{ width: `${lead.score * 100}%` }} />
                   </div>

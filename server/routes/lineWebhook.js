@@ -6,6 +6,7 @@ const { supabase } = require('../services/supabaseClient');
 const alexBrain    = require('../services/alexBrain');
 const { analyzeAndUpdateProfile, adaptResponse } = require('../services/inclusiveProfileService');
 const { trackAIUsage } = require('../services/aiCostTracker');
+const { redis: redisClient } = require('../services/redisService');
 
 // ── Verificación de firma HMAC-SHA256 ──────────────────────
 // OBLIGATORIA según docs de LINE — sin esto cualquiera puede
@@ -45,34 +46,63 @@ router.post('/', async (req, res) => {
     const botId = req.query.botId;
 
     try {
-        // Obtener config del bot para verificar firma
+        // PASO 4: Identificar tenant por botId o en Redis por userId
         let botConfig = null;
+        let tenantId = null;
+
         if (botId) {
             const { data: bot } = await supabase
                 .from('bots')
-                .select('id, tenant_id, name, prompt, line_channel_access_token, line_channel_secret')
+                .select('id, tenant_id, name, prompt, welcome_message, line_channel_access_token, line_channel_secret')
                 .eq('id', botId)
-                .single();
+                .single()
+                .catch(() => ({ data: null }));
             botConfig = bot;
+            if (botConfig) tenantId = botConfig.tenant_id;
+        }
+
+        // Si no hay botConfig (porque vino sin botId o no se encontró), buscar en Redis para el userId de LINE
+        const firstEvent = payload.events?.[0];
+        const userId = firstEvent?.source?.userId;
+
+        if (!botConfig && userId && redisClient) {
+            tenantId = await redisClient.get(`line:user:${userId}:tenant`).catch(() => null);
+            if (tenantId) {
+                const { data: bot } = await supabase
+                    .from('bots')
+                    .select('id, tenant_id, name, prompt, welcome_message, line_channel_access_token, line_channel_secret')
+                    .eq('tenant_id', tenantId)
+                    .eq('status', 'active')
+                    .order('created_at', { ascending: true })
+                    .limit(1)
+                    .single()
+                    .catch(() => ({ data: null }));
+                botConfig = bot;
+            }
         }
 
         if (!botConfig) {
-            console.warn(`[LINE] No bot found for botId=${botId}`);
+            console.warn(`[LINE] No bot found for botId=${botId} / userId=${userId}`);
             return;
+        }
+
+        // Guardar la asociación userId -> tenant en Redis por 30 días
+        if (redisClient && tenantId && userId) {
+            await redisClient.set(`line:user:${userId}:tenant`, tenantId, 'EX', 60 * 60 * 24 * 30).catch(() => {});
         }
 
         // Verificar firma HMAC — CRÍTICO para seguridad
         const isValid = verifyLineSignature(
             rawBody, 
             signature, 
-            botConfig.line_channel_secret
+            botConfig.line_channel_secret || process.env.LINE_CHANNEL_SECRET
         );
         if (!isValid) {
             console.warn(`[LINE] Invalid signature for bot ${botId}`);
             return; // Ya respondimos 200, solo ignoramos
         }
 
-        const tenantId = botConfig.tenant_id;
+        if (!tenantId) tenantId = botConfig.tenant_id;
 
         // Procesar cada evento del payload
         for (const event of (payload.events || [])) {
@@ -118,17 +148,26 @@ router.post('/', async (req, res) => {
             // Llamar a alexBrain
             const result = await alexBrain.generateResponse({
                 message: text,
+                botId:   botConfig.id,
+                tenantId: tenantId,
+                userId:  userId,
+                platform: 'line',
                 history: (history || []).reverse().map(m => ({
                     role: m.role, content: m.content
                 })),
                 botConfig: {
                     bot_name:     botConfig.name,
-                    customPrompt: botConfig.prompt,
-                    prompt:       botConfig.prompt,
+                    customPrompt: botConfig.prompt || botConfig.system_prompt,
+                    prompt:       botConfig.prompt || botConfig.system_prompt,
+                    welcome_message: botConfig.welcome_message,
                     tenantId,
                     instanceId:   botConfig.id,
                     customerId:   userId,
                     platform:     'line',
+                    personality: {
+                        botName:      botConfig.name,
+                        systemPrompt: botConfig.prompt || botConfig.system_prompt,
+                    }
                 }
             });
 
@@ -188,7 +227,7 @@ router.post('/', async (req, res) => {
                 {
                     headers: {
                         'Content-Type':  'application/json',
-                        'Authorization': `Bearer ${botConfig.line_channel_access_token}`
+                        'Authorization': `Bearer ${botConfig.line_channel_access_token || process.env.LINE_CHANNEL_ACCESS_TOKEN}`
                     },
                     timeout: 10000
                 }

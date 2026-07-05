@@ -274,8 +274,8 @@ export default function PaymentConfig() {
                                 <tr key={key} className="border-b border-slate-800/50 hover:bg-slate-800/20">
                                     <td className="px-5 py-3 font-bold text-white">{plan.label || key}</td>
                                     <td className="px-5 py-3 text-emerald-400 font-mono">${plan.price_usd}</td>
-                                    <td className="px-5 py-3 text-sky-400 font-mono">${plan.price_ars?.toLocaleString()}</td>
-                                    <td className="px-5 py-3 text-slate-300 font-mono">{plan.max_messages?.toLocaleString()}</td>
+                                    <td className="px-5 py-3 text-sky-400 font-mono">${(plan.price_ars ?? 0).toLocaleString()}</td>
+                                    <td className="px-5 py-3 text-slate-300 font-mono">{(plan.max_messages ?? 0).toLocaleString()}</td>
                                     <td className="px-5 py-3 text-slate-300 font-mono">{plan.max_bots}</td>
                                 </tr>
                             ))}

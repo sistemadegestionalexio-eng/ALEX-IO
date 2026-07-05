@@ -1,6 +1,21 @@
 const express = require('express');
 const router = express.Router();
 const { supabaseAdmin: supabase } = require('../services/supabaseClient');
+const { redis, isRedisEnabled } = require('../services/redisService');
+const rateLimit = require('express-rate-limit');
+const RedisStore = require('rate-limit-redis').default;
+
+const aiEndpointLimiter = rateLimit({
+    store: isRedisEnabled && redis ? new RedisStore({
+        sendCommand: (...args) => redis.call(...args),
+    }) : undefined,
+    windowMs: 60 * 1000, // 60s window
+    limit: 5, // Max 5 queries/min
+    message: { error: 'Límite de solicitudes de IA excedido (máximo 5 por minuto). Por favor, espera antes de reintentar.' },
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req) => req.tenant?.id || req.ip,
+});
 const multer = require('multer');
 const pdfParse = require('pdf-parse');
 const fs = require('fs');
@@ -651,7 +666,7 @@ router.get('/telemetry/stats', async (req, res) => {
 const analysisService = require('../services/conversationAnalysisService');
 
 // Analyze a specific conversation
-router.post('/analyze-conversation', async (req, res) => {
+router.post('/analyze-conversation', aiEndpointLimiter, async (req, res) => {
   const { remoteJid } = req.body;
   const tenantId = req.tenant.id;
   if (!remoteJid) {
@@ -802,10 +817,162 @@ router.get('/my-connectors', async (req, res) => {
         res.status(500).json({ error: e.message });
     }
 });
+
+// ============================================
+// AVAILABLE CHANNELS & ACTIVATION (SaaS v5)
+// ============================================
+router.get('/available-channels', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const ALWAYS_ON = ['whatsapp', 'webbot', 'meta', 'manychat', '360dialog'];
+        const GATED = {
+            telegram: !!process.env.TELEGRAM_BOT_TOKEN,
+            line:     !!(process.env.LINE_CHANNEL_ACCESS_TOKEN &&
+                         process.env.LINE_CHANNEL_SECRET),
+            discord:  !!(process.env.DISCORD_BOT_TOKEN &&
+                         process.env.DISCORD_PUBLIC_KEY),
+            kakao:    !!process.env.KAKAO_REST_API_KEY,
+            telnyx:   !!process.env.TELNYX_API_KEY,
+        };
+
+        // Ver cuáles tiene activados este tenant en la tabla bots o permisos
+        const { data: perms } = await supabase
+            .from('tenant_channel_permissions')
+            .select('*')
+            .eq('tenant_id', tenantId)
+            .catch(() => ({ data: [] }));
+
+        const permMap = {};
+        (perms || []).forEach(p => { permMap[p.channel] = p.is_enabled || p.enabled; });
+
+        // También ver si ya creó un bot en 'bots'
+        const { data: bots } = await supabase
+            .from('bots')
+            .select('provider, status')
+            .eq('tenant_id', tenantId)
+            .catch(() => ({ data: [] }));
+        const botMap = {};
+        (bots || []).forEach(b => { botMap[b.provider] = b.status === 'active' || b.status === 'online' || b.status === 'connected'; });
+
+        const channels = [
+            // Canales siempre activos
+            ...ALWAYS_ON.map(ch => ({
+                id: ch, always_on: true,
+                available: true, activated: true,
+                ui_status: 'active',
+            })),
+            // Canales avanzados
+            ...Object.entries(GATED).map(([ch, globalConfigured]) => {
+                const isActivated = botMap[ch] || permMap[ch] || false;
+                return {
+                    id: ch,
+                    always_on: false,
+                    available: globalConfigured,   // ¿el SuperAdmin lo configuró?
+                    activated: isActivated,        // ¿este tenant lo activó?
+                    ui_status: !globalConfigured ? 'coming_soon'
+                             : isActivated ? 'active'
+                             : 'available',
+                    lock_message: !globalConfigured ? '🔒 Próximamente' : null,
+                };
+            }),
+            { id: 'tiktok', always_on: false, available: false, activated: false, ui_status: 'coming_soon', lock_message: '🔒 Próximamente' }
+        ];
+
+        res.json({ channels });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+router.post('/channels/:channel/activate', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const { channel } = req.params;
+        const GATED = ['telegram','line','discord','kakao','telnyx'];
+
+        if (!GATED.includes(channel)) {
+            return res.status(400).json({ error: 'Canal no válido' });
+        }
+
+        // Verificar que el SuperAdmin lo habilitó en variables globales
+        const globalConfigured = {
+            telegram: !!process.env.TELEGRAM_BOT_TOKEN,
+            line:     !!(process.env.LINE_CHANNEL_ACCESS_TOKEN && process.env.LINE_CHANNEL_SECRET),
+            discord:  !!(process.env.DISCORD_BOT_TOKEN && process.env.DISCORD_PUBLIC_KEY),
+            kakao:    !!process.env.KAKAO_REST_API_KEY,
+            telnyx:   !!process.env.TELNYX_API_KEY,
+        }[channel];
+
+        if (!globalConfigured) {
+            return res.status(403).json({
+                error: 'Este canal aún no ha sido configurado globalmente por el administrador.'
+            });
+        }
+
+        // Crear el bot en la tabla bots para este tenant
+        const { data: bot, error } = await supabase.from('bots').upsert({
+            tenant_id: tenantId,
+            provider: channel,
+            name: `${channel.charAt(0).toUpperCase() + channel.slice(1)} Bot`,
+            status: 'active',
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'tenant_id,provider' }).select().single();
+
+        if (error) {
+            console.error('[ACTIVATE-CHANNEL] Error upserting bot:', error);
+            return res.status(500).json({ error: 'Error al activar canal en la base de datos' });
+        }
+
+        // También habilitar en tenant_channel_permissions si existe esa tabla
+        await supabase.from('tenant_channel_permissions').upsert({
+            tenant_id: tenantId,
+            channel: channel,
+            is_enabled: true
+        }, { onConflict: 'tenant_id,channel' }).catch(() => {});
+
+        let activationPayload = {};
+
+        if (channel === 'telegram') {
+            const botUsername = process.env.TELEGRAM_BOT_USERNAME || 'Alexio_saas_bot';
+            const deepLink = `https://t.me/${botUsername}?start=${tenantId}`;
+            activationPayload = {
+                deepLink,
+                qrUrl: `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(deepLink)}`,
+                instructions: 'Compartí este link con tus clientes. Cuando lo abran, ALEX IO responderá con el conocimiento de tu negocio.',
+            };
+        }
+
+        if (channel === 'line') {
+            const lineId = process.env.LINE_CHANNEL_ID || '';
+            activationPayload = {
+                deepLink: `https://line.me/R/ti/p/@${lineId}`,
+                qrUrl: `https://qr-official.line.me/gs/M_${lineId}_BW.png`,
+                instructions: 'Compartí este QR con tus clientes para conectarse a tu bot de LINE.',
+            };
+        }
+
+        if (channel === 'discord') {
+            const appId = process.env.DISCORD_APPLICATION_ID || '';
+            activationPayload = {
+                deepLink: `https://discord.com/api/oauth2/authorize?client_id=${appId}&permissions=2048&scope=bot`,
+                instructions: 'Usá este link para agregar el bot a tu servidor de Discord.',
+            };
+        }
+
+        res.json({
+            success: true,
+            bot,
+            ...activationPayload,
+        });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 // POST /api/saas/support/ask
 // El cliente pregunta al bot de soporte antes de abrir un ticket
-router.post('/support/ask', async (req, res) => {
-    const { question } = req.body;
+router.post('/support/ask', aiEndpointLimiter, async (req, res) => {
+    const { question, history } = req.body;
     const tenantId = req.tenant.id;
 
     if (!question?.trim()) {
@@ -830,10 +997,59 @@ o algo que requiere acceso a la cuenta del usuario, respondé:
 "ESCALATE: [descripción breve del problema]"
 (solo esa línea, nada más)
 
-Si podés responder, hacelo en máximo 3 oraciones claras y directas.
+También tenés que ESCALAR de inmediato (responder con "ESCALATE: [motivo]") si el usuario:
+- Manifiesta no entender las explicaciones dadas ("no entiendo", "sigo sin entender", "explicame de nuevo", "no te entiendo", etc.)
+- Expresa frustración, enojo o insatisfacción ("no funciona", "es una basura", "no me sirve de nada", "sigue fallando", etc.)
+- Solicita de forma explícita hablar con soporte humano, hablar con un asesor, abrir un ticket o soporte técnico.
+
+Si podés responder y resolver la duda, hacelo en máximo 3 oraciones claras y directas en español.
 NO inventes información que no sabés con certeza.`;
 
     try {
+        let anthropicMessages = [];
+        if (Array.isArray(history) && history.length > 0) {
+            // Map roles to 'user' and 'assistant'
+            anthropicMessages = history.map(msg => ({
+                role: msg.role === 'bot' ? 'assistant' : 'user',
+                content: msg.content
+            }));
+            
+            // Ensure the last message matches the current question
+            const lastMsg = anthropicMessages[anthropicMessages.length - 1];
+            if (lastMsg && lastMsg.role === 'user' && lastMsg.content !== question) {
+                anthropicMessages.push({ role: 'user', content: question });
+            } else if (!lastMsg || lastMsg.role !== 'user') {
+                anthropicMessages.push({ role: 'user', content: question });
+            }
+        } else {
+            anthropicMessages = [{ role: 'user', content: question }];
+        }
+
+        // Limit history to last 8 messages
+        if (anthropicMessages.length > 8) {
+            anthropicMessages = anthropicMessages.slice(-8);
+        }
+        
+        // Anthropic requires the first message to be from 'user'
+        while (anthropicMessages.length > 0 && anthropicMessages[0].role !== 'user') {
+            anthropicMessages.shift();
+        }
+        
+        // Ensure alternating user/assistant messages
+        const finalMessages = [];
+        for (const msg of anthropicMessages) {
+            if (finalMessages.length === 0) {
+                finalMessages.push(msg);
+            } else {
+                const prev = finalMessages[finalMessages.length - 1];
+                if (prev.role !== msg.role) {
+                    finalMessages.push(msg);
+                } else {
+                    prev.content += "\n" + msg.content;
+                }
+            }
+        }
+
         const response = await fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST',
             headers: {
@@ -844,9 +1060,7 @@ NO inventes información que no sabés con certeza.`;
             body: JSON.stringify({
                 model: 'claude-haiku-4-5-20251001', // modelo más barato para soporte
                 max_tokens: 300,
-                messages: [
-                    { role: 'user', content: question }
-                ],
+                messages: finalMessages.length > 0 ? finalMessages : [{ role: 'user', content: question }],
                 system: SUPPORT_SYSTEM_PROMPT
             })
         });
@@ -858,17 +1072,37 @@ NO inventes información que no sabés con certeza.`;
         if (answer.startsWith('ESCALATE:')) {
             const escalateReason = answer.replace('ESCALATE:', '').trim();
             
-            const { data: ticket } = await supabase
+            // Fetch user info to get email and managed_by_partner_id
+            const { data: dbUser } = await supabase
+                .from('users')
+                .select('email, managed_by_partner_id')
+                .eq('id', tenantId)
+                .single()
+                .catch(() => ({ data: null }));
+
+            const { data: ticket, error } = await supabase
                 .from('support_tickets')
                 .insert({
-                    tenant_id: tenantId,
-                    subject:   `Auto-escalado: ${question.slice(0, 80)}`,
-                    message:   `Pregunta original: ${question}\n\nMotivo del escalado: ${escalateReason}`,
-                    priority:  'normal',
-                    status:    'open'
+                    tenant_id:  tenantId,
+                    partner_id: dbUser?.managed_by_partner_id || null,
+                    subject:    `Auto-escalado: ${question.slice(0, 80)}`,
+                    message:    `Pregunta: ${question}\n\nMotivo: ${escalateReason}`,
+                    priority:   'normal',
+                    status:     'open'
                 })
                 .select()
                 .single();
+
+            if (error) {
+                console.error('[Soporte] Error creando ticket:', error.message);
+            }
+
+            // Notificar al SuperAdmin via lead_alerts
+            await supabase.from('lead_alerts').insert({
+                tenant_id: 'superadmin',
+                type:      'new_support_ticket',
+                message:   `🎫 Nuevo ticket de soporte de ${dbUser?.email || req.tenant.email || 'Usuario'}: ${question.slice(0, 100)}`
+            }).catch(() => {});
 
             return res.json({
                 resolved: false,

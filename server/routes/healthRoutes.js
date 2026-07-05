@@ -1,58 +1,83 @@
 const express = require('express');
 const router = express.Router();
-const isolationManager = require('../utils/tenantIsolation');
+const { supabase } = require('../services/supabaseClient');
+const { redis } = require('../services/redisService');
 
-// Basic Health Check (No auth, used by Render)
+// GET /health — liveness (liviano, Render lo llama cada 30s)
 router.get('/', (req, res) => {
-    res.json({
-        status: "ok",
-        uptime_seconds: process.uptime(),
-        worker_id: process.env.WORKER_ID || "worker-01",
-        environment: process.env.NODE_ENV || "production",
-        timestamp: new Date().toISOString()
-    });
+    res.json({ status: 'ok', uptime: Math.round(process.uptime()) });
 });
 
-// Detailed Health Check (Requires Admin Token)
-router.get('/detailed', (req, res) => {
-    const token = req.headers.authorization?.split(' ')[1];
-    
-    if (token !== process.env.ADMIN_HEALTH_TOKEN && process.env.NODE_ENV === 'production') {
-        return res.status(401).json({ error: 'Unauthorized' });
+// GET /health/ready and /health/detailed — readiness (verifica dependencias con latencia y métricas)
+router.get(['/ready', '/detailed'], async (req, res) => {
+    const start = Date.now();
+    const checks = {};
+    let status = 'ok';
+
+    // Supabase con latencia
+    try {
+        const t = Date.now();
+        await Promise.race([
+            supabase.from('users').select('id').limit(1),
+            new Promise((_, r) =>
+                setTimeout(() => r(new Error('timeout')), 2000)
+            )
+        ]);
+        checks.supabase = { status: 'ok', latency_ms: Date.now() - t };
+    } catch (e) {
+        checks.supabase = { status: 'error', error: e.message };
+        status = 'degraded';
     }
 
-    const instancesStatus = isolationManager.getStatus();
-    
-    let active = 0;
-    let crashed = 0;
-    let suspended = 0;
+    // Redis con latencia
+    try {
+        if (redis) {
+            const t = Date.now();
+            const pong = await redis.ping();
+            if (pong === 'PONG') {
+                checks.redis = { status: 'ok', latency_ms: Date.now() - t };
+            } else {
+                checks.redis = { status: 'error', error: `Unexpected response: ${pong}` };
+                status = 'degraded';
+            }
+        } else {
+            checks.redis = { status: 'disabled' };
+        }
+    } catch (e) {
+        checks.redis = { status: 'error', error: e.message };
+        status = 'degraded';
+    }
 
-    Object.values(instancesStatus).forEach(instance => {
-        if (instance.status === 'active') active++;
-        else if (instance.status === 'crashed') crashed++;
-        else if (instance.status === 'suspended') suspended++;
-    });
+    // Memoria del proceso
+    const mem = process.memoryUsage();
+    checks.memory = {
+        heapUsed_mb: Math.round(mem.heapUsed / 1024 / 1024),
+        heapTotal_mb: Math.round(mem.heapTotal / 1024 / 1024),
+        rss_mb: Math.round(mem.rss / 1024 / 1024),
+    };
 
-    const memoryUsage = process.memoryUsage();
-    
-    res.json({
-        status: "ok",
-        worker_id: process.env.WORKER_ID || "worker-01",
-        bots: {
-            total: Object.keys(instancesStatus).length,
-            active,
-            crashed,
-            suspended
-        },
-        instances: instancesStatus,
-        memory: {
-            used_mb: Math.round(memoryUsage.heapUsed / 1024 / 1024),
-            total_mb: Math.round(memoryUsage.heapTotal / 1024 / 1024),
-            rss_mb: Math.round(memoryUsage.rss / 1024 / 1024)
-        },
-        uptime_seconds: Math.floor(process.uptime()),
-        environment: process.env.NODE_ENV || "production",
-        timestamp: new Date().toISOString()
+    // Bots activos
+    let bots = { active: 0, total: 0 };
+    try {
+        const [{ count: total }, { count: active }] = await Promise.all([
+            supabase.from('bots').select('*', { count: 'exact', head: true }),
+            supabase.from('bots').select('*', { count: 'exact', head: true }).eq('status', 'active')
+        ]);
+        bots = { active: active || 0, total: total || 0 };
+    } catch (e) {
+        // Fallback o ignorar si la estructura difiere
+    }
+
+    res.status(status === 'ok' ? 200 : 503).json({
+        status,
+        checks,
+        memory: checks.memory,
+        bots,
+        uptime_s: Math.round(process.uptime()),
+        uptime_seconds: Math.round(process.uptime()),
+        response_ms: Date.now() - start,
+        version: process.env.npm_package_version || '5.0.0',
+        env: process.env.NODE_ENV || 'production',
     });
 });
 

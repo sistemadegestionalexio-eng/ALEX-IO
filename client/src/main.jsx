@@ -2,7 +2,7 @@ import { StrictMode, Component } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
-import './i18n' // Importa la configuración de traducciones
+import './i18n/index.js' // Importa la configuración de traducciones
 
 class GlobalErrorBoundary extends Component {
   constructor(props) {
@@ -39,7 +39,7 @@ const originalFetch = window.fetch;
 window.fetch = async function() {
     let [resource, config] = arguments;
     if (typeof resource === 'string' && resource.startsWith('/api/')) {
-        const backendUrl = 'https://whatsapp-fullstack-ylsx.onrender.com';
+        const backendUrl = import.meta.env.VITE_API_URL || '';
         resource = `${backendUrl}${resource}`;
     }
     return originalFetch(resource, config);

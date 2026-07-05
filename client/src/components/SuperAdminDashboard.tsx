@@ -2,6 +2,78 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Shield, Users, Server, Activity, DollarSign, Megaphone, Loader2, Settings } from 'lucide-react';
 import { ThemeToggle } from './ui/ThemeToggle';
 import { LanguageSelector } from './ui/LanguageSelector';
+import { NavItem } from './ui/EnterpriseUI';
+
+const LAYOUT = {
+  wrapper: {
+    display:'flex', minHeight:'100vh',
+    fontFamily:'var(--font-sans)',
+    background:'var(--bg-base)',
+    color:'var(--text-primary)',
+  },
+  sidebar: {
+    width:230,
+    minHeight:'100vh',
+    background:'var(--sidebar-bg)',
+    display:'flex', flexDirection:'column',
+    position:'fixed', top:0, left:0, bottom:0,
+    zIndex:50,
+    borderRight:'1px solid var(--sidebar-border)',
+  },
+  sidebarLogo: {
+    padding:'20px 16px 16px',
+    borderBottom:'1px solid var(--sidebar-border)',
+    display:'flex', alignItems:'center', gap:10,
+  },
+  sidebarLogoMark: {
+    width:30, height:30, borderRadius:8,
+    background:'var(--accent)',
+    display:'flex', alignItems:'center', justifyContent:'center',
+    color:'white', fontSize:15, fontWeight:800, flexShrink:0,
+  },
+  sidebarLogoText: {
+    color:'var(--sidebar-text-active)',
+    fontSize:14, fontWeight:800, letterSpacing:'-0.3px',
+  },
+  sidebarNav: {
+    flex:1, padding:'10px 0', overflowY:'auto' as const,
+  },
+  sidebarFooter: {
+    padding:'14px 16px',
+    borderTop:'1px solid var(--sidebar-border)',
+    display:'flex', alignItems:'center', gap:10,
+  },
+  avatar: {
+    width:30, height:30, borderRadius:'50%',
+    background:'var(--accent)',
+    display:'flex', alignItems:'center', justifyContent:'center',
+    color:'white', fontSize:12, fontWeight:700, flexShrink:0,
+  },
+  content: {
+    flex:1, marginLeft:230,
+    display:'flex', flexDirection:'column', minHeight:'100vh',
+  },
+  header: {
+    background:'var(--bg-surface)',
+    borderBottom:'1px solid var(--border)',
+    padding:'13px 28px',
+    display:'flex', alignItems:'center', justifyContent:'space-between',
+    boxShadow:'var(--shadow-xs)',
+    position:'sticky' as const, top:0, zIndex:40,
+  },
+  headerTitle: {
+    fontSize:15, fontWeight:800,
+    color:'var(--text-primary)', margin:0, letterSpacing:'-0.3px',
+  },
+  statsGrid: {
+    display:'grid',
+    gridTemplateColumns:'repeat(4, minmax(0,1fr))',
+    gap:12,
+  },
+  mainPadding: {
+    padding:'20px 28px',
+  },
+};
 import api from '../api';
 
 // Nuevos componentes modulares
@@ -16,8 +88,8 @@ import CampaignAudit from './superadmin/CampaignAudit';
 import EnterpriseMeta from './superadmin/EnterpriseMeta';
 import SystemHealth from './superadmin/SystemHealth';
 import PartnerManager from './superadmin/PartnerManager';
-import WhiteLabelManager from './superadmin/WhiteLabelManager';
 import ConnectorManager from './superadmin/ConnectorManager';
+import GlobalConnectorConfig from './superadmin/GlobalConnectorConfig';
 export default function SuperAdminDashboard() {
   const [activeTab, setActiveTab] = useState('metrics');
   const [loading, setLoading] = useState(true);
@@ -111,7 +183,8 @@ export default function SuperAdminDashboard() {
     { id: 'costs',          label: 'Costos IA',          icon: DollarSign },
     { id: 'campaigns',      label: 'Campañas',           icon: Megaphone },
     { id: 'meta',           label: 'Enterprise / Meta',  icon: Shield },
-    { id: 'connectors',     label: '🔌 Conectores',       icon: Activity },
+    { id: 'connectors',     label: '🔌 Conectores Tenants', icon: Activity },
+    { id: 'global_connectors', label: '🛡️ Conectores Globales', icon: Shield },
     { id: 'health',         label: 'Errores / Salud',    icon: Activity }
   ];
 
@@ -124,75 +197,91 @@ export default function SuperAdminDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#080c14] text-white flex flex-col md:flex-row">
+    <div style={LAYOUT.wrapper}>
       {/* Sidebar */}
-      <aside className="w-full md:w-64 bg-slate-900 border-r border-slate-800 flex flex-col">
-        <div className="p-6 border-b border-slate-800 flex items-center gap-3">
-          <Shield size={24} className="text-amber-500" />
-          <h1 className="text-xl font-black tracking-widest text-amber-500 uppercase">SuperAdmin</h1>
-          <div className="ml-auto flex items-center gap-2 hidden md:flex">
+      <div style={LAYOUT.sidebar}>
+        {/* Logo */}
+        <div style={LAYOUT.sidebarLogo}>
+          <div style={LAYOUT.sidebarLogoMark}>🛡️</div>
+          <div style={LAYOUT.sidebarLogoText}>
+            SUPER<span style={{ color: 'var(--accent)' }}>ADMIN</span>
+          </div>
+        </div>
+
+        {/* Navigation */}
+        <div style={LAYOUT.sidebarNav}>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            let badge = undefined;
+            if (item.id === 'campaigns') {
+              const pending = campaigns.filter(c => c.status === 'pending').length;
+              if (pending > 0) badge = String(pending);
+            }
+            return (
+              <NavItem
+                key={item.id}
+                icon={<Icon size={16} />}
+                label={item.label}
+                active={activeTab === item.id}
+                onClick={() => setActiveTab(item.id)}
+                badge={badge}
+              />
+            );
+          })}
+        </div>
+
+        {/* Footer */}
+        <div style={LAYOUT.sidebarFooter}>
+          <div style={LAYOUT.avatar}>S</div>
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--sidebar-text-active)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+              Super Operator
+            </span>
+            <span style={{ fontSize: 9, color: 'var(--sidebar-text)' }}>OS v5.0</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Content */}
+      <div style={LAYOUT.content}>
+        {/* Header */}
+        <header style={LAYOUT.header}>
+          <h2 style={LAYOUT.headerTitle}>
+            {navItems.find(i => i.id === activeTab)?.label || 'SuperAdmin Dashboard'}
+          </h2>
+          
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <ThemeToggle />
             <LanguageSelector />
           </div>
-        </div>
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
-          {navItems.map(item => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            
-            // Notification badges (e.g., pending campaigns)
-            let badge = null;
-            if (item.id === 'campaigns') {
-              const pending = campaigns.filter(c => c.status === 'pending').length;
-              if (pending > 0) badge = <span className="bg-yellow-500 text-black text-[10px] px-1.5 py-0.5 rounded-full font-bold ml-auto">{pending}</span>;
-            }
+        </header>
 
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-bold tracking-wide transition-all ${
-                  isActive 
-                  ? 'bg-amber-500/10 text-amber-500 border border-amber-500/30' 
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                }`}
-              >
-                <Icon size={18} />
-                {item.label}
-                {badge}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="p-4 border-t border-slate-800 text-xs text-slate-500 text-center">
-          ALEX IO OS v5.0
-        </div>
-      </aside>
+        {/* Main Content */}
+        <main style={LAYOUT.mainPadding}>
+          {error && (
+            <div className="bg-rose-900/50 border border-rose-800 text-rose-300 p-4 rounded-lg mb-6">
+              <strong>Error:</strong> {error}
+            </div>
+          )}
 
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-8">
-        {error && (
-          <div className="bg-rose-900/50 border border-rose-800 text-rose-300 p-4 rounded-lg mb-6">
-            <strong>Error:</strong> {error}
+          <div className="max-w-6xl mx-auto space-y-6">
+            {activeTab === 'metrics'        && <MetricsOverview tenants={tenants} workers={workers} aiCosts={aiCosts} />}
+            {activeTab === 'billing'        && <BillingAdmin />}
+            {activeTab === 'control_center' && <ControlCenter />}
+            {activeTab === 'workers'        && <WorkerManager workers={workers} fetchWorkers={fetchWorkers} />}
+            {activeTab === 'tenants'        && <TenantManager tenants={tenants} workers={workers} fetchTenants={fetchTenants} />}
+            {activeTab === 'partners'       && <PartnerManager />}
+            {activeTab === 'whitelabel'     && <WhiteLabelManager />}
+            {activeTab === 'bots'           && <BotStatus sessions={sessions} fetchSessions={fetchSessions} />}
+            {activeTab === 'costs'          && <AICostTracker aiCosts={aiCosts} />}
+            {activeTab === 'campaigns'      && <CampaignAudit campaigns={campaigns} fetchCampaigns={fetchCampaigns} />}
+            {activeTab === 'meta'           && <EnterpriseMeta tenants={tenants} />}
+            {activeTab === 'connectors'     && <ConnectorManager />}
+            {activeTab === 'global_connectors' && <GlobalConnectorConfig />}
+            {activeTab === 'health'         && <SystemHealth />}
           </div>
-        )}
-
-        <div className="max-w-6xl mx-auto space-y-6">
-          {activeTab === 'metrics'        && <MetricsOverview tenants={tenants} workers={workers} aiCosts={aiCosts} />}
-          {activeTab === 'billing'        && <BillingAdmin />}
-          {activeTab === 'control_center' && <ControlCenter />}
-          {activeTab === 'workers'        && <WorkerManager workers={workers} fetchWorkers={fetchWorkers} />}
-          {activeTab === 'tenants'        && <TenantManager tenants={tenants} workers={workers} fetchTenants={fetchTenants} />}
-          {activeTab === 'partners'       && <PartnerManager />}
-          {activeTab === 'whitelabel'     && <WhiteLabelManager />}
-          {activeTab === 'bots'           && <BotStatus sessions={sessions} fetchSessions={fetchSessions} />}
-          {activeTab === 'costs'          && <AICostTracker aiCosts={aiCosts} />}
-          {activeTab === 'campaigns'      && <CampaignAudit campaigns={campaigns} fetchCampaigns={fetchCampaigns} />}
-          {activeTab === 'meta'           && <EnterpriseMeta tenants={tenants} />}
-          {activeTab === 'connectors'     && <ConnectorManager />}
-          {activeTab === 'health'         && <SystemHealth />}
-        </div>
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

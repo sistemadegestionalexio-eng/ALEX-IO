@@ -52,6 +52,8 @@ async function isOptedOut(tenantId, channel, userPhone) {
 
     try {
         const client = supabaseAdmin || supabase;
+        
+        // 1. Check traditional opt_outs table
         const { data, error } = await client
             .from('opt_outs')
             .select('id')
@@ -61,14 +63,52 @@ async function isOptedOut(tenantId, channel, userPhone) {
             .maybeSingle();
 
         if (error) throw error;
-        return !!data;
+        if (data) return true;
+
+        // 2. Check campaign_optouts (NLP unsubscriptions)
+        if (channel.toLowerCase() === 'whatsapp') {
+            const { data: nlpData, error: nlpError } = await client
+                .from('campaign_optouts')
+                .select('id')
+                .eq('tenant_id', tenantId)
+                .eq('phone', cleanPhone)
+                .maybeSingle();
+
+            if (nlpError) throw nlpError;
+            if (nlpData) return true;
+        }
+
+        return false;
     } catch (e) {
         console.error(`❌ [OptOut] Error checking opt-out for +${cleanPhone}:`, e.message);
         return false; // Fallback to safe: assume not opted-out to prevent blocking messages if DB error
     }
 }
 
+async function registerNlpOptOut(tenantId, userPhone, phrase) {
+    const cleanPhone = String(userPhone).replace(/\D/g, '');
+    if (!cleanPhone) return;
+
+    try {
+        const client = supabaseAdmin || supabase;
+        const { error } = await client
+            .from('campaign_optouts')
+            .upsert({
+                tenant_id: tenantId,
+                phone: cleanPhone,
+                phrase: phrase.substring(0, 100),
+                opted_out_at: new Date().toISOString()
+            }, { onConflict: 'tenant_id,phone' });
+
+        if (error) throw error;
+        console.log(`🚫 [OptOut-NLP] Registered opt-out for +${cleanPhone} (Trigger phrase: "${phrase}")`);
+    } catch (e) {
+        console.error(`❌ [OptOut-NLP] Failed to register opt-out for +${cleanPhone}:`, e.message);
+    }
+}
+
 module.exports = {
     registerOptOut,
-    isOptedOut
+    isOptedOut,
+    registerNlpOptOut
 };

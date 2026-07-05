@@ -38,7 +38,7 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
                 const { getJwtSecret } = require('../middleware/auth');
                 let decoded = null;
                 try {
-                    decoded = jwt.verify(token, getJwtSecret());
+                    decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
                 } catch (jwtErr) {
                     // Try Supabase token
                     const { supabase: dbClient, isSupabaseEnabled } = require('../services/supabaseClient');

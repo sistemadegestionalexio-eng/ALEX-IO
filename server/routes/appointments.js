@@ -104,7 +104,7 @@ router.post('/cancel/:appointmentId', authenticateTenant, async (req, res) => {
         if (updateError) throw updateError;
         
         // Remover alarmas
-        await supabase.from('scheduled_reminders')
+        await supabase.from('appointment_reminders')
             .delete()
             .eq('appointment_id', appointmentId)
             .catch(()=> {});

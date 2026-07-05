@@ -208,7 +208,7 @@ const SettingsTab = () => {
           <div className="text-xs text-blue-400/80 leading-relaxed">
             <p className="font-bold text-blue-400 mb-1">Webhook URL de tu servidor:</p>
             <code className="bg-white/5 px-2 py-0.5 rounded text-[11px]">
-              {typeof window !== 'undefined' ? window.location.origin : 'https://tu-app.onrender.com'}/api/webhooks/meta
+              {typeof window !== 'undefined' ? window.location.origin : (import.meta.env.VITE_PUBLIC_APP_URL || '')}/api/webhooks/meta
             </code>
           </div>
         </div>

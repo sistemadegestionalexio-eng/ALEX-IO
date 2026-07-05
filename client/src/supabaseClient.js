@@ -1,17 +1,24 @@
 import { createClient } from '@supabase/supabase-js'
 
-const envUrl = (import.meta.env.VITE_SUPABASE_URL || 'https://euknjjnjcgdlksrcbkde.supabase.co').trim();
-const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV1a25qam5qY2dkbGtzcmNia2RlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQzNzUxMzUsImV4cCI6MjA4OTk1MTEzNX0.a9xC0xO-01D8resooEmOOpe8ancv_hQaJN39WFHUqFE').trim();
+const envUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+
+if (!envUrl || !envKey) {
+    throw new Error(
+        '[supabaseClient] VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY ' +
+        'deben estar definidas en las variables de entorno del build.'
+    );
+}
 
 const isValidSupabaseUrl = (url) => /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url);
 const isValidKey = (key) => key && key.startsWith('eyJ') && key.length > 50;
 
-if (!envUrl || !isValidSupabaseUrl(envUrl)) {
-    console.error('❌ Supabase: VITE_SUPABASE_URL is missing or invalid. Set it in your environment variables.');
+if (!isValidSupabaseUrl(envUrl)) {
+    console.error('❌ Supabase: VITE_SUPABASE_URL is invalid.');
 }
 
-if (!envKey || !isValidKey(envKey)) {
-    console.error('❌ Supabase: VITE_SUPABASE_ANON_KEY is missing or invalid. Set it in your environment variables.');
+if (!isValidKey(envKey)) {
+    console.error('❌ Supabase: VITE_SUPABASE_ANON_KEY is invalid.');
 }
 
 export const diagnostics = {

@@ -34,6 +34,22 @@ campaignQueue.process(5, async (job) => {
     const { id: jobId, tenantId, campaignId, instanceId, recipient, message, mediaUrl, mediaType, isTemplate } = job.data;
     const client = supabaseAdmin || supabase;
 
+    // Idempotency check: prevent duplicate deliveries on concurrent attempts
+    try {
+        const { data: jobDb } = await client
+            .from('campaign_jobs')
+            .select('status')
+            .eq('id', jobId)
+            .single();
+
+        if (jobDb && (jobDb.status === 'sent' || jobDb.status === 'skipped')) {
+            console.log(`ℹ️ [CampaignQueue] Job ${jobId} already processed with status ${jobDb.status}. Skipping.`);
+            return { status: jobDb.status, skipped: true };
+        }
+    } catch (e) {
+        console.warn(`⚠️ [CampaignQueue] Idempotency check failed for job ${jobId}:`, e.message);
+    }
+
     console.log(`📥 [CampaignQueue] Processing job ${job.id} for recipient +${recipient.phone}`);
 
     // 1. Opt-out check

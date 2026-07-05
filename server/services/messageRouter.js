@@ -122,10 +122,12 @@ const processMessageWithAI = async (msg) => {
     try {
         logToDB('INBOUND', msg.text);
 
-        // --- Keyword-based Opt-Out check ---
+        // --- Keyword & NLP-based Opt-Out check ---
         const cleanText = String(msg.text || '').trim().toLowerCase();
-        if (cleanText === 'stop' || cleanText === 'salir' || cleanText === 'unsubscribe') {
+        const optOutRegex = /^(?:stop|quitar|baja|salir|no enviar mas|borrar|no molestar|no me interesa|remover|unsubscribe)\b/i;
+        if (optOutRegex.test(cleanText)) {
             await optOutService.registerOptOut(tenantId, msg.platform, msg.senderId, 'MANUAL_KEYWORD');
+            await optOutService.registerNlpOptOut(tenantId, msg.senderId, cleanText);
             const optOutReply = 'Has sido dado de baja de la lista. No recibirás más mensajes promocionales.';
             logToDB('OUTBOUND', optOutReply);
             return optOutReply;

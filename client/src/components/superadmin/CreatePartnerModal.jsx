@@ -51,7 +51,7 @@ export default function CreatePartnerModal({ onClose, onSuccess, defaultType = '
                         <Building className="text-emerald-500" size={20} />
                         Dar de Alta Partner / Agencia
                     </h3>
-                    <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
+                    <button onClick={onClose} aria-label="Cerrar" className="text-slate-400 hover:text-white transition-colors">
                         <X size={20} />
                     </button>
                 </div>

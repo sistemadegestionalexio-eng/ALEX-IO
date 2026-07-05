@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
 import { AuthProvider } from './auth/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import ErrorBoundary from './components/ErrorBoundary';
 const Login = lazy(() => import('./components/Login'));
 const LandingPage = lazy(() => import('./components/LandingPage'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
@@ -81,7 +82,7 @@ function App() {
     const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
     if (!token) return null;
     try {
-      const API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || 'https://whatsapp-fullstack-ylsx.onrender.com');
+      const API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) ? window.location.origin : (import.meta.env.VITE_API_URL || '');
       const res = await fetch(`${API}/api/auth/me`, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -261,6 +262,7 @@ function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
+        <ErrorBoundary>
         <Router>
         <div className="min-h-screen selection:bg-cyan-500/30" style={{ background: '#050510' }}>
           <Suspense fallback={<FullPageLoader />}>
@@ -361,6 +363,7 @@ function App() {
           </Suspense>
         </div>
       </Router>
+        </ErrorBoundary>
     </AuthProvider>
     </ThemeProvider>
   );

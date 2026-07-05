@@ -11,6 +11,20 @@
 const express = require('express');
 const router = express.Router();
 const { supabase, supabaseAdmin } = require('../services/supabaseClient');
+const { redis, isRedisEnabled } = require('../services/redisService');
+const rateLimit = require('express-rate-limit');
+const RedisStore = require('rate-limit-redis').default;
+
+const resetPasswordLimiter = rateLimit({
+    store: isRedisEnabled && redis ? new RedisStore({
+        sendCommand: (...args) => redis.call(...args),
+    }) : undefined,
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    limit: 5, // Max 5 requests per 15 minutes
+    message: { error: 'Demasiadas solicitudes de reseteo de contraseña. Por favor, intenta de nuevo más tarde.' },
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+});
 
 // ── Pricing constants (used for margin calculations) ──────────
 // SECURITY FIX (ISSUE-008): PLAN_PRICES was referenced but never defined, causing ReferenceError
@@ -373,7 +387,7 @@ router.post('/tenant-action', async (req, res) => {
 
 // ── POST /api/superadmin/reset-password ──────────────────────
 // Reset a single tenant's password via Supabase Admin API
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
     const { tenantId, newPassword } = req.body;
 
     if (!tenantId) return res.status(400).json({ error: 'tenantId requerido' });
@@ -1422,4 +1436,190 @@ router.delete('/partners/:id', async (req, res) => {
     }
 });
 
+router.get('/support-tickets', async (req, res) => {
+    try {
+        const { status, limit = 50 } = req.query;
+        let query = db.from('support_tickets')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(Number(limit));
+
+        if (status) query = query.eq('status', status);
+
+        const { data: tickets, error: ticketError } = await query;
+        if (ticketError) {
+            // Fallback in case table doesn't exist yet (to prevent crashes)
+            if (ticketError.message.includes('relation') || ticketError.message.includes('does not exist')) {
+                return res.json({ tickets: [] });
+            }
+            return res.status(500).json({ error: ticketError.message });
+        }
+
+        if (!tickets || tickets.length === 0) {
+            return res.json({ tickets: [] });
+        }
+
+        const tenantIds = [...new Set(tickets.map(t => t.tenant_id).filter(Boolean))];
+        const { data: users } = await db
+            .from('users')
+            .select('id, email, company_name')
+            .in('id', tenantIds);
+
+        const usersMap = {};
+        if (users) {
+            users.forEach(u => {
+                usersMap[u.id] = u;
+            });
+        }
+
+        const ticketsWithUsers = tickets.map(t => ({
+            ...t,
+            users: usersMap[t.tenant_id] || { email: 'Desconocido', company_name: 'Desconocido' }
+        }));
+
+        res.json({ tickets: ticketsWithUsers });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+router.patch('/support-tickets/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { status } = req.body;
+        const { data, error } = await db.from('support_tickets')
+            .update({ status, updated_at: new Date().toISOString() })
+            .eq('id', id)
+            .select()
+            .single();
+        if (error) return res.status(500).json({ error: error.message });
+        res.json({ ticket: data });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ============================================
+// GLOBAL CONNECTORS CONFIG (SuperAdmin)
+// ============================================
+
+// GET /api/superadmin/global-connectors
+router.get('/global-connectors', async (req, res) => {
+    res.json({
+        connectors: {
+            telegram: {
+                configured: !!process.env.TELEGRAM_BOT_TOKEN,
+                vars: {
+                    TELEGRAM_BOT_TOKEN: !!process.env.TELEGRAM_BOT_TOKEN,
+                    TELEGRAM_WEBHOOK_SECRET: !!process.env.TELEGRAM_WEBHOOK_SECRET,
+                }
+            },
+            line: {
+                configured: !!(process.env.LINE_CHANNEL_ACCESS_TOKEN &&
+                               process.env.LINE_CHANNEL_SECRET),
+                vars: {
+                    LINE_CHANNEL_ACCESS_TOKEN: !!process.env.LINE_CHANNEL_ACCESS_TOKEN,
+                    LINE_CHANNEL_SECRET: !!process.env.LINE_CHANNEL_SECRET,
+                    LINE_CHANNEL_ID: !!process.env.LINE_CHANNEL_ID,
+                }
+            },
+            discord: {
+                configured: !!(process.env.DISCORD_BOT_TOKEN &&
+                               process.env.DISCORD_PUBLIC_KEY),
+                vars: {
+                    DISCORD_BOT_TOKEN: !!process.env.DISCORD_BOT_TOKEN,
+                    DISCORD_PUBLIC_KEY: !!process.env.DISCORD_PUBLIC_KEY,
+                    DISCORD_APPLICATION_ID: !!process.env.DISCORD_APPLICATION_ID,
+                }
+            },
+            kakao: {
+                configured: !!process.env.KAKAO_REST_API_KEY,
+                vars: {
+                    KAKAO_REST_API_KEY: !!process.env.KAKAO_REST_API_KEY,
+                    KAKAO_WEBHOOK_SECRET: !!process.env.KAKAO_WEBHOOK_SECRET,
+                    KAKAO_ADMIN_KEY: !!process.env.KAKAO_ADMIN_KEY,
+                }
+            },
+            qq: {
+                configured: !!process.env.QQ_BOT_TOKEN,
+                vars: {
+                    QQ_BOT_ID: !!process.env.QQ_BOT_ID,
+                    QQ_BOT_TOKEN: !!process.env.QQ_BOT_TOKEN,
+                    QQ_BOT_SECRET: !!process.env.QQ_BOT_SECRET,
+                }
+            },
+            telnyx: {
+                configured: !!process.env.TELNYX_API_KEY,
+                vars: {
+                    TELNYX_API_KEY: !!process.env.TELNYX_API_KEY,
+                    TELNYX_PUBLIC_KEY: !!process.env.TELNYX_PUBLIC_KEY,
+                    TELNYX_PHONE_NUMBER: !!process.env.TELNYX_PHONE_NUMBER,
+                }
+            },
+            tiktok: {
+                configured: false,
+                comingSoon: true,
+                vars: {
+                    TIKTOK_CLIENT_KEY: !!process.env.TIKTOK_CLIENT_KEY,
+                    TIKTOK_CLIENT_SECRET: !!process.env.TIKTOK_CLIENT_SECRET,
+                }
+            },
+        }
+    });
+});
+
+// POST /api/superadmin/global-connectors/telegram/register-webhook
+router.post('/global-connectors/telegram/register-webhook', async (req, res) => {
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    const baseUrl = process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
+
+    if (!token) {
+        return res.status(400).json({
+            error: 'TELEGRAM_BOT_TOKEN no está configurado en Render'
+        });
+    }
+
+    try {
+        const axios = require('axios');
+        const response = await axios.post(
+            `https://api.telegram.org/bot${token}/setWebhook`,
+            {
+                url: `${baseUrl}/api/telegram/webhook`,
+                secret_token: secret,
+                allowed_updates: ['message', 'edited_message', 'callback_query'],
+            }
+        );
+
+        if (response.data.ok) {
+            res.json({
+                success: true,
+                message: 'Webhook de Telegram registrado correctamente',
+                result: response.data,
+            });
+        } else {
+            res.status(400).json({ error: response.data.description });
+        }
+    } catch (e) {
+        res.status(500).json({ error: e.response?.data?.description || e.message });
+    }
+});
+
+// GET /api/superadmin/global-connectors/telegram/verify
+router.get('/global-connectors/telegram/verify', async (req, res) => {
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    if (!token) return res.status(400).json({ error: 'Token no configurado en Render' });
+
+    try {
+        const axios = require('axios');
+        const r = await axios.get(
+            `https://api.telegram.org/bot${token}/getWebhookInfo`
+        );
+        res.json({ webhook: r.data.result });
+    } catch (e) {
+        res.status(500).json({ error: e.response?.data?.description || e.message });
+    }
+});
+
 module.exports = router;
+

@@ -24,6 +24,34 @@ async function sendKakaoPushMessage(userId, text) {
 // POST /: KakaoTalk Skill Callback
 // Puede incluir el ID del bot en la URL para enrutamiento multi-tenant.
 router.post('/:botId?', async (req, res) => {
+    const crypto = require('crypto');
+    const received = req.headers['x-kakao-signature'] || '';
+    const kakaoSecret = process.env.KAKAO_WEBHOOK_SECRET;
+    if (kakaoSecret) {
+        // Fail-closed: if secret is configured, signature is MANDATORY
+        if (!received) {
+            console.warn('[Kakao] Firma ausente — rechazando request');
+            return res.sendStatus(403);
+        }
+        const expected = crypto
+            .createHmac('sha256', kakaoSecret)
+            .update(JSON.stringify(req.body))
+            .digest('hex');
+        try {
+            const safe = crypto.timingSafeEqual(
+                Buffer.from(received.padEnd(expected.length, '0')),
+                Buffer.from(expected)
+            );
+            if (!safe) {
+                console.warn('[Kakao] Firma inválida — rechazando');
+                return res.sendStatus(403);
+            }
+        } catch (e) {
+            console.warn('[Kakao] Error verificando firma:', e.message);
+            return res.sendStatus(403);
+        }
+    }
+
     try {
         const body = req.body;
         const botId = req.params.botId;

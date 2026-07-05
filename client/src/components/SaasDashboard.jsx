@@ -36,6 +36,7 @@ import EnterpriseWizard from './EnterpriseWizard';
 import OnboardingFlow from './OnboardingFlow';
 import CrmProTab from './CrmProTab';
 import InclusiveInsights from './dashboard/InclusiveInsights';
+import MyConnectors from './dashboard/MyConnectors';
 import SettingsTab from './SettingsTab';
 import LiveChat from './LiveChat';
 import BroadcastCampaign from './BroadcastCampaign';
@@ -57,10 +58,82 @@ const getAuthHeaders = () => {
 
 import { LanguageSelector } from './ui/LanguageSelector';
 import { ThemeToggle } from './ui/ThemeToggle';
+import { NavItem } from './ui/EnterpriseUI';
 import { supabase } from '../supabaseClient';
 import { useTranslation } from 'react-i18next';
 
 import apiClient from '../api/apiClient';
+
+const LAYOUT = {
+  wrapper: {
+    display:'flex', minHeight:'100vh',
+    fontFamily:'var(--font-sans)',
+    background:'var(--bg-base)',
+    color:'var(--text-primary)',
+  },
+  sidebar: {
+    width:230,
+    minHeight:'100vh',
+    background:'var(--sidebar-bg)',
+    display:'flex', flexDirection:'column',
+    position:'fixed', top:0, left:0, bottom:0,
+    zIndex:50,
+    borderRight:'1px solid var(--sidebar-border)',
+  },
+  sidebarLogo: {
+    padding:'20px 16px 16px',
+    borderBottom:'1px solid var(--sidebar-border)',
+    display:'flex', alignItems:'center', gap:10,
+  },
+  sidebarLogoMark: {
+    width:30, height:30, borderRadius:8,
+    background:'var(--accent)',
+    display:'flex', alignItems:'center', justifyContent:'center',
+    color:'white', fontSize:15, fontWeight:800, flexShrink:0,
+  },
+  sidebarLogoText: {
+    color:'var(--sidebar-text-active)',
+    fontSize:14, fontWeight:800, letterSpacing:'-0.3px',
+  },
+  sidebarNav: {
+    flex:1, padding:'10px 0', overflowY:'auto',
+  },
+  sidebarFooter: {
+    padding:'14px 16px',
+    borderTop:'1px solid var(--sidebar-border)',
+    display:'flex', alignItems:'center', gap:10,
+  },
+  avatar: {
+    width:30, height:30, borderRadius:'50%',
+    background:'var(--accent)',
+    display:'flex', alignItems:'center', justifyContent:'center',
+    color:'white', fontSize:12, fontWeight:700, flexShrink:0,
+  },
+  content: {
+    flex:1, marginLeft:230,
+    display:'flex', flexDirection:'column', minHeight:'100vh',
+  },
+  header: {
+    background:'var(--bg-surface)',
+    borderBottom:'1px solid var(--border)',
+    padding:'13px 28px',
+    display:'flex', alignItems:'center', justifyContent:'space-between',
+    boxShadow:'var(--shadow-xs)',
+    position:'sticky', top:0, zIndex:40,
+  },
+  headerTitle: {
+    fontSize:15, fontWeight:800,
+    color:'var(--text-primary)', margin:0, letterSpacing:'-0.3px',
+  },
+  statsGrid: {
+    display:'grid',
+    gridTemplateColumns:'repeat(4, minmax(0,1fr))',
+    gap:12,
+  },
+  mainPadding: {
+    padding:'20px 28px',
+  },
+};
 
 const SaasDashboard = () => {
   const { t } = useTranslation();
@@ -229,7 +302,7 @@ const SaasDashboard = () => {
       case 'channels':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         const botForChannel = bots.find(b => (b.instance_id || b.id) === selectedBotId);
-        return <ChannelHub instanceId={selectedBotId} initialCompanyName={botForChannel?.name || botForChannel?.company_name} />;
+        return <MyConnectors instanceId={selectedBotId} initialCompanyName={botForChannel?.name || botForChannel?.company_name} />;
       case 'livechat':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         return <LiveChat instanceId={selectedBotId} />;
@@ -387,165 +460,114 @@ const SaasDashboard = () => {
   };
 
   return (
-    <div className="flex h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden font-['Instrument_Sans']">
-      <style>{`
-        .glass-sidebar {
-          background: var(--bg-card);
-          backdrop-filter: blur(30px);
-          border-right: 1px solid rgba(197, 160, 40, 0.1);
-        }
-        .active-nav-item {
-          background: linear-gradient(90deg, rgba(197, 160, 40, 0.15) 0%, transparent 100%);
-          border-left: 3px solid #C5A028;
-          color: #E8C84A;
-        }
-        .gold-glow {
-          box-shadow: 0 0 20px rgba(197, 160, 40, 0.15);
-        }
-      `}</style>
-
+    <div style={LAYOUT.wrapper}>
       {/* Sidebar */}
-      <div className="w-72 glass-sidebar flex flex-col z-20">
-        <div className="p-8 mb-4">
-          {whiteLabelBrand ? (
-            <div className="h-16 flex items-center justify-center border-b border-white/5 mb-8 relative" style={{ zIndex: 50 }}>
-              {whiteLabelBrand.logo_url ? (
-                <img src={whiteLabelBrand.logo_url} alt={whiteLabelBrand.brand_name} className="max-h-12 object-contain" />
-              ) : (
-                <span className="font-bold text-2xl text-white tracking-tight">{whiteLabelBrand.brand_name}</span>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 mb-10 group cursor-pointer">
-              <div className="w-12 h-12 bg-[#FF6B00] rounded-2xl flex items-center justify-center shadow-lg shadow-orange-600/20 group-hover:scale-110 transition-transform">
-                <Bot size={28} className="text-black" />
-              </div>
-              <div>
-                <h2 className="text-2xl font-black tracking-tighter italic">
-                  ALEX <span className="text-[#C5A028]">IO</span>
-                </h2>
-                <p className="text-[10px] text-[#C5A028] font-black uppercase tracking-[0.3em]">
-                  Neural Command
-                </p>
-              </div>
-            </div>
-          )}
-
-          <nav className="space-y-1">
-            {sidebarItems.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-4 px-5 py-4 rounded-xl transition-all font-bold text-sm uppercase tracking-wider ${
-                  activeTab === item.id 
-                  ? 'active-nav-item' 
-                  : 'text-slate-500 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <item.icon size={20} />
-                {item.label}
-              </button>
-            ))}
-          </nav>
+      <div style={LAYOUT.sidebar}>
+        {/* Logo */}
+        <div style={LAYOUT.sidebarLogo}>
+          <div style={LAYOUT.sidebarLogoMark}>🤖</div>
+          <div style={LAYOUT.sidebarLogoText}>
+            {whiteLabelBrand ? whiteLabelBrand.brandName : <>ALEX <span style={{ color: 'var(--accent)' }}>IO</span></>}
+          </div>
         </div>
 
-        <div className="mt-auto p-8">
-          <button 
+        {/* Navigation */}
+        <div style={LAYOUT.sidebarNav}>
+          {sidebarItems.map((item) => (
+            <NavItem
+              key={item.id}
+              icon={<item.icon size={16} />}
+              label={item.label}
+              active={activeTab === item.id}
+              onClick={() => setActiveTab(item.id)}
+            />
+          ))}
+        </div>
+
+        {/* Footer */}
+        <div style={LAYOUT.sidebarFooter}>
+          <div style={LAYOUT.avatar}>
+            {userEmail?.charAt(0).toUpperCase()}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--sidebar-text-active)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+              {userEmail?.split('@')[0]}
+            </span>
+            <span style={{ fontSize: 9, color: 'var(--sidebar-text)' }}>Master Operator</span>
+          </div>
+          <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-4 px-5 py-4 text-slate-500 hover:text-rose-400 hover:bg-rose-500/5 rounded-2xl transition-all font-bold text-sm uppercase tracking-widest group"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--sidebar-text)',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              padding: 4,
+              borderRadius: 4,
+              transition: 'color var(--t)',
+            }}
+            onMouseEnter={e => e.currentTarget.style.color = 'var(--danger)'}
+            onMouseLeave={e => e.currentTarget.style.color = 'var(--sidebar-text)'}
+            title={t('nav.logout')}
           >
-            <LogOut size={18} />
-            {t('nav.logout')}
+            <LogOut size={16} />
           </button>
         </div>
       </div>
 
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto bg-[var(--bg-primary)]">
-        <div className="max-w-[1600px] mx-auto min-h-full p-10">
-          <header className="flex justify-between items-center mb-12">
-            <div>
-              <h1 className="text-4xl font-black italic tracking-tighter flex items-center gap-4 text-[var(--text-primary)] uppercase">
-                <Bot size={36} className="text-[#FF6B00]" />
-                Neural Command Center
-              </h1>
-              <p className="text-slate-500 text-xs font-black uppercase tracking-[0.4em] mt-2 flex items-center gap-2">
-                <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                Despliegue Cognitivo v5.0 — Sistema Operativo Activo
-              </p>
-            </div>
+      {/* Content */}
+      <div style={LAYOUT.content}>
+        {/* Header */}
+        <header style={LAYOUT.header}>
+          <h2 style={LAYOUT.headerTitle}>
+            {sidebarItems.find(i => i.id === activeTab)?.label || 'Dashboard'}
+          </h2>
+          
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <ThemeToggle />
+            <LanguageSelector />
             
-            <div className="flex items-center gap-6">
-              <ThemeToggle />
-              <LanguageSelector />
-              {/* Bot Selector */}
-              {/* Bot Selector */}
-              <div className="flex items-center gap-3 bg-[var(--bg-card)] px-5 py-3 rounded-2xl border border-[var(--border)] hover:border-[#C5A028]/30 transition-all">
-                <Bot size={18} className="text-[#C5A028]" />
-                <select
-                  value={selectedBotId || ''}
-                  onChange={(e) => setSelectedBotId(e.target.value)}
-                  className="bg-transparent border-none text-[10px] font-black uppercase tracking-widest text-[var(--text-primary)] focus:ring-0 outline-none cursor-pointer"
-                >
-                  <option value="" className="bg-[var(--bg-primary)]">Seleccionar Agente...</option>
-                  {bots.map((b) => (
-                    <option key={b.id} value={b.instance_id || b.id} className="bg-[var(--bg-primary)]">{b.name}</option>
-                  ))}
-                </select>
-              </div>
-              
-              {/* Language Selector */}
-              <div className="flex items-center bg-[var(--bg-card)] px-4 py-3 rounded-2xl border border-[var(--border)] transition-all">
-                <select
-                  value={lang}
-                  onChange={(e) => handleLanguageChange(e.target.value)}
-                  className="bg-transparent border-none text-[10px] font-black uppercase tracking-widest text-[var(--text-primary)] focus:ring-0 outline-none cursor-pointer"
-                >
-                  {supportedLanguages.map(({code, name}) => (
-                    <option key={code} value={code} className="bg-[var(--bg-primary)]">
-                      {code.toUpperCase()} - {name.split(' ')[0]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Theme Toggle */}
-              <button 
-                onClick={toggleTheme}
-                className="p-3.5 bg-[var(--bg-card)] rounded-2xl border border-[var(--border)] hover:bg-[var(--bg-secondary)] transition-colors group"
-                title={theme === 'onyx' ? 'Cambiar a Modo Día' : 'Cambiar a Modo Noche'}
+            {/* Bot Selector */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              background: 'var(--bg-surface)',
+              padding: '6px 12px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border)',
+            }}>
+              <Bot size={16} style={{ color: 'var(--accent)' }} />
+              <select
+                value={selectedBotId || ''}
+                onChange={(e) => setSelectedBotId(e.target.value)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: 'var(--text-primary)',
+                  outline: 'none',
+                  cursor: 'pointer',
+                  fontFamily: 'var(--font-sans)',
+                }}
               >
-                {theme === 'onyx' ? (
-                  <Sun size={22} className="text-slate-400 group-hover:text-amber-400" />
-                ) : (
-                  <Moon size={22} className="text-slate-400 group-hover:text-indigo-400" />
-                )}
-              </button>
-              
-              <button className="p-4 bg-[var(--bg-card)] rounded-2xl border border-[var(--border)] hover:bg-[var(--bg-secondary)] transition-colors relative group">
-                <Bell size={22} className="text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]" />
-                <span className="absolute top-3 right-3 w-2.5 h-2.5 bg-[#C5A028] rounded-full gold-glow animate-pulse"></span>
-              </button>
-              
-              <div className="flex items-center gap-5 bg-[var(--bg-card)] pl-2 pr-5 py-2 rounded-3xl border border-[var(--border)]">
-                <div className="w-12 h-12 bg-gradient-to-br from-[#C5A028] to-[#E8C84A] rounded-2xl flex items-center justify-center font-black italic text-[#08080D] text-xl shadow-lg shadow-gold-500/20">
-                  {userEmail?.charAt(0).toUpperCase()}
-                </div>
-                <div className="flex flex-col">
-                  <span className="text-xs font-black tracking-widest uppercase truncate max-w-[140px] text-[var(--text-primary)]">
-                    {userEmail?.split('@')[0]}
-                  </span>
-                  <span className="text-[9px] font-black text-[#C5A028] uppercase tracking-[0.2em]">Master Operator</span>
-                </div>
-              </div>
+                <option value="" style={{ background: 'var(--bg-surface)' }}>Seleccionar Agente...</option>
+                {bots.map((b) => (
+                  <option key={b.id} value={b.instance_id || b.id} style={{ background: 'var(--bg-surface)' }}>{b.name}</option>
+                ))}
+              </select>
             </div>
-          </header>
-
-          <div className="animate-in fade-in slide-in-from-bottom-4 duration-700">
-            {renderContent()}
           </div>
-        </div>
-      </main>
+        </header>
+
+        {/* Main Content */}
+        <main style={LAYOUT.mainPadding}>
+          {renderContent()}
+        </main>
+      </div>
 
       {/* Wizard Modal */}
       {showWizard && (

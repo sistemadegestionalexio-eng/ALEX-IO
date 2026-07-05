@@ -14,6 +14,8 @@
 
 const express    = require('express');
 const { createClient } = require('@supabase/supabase-js');
+const { redis } = require('./redisService');
+const { withLock } = require('../utils/redisLock');
 
 // ── Supabase ──────────────────────────────────────────────────────────────────
 const supabase = createClient(
@@ -127,12 +129,16 @@ function startCronJobs() {
 
     // Daily at 2am UTC
     cron.schedule('0 2 * * *', () => {
-        runExpirationJob().catch(err => console.error('[CRON] expirationJob crashed:', err));
+        withLock(redis, 'billing_expiration_job', 3500, () => 
+            runExpirationJob()
+        ).catch(err => console.error('[CRON] expirationJob crashed:', err));
     }, { timezone: 'UTC' });
 
     // 1st of each month at midnight UTC
     cron.schedule('0 0 1 * *', () => {
-        runMonthlyResetJob().catch(err => console.error('[CRON] monthlyResetJob crashed:', err));
+        withLock(redis, 'billing_monthly_reset_job', 3500, () => 
+            runMonthlyResetJob()
+        ).catch(err => console.error('[CRON] monthlyResetJob crashed:', err));
     }, { timezone: 'UTC' });
 
     console.log('[CRON] ✅ Billing crons scheduled (expiration: 02:00 UTC daily, reset: 1st of month)');

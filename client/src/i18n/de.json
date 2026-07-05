@@ -1,0 +1,91 @@
+{
+  "nav": {
+    "dashboard": "Kommandozentrale",
+    "bots": "Meine Bots",
+    "crm": "CRM PRO Pipeline",
+    "campaigns": "Wachstumskampagnen",
+    "channels": "Kanäle",
+    "analytics": "SRE-Analysen",
+    "billing": "Premium-Abrechnung",
+    "settings": "Einstellungen",
+    "support": "Support",
+    "livechat": "Live-Chat (Gold)",
+    "knowledge": "Wissensdatenbank",
+    "connectors": "Anschlüsse",
+    "whatsapp": "WhatsApp QR",
+    "logout": "Abmelden",
+    "manage": "Verwalten"
+  },
+  "dashboard": {
+    "welcome": "Willkommen, {{name}}",
+    "messages_today": "Nachrichten heute",
+    "active_bots": "Aktive Bots",
+    "leads_today": "Neue Leads",
+    "ai_spend": "KI-Ausgaben diesen Monat",
+    "title": "Neural Command Center",
+    "subtitle": "Autonome Intelligenz auf globaler Ebene orchestrieren.",
+    "neuralLoad": "Gesamte neuronale Last",
+    "initAgent": "Agent initialisieren",
+    "noBots": "Keine aktiven Agenten.",
+    "precision": "KI-Präzision",
+    "latency": "Latenz",
+    "leads": "Kontakte",
+    "uptime": "Betriebszeit"
+  },
+  "bots": {
+    "create": "Bot erstellen",
+    "no_bots": "Noch keine Bots vorhanden. Erstellen Sie Ihren ersten!",
+    "status_online": "Online",
+    "status_offline": "Offline"
+  },
+  "support": {
+    "title": "Support-Center",
+    "new_ticket": "Neues Ticket",
+    "subject": "Betreff",
+    "message": "Problembeschreibung",
+    "priority": "Priorität",
+    "send": "Ticket senden",
+    "sent_ok": "Ticket gesendet! Wir antworten innerhalb von {{time}}.",
+    "whatsapp_cta": "Über WhatsApp fortfahren →",
+    "open": "Offen",
+    "in_progress": "In Bearbeitung",
+    "resolved": "Gelöst"
+  },
+  "channels": {
+    "connect": "Verbinden",
+    "connected": "Verbunden",
+    "locked": "Support kontaktieren, um zu aktivieren",
+    "coming_soon": "Demnächst"
+  },
+  "common": {
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "delete": "Löschen",
+    "edit": "Bearbeiten",
+    "loading": "Wird geladen...",
+    "error_generic": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
+    "confirm_delete": "Sind Sie sicher? Diese Aktion kann nicht rückgängig gemacht werden.",
+    "copied": "Kopiert!",
+    "back": "Zurück"
+  },
+  "theme": {
+    "dark": "Dunkelmodus",
+    "light": "Hellmodus"
+  },
+  "lang": {
+    "es": "Español",
+    "en": "English",
+    "fr": "Français",
+    "de": "Deutsch",
+    "pt": "Português",
+    "zh": "中文"
+  },
+  "bot_config": {
+    "initiator": "Bot-Initiator",
+    "business_type": "Was verkaufen Sie?",
+    "objective": "Hauptziel",
+    "tone": "Tonfall",
+    "save": "Strategie speichern",
+    "readiness": "Bereitschaftsstatus"
+  }
+}

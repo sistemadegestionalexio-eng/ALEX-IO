@@ -81,7 +81,7 @@ const authenticateTenant = async (req, res, next) => {
 
     const token = authHeader.split(' ')[1]?.trim();
     if (!token) {
-        console.warn('🔓 [Auth] Token missing in Authorization header');
+        console.warn('🔓 [Auth] Credencial ausente en header Authorization');
         return res.status(401).json({
             error: 'No se proporcionó un token de acceso válido.',
             code: 'AUTH_REQUIRED'
@@ -90,7 +90,7 @@ const authenticateTenant = async (req, res, next) => {
 
     // Diagnostic log for debugging (only in non-production)
     if (process.env.NODE_ENV !== 'production') {
-        console.log(`[Auth] Validating token: ${token.substring(0, 10)}...`);
+        console.log('[Auth] Validando credenciales de acceso');
     }
 
     const buildAuthError = (error, fallbackCode = 'INVALID_TOKEN') => {
@@ -152,7 +152,9 @@ const authenticateTenant = async (req, res, next) => {
 
     try {
         const unverified = jwt.decode(token);
-        console.log(`[Auth] Token decoded. aud=${unverified?.aud}, tenantId=${unverified?.tenantId}, exp=${unverified?.exp ? new Date(unverified.exp * 1000).toISOString() : 'none'}`);
+        if (process.env.NODE_ENV !== 'production') {
+            console.log(`[Auth] Payload decodificado. aud=${unverified?.aud}, tenantId=${unverified?.tenantId}, exp=${unverified?.exp ? new Date(unverified.exp * 1000).toISOString() : 'none'}`);
+        }
 
         // 1. Check if it's a bypass token (must be configured via env var, disabled if not set)
         const BYPASS_TOKEN = process.env.SUPERADMIN_BYPASS_TOKEN;
@@ -173,7 +175,7 @@ const authenticateTenant = async (req, res, next) => {
 
         // 2. Check if it's a Supabase token
         if (unverified && unverified.aud === 'authenticated' && isSupabaseEnabled) {
-            console.log('[Auth] Validating as Supabase token...');
+            console.log('[Auth] Validando credencial Supabase...');
             const { data: { user }, error } = await supabase.auth.getUser(token);
             if (error || !user) {
                 console.error('[Auth] Supabase getUser failed:', error?.message || 'no user');
@@ -193,7 +195,7 @@ const authenticateTenant = async (req, res, next) => {
         }
 
         // 3. Fallback to Local JWT
-        console.log('[Auth] Validating as local JWT...');
+        console.log('[Auth] Validando JWT local...');
         const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
 
         await setAuthContext({
@@ -207,7 +209,7 @@ const authenticateTenant = async (req, res, next) => {
         next();
     } catch (error) {
         const authError = buildAuthError(error);
-        console.error('❌ Auth FAILED:', authError.reason, '| Token preview:', token?.substring(0, 20));
+        console.error('❌ Auth FAILED:', authError.reason, '| Token preview: [REDACTED]');
         return res.status(403).json({
             error: 'Token inválido o expirado.',
             code: authError.code,

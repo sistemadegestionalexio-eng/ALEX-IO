@@ -100,7 +100,7 @@ export default function BillingPanel() {
                         <div>
                             <div className="flex justify-between text-xs text-slate-400 mb-1">
                                 <span>Mensajes Base (Límite)</span>
-                                <span>{message_limit.toLocaleString()}</span>
+                                <span>{(message_limit ?? 0).toLocaleString()}</span>
                             </div>
                             <div className="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
                                 <div className="h-full bg-amber-500 w-1/3"></div> {/* Placeholder usage */}
@@ -138,7 +138,7 @@ export default function BillingPanel() {
                         <div className="flex items-center gap-2 mb-2">
                             <h3 className="text-sm font-bold text-emerald-500 uppercase tracking-widest">Créditos de Campaña</h3>
                         </div>
-                        <div className="text-4xl font-black text-white mb-2">{campaign_credits.toLocaleString()}</div>
+                        <div className="text-4xl font-black text-white mb-2">{(campaign_credits ?? 0).toLocaleString()}</div>
                         <p className="text-xs text-slate-400 mb-6 flex-1">
                             Saldo disponible para envíos masivos. No vencen nunca.
                         </p>
