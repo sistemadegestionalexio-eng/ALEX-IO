@@ -1,15 +1,91 @@
 {
   "nav": {
-    "dashboard": "控制台", "bots": "我的机器人", "crm": "客户管理",
-    "campaigns": "营销活动", "channels": "渠道", "settings": "设置",
-    "support": "支持"
+    "dashboard": "指挥中心",
+    "bots": "我的机器人",
+    "crm": "CRM PRO 管道",
+    "campaigns": "增长活动",
+    "channels": "渠道",
+    "analytics": "SRE 分析",
+    "billing": "高级计费",
+    "settings": "设置",
+    "support": "支持",
+    "livechat": "实时聊天 (黄金版)",
+    "knowledge": "知识库",
+    "connectors": "连接器",
+    "whatsapp": "WhatsApp 二维码",
+    "logout": "登出",
+    "manage": "管理"
+  },
+  "dashboard": {
+    "welcome": "欢迎, {{name}}",
+    "messages_today": "今日消息",
+    "active_bots": "活跃机器人",
+    "leads_today": "新线索",
+    "ai_spend": "本月 AI 支出",
+    "title": "Neural Command Center",
+    "subtitle": "在全球范围内编排自主智能。",
+    "neuralLoad": "总神经负荷",
+    "initAgent": "初始化代理",
+    "noBots": "没有活跃的代理。",
+    "precision": "AI 精准度",
+    "latency": "延迟",
+    "leads": "线索",
+    "uptime": "运行时间"
+  },
+  "bots": {
+    "create": "创建机器人",
+    "no_bots": "还没有机器人。创建第一个！",
+    "status_online": "在线",
+    "status_offline": "离线"
+  },
+  "support": {
+    "title": "支持中心",
+    "new_ticket": "新建工单",
+    "subject": "主题",
+    "message": "问题详情",
+    "priority": "优先级",
+    "send": "发送工单",
+    "sent_ok": "工单已发送！我们将在 {{time}} 内回复。",
+    "whatsapp_cta": "在 WhatsApp 上继续 →",
+    "open": "开启",
+    "in_progress": "处理中",
+    "resolved": "已解决"
   },
   "channels": {
-    "connect": "连接", "connected": "已连接",
-    "locked": "请联系支持以激活", "coming_soon": "即将推出"
+    "connect": "连接",
+    "connected": "已连接",
+    "locked": "请联系支持以激活",
+    "coming_soon": "即将推出"
   },
   "common": {
-    "save": "保存", "cancel": "取消", "loading": "加载中...",
-    "error_generic": "出了点问题，请重试。", "back": "返回"
+    "save": "保存",
+    "cancel": "取消",
+    "delete": "删除",
+    "edit": "编辑",
+    "loading": "加载中...",
+    "error_generic": "出了点问题，请重试。",
+    "confirm_delete": "您确定吗？此操作无法撤销。",
+    "copied": "已复制！",
+    "back": "返回"
+  },
+  "theme": {
+    "dark": "深色模式",
+    "light": "浅色模式"
+  },
+  "lang": {
+    "es": "Español",
+    "en": "English",
+    "fr": "Français",
+    "de": "Deutsch",
+    "pt": "Português",
+    "zh": "中文"
+  },
+  "bot_config": {
+    "initiator": "机器人启动器",
+    "business_type": "您销售什么？",
+    "objective": "主要目标",
+    "tone": "语气",
+    "save": "保存策略",
+    "readiness": "就绪状态"
   }
 }
