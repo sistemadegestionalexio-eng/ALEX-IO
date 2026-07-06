@@ -1,6 +1,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
+import { syncDocumentLanguage } from './syncDocumentLanguage.js';
 
 import es from './es.json';
 import en from './en.json';
@@ -36,12 +37,8 @@ i18n
     });
 
 i18n.on('languageChanged', (lng) => {
-    if (typeof document !== 'undefined') {
-        document.documentElement.setAttribute('lang', lng || 'es');
-    }
+    syncDocumentLanguage(lng);
 });
-if (typeof document !== 'undefined') {
-    document.documentElement.setAttribute('lang', i18n.language || 'es');
-}
+syncDocumentLanguage(i18n.language);
 
 export default i18n;

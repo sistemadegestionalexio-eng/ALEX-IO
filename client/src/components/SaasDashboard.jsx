@@ -60,6 +60,7 @@ import { ThemeToggle } from './ui/ThemeToggle';
 import { NavItem } from './ui/EnterpriseUI';
 import { supabase } from '../supabaseClient';
 import { useTranslation } from 'react-i18next';
+import { syncDocumentLanguage } from '../i18n/syncDocumentLanguage';
 
 import apiClient from '../api/apiClient';
 
@@ -215,8 +216,7 @@ const SaasDashboard = () => {
 
   const handleLanguageChange = (newLang) => {
     i18n.changeLanguage(newLang);
-    localStorage.setItem('alexio-lang', newLang);
-    document.documentElement.setAttribute('lang', newLang);
+    syncDocumentLanguage(newLang);
   };
 
   const sidebarItems = [
