@@ -9,6 +9,15 @@ import zh from './zh.json';
 import fr from './fr.json';
 import de from './de.json';
 
+// Migración única: si existe la key vieja y no la nueva, migrarla
+if (typeof window !== 'undefined' && window.localStorage) {
+    const legacyLang = localStorage.getItem('alex_io_lang');
+    if (legacyLang && !localStorage.getItem('alexio-lang')) {
+        localStorage.setItem('alexio-lang', legacyLang);
+    }
+    localStorage.removeItem('alex_io_lang');
+}
+
 i18n
     .use(LanguageDetector)
     .use(initReactI18next)
