@@ -46,7 +46,6 @@ import ManychatConnect from './ManychatConnect';
 import ChannelHub from './ChannelHub';
 import CustomerSupport from './CustomerSupport';
 import AppointmentsTab from './AppointmentsTab';
-import { t, setLanguage, getCurrentLanguage, supportedLanguages } from '../i18n/translations';
 
 const getAuthHeaders = () => {
   const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
@@ -136,7 +135,7 @@ const LAYOUT = {
 };
 
 const SaasDashboard = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [showWizard, setShowWizard] = useState(false);
   const [bots, setBots] = useState([]);
@@ -144,7 +143,7 @@ const SaasDashboard = () => {
   const [error, setError] = useState(null);
   const [selectedBotId, setSelectedBotId] = useState(null);
   const [theme, setTheme] = useState(document.documentElement.getAttribute('data-theme') || 'onyx');
-  const [lang, setLang] = useState(getCurrentLanguage());
+  const [lang, setLang] = useState(i18n.language || 'es');
   const [userEmail, setUserEmail] = useState('');
 
   // Persistent config drafts — survives tab navigation
@@ -215,9 +214,9 @@ const SaasDashboard = () => {
   const toggleTheme = () => setTheme(prev => prev === 'onyx' ? 'silver' : 'onyx');
 
   const handleLanguageChange = (newLang) => {
-    setLanguage(newLang);
-    setLang(newLang);
-    window.location.reload(); // Reload to refresh all translations in the tree
+    i18n.changeLanguage(newLang);
+    localStorage.setItem('alexio-lang', newLang);
+    document.documentElement.setAttribute('lang', newLang);
   };
 
   const sidebarItems = [
