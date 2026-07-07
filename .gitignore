@@ -78,3 +78,8 @@ client/dist/
 client/build/
 *.bundle
 gitleaks-report.json
+
+# Workspace environment artifacts
+ALEX_IO_V2/
+.agents/
+connector-config-.bundle.lock
