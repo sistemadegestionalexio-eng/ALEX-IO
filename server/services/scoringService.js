@@ -51,9 +51,10 @@ const normalize = (text = '') => String(text)
  * Scores a lead conversation from 0 to 100.
  * @param {Array} history - Array of {role, content} messages
  * @param {string} temperature - 'COLD' | 'WARM' | 'HOT' from extractLeadInfo
+ * @param {Object} customCriteria - { keywords: string[], questions: string[] } from bot_configs
  * @returns {{ score: number, signals: string[], grade: string }}
  */
-function scoreLead(history = [], temperature = 'COLD') {
+function scoreLead(history = [], temperature = 'COLD', customCriteria = null) {
     let score = 0;
     const signals = [];
 
@@ -103,6 +104,15 @@ function scoreLead(history = [], temperature = 'COLD') {
     const engagementBonus = Math.min(userMessages.length * 2, 10);
     score += engagementBonus;
     if (engagementBonus > 4) signals.push('engagement_alto');
+
+    // +15 custom criteria bonus (if matched)
+    if (customCriteria && Array.isArray(customCriteria.keywords) && customCriteria.keywords.length > 0) {
+        const normalizedCustomTerms = customCriteria.keywords.map(k => normalize(k));
+        if (normalizedCustomTerms.some(t => fullText.includes(t))) {
+            score += 15;
+            signals.push('criterio_personalizado_tenant');
+        }
+    }
 
     // Cap at 100
     score = Math.min(score, 100);
