@@ -295,7 +295,7 @@ router.get('/api/memories', async (req, res) => {
 
     let data, error;
     if (phone) {
-        const result = await supabase.rpc('get_client_memories', { p_phone: phone });
+        const result = await supabase.rpc('get_client_memories', { p_tenant_id: tenantId, p_phone: phone });
         data = result.data; error = result.error;
     } else {
         const result = await supabase
