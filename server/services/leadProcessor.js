@@ -55,9 +55,24 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         const extraction = JSON.parse(response.choices[0].message.content);
         console.log(`🤖 [LeadProcessor] Extracción IA para ${remoteJid}:`, JSON.stringify(extraction));
 
+        // Obtener criterios personalizados de bot_configs para el tenant
+        let customCriteria = null;
+        try {
+            const { data: botConfig } = await supabase
+                .from('bot_configs')
+                .select('hot_lead_criteria')
+                .eq('instance_id', instanceId)
+                .maybeSingle();
+            if (botConfig && botConfig.hot_lead_criteria) {
+                customCriteria = botConfig.hot_lead_criteria;
+            }
+        } catch (e) {
+            console.warn('⚠️ [LeadProcessor] No se pudieron cargar los criterios personalizados:', e.message);
+        }
+
         // Calcular Lead Score usando scoringService (señales de urgencia, dolor, intención)
         const { scoreLead } = (() => { try { return require('./scoringService'); } catch(e) { return { scoreLead: () => ({ score: 0, grade: 'F', signals: [] }) }; } })();
-        const scoreResult = scoreLead(messageHistory, extraction.temperature);
+        const scoreResult = scoreLead(messageHistory, extraction.temperature, customCriteria);
         const score = scoreResult.score;
         console.log(`🏆 [LeadProcessor] Score: ${score}/100 (${scoreResult.grade}) Señales: ${scoreResult.signals.join(', ')}`);
 
@@ -84,6 +99,15 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
             console.error('❌ [LeadProcessor] Supabase Error:', error.message);
         } else {
             console.log(`🔥 [LeadProcessor] Lead analizado [Score: ${score}]: ${remoteJid}`);
+            // Iniciar verificación asíncrona de alertas de Lead Caliente (Paso 8)
+            try {
+                const { handleHotLeadCheck } = require('./hotLeadAlertService');
+                handleHotLeadCheck(tenantId, instanceId, remoteJid, score).catch(alertErr => {
+                    console.error('❌ [LeadProcessor] Error al disparar verificación de Lead Caliente:', alertErr.message);
+                });
+            } catch (alertLoadErr) {
+                console.error('❌ [LeadProcessor] No se pudo cargar hotLeadAlertService:', alertLoadErr.message);
+            }
         }
 
         // 2. Sincronizar con HubSpot si el bot tiene token configurado

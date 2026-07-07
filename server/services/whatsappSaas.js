@@ -616,7 +616,7 @@ async function handleQRMessage(sock, msg, instanceId) {
 
                         // --- LEAD SCORING numérico ---
                         const { scoreLead } = (() => { try { return require('./scoringService'); } catch(e) { return { scoreLead: () => ({ score: 0, signals: [], grade: 'F' }) }; } })();
-                        const scoreResult = scoreLead(history, lead.temperature);
+                        const scoreResult = scoreLead(history, lead.temperature, config.hotLeadCriteria);
                         console.log(`🏆 [${config.companyName}] Lead Score: ${scoreResult.score}/100 (${scoreResult.grade}) — Señales: ${scoreResult.signals.join(', ')}`);
 
                         let enrichedLead = { 
