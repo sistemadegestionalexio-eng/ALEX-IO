@@ -366,9 +366,43 @@ router.put('/bots/:id', async (req, res) => {
     const botId = req.params.id;
     const updates = req.body;
 
+    // Verify session ownership against whatsapp_sessions
+    const { data: ownedSession, error: checkErr } = await supabase
+        .from('whatsapp_sessions')
+        .select('instance_id')
+        .eq('instance_id', botId)
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+
+    if (checkErr || !ownedSession) {
+        return res.status(404).json({ error: 'Bot no encontrado' });
+    }
+
     console.log(`[BOTS] 🔄 Updating bot ${botId} for tenant ${tenantId}`);
 
-    // 1. Update 'bots' table (Source of truth for profile)
+    // Retrieve the UUID of the bot from bot_configs
+    let botUuid = null;
+    try {
+        const { data: bridgeConfig, error: bridgeError } = await supabase
+            .from('bot_configs')
+            .select('bot_id')
+            .eq('instance_id', botId)
+            .maybeSingle();
+
+        if (bridgeError) {
+            console.error('[BOTS] error buscando bot_configs:', bridgeError.message);
+        }
+
+        if (!bridgeConfig?.bot_id) {
+            console.warn('[BOTS] sin bot_configs correspondiente para instance_id:', botId, '— se omite el update de la tabla bots');
+        } else {
+            botUuid = bridgeConfig.bot_id;
+        }
+    } catch (e) {
+        console.error('[BOTS] Exception buscando bot_configs:', e.message);
+    }
+
+    // 1. Update 'bots' table using UUID (Source of truth for profile)
     const botUpdate = {};
     if (updates.name) botUpdate.name = updates.name;
     if (updates.prompt) botUpdate.prompt = updates.prompt;
@@ -378,11 +412,11 @@ router.put('/bots/:id', async (req, res) => {
     if (updates.status) botUpdate.status = updates.status;
     if (updates.target_language) botUpdate.target_language = updates.target_language;
 
-    if (Object.keys(botUpdate).length > 0) {
+    if (Object.keys(botUpdate).length > 0 && botUuid) {
         const { error: botErr } = await supabase
             .from('bots')
             .update(botUpdate)
-            .eq('instance_id', botId)
+            .eq('id', botUuid)
             .eq('tenant_id', tenantId);
         if (botErr) console.warn('[BOTS] bots table update failed:', botErr.message);
     }
@@ -463,25 +497,54 @@ router.post('/bots/:id/credentials', async (req, res) => {
       return res.status(400).json({ error: 'provider and credentials are required' });
     }
 
+    // Verify session ownership against whatsapp_sessions
+    const { data: ownedSession, error: checkErr } = await supabase
+        .from('whatsapp_sessions')
+        .select('instance_id')
+        .eq('instance_id', botId)
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+
+    if (checkErr || !ownedSession) {
+        return res.status(404).json({ error: 'Bot no encontrado' });
+    }
+
     console.log(`[BOTS] 🔄 Saving credentials for bot ${botId} / provider ${provider}`);
+
+    // Retrieve the UUID of the bot from bot_configs
+    let botUuid = null;
+    try {
+        const { data: bridgeConfig, error: bridgeError } = await supabase
+            .from('bot_configs')
+            .select('bot_id')
+            .eq('instance_id', botId)
+            .maybeSingle();
+
+        if (bridgeError) {
+            console.error('[BOTS] error buscando bot_configs:', bridgeError.message);
+        }
+
+        if (!bridgeConfig?.bot_id) {
+            console.warn('[BOTS] sin bot_configs correspondiente para instance_id:', botId, '— se omite el guardado de credenciales en la tabla bots');
+        } else {
+            botUuid = bridgeConfig.bot_id;
+        }
+    } catch (e) {
+        console.error('[BOTS] Exception buscando bot_configs:', e.message);
+    }
 
     const configUpdate = {};
     if (provider === 'telegram' && credentials.telegram_bot_token) {
         configUpdate.telegram_bot_token = credentials.telegram_bot_token;
     }
 
-    if (Object.keys(configUpdate).length > 0) {
-        // First try bots table
+    if (Object.keys(configUpdate).length > 0 && botUuid) {
         const { error: botErr } = await supabase
             .from('bots')
             .update(configUpdate)
-            .eq('id', botId) // Try by id first
+            .eq('id', botUuid)
             .eq('tenant_id', tenantId);
-
-        if (botErr) {
-            // fallback by instance_id
-            await supabase.from('bots').update(configUpdate).eq('instance_id', botId).eq('tenant_id', tenantId);
-        }
+        if (botErr) console.warn('[BOTS] bots table update failed:', botErr.message);
     }
 
     res.json({ success: true });

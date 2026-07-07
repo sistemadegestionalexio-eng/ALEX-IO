@@ -191,16 +191,38 @@ router.put('/bots/:id', async (req, res) => {
         const botId = req.params.id;
         const updates = req.body;
 
-        // Verify bot belongs to this tenant (tenant isolation fix)
-        const { data: ownedBot, error: checkErr } = await supabase
-            .from('bots')
-            .select('id')
-            .eq('id', botId)
+        // Verify bot session ownership against whatsapp_sessions
+        const { data: ownedSession, error: checkErr } = await supabase
+            .from('whatsapp_sessions')
+            .select('instance_id')
+            .eq('instance_id', botId)
             .eq('tenant_id', tenantId)
             .maybeSingle();
 
-        if (checkErr || !ownedBot) {
-            return res.status(403).json({ error: 'Forbidden: Bot does not belong to this tenant' });
+        if (checkErr || !ownedSession) {
+            return res.status(404).json({ error: 'Bot no encontrado' });
+        }
+
+        // Get matching bot_id UUID from bot_configs (for best-effort update of the bots table)
+        let botUuid = null;
+        try {
+            const { data: bridgeConfig, error: bridgeError } = await supabase
+                .from('bot_configs')
+                .select('bot_id')
+                .eq('instance_id', botId)
+                .maybeSingle();
+
+            if (bridgeError) {
+                console.error('[BOTS] Error buscando bot_configs:', bridgeError.message);
+            }
+
+            if (!bridgeConfig?.bot_id) {
+                console.warn('[BOTS] Sin bot_configs correspondiente para instance_id:', botId, '— se omite el update de la tabla bots');
+            } else {
+                botUuid = bridgeConfig.bot_id;
+            }
+        } catch (e) {
+            console.error('[BOTS] Exception buscando bot_configs:', e.message);
         }
 
         // Update whatsapp_sessions
@@ -320,11 +342,11 @@ router.put('/bots/:id', async (req, res) => {
             if (updates.industry) botUpdate.industry = updates.industry;
             if (updates.objective) botUpdate.objective = updates.objective;
             
-            if (Object.keys(botUpdate).length > 0) {
+            if (Object.keys(botUpdate).length > 0 && botUuid) {
                 await supabase
                     .from('bots')
                     .update(botUpdate)
-                    .eq('id', botId)
+                    .eq('id', botUuid)
                     .eq('tenant_id', tenantId);
             }
         } catch (e) {
@@ -366,23 +388,41 @@ router.delete('/bots/:id', async (req, res) => {
         const tenantId = req.tenant.id;
         const botId = req.params.id;
 
-        // Verify bot belongs to this tenant (tenant isolation fix)
-        const { data: ownedBot, error: ownershipError } = await supabase
-            .from('bots')
-            .select('id')
-            .eq('id', botId)
+        // Verify bot session ownership against whatsapp_sessions
+        const { data: ownedSession, error: checkErr } = await supabase
+            .from('whatsapp_sessions')
+            .select('instance_id')
+            .eq('instance_id', botId)
             .eq('tenant_id', tenantId)
             .maybeSingle();
 
-        if (ownershipError) {
-            console.error('[BOTS] error verificando pertenencia:', ownershipError.message);
-            return res.status(500).json({ error: 'Error verificando el bot' });
-        }
-        if (!ownedBot) {
-            return res.status(404).json({ error: 'Bot no encontrado o acceso denegado' });
+        if (checkErr || !ownedSession) {
+            return res.status(404).json({ error: 'Bot no encontrado' });
         }
 
         console.log(`[BOTS] 🗑️ Deleting bot ${botId} for tenant ${tenantId}`);
+
+        // Get matching bot_id UUID from bot_configs before deleting the configuration
+        let botUuid = null;
+        try {
+            const { data: bridgeConfig, error: bridgeError } = await supabase
+                .from('bot_configs')
+                .select('bot_id')
+                .eq('instance_id', botId)
+                .maybeSingle();
+
+            if (bridgeError) {
+                console.error('[BOTS] Error buscando bot_configs:', bridgeError.message);
+            }
+
+            if (!bridgeConfig?.bot_id) {
+                console.warn('[BOTS] Sin bot_configs correspondiente para instance_id:', botId, '— se omite la eliminación en la tabla bots');
+            } else {
+                botUuid = bridgeConfig.bot_id;
+            }
+        } catch (e) {
+            console.error('[BOTS] Exception buscando bot_configs:', e.message);
+        }
 
         // 1. Delete from whatsapp_sessions
         const { error } = await supabase
@@ -400,16 +440,18 @@ router.delete('/bots/:id', async (req, res) => {
             console.warn('[BOTS] bot_configs delete failed (non-critical):', e.message);
         }
 
-        // 3. Cleanup core bots table (best-effort)
-        try {
-            await supabase
-                .from('bots')
-                .delete()
-                .eq('id', botId)
-                .eq('tenant_id', tenantId);
-            console.log(`[BOTS] ✅ Bot row successfully deleted from core bots table.`);
-        } catch (e) {
-            console.warn('[BOTS] core bots table delete failed (non-critical):', e.message);
+        // 3. Cleanup core bots table using UUID (best-effort)
+        if (botUuid) {
+            try {
+                await supabase
+                    .from('bots')
+                    .delete()
+                    .eq('id', botUuid)
+                    .eq('tenant_id', tenantId);
+                console.log(`[BOTS] ✅ Bot row successfully deleted from core bots table.`);
+            } catch (e) {
+                console.warn('[BOTS] core bots table delete failed (non-critical):', e.message);
+            }
         }
 
         res.json({ success: true });
