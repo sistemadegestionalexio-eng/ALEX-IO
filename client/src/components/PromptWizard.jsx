@@ -45,6 +45,13 @@ const STEPS = [
         field: 'faqs'
     },
     {
+        id: 'hot_lead_criteria',
+        title: '¿Qué es un lead caliente para tu negocio?',
+        subtitle: 'Definí palabras clave y acciones que demuestran una alta intención de compra.',
+        type: 'hot_lead',
+        field: 'hotLeadCriteria'
+    },
+    {
         id: 'limits',
         title: 'Reglas y límites del bot',
         subtitle: '¿Qué NO debe hacer o prometer el bot?',
@@ -80,6 +87,8 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
         formality: 'Tutear (vos/tú)',
         emojis: 'Sí, moderado 😊',
         faqs: [{ question: '', answer: '' }],
+        hotLeadKeywords: '',
+        hotLeadQuestions: '',
         limits: [],
         humanHandoff: '',
         businessName: instanceName || '',
@@ -126,6 +135,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
     const canProceed = () => {
         if (!currentStep) return true;
         if (currentStep.type === 'faq_list') return answers.faqs.some(f => f.question.trim());
+        if (currentStep.type === 'hot_lead') return true;
         if (currentStep.type === 'key_info') return answers.businessName.trim();
         if (currentStep.multiSelect) return true;
         return answers[currentStep.field];
@@ -244,7 +254,11 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
     };
 
     const handleUsePrompt = () => {
-        onPromptGenerated(generatedPrompt, generatedPromptMeta);
+        const criteria = {
+            keywords: answers.hotLeadKeywords ? answers.hotLeadKeywords.split(',').map(k => k.trim()).filter(Boolean) : [],
+            questions: answers.hotLeadQuestions ? answers.hotLeadQuestions.split(',').map(q => q.trim()).filter(Boolean) : []
+        };
+        onPromptGenerated(generatedPrompt, criteria);
         onClose();
     };
 
@@ -464,6 +478,40 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                                         + Agregar otra pregunta
                                     </button>
                                     <p className="text-xs text-slate-500 italic">Tip: Podés dejar las que no sepas en blanco. La IA te ayudará.</p>
+                                </div>
+                            )}
+
+                            {/* Hot Lead Criteria editor */}
+                            {currentStep.type === 'hot_lead' && (
+                                <div className="space-y-4">
+                                    <div>
+                                        <label className="block text-xs text-slate-400 mb-1">
+                                            Palabras clave de intención de compra (separadas por coma)
+                                        </label>
+                                        <input
+                                            className="w-full bg-slate-900 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
+                                            placeholder="Ej: comprar, cotizar, precio, descuento, medio de pago"
+                                            value={answers.hotLeadKeywords || ''}
+                                            onChange={(e) => setAnswer('hotLeadKeywords', e.target.value)}
+                                        />
+                                        <p className="text-[10px] text-slate-500 mt-1 italic">
+                                            Si el cliente menciona alguna de estas palabras, su calificación de lead caliente subirá.
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs text-slate-400 mb-1">
+                                            Acciones o preguntas de alta intención (separadas por coma)
+                                        </label>
+                                        <input
+                                            className="w-full bg-slate-900 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
+                                            placeholder="Ej: ¿cómo contrato?, ¿tienen stock?, ¿hacen envíos hoy?"
+                                            value={answers.hotLeadQuestions || ''}
+                                            onChange={(e) => setAnswer('hotLeadQuestions', e.target.value)}
+                                        />
+                                        <p className="text-[10px] text-slate-500 mt-1 italic">
+                                            Preguntas o requisitos específicos del cliente que significan que está listo para comprar.
+                                        </p>
+                                    </div>
                                 </div>
                             )}
 
