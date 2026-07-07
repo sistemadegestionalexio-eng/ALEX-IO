@@ -192,8 +192,8 @@ router.put('/bots/:id', async (req, res) => {
         // Verify bot belongs to this tenant (tenant isolation fix)
         const { data: ownedBot, error: checkErr } = await supabase
             .from('bots')
-            .select('instance_id')
-            .eq('instance_id', botId)
+            .select('id')
+            .eq('id', botId)
             .eq('tenant_id', tenantId)
             .maybeSingle();
 
@@ -322,7 +322,7 @@ router.put('/bots/:id', async (req, res) => {
                 await supabase
                     .from('bots')
                     .update(botUpdate)
-                    .eq('instance_id', botId)
+                    .eq('id', botId)
                     .eq('tenant_id', tenantId);
             }
         } catch (e) {
@@ -367,8 +367,8 @@ router.delete('/bots/:id', async (req, res) => {
         // Verify bot belongs to this tenant (tenant isolation fix)
         const { data: ownedBot, error: ownershipError } = await supabase
             .from('bots')
-            .select('instance_id')
-            .eq('instance_id', botId)
+            .select('id')
+            .eq('id', botId)
             .eq('tenant_id', tenantId)
             .maybeSingle();
 
