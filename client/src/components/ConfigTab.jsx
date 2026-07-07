@@ -558,8 +558,8 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                 <PromptWizard 
                     instanceName={configDraft.name || selected?.company_name || 'ALEX IO'}
                     onClose={() => setShowPromptWizard(false)}
-                    onPromptGenerated={(prompt) => {
-                        setConfigDraft(p => ({ ...p, customPrompt: prompt }));
+                    onPromptGenerated={(prompt, hotLeadCriteria) => {
+                        setConfigDraft(p => ({ ...p, customPrompt: prompt, hotLeadCriteria }));
                         setPhase('advanced');
                         setShowPromptWizard(false);
                     }}
