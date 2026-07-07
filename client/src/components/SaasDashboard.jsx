@@ -342,7 +342,8 @@ const SaasDashboard = () => {
                     discord_token: saveDraft.discordToken,
                     tiktok_access_token: saveDraft.tiktokAccessToken,
                     tiktok_seller_id: saveDraft.tiktokSellerId,
-                    manychat_token: saveDraft.manychatToken
+                    manychat_token: saveDraft.manychatToken,
+                    hotLeadCriteria: saveDraft.hotLeadCriteria || null
                 });
 
                 // Clear draft after successful save (use server data)
