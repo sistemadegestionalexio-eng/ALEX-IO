@@ -632,11 +632,28 @@ router.post('/channel-credentials', async (req, res) => {
 // KNOWLEDGE BASE (RAG)
 // ============================================
 
+// Helper to verify bot instance ownership for tenant isolation
+async function verifyInstanceOwnership(instanceId, tenantId) {
+    const { data, error } = await supabase
+        .from('whatsapp_sessions')
+        .select('instance_id')
+        .eq('instance_id', instanceId)
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+    if (error || !data) return false;
+    return true;
+}
+
 // List documents
 router.get('/knowledge/:instanceId', async (req, res) => {
   try {
     const tenantId = req.tenant.id;
     const { instanceId } = req.params;
+
+    if (!(await verifyInstanceOwnership(instanceId, tenantId))) {
+        return res.status(404).json({ error: 'Bot no encontrado' });
+    }
+
     const docs = await ragService.listDocuments(tenantId, instanceId);
     res.json({ success: true, documents: docs });
   } catch (error) {
@@ -651,6 +668,11 @@ router.post('/knowledge/:instanceId/upload', upload.single('file'), async (req, 
     const tenantId = req.tenant.id;
     const { instanceId } = req.params;
     const file = req.file;
+
+    if (!(await verifyInstanceOwnership(instanceId, tenantId))) {
+        if (file) fs.unlinkSync(file.path);
+        return res.status(404).json({ error: 'Bot no encontrado' });
+    }
 
     if (!file) return res.status(400).json({ error: 'No file uploaded' });
 
@@ -693,6 +715,10 @@ router.delete('/knowledge/:instanceId/:documentName', async (req, res) => {
   try {
     const tenantId = req.tenant.id;
     const { instanceId, documentName } = req.params;
+
+    if (!(await verifyInstanceOwnership(instanceId, tenantId))) {
+        return res.status(404).json({ error: 'Bot no encontrado' });
+    }
     
     const success = await ragService.deleteDocument(tenantId, instanceId, documentName);
     if (!success) throw new Error('No se pudo eliminar de la base de datos');
