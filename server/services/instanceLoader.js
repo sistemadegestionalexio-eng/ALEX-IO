@@ -93,12 +93,14 @@ const loadInstanceConfig = async (instanceId, tenantIdHint = null) => {
                 ctaLink:               botData.cta_link,
                 demoMode:              botData.demo_mode
             };
+            config.hotLeadCriteria = botData.hot_lead_criteria || null;
         } else if (botRecord) {
             config.personality = {
                 botName:      botRecord.name || sessionData.company_name || 'Asistente',
                 systemPrompt: config.customPrompt,
                 demoMode:     false
             };
+            config.hotLeadCriteria = null;
         } else {
             // No bot config found — will use ALEX IO demo mode in alexBrain
             config.personality = {
@@ -106,6 +108,7 @@ const loadInstanceConfig = async (instanceId, tenantIdHint = null) => {
                 systemPrompt: null,
                 demoMode:     false
             };
+            config.hotLeadCriteria = null;
         }
 
         // Decrypt credentials
