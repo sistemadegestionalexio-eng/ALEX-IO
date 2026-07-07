@@ -69,11 +69,13 @@ router.get('/bots', async (req, res) => {
 // --- GET /api/saas/messages ---
 router.get('/messages', async (req, res) => {
     try {
+        const tenantId = req.tenant.id;
         const { instance_id, remote_jid, limit = 50 } = req.query;
 
         let query = supabase
             .from('messages')
             .select('id, instance_id, tenant_id, remote_jid, direction, message_type, content, created_at')
+            .eq('tenant_id', tenantId)
             .order('created_at', { ascending: false })
             .limit(Number(limit));
 
