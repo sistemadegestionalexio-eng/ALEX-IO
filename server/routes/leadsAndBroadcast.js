@@ -189,6 +189,18 @@ router.put('/bots/:id', async (req, res) => {
         const botId = req.params.id;
         const updates = req.body;
 
+        // Verify bot belongs to this tenant (tenant isolation fix)
+        const { data: ownedBot, error: checkErr } = await supabase
+            .from('whatsapp_sessions')
+            .select('id')
+            .eq('instance_id', botId)
+            .eq('tenant_id', tenantId)
+            .single();
+
+        if (checkErr || !ownedBot) {
+            return res.status(403).json({ error: 'Forbidden: Bot does not belong to this tenant' });
+        }
+
         // Update whatsapp_sessions
         const sessionUpdate = {};
         if (updates.name) sessionUpdate.company_name = updates.name;
@@ -265,6 +277,7 @@ router.put('/bots/:id', async (req, res) => {
             if (updates.tiktokAccessToken) configUpdate.tiktok_token = updates.tiktokAccessToken;
             if (updates.tiktokSellerId) configUpdate.tiktok_seller_id = updates.tiktokSellerId;
             if (updates.manychatToken) configUpdate.manychat_token = updates.manychatToken;
+            if (updates.hotLeadCriteria !== undefined) configUpdate.hot_lead_criteria = updates.hotLeadCriteria;
             
             if (Object.keys(configUpdate).length > 0) {
                 let payload = { ...configUpdate };
@@ -306,7 +319,11 @@ router.put('/bots/:id', async (req, res) => {
             if (updates.objective) botUpdate.objective = updates.objective;
             
             if (Object.keys(botUpdate).length > 0) {
-                await supabase.from('bots').update(botUpdate).eq('instance_id', botId);
+                await supabase
+                    .from('bots')
+                    .update(botUpdate)
+                    .eq('instance_id', botId)
+                    .eq('tenant_id', tenantId);
             }
         } catch (e) {
             console.warn('[BOTS] bots table update failed:', e.message);
