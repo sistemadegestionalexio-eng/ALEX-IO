@@ -308,15 +308,17 @@ async function refreshAuthorizedDomains() {
             .not('custom_domain', 'is', null);
 
         const domains = new Set();
-        // Add static ones
+        // Add static ones (Legacy/staging and production Render environments)
         const list = [
-            'http://localhost:5173',
-            'http://localhost:3000',
             'https://whatsapp-fullstack-1-yjao.onrender.com',
             'https://www.whatsapp-fullstack-1-yjao.onrender.com',
             'https://whatsapp-fullstack-ylsx.onrender.com',
             'https://whatsapp-fullstack-y1sx.onrender.com'
         ];
+        // Localhost is only permitted in non-production environments
+        if (process.env.NODE_ENV !== 'production') {
+            list.push('http://localhost:5173', 'http://localhost:3000');
+        }
         if (process.env.RENDER_EXTERNAL_URL) list.push(process.env.RENDER_EXTERNAL_URL);
         if (process.env.ALLOWED_ORIGINS) {
             process.env.ALLOWED_ORIGINS.split(',').forEach(o => list.push(o.trim()));
