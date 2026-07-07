@@ -191,11 +191,11 @@ router.put('/bots/:id', async (req, res) => {
 
         // Verify bot belongs to this tenant (tenant isolation fix)
         const { data: ownedBot, error: checkErr } = await supabase
-            .from('whatsapp_sessions')
-            .select('id')
+            .from('bots')
+            .select('instance_id')
             .eq('instance_id', botId)
             .eq('tenant_id', tenantId)
-            .single();
+            .maybeSingle();
 
         if (checkErr || !ownedBot) {
             return res.status(403).json({ error: 'Forbidden: Bot does not belong to this tenant' });
@@ -363,6 +363,22 @@ router.delete('/bots/:id', async (req, res) => {
     try {
         const tenantId = req.tenant.id;
         const botId = req.params.id;
+
+        // Verify bot belongs to this tenant (tenant isolation fix)
+        const { data: ownedBot, error: ownershipError } = await supabase
+            .from('bots')
+            .select('instance_id')
+            .eq('instance_id', botId)
+            .eq('tenant_id', tenantId)
+            .maybeSingle();
+
+        if (ownershipError) {
+            console.error('[BOTS] error verificando pertenencia:', ownershipError.message);
+            return res.status(500).json({ error: 'Error verificando el bot' });
+        }
+        if (!ownedBot) {
+            return res.status(404).json({ error: 'Bot no encontrado o acceso denegado' });
+        }
 
         console.log(`[BOTS] 🗑️ Deleting bot ${botId} for tenant ${tenantId}`);
 
