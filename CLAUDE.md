@@ -1,0 +1,2147 @@
+# CLAUDE.md — ALEX IO v5
+## Documento maestro de continuidad de proyecto (última actualización: 7 julio 2026 — auditoría completa de arquitectura vía Claude Code: veredicto GO CON CONDICIONES. Único bloqueante real: npm test colgado + test de carga fraudulento. RLS ya estaba confirmado (corrección al veredicto original). Sección 19 agregada con el detalle completo)
+
+Este archivo consolida todo el contexto de sesiones previas para que cualquier
+instancia de Claude (u otro asistente) pueda retomar el proyecto sin perder
+información. Reemplaza a los archivos sueltos: CLAUDE_UPDATE_SUPERADMIN_FIX.md,
+PROMPT_REGLAS_ANTIGRAVITY.md, PROMPT_FIX_AUDITORIA.md, PROMPT_FIX_GIT_RAMA.md,
+PROMPT_CODEX_VALIDACION_FINAL.md.
+
+---
+
+## 1. PROYECTO — DATOS CLAVE
+
+SaaS B2B multi-tenant de IA conversacional para WhatsApp y otros canales.
+
+- **Stack:** Node.js/Express + React 18/Vite + Supabase (PostgreSQL + RLS) + Redis/Bull + Socket.IO
+- **Repo:** https://github.com/alexiosystems-del/saas-alex.io-v5 (rama `main`)
+- **Backend producción:** https://whatsapp-fullstack-ylsx.onrender.com
+- **Landing:** https://alexio.online
+- **Health check confirmado:** `status: ok`, supabase 162ms, redis 2ms, uptime 973s, version 2.1.7
+- **Último commit verificado en auditoría:** 8119057
+
+---
+
+## 2. ESTADO ACTUAL — LIVE EN PRODUCCIÓN ✅ (con condiciones)
+
+### Auditoría Codex — Score: 30/43 — Veredicto: GO con condiciones
+
+**Verificado OK (30 checks):** JWT con algorithm pinning HS256, Helmet + CSP,
+CORS con allowlist dinámica, rate limiting global + sensible, SuperAdmin con
+auth + requireSuperAdmin, Socket.IO localhost bloqueado en prod, Redis lock en
+recordatorios (withLock), health checks con latencias, cache IA activo,
+checkQuota con cache 60s, RPC get_lead_tags, endpoint /conversations dedicado,
+Socket.IO Redis adapter, rate limit en endpoints IA (aiEndpointLimiter), hard
+cap de gasto IA por tenant (PLAN_LIMITS), idempotencia en campañas, opt-out NLP
+(detectOptOut + campaign_optouts), formatters centralizados (safeNumber,
+safeDate, safeCurrency), rate limit en reset de SuperAdmin, ErrorBoundary
+global, tickets de soporte con backend + vista SuperAdmin, ALEX Inclusive
+integrado en WhatsApp, LiveChat con aria-live + role="log", build Vite elimina
+console/debugger en prod, graceful shutdown SIGTERM, recordatorios persistidos
+en DB, focus-visible global, prefers-reduced-motion, Telegram guarda
+asociación chat→tenant en Redis.
+
+### Pendientes — 4 fixes P0 + acciones manuales
+
+**FIX P0-1 — URL hardcodeada en frontend**
+- Archivo: `client/src/` — contiene el literal `'https://tu-app.onrender.com'`
+- Buscar: `grep -rn "tu-app\.onrender\.com\|https://.*onrender\.com" client/src/ --include="*.js" --include="*.jsx" --include="*.tsx" | grep -v node_modules`
+- Patrón encontrado: `typeof window !== 'undefined' ? window.location.origin : 'https://tu-app.onrender.com'`
+- Reemplazar por: `typeof window !== 'undefined' ? window.location.origin : (import.meta.env.VITE_PUBLIC_APP_URL || '')`
+- Agregar `client/.env.production`: `VITE_PUBLIC_APP_URL=https://whatsapp-fullstack-ylsx.onrender.com`
+- Agregar `client/.env.development`: `VITE_PUBLIC_APP_URL=http://localhost:5173`
+- Verificar que quede en 0: `grep -rn "tu-app\.onrender\.com" client/src/ | wc -l`
+- Commit: `fix: replace hardcoded onrender.com URL with VITE_PUBLIC_APP_URL`
+
+**FIX P0-2 — Backend no devuelve deepLink ni qrUrl**
+- Archivo: `server/routes/saas.js` — endpoint `POST /channels/:channel/activate`
+- El frontend YA tiene la UI lista para recibirlos (ChannelHub); solo falta que el backend los genere.
+- Agregar antes del `res.json()` final:
+```js
+let activationPayload = {};
+
+if (channel === 'telegram') {
+  const botUsername = process.env.TELEGRAM_BOT_USERNAME || 'Alexio_saas_bot';
+  const deepLink = `https://t.me/${botUsername}?start=${tenantId}`;
+  activationPayload = {
+    deepLink,
+    qrUrl: `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(deepLink)}`,
+    instructions: 'Compartí este link con tus clientes. Cuando lo abran, ALEX IO responderá con el conocimiento de tu negocio.',
+  };
+}
+
+if (channel === 'line') {
+  const lineId = process.env.LINE_CHANNEL_ID || '';
+  activationPayload = {
+    deepLink: `https://line.me/R/ti/p/@${lineId}`,
+    qrUrl: `https://qr-official.line.me/gs/M_${lineId}_BW.png`,
+    instructions: 'Compartí este QR con tus clientes para conectarse a tu bot de LINE.',
+  };
+}
+
+if (channel === 'discord') {
+  const appId = process.env.DISCORD_APPLICATION_ID || '';
+  activationPayload = {
+    deepLink: `https://discord.com/api/oauth2/authorize?client_id=${appId}&permissions=2048&scope=bot`,
+    instructions: 'Usá este link para agregar el bot a tu servidor de Discord.',
+  };
+}
+
+res.json({ success: true, bot, ...activationPayload });
+```
+- Verificar: `grep -n "deepLink\|qrUrl\|activationPayload" server/routes/saas.js | head -10`
+- Commit: `feat: activation endpoint returns deepLink and qrUrl per channel`
+
+**FIX P0-3 — lang dinámico ausente**
+- Codex buscó `setAttribute.*lang` y no lo encontró. Antigravity dice que lo
+  aplicó (commit 06f2c31) pero no está verificado — chequear manualmente.
+- Buscar inicialización de i18n: `grep -rn "i18n\|useTranslation\|changeLanguage\|i18next" client/src/ --include="*.jsx" --include="*.tsx" --include="*.js" | grep -v node_modules`
+- Opción A (en App.jsx con useEffect):
+```jsx
+import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+
+function App() {
+  const { i18n } = useTranslation();
+  useEffect(() => {
+    document.documentElement.setAttribute('lang', i18n.language || 'es');
+  }, [i18n.language]);
+  // ...
+}
+```
+- Opción B (al inicializar i18n, más limpio):
+```js
+i18next.on('languageChanged', (lng) => {
+  document.documentElement.setAttribute('lang', lng || 'es');
+});
+document.documentElement.setAttribute('lang', i18next.language || 'es');
+```
+- Verificar: `grep -rn "setAttribute.*lang\|documentElement\.lang" client/src/ | grep -v node_modules`
+- Commit: `feat: dynamic lang attribute for i18n/WCAG`
+
+**FIX P0-4 — Git sin remoto origin / rama incorrecta / dist commiteado**
+- Antigravity trabaja en rama `work`, no en `main`, y sin remoto `origin`
+  configurado → nada llega a producción.
+- Diagnóstico:
+```
+git remote -v
+git branch --show-current
+git log --oneline -5
+```
+- Si falta origin: `git remote add origin https://github.com/alexiosystems-del/saas-alex.io-v5.git`
+- Traer work → main:
+```
+git checkout main   # o: git checkout -b main
+git merge work --no-ff -m "merge: bring all fixes from work branch"
+git push origin main
+```
+- `client/dist/` NO debe estar commiteado (build generado por Vite):
+```
+git ls-files client/dist/ | wc -l   # debe dar 0
+git rm -r --cached client/dist/
+echo "client/dist/" >> .gitignore
+git add .gitignore
+git commit -m "chore: remove client/dist from tracking"
+git push origin main
+```
+
+**FIX adicional — Webhooks fail-open (detectado en protocolo Antigravity)**
+- Revisar: `grep -n "if.*pub.*sig.*ts\|if.*pub\b" server/routes/telnyxWebhook.js server/routes/kakaoWebhook.js`
+- Si el patrón es `if (pub && sig && ts)` es **fail-open** (inseguro). Cambiar a fail-closed:
+```js
+// Telnyx
+if (pub) {
+  if (!sig || !ts) return res.sendStatus(403);
+  // verificación existente...
+}
+// Kakao
+if (kakaoSecret) {
+  if (!received) return res.sendStatus(403);
+  // verificación existente...
+}
+```
+- Commit: `security: webhook fail-closed for Telnyx and Kakao`
+
+### Acciones manuales (el dueño, no el asistente)
+- RLS en Supabase SQL Editor: `SELECT tablename FROM pg_tables WHERE schemaname='public' AND rowsecurity=false;` → debe devolver 0 filas.
+- Variables de entorno a agregar en Render:
+  - `TELEGRAM_BOT_TOKEN` (regenerar — el anterior quedó expuesto en el chat)
+  - `TELEGRAM_BOT_USERNAME` = Alexio_saas_bot
+  - `TELEGRAM_WEBHOOK_SECRET` = (ver nota de seguridad abajo)
+  - `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ID` = 2010605582
+  - `DISCORD_BOT_TOKEN` (regenerar — quedó expuesto)
+  - `DISCORD_PUBLIC_KEY`, `DISCORD_APPLICATION_ID` = 1522940000197677196
+
+> ⚠️ **Nota de seguridad:** los tokens/secrets reales que aparecían en las notas
+> de sesión originales (Telegram, LINE, Discord) fueron intencionalmente
+> omitidos de este documento porque ya están marcados como **expuestos y a
+> regenerar**. No los reutilices; generá credenciales nuevas en cada
+> proveedor y cargalas solo como variables de entorno en Render.
+
+---
+
+## 2bis. RONDA 2 DE SEGURIDAD — POST GO-LIVE (5 julio 2026) — EJECUTADA
+
+Estado: **P0-1, P0-3 y P0-4 verificados. P0-2 verificado con una salvedad
+pendiente de cerrar (ver nota). Antigravity siguió el protocolo de evidencia
+correctamente esta vez — incluyendo saltear P0-4 en vez de forzarlo cuando
+las variables de entorno dieron MISSING.**
+
+Commit base de la auditoría: `9be4daa060f079530766cf359afdc4d50a0e41b2`.
+
+### ✅ FIX P0-1 — VERIFICADO OK
+
+- Commit: `d4fc460` — `fix(security): stop logging API key fragments, log CONFIGURED/MISSING only`
+- Evidencia: `grep_search "mask|sk-proj|sk-ant|AIza" server/services/alexBrain.js` → `No results found`.
+- Extra (iniciativa propia, correcta): detectó y corrigió una segunda fuga en
+  `getAiDiagnostics()` (línea ~1315), que devolvía un campo `masked` con
+  fragmentos de key en el endpoint de diagnóstico — no estaba en el prompt
+  original pero era el mismo problema. Amendeó el commit y volvió a pushear
+  (`git push origin main -f`).
+- Sin fragmentos de key en logs ni en endpoints de diagnóstico.
+
+### ⚠️ FIX P0-2 — PARCIALMENTE CORREGIDO, PROBLEMA ACTIVO CONFIRMADO POR AUDITORÍA CODEX
+
+- Commit: `47dfba3` — `feat(security): sign channel deep links with HMAC token and keep legacy UUID fallback`
+- Lo que SÍ está bien (confirmado por Codex vía `rg`):
+  - `start=${tenantId}` ya no aparece en `server/routes/saas.js` — los links
+    **nuevos** de Telegram usan el token firmado HMAC correctamente.
+  - El helper `createChannelStartToken`/`verifyChannelStartToken` con
+    `timingSafeEqual` está bien implementado.
+- **Problema confirmado (no era solo una prueba faltante, es un issue activo
+  en el código desplegado):** en `server/routes/telegramWebhook.js` el
+  fallback legacy sigue:
+  1. Aceptando `tenantId` en texto plano sin ninguna restricción de entorno.
+  2. **Logueando ese tenantId en texto plano** vía `console.warn('[telegram] deep link legacy sin firmar, tenantId:', startPayload)`.
+
+  Esto quedó confirmado por la auditoría de Codex del 5 julio (ronda de
+  verificación "100% producción"), que marcó este punto como bloqueante para
+  decir GO limpio.
+- **Fix final pendiente (elegir una opción, ambas evitan loguear tenantId):**
+  - Opción A (más segura, recomendada por Codex para GO real): eliminar el
+    fallback legacy por completo — `return null;` si no es un token firmado.
+    Rompe links viejos ya distribuidos, así que solo aplicar si ya pasó la
+    ventana de migración o se avisó a los tenants.
+  - Opción B (transición controlada): permitir el fallback legacy solo fuera
+    de producción:
+    ```js
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      /^[0-9a-fA-F-]{36}$/.test(startPayload)
+    ) {
+      console.warn('[telegram] legacy unsigned deep link rejected in production policy');
+      return startPayload;
+    }
+    return null;
+    ```
+  - Mínimo indispensable si se necesita mantener compatibilidad en
+    producción todavía: sacar el `tenantId` del `console.warn` (no loguear el
+    valor, solo el evento).
+- **Estado: NO cerrar como "verificado OK" hasta aplicar una de estas
+  opciones y volver a correr el grep de Codex.**
+
+### ✅ FIX P0-3 — VERIFICADO OK
+
+- Commit: `6f15efc` — `fix(security): generate channel QRs locally in browser, remove third-party QR service`
+- Evidencia: `grep "api.qrserver.com" server/routes/saas.js` → `No results found`.
+- Se agregó `react-qr-code` a `client/package.json` en el mismo commit (no
+  estaba instalada antes). `npm run build` completó OK (2056 módulos, build
+  en 2m19s).
+
+### ⏸️ FIX P0-4 — CORRECTAMENTE PENDIENTE (no aplicado, por diseño)
+
+- **No se aplicó ningún cambio** — comportamiento correcto según el protocolo:
+  las 3 variables (`TELEGRAM_BOT_USERNAME`, `LINE_CHANNEL_ID`,
+  `DISCORD_APPLICATION_ID`) dieron `MISSING` en el PASO 0, así que Antigravity
+  las dejó sin tocar en vez de forzar un `503` en producción.
+- Evidencia: `grep "Alexio_saas_bot|LINE_CHANNEL_ID || ''|DISCORD_APPLICATION_ID || ''" server/routes/saas.js` → sigue apareciendo el fallback de Telegram (línea 937), como se esperaba.
+- **Bloqueado por:** cargar las 3 variables en Render (ver sección 12,
+  pendiente ya existente desde la ronda 1).
+
+### Build y deploy — confirmado en vivo
+
+- `npm run build` (client) exitoso.
+- `curl https://whatsapp-fullstack-ylsx.onrender.com/health/ready` en vivo:
+  `status: ok`, supabase 470ms, redis 1ms, **15/15 bots activos**, uptime
+  149s (reinició tras el deploy), version 2.1.7, env production.
+
+### Pendiente de esta ronda (no cerrado todavía)
+
+- P0-2: confirmar con una prueba end-to-end real que `resolveTenantFromStart()`
+  resuelve un UUID legacy (no solo el regex por separado).
+- P0-4: aplicar una vez que las 3 variables estén cargadas en Render.
+- P1 (npm audit sin --force) y revisión de `allowed origins` hardcodeados en
+  `server/index.js`: no se ejecutaron en esta ronda, siguen pendientes.
+
+---
+
+## 2ter. AUDITORÍA CODEX — VEREDICTO "¿100% PRODUCCIÓN?" → 95%, NO 100% (5 julio 2026)
+
+Después de la ejecución de la ronda 2, se le pidió a Codex confirmar si el
+sistema ya estaba 100% listo para producción. **Veredicto explícito: NO al
+100%.** Quedan 2 fixes finales bloqueantes para decir GO limpio, sin
+condiciones.
+
+### Confirmado OK por Codex (con `rg`/grep reales, no solo reporte de Antigravity)
+
+| Check | Estado |
+|---|---|
+| Logs de API keys sin fragmentos (`mask`/`substring`/`sk-proj`/`sk-ant`/`AIza`) | ✅ |
+| Deep link Telegram firmado para links **nuevos** (`start=${tenantId}` ya no aparece en saas.js) | ✅ |
+| QR de Telegram generado localmente (`react-qr-code`, `qrData`) | ✅ |
+| `api.qrserver.com` eliminado | ✅ |
+| `lang` dinámico en HTML | ⚠️ Marcado OK en esta auditoría, pero revisión posterior (sección 2quater) encontró que está incompleto — ver detalle |
+| URL hardcodeada vieja (`tu-app.onrender.com`, `whatsapp-fullstack-ylsx`) eliminada del frontend | ✅ |
+| `client/dist/` no trackeado en git | ✅ |
+| Build de frontend (`npm run build`) | ✅ (9.04s, solo warning menor de Browserslist) |
+| Sintaxis de archivos críticos (`node -c`) | ✅ |
+
+### Lo que todavía impide decir 100% (bloqueante para GO limpio)
+
+| Check | Estado | Motivo |
+|---|---|---|
+| Fallbacks silenciosos de conectores (`Alexio_saas_bot`, `LINE_CHANNEL_ID \|\| ''`, `DISCORD_APPLICATION_ID \|\| ''`) | ❌ | Siguen presentes en `saas.js` — confirmado por `rg`. Es el mismo P0-4, todavía bloqueado por variables MISSING en Render. |
+| Fallback legacy de Telegram acepta `tenantId` plano | ⚠️ | Sigue aceptando UUID directo sin token firmado, sin gating por entorno. |
+| Fallback legacy de Telegram loguea el `tenantId` | ❌ | `console.warn(..., tenantId: startPayload)` — expone el valor en logs de producción. |
+| Health check en vivo | ⚠️ | No verificable desde el entorno de Codex por bloqueo de proxy/red (`CONNECT tunnel failed, 403`) — **no implica que producción esté caída**, solo que Codex no pudo confirmarlo desde ahí. Verificar con `curl` desde un entorno sin ese bloqueo. |
+| `npm audit` real | ⚠️ | Bloqueado por 403 del registry desde el entorno de Codex — mismo bloqueo que en auditorías anteriores. |
+
+### Los 2 fixes finales que Codex pide para decir GO producción limpio
+
+**Fix final 1** — `server/routes/telegramWebhook.js`: eliminar o condicionar
+fuera de producción el fallback legacy de Telegram, y en cualquier caso
+**nunca loguear el tenantId** (ver opciones A/B en la sección 2bis, FIX P0-2).
+
+**Fix final 2** — `server/routes/saas.js`: eliminar los fallbacks silenciosos
+de `TELEGRAM_BOT_USERNAME`, `LINE_CHANNEL_ID`, `DISCORD_APPLICATION_ID` y
+devolver `503` explícito si falta la variable (esto es el P0-4 original,
+ahora reconfirmado como bloqueante — pendiente de que se carguen las
+variables en Render primero).
+
+**Veredicto de Codex:** una vez aplicados estos 2 fixes y confirmado el
+health check en vivo desde un entorno sin bloqueo de proxy → recién ahí GO
+producción sin condiciones. Hasta entonces, el estado real es **95%,
+no 100%** — no aceptar el reporte de "100% producción" sin estos 2 cambios
+verificados con evidencia.
+
+---
+
+## 2quater. AUDITORÍA CODEX — FRAGMENTACIÓN DEL SISTEMA DE IDIOMA (i18n/lang) — 6 julio 2026
+
+Después de que Antigravity reportara aplicados los 2 fixes finales de la
+sección 2ter, se le pidió a Codex una segunda revisión específica sobre el
+fix de `lang` dinámico. **Mismo patrón que ya vimos antes: lo reportado
+como "completado" no lo estaba del todo — Codex bajó su propia estimación
+de producción de 78% a 72% tras revisar más a fondo.**
+
+### Lo que encontró Codex
+
+**1. El último commit (`2ef7469`, "Refresh production build artifact after
+dynamic HTML lang fix") no es un fix real.** Solo modifica
+`client/dist/index.html` — un artefacto generado por el build, no código
+fuente. Mezcla un cambio real de hash de bundle con normalización de saltos
+de línea. No corrige la causa raíz. Veredicto de Codex: este commit debería
+haberse llamado `chore: refresh Vite production artifact`, no venderse como
+fix funcional de i18n/WCAG.
+
+**2. El problema real: hay tres sistemas de idioma coexistiendo, en
+conflicto entre sí:**
+
+| Sistema | Archivo | localStorage key | Fallback |
+|---|---|---|---|
+| 1 (el que carga `main.jsx` al boot) | `client/src/i18n/index.js` | `alexio-lang` | `es` |
+| 2 (archivo separado, no se usa desde el boot) | `client/src/i18n.js` | — | `en` (contradice al Sistema 1) |
+| 3 (manual, no usa react-i18next) | `client/src/i18n/translations.js` | `alex_io_lang` (¡distinta key!) | — |
+
+`SaasDashboard` importa el Sistema 3 (`t`, `setLanguage`,
+`getCurrentLanguage`, `supportedLanguages` desde `translations.js`), y
+además **fuerza `window.location.reload()`** cada vez que se cambia de
+idioma — nada ideal en una SPA.
+
+**Riesgo concreto:** el selector de idioma moderno (react-i18next) guarda
+`alexio-lang`, pero `SaasDashboard` lee `alex_io_lang` — pueden quedar
+mostrando idiomas distintos al mismo tiempo, y el atributo `<html lang="">`
+puede reflejar una fuente mientras el texto visible refleja otra.
+
+### Fix correcto pendiente (Codex no tocó código, solo dejó el diagnóstico)
+
+1. **Elegir una sola fuente de verdad:** mantener `client/src/i18n/index.js`
+   (react-i18next), eliminar o convertir en wrappers `client/src/i18n.js` y
+   `client/src/i18n/translations.js`.
+2. **Unificar la localStorage key** en `alexio-lang` en todos lados (hoy
+   `translations.js` usa `alex_io_lang`).
+3. **Unificar el fallback** en `es` (hoy `i18n.js` usa `en`, contradice al
+   resto).
+4. **Migrar `SaasDashboard`** a `useTranslation()` de react-i18next:
+   ```js
+   const { t, i18n } = useTranslation();
+   // cambiar idioma con:
+   i18n.changeLanguage(newLang);
+   localStorage.setItem('alexio-lang', newLang);
+   document.documentElement.setAttribute('lang', newLang);
+   // sin window.location.reload()
+   ```
+5. **Crear un helper único** para sincronizar el atributo `lang` del
+   documento, usado desde todos los puntos donde se cambia idioma:
+   ```js
+   export function syncDocumentLanguage(lang) {
+     const safeLang = lang || 'es';
+     document.documentElement.setAttribute('lang', safeLang);
+     localStorage.setItem('alexio-lang', safeLang);
+   }
+   ```
+
+### Sobre el commit `2ef7469` específicamente
+
+Codex recomienda: si `client/dist/` no debería versionarse (ya lo sabíamos
+desde la sección 2, FIX P0-4 original de Git), revertir ese commit
+(`git revert 2ef7469`) y dejar que Render/Vite/CI genere el `dist`. Si por
+decisión del proyecto sí se versiona, al menos renombrar el commit como
+`chore`, no como fix.
+
+### Actualización del estado de producción
+
+Codex bajó su estimación de 78% a **72%** tras esta segunda revisión — no
+por un fix nuevo roto, sino porque el fix de `lang`/i18n que se había
+marcado como ✅ en la sección 2ter resultó estar incompleto a nivel
+arquitectura. **Mismo patrón de todo este proyecto: no marcar nada como
+"hecho" sin evidencia real, y estar dispuestos a bajar la estimación
+cuando una revisión más profunda encuentra algo que la primera pasada no vio.**
+
+---
+
+## 2quinquies. RESULTADO DE LA EJECUCIÓN DEL FIX i18n (6 julio 2026)
+
+Antigravity reportó los 5 fixes aplicados. **Evidencia de código sólida,
+pero incompleta según el protocolo de este proyecto — no cerrar como 100%
+resuelto todavía.**
+
+### ✅ Confirmado con evidencia de código real
+
+- `grep "fallbackLng" client/src/i18n/index.js` → una sola definición
+  (`fallbackLng: 'es'`).
+- `alex_io_lang` solo aparece en el bloque de migración de una sola vez
+  (`getItem` + `removeItem`), no en uso activo en ningún otro lugar.
+- Cero imports de `i18n/translations` restantes (output vacío).
+- `window.location.reload()` restante está en `ErrorBoundary.jsx`,
+  `Login.jsx`, `MetaConnect.jsx`, `PartnerDashboard.jsx`,
+  `SuperAdminLogin.tsx` — todos justificados por logout/login/error, ninguno
+  ligado a cambio de idioma.
+- El atributo `lang` del HTML solo se setea desde `syncDocumentLanguage.js`
+  — los demás archivos detectados por el grep (`LandingPage.jsx`,
+  `SaasDashboard.jsx`, `ThemeContext.jsx`) solo setean `data-theme`, un
+  atributo distinto.
+- `client/dist/` sin trackear (0 archivos), build de producción limpio
+  (2056 módulos, 2m43s), health check en vivo `status: ok`.
+- Traducciones de chino migradas (`zh.json`) según lo reportado.
+
+### ⚠️ Pendiente antes de cerrar como 100% resuelto
+
+1. **✅ RESUELTO — Hashes de commit por fix:**
+   - FIX 1 & 3: `6ce2865` — `refactor(i18n): consolidate into single react-i18next source, migrate missing translations` (9 archivos, elimina `i18n.js`, `locales/*.json`, recorta `translations.js`, expande `zh.json`).
+   - FIX 2: `7174ef8` — `fix(i18n): unify localStorage key to alexio-lang with one-time migration` (`i18n/index.js`, +9 líneas).
+   - FIX 4: `7ebadba` — `refactor(i18n): migrate SaasDashboard to useTranslation, remove forced reload` (`SaasDashboard.jsx` + recorte final de `translations.js`).
+   - FIX 5: `3152a4b` — `refactor(i18n): single helper to sync document lang attribute` (`syncDocumentLanguage.js` nuevo, wireado en `index.js` y `SaasDashboard.jsx`).
+
+2. **⚠️ ACEPTADO CON NOTA — commit `2ef7469` (no 100% confirmado, sin
+   impacto práctico):** Antigravity explica que `2ef7469` fue "reescrito"
+   como `ae85751` durante el merge `9be4daa` ("merge: bring work branch to
+   main"). **La explicación tiene un punto flojo:** un merge normal
+   (`--no-ff`, que es lo que se pidió en esa ronda) no reescribe hashes de
+   los commits que trae — los preserva con su mensaje original. Que el
+   mensaje haya cambiado por completo (de *"Refresh production build
+   artifact after dynamic HTML lang fix"* a *"chore: commit pending build
+   artifact changes"*) sugiere un squash o rebase con reescritura manual,
+   no algo que ocurra solo. **No se siguió investigando más porque el
+   impacto práctico es nulo:** sea cual sea el commit "real", solo tocaba
+   `client/dist/index.html`, y ese archivo ya está destrackeado y en
+   `.gitignore` desde `c6e2dee` — confirmado con `git ls-files
+   client/dist/ | wc -l` → 0. **Nota para el futuro:** si aparece un
+   force-push o squash real de un branch de trabajo, pedir confirmación
+   explícita de Antigravity antes de aceptarlo, porque podría afectar
+   otros commits ya dados por verificados en este documento — no aplica a
+   este caso puntual, pero sí como práctica general de acá en adelante.
+
+**Estado: FIX de i18n aceptado como resuelto.** 2 de 3 puntos con
+confirmación total (commits, prueba de migración), 1 con nota de duda
+menor sin impacto práctico (2ef7469).
+
+3. **✅ RESUELTO — Prueba de migración en runtime:** test programático
+   (`test_migration.js`, mock de `localStorage` en Node) ejecutado con
+   output real: `alex_io_lang: fr` → `alexio-lang: fr`, key vieja limpiada.
+   Es un test simulado, no un navegador real, pero demuestra la lógica
+   funcionando de verdad, no solo presente en el código. Aceptable; una
+   prueba en navegador real sería un plus antes de un lanzamiento grande,
+   pero no bloqueante.
+
+---
+
+## 2sexies. 🔴 BUG DE SEGURIDAD MULTI-TENANT — CONFIRMADO CRÍTICO Y EXPLOTABLE (6 julio 2026)
+
+Apareció de rebote durante un relevamiento de solo lectura sobre dónde se
+guarda la configuración del bot. Investigado a fondo y **confirmado como
+crítico y 100% explotable hoy tal como está el sistema en producción.**
+Máxima prioridad — por encima de cualquier otro pendiente de este
+documento hasta que se corrija.
+
+### Veredicto confirmado
+
+Cualquier usuario autenticado (tenant normal, no hace falta ser
+superadmin) puede mandar `PUT /api/saas/bots/<instance_id_de_otro_tenant>`
+y el servidor va a modificar `name`, `prompt`, `industry` y `objective` del
+bot de otro negocio — **sin ninguna validación de que ese bot le
+pertenezca.** Esto permite un ataque de prompt injection destructivo sobre
+cualquier bot del sistema, con solo conocer o adivinar su `instance_id`.
+
+### Por qué es explotable sin mitigación de por medio
+
+- El endpoint (`server/routes/leadsAndBroadcast.js`, handler `PUT
+  /bots/:id`, líneas 186-314) está montado en `server/index.js` bajo
+  `/api/saas` con `authenticateTenant` — protegido, pero para **cualquier
+  tenant**, no solo superadmin.
+- `tenantId` se extrae correctamente (`req.tenant.id`, línea 188) — el dato
+  está disponible, simplemente no se usa en el filtro. **Es un bug de
+  implementación, no una limitación de arquitectura.**
+- El `instance_id` viene de `req.params.id` (la URL) — un IDOR clásico: no
+  hace falta manipular el body, alcanza con cambiar el ID en la URL.
+- El cliente de Supabase usado ahí es `supabaseAdmin`, inicializado con la
+  **`SUPABASE_SERVICE_ROLE_KEY`** (`server/services/supabaseClient.js`,
+  líneas 58-62) — **esta key bypassa por completo cualquier política de
+  RLS**. Aunque la tabla `bots` tenga RLS configurado, no protege nada acá
+  porque la conexión tiene privilegios de superusuario.
+
+### Tabla completa de exposición (todos los updates/deletes relevados)
+
+| Archivo | Línea | Operación | Tabla | ¿Filtra por tenant_id? | Nota |
+|---|---|---|---|---|---|
+| `leadsAndBroadcast.js` | 147 | insert | `bots` | ✅ Sí | OK |
+| `leadsAndBroadcast.js` | 232 | update | `whatsapp_sessions` | ✅ Sí | OK |
+| `leadsAndBroadcast.js` | 277 | update | `bot_configs` | ❌ No | La tabla ni siquiera tiene columna `tenant_id` |
+| **`leadsAndBroadcast.js`** | **309** | **update** | **`bots`** | ❌ **No** | **🔴 VULNERABLE — el bug principal** |
+| `leadsAndBroadcast.js` | 353 | delete | `whatsapp_sessions` | ✅ Sí | OK |
+| `leadsAndBroadcast.js` | 363 | delete | `bot_configs` | ❌ No | Misma causa: sin columna `tenant_id` |
+| `leadsAndBroadcast.js` | 370 | delete | `bots` | ✅ Sí | OK (inconsistente con el update de la línea 309 del mismo archivo) |
+| `saas.js` | 140 | insert | `bots` | ✅ Sí | OK |
+| `saas.js` | 383 | update | `bots` | ✅ Sí | OK — este es el que sí está bien hecho |
+| `saas.js` | 405 | update | `bot_configs` | ❌ No | Misma causa estructural |
+| `saas.js` | 437 | update | `whatsapp_sessions` | ✅ Sí | OK |
+| `lineWebhook.js` | 280 | update | `bots` | ❌ No | Distinto — viene de un webhook de LINE autenticado por `line_channel_id`, no por sesión de tenant. Menor prioridad, pero revisar igual. |
+
+**Causa raíz de fondo:** la tabla `bot_configs` no tiene columna
+`tenant_id` — todos los updates/deletes a esa tabla dependen únicamente de
+`instance_id`, que en teoría debería ser único, pero no hay forma de
+confirmar pertenencia al tenant sin una columna o un join contra `bots`.
+
+### Plan de fix (a implementar, no diseño abierto)
+
+**Fix mínimo y de bajo riesgo, sin cambiar esquema:** antes de ejecutar
+cualquiera de los tres updates en el handler de `leadsAndBroadcast.js`
+línea 186, agregar una verificación de pertenencia:
+```js
+const { data: ownedBot, error: ownershipError } = await supabase
+    .from('bots')
+    .select('instance_id')
+    .eq('instance_id', botId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle();
+
+if (ownershipError || !ownedBot) {
+    return res.status(404).json({ error: 'Bot no encontrado' });
+}
+// recién acá seguir con los tres updates existentes
+```
+Esto protege las tres tablas de una sola vez sin tocar el esquema. El
+mismo patrón aplica al `DELETE` de `bot_configs` (línea 363).
+
+**Fix estructural de fondo (para más adelante, no bloqueante):** agregar
+columna `tenant_id` a `bot_configs` con migración aditiva, para que cada
+tabla pueda validarse por sí misma sin depender de un join.
+
+### 🔴 HALLAZGO CRÍTICO ADICIONAL: el fix original habría bloqueado a TODOS los usuarios legítimos (7 julio 2026)
+
+Al pedir la prueba cruzada real (punto 3 del prompt de verificación),
+Antigravity encontró algo más grave que lo que estábamos rastreando: **la
+tabla `bots` no tiene columna `instance_id`.** Su identificador es `id`, un
+UUID que Postgres autogenera al crear el bot — sin ninguna relación con el
+`instance_id` (formato `v5_<uuid>`) que se usa en las URLs y en
+`whatsapp_sessions`. Confirmado con una consulta directa: **0 de 15 bots
+coinciden entre `bots.id` y `whatsapp_sessions.instance_id`.**
+
+Esto significa que el fix aplicado en la ronda anterior (verificar
+pertenencia contra la tabla `bots` filtrando por `id = botId`) **nunca iba
+a encontrar ningún resultado** — ni siquiera para el dueño real del bot.
+El resultado habría sido `404` para absolutamente todos, dueños legítimos
+incluidos. El fix habría estado "seguro" en el peor sentido posible:
+bloqueaba todo, no solo el acceso cruzado.
+
+**La corrección real: usar `whatsapp_sessions` para verificar pertenencia
+(exactamente lo que Antigravity ya había hecho por su cuenta en el primer
+reporte, y que en ese momento yo había marcado como "desviación a
+confirmar")** — resultó ser la decisión correcta, no un atajo riesgoso.
+Esa tabla es la única donde `instance_id` y `tenant_id` conviven de forma
+confiable 1:1, porque en la práctica `whatsapp_sessions` ES la sesión/bot
+real; `bots` es una tabla secundaria de metadata con su propio ID
+desacoplado.
+
+**Lección para el proceso:** esto confirma por qué insistir en la prueba
+cruzada real (no solo revisar el código) es la única forma de detectar
+este tipo de bug — un review de código por sí solo no habría encontrado
+que el fix bloqueaba a todo el mundo, hacía falta ejecutarlo.
+
+### Estado del fix — instrucción dada, esperando resultado final (7 julio 2026)
+
+Se le indicó a Antigravity proceder con los 3 pasos: (1) aplicar la
+verificación vía `whatsapp_sessions` en PUT y DELETE, (2) ejecutar la
+prueba cruzada real con AMBOS casos — dueño legítimo (debe funcionar) y
+acceso cruzado (debe dar 404) —, (3) commit + push + diff de `saas.js` +
+health check. **Todavía no se recibió el resultado final — no cerrar este
+pendiente hasta tener esa evidencia.**
+
+### 🔴 MISMO PATRÓN DE VULNERABILIDAD ENCONTRADO EN EL RAG (7 julio 2026)
+
+Antigravity, por iniciativa propia, buscó el mismo patrón en otros
+endpoints y lo encontró en el sistema de RAG/base de conocimiento (subida
+de PDFs/TXT para el bot). Los 3 endpoints de `server/routes/saas.js`:
+- `GET /knowledge/:instanceId` (listar documentos)
+- `POST /knowledge/:instanceId/upload` (subir PDF/TXT)
+- `DELETE /knowledge/:instanceId/:documentName` (eliminar documento)
+
+**No validan que el `:instanceId` de la URL pertenezca al tenant
+autenticado.** Los chunks se guardan en `document_chunks` con `tenant_id`
+del atacante e `instance_id` de la víctima — una fila "huérfana" que no
+calza con ninguna consulta normal.
+
+**Dos preguntas quedaron sin responder antes de aprobar el fix (no
+asumir la severidad sin esto):**
+1. Si el `GET` tiene el mismo hueco, un tenant podría **leer el contenido
+   real** de los documentos de otro — eso sería fuga de confidencialidad,
+   no solo "datos sucios".
+2. Si la función que lee `document_chunks` en tiempo de ejecución (cuando
+   el bot arma su respuesta a un cliente real) filtra **solo por
+   `instance_id`** y no por `tenant_id`, el escenario deja de ser "ensucia
+   datos que nadie usa" y pasa a ser **inyección de contenido malicioso en
+   la base de conocimiento de otro tenant** — el bot de la víctima
+   terminaría usando esos chunks envenenados para responder a sus propios
+   clientes. Mucho más grave que lo descrito originalmente.
+
+**Instrucción dada:** responder esas 2 preguntas primero; luego aplicar el
+mismo patrón de verificación contra `whatsapp_sessions` en los 3
+endpoints (y en la función de runtime si hace falta), usando `404`
+genérico en vez de `403` con mensaje explícito (evitar confirmarle al
+atacante que el `instanceId` existe pero es de otro tenant). Requiere la
+misma prueba cruzada real (dueño legítimo + acceso cruzado) antes de
+cerrar.
+
+### Siguiente paso
+
+Esperando: (1) respuesta a las 2 preguntas de RAG, (2) resultado final de
+la prueba cruzada del fix de `leadsAndBroadcast.js`, (3) aplicación y
+prueba del fix de RAG. No cerrar ninguno de los dos pendientes hasta tener
+evidencia real de ambos.
+
+### Auditoría completa del patrón solicitada (7 julio 2026)
+
+Dado que ya aparecieron 2 casos del mismo patrón (bots/whatsapp_sessions y
+RAG), se pidió una auditoría sistemática de solo lectura de TODO el
+proyecto en vez de seguir descubriendo casos de a uno. Áreas de mayor
+sospecha, en orden de riesgo:
+1. Credenciales de conectores (tokens de Telegram/Discord/LINE/Meta
+   guardados por bot) — si está roto, es más grave que el RAG (permitiría
+   leer/sobreescribir credenciales de otro tenant).
+2. Campañas y broadcast (mismo archivo `leadsAndBroadcast.js` que ya tiene
+   un bug confirmado — revisar TODAS sus rutas, no solo `/bots/:id`).
+3. Tickets de soporte.
+4. Conversaciones (`/conversations`).
+5. White Label / jerarquía agencia-cliente (modelo de permisos más
+   complejo que tenant simple).
+6. RPCs de Supabase con `SECURITY DEFINER` — pueden tener el mismo problema
+   a nivel de base de datos, no solo en el código de rutas.
+
+También se pidió confirmar en qué archivos de rutas se usa
+`supabaseAdmin` (bypassa RLS) — esos son los de mayor riesgo si tienen
+algún endpoint sin validar `tenant_id`, porque no hay ninguna red de
+seguridad de la base de datos por debajo.
+
+**Pendiente: resultado de la auditoría completa — armar el plan de fixes
+ordenado por severidad recién con ese mapa completo, no antes.**
+
+### 🔴 RESULTADO DE LA AUDITORÍA COMPLETA — 4 hallazgos nuevos (7 julio 2026)
+
+Antigravity completó la auditoría sistemática. Encontró 4 vulnerabilidades
+nuevas (además de las 2 ya conocidas de `bots`/`whatsapp_sessions` y RAG),
+ordenadas acá por severidad real, no por el orden en que se reportaron:
+
+**1. 🔴 CRÍTICO — `GET /api/saas/messages` sin ningún filtro de
+`tenant_id`** (`leadsAndBroadcast.js`, línea ~70). Cualquier tenant
+autenticado puede leer el historial de mensajes de **todos** los bots y
+clientes de la plataforma, no solo el propio. Es el hallazgo más grave de
+toda la investigación de seguridad hasta ahora — expone contenido real de
+conversaciones, no metadata.
+
+**2. 🔴 CRÍTICO — `GET /api/saas/memories` cruza memorias entre tenants
+por número de teléfono** (`saas.js`, línea ~298). Llama a la RPC
+`get_client_memories` filtrando solo por `phone`, sin pasar `tenant_id` —
+mezcla memorias de un mismo número si existe en más de un tenant.
+
+**3. 🟠 ALTO — RPC `get_tenant_telemetry_last_days` no valida que quien
+llama pertenezca al `p_tenant_id` que le pasan** (`14_TELEMETRY_AND_AUDIT.sql`).
+Al ser `SECURITY DEFINER` y estar expuesta a `PUBLIC`, es alcanzable
+**directo por la API de Supabase (PostgREST), sin pasar por el backend de
+Node** — aunque se arregle todo en Express, esta puerta queda abierta a
+nivel de base de datos.
+
+**4. 🟠 ALTO — RPC `match_document_chunks` no valida tenant**
+(`FIX_RAG_DUPLICATE_FUNCTION.sql`). Mismo problema de exposición directa
+vía PostgREST, aplicado a la búsqueda vectorial del RAG — permite buscar
+en los documentos de cualquier bot de otro tenant.
+
+### ✅ Confirmado protegido (reduce el alcance del problema)
+
+- Credenciales de conectores (Telegram/LINE/Discord/Meta) — validan
+  pertenencia correctamente.
+- Tickets de soporte — usan el `tenantId` de sesión; el listado general
+  está restringido a superadmin.
+- Conversaciones — filtran por `tenant_id` en `livechat.js` y vía la RPC
+  `get_conversations`.
+- Jerarquía agencia-cliente (White Label) — los resellers solo consultan
+  clientes ya asociados a su propia cuenta.
+
+### Plan de fix — orden de aplicación
+
+1. `GET /api/saas/messages` (el más urgente — fuga de contenido real de
+   conversaciones).
+2. `GET /api/saas/memories` (misma clase de problema, alcance más acotado).
+3. Las 2 RPCs con `SECURITY DEFINER` — requieren agregar la validación
+   *dentro* de la función SQL, no solo en el código de Node, porque son
+   alcanzables directo vía PostgREST.
+4. Retomar los 2 pendientes anteriores todavía sin cerrar: fix de
+   `leadsAndBroadcast.js` (bots, con la corrección de `whatsapp_sessions`)
+   y el fix de RAG en `saas.js`.
+
+**Siguiente paso:** prompt de fix armado para los 4 hallazgos nuevos, en
+este orden de prioridad — ver mensaje siguiente.
+
+### Estado tras el reporte de Antigravity — REPORTADO SIN EVIDENCIA, NO CERRAR (7 julio 2026)
+
+Antigravity reportó los 4 fixes (mensajes, memorias, y las 2 RPCs)
+aplicados y desplegados, pero el reporte fue un resumen sin la evidencia
+que el prompt exigía explícitamente:
+
+- ❌ Sin hashes de commit de ninguno de los 4 fixes.
+- ❌ Sin resultado real de la prueba cruzada (dijo "probado localmente con
+  éxito" para FIX 1, sin pegar el output real de un intento de acceso
+  cruzado ni del acceso legítimo).
+- ❌ No respondió la pregunta clave de FIX 3/4: si el proyecto usa
+  `auth.uid()`/JWT real en algún lado, o si todo pasa por `service_role` —
+  esto determinaba cuál era la solución correcta.
+- ⚠️ Mencionó de pasada "resolver la sobrecarga duplicada de RAG"
+  (funciones de Postgres duplicadas con distinta firma) — algo no pedido
+  originalmente, sin explicar si fue un problema encontrado al aplicar el
+  fix o algo aparte.
+
+**No cerrar ninguno de los 4 puntos como resuelto todavía.** Se le pidió a
+Antigravity el contenido completo de `walkthrough.md` (o como mínimo los 4
+hashes, el resultado real de las pruebas cruzadas, y la aclaración de
+`auth.uid()` vs `service_role`) antes de continuar con FIX 5 y FIX 6.
+Mismo patrón de cautela que ya se aplicó con el bug de `bots.id`: un
+resumen que suena bien no reemplaza la evidencia real.
+
+### Plan de Fase 2 (FIX 5 y 6) presentado — PAUSADO por contradicción sin resolver (7 julio 2026)
+
+Antigravity presentó un plan de implementación para FIX 5 (bots en
+`leadsAndBroadcast.js`) y FIX 6 (RAG en `saas.js`), con una estrategia de
+"tabla puente": usar `bot_configs` para mapear `instance_id` →
+`bots.id` (UUID real), validando pertenencia siempre contra
+`whatsapp_sessions` primero.
+
+**No aprobado todavía — contradicción real sin resolver:** el plan
+propone modificar también el `PUT /bots/:id` de `saas.js`, pero ese mismo
+endpoint fue confirmado como "✅ OK, ya filtra correctamente" en la
+auditoría completa anterior, y se había instruido explícitamente **no
+tocarlo**. Dos posibilidades, mutuamente excluyentes:
+- `bots` sí tiene una columna `instance_id` real y funcional → el fix de
+  `saas.js` nunca estuvo roto, y el arreglo en `leadsAndBroadcast.js` es
+  mucho más simple (filtrar `bots.instance_id` directo, sin necesitar el
+  puente de `bot_configs`).
+- `bots` no tiene esa columna en producción real → el hallazgo anterior
+  de "`saas.js` ya está bien" **nunca se probó de verdad**, mismo error
+  que ya se cometió una vez con el bug de `bots.id`.
+
+**Pendiente antes de aprobar el plan:** pedir 3 confirmaciones con
+consultas reales a la base (no deducidas de archivos de migración):
+1. `SELECT column_name FROM information_schema.columns WHERE table_name = 'bots';`
+   — ¿existe `instance_id` en `bots` tal como está hoy en producción?
+2. Si existe: probar el filtro que ya usa `saas.js` contra un bot real y
+   confirmar si devuelve resultados.
+3. `SELECT column_name FROM information_schema.columns WHERE table_name = 'bot_configs';`
+   — confirmar si existe alguna columna que referencie `bots.id` (ningún
+   relevamiento anterior lo había confirmado).
+
+**Ajuste adicional pedido para el fix de RAG:** el plan propone devolver
+`403 Forbidden` — cambiar a `404` genérico, consistente con el resto de
+los fixes ya aplicados (evita confirmarle a un atacante que el
+`instanceId` existe pero pertenece a otro tenant).
+
+### ✅ Contradicción RESUELTA con evidencia real — plan aprobado con 3 condiciones (7 julio 2026)
+
+Antigravity corrió las 3 consultas reales pedidas contra producción (no
+deducidas de archivos de migración):
+
+1. **`bots` NO tiene columna `instance_id`** — confirmado con el error
+   real `column bots.instance_id does not exist`. Esto significa que el
+   fix de `saas.js` que se había dado por "✅ OK" en la auditoría anterior
+   **nunca funcionó** — fallaba silenciosamente en producción. Se
+   corrigió el diagnóstico: no había ningún endpoint de `bots` bien hecho
+   en base a `instance_id` directo, solo el de `whatsapp_sessions`.
+2. **`bot_configs` sí tiene `bot_id`** (referencia a `bots.id`) y
+   `instance_id` (el `v5_...`) — confirma que el "puente" propuesto es
+   real y necesario. `bot_configs` no tiene `tenant_id` (ya sabido).
+3. El plan se actualizó para usar `404` genérico en vez de `403` — ajuste
+   aplicado correctamente.
+
+**Diseño final aprobado:** verificar pertenencia contra `whatsapp_sessions`
+(`instance_id` + `tenant_id`) → si no coincide, `404` genérico. Si
+coincide, buscar el `bot_id` real en `bot_configs` vía `instance_id` →
+operar en `bots` filtrando por `id = bot_id` Y `tenant_id = tenantId`
+(doble filtro, defensa en profundidad).
+
+**3 condiciones puestas antes de dar "Proceed":**
+1. Manejar explícitamente el caso de una `whatsapp_sessions` sin fila
+   correspondiente en `bot_configs` — esto no es hipotético, ya se había
+   encontrado en producción (`check_schema.js` de la ronda anterior:
+   "Matching count: 0 out of 1 sessions"). Debe loguearse una advertencia
+   y saltar el update/delete de `bots` sin romper el resto de la
+   operación, no tirar un 500.
+2. Aclarar qué hace exactamente `POST /bots/:id/credentials` (endpoint
+   nuevo, no visto en relevamientos anteriores) — confirmar si es el
+   mismo bug genérico aplicado a otro endpoint, o si hay algo sensible
+   guardado directamente en `bots` que no se había detectado antes.
+3. La prueba cruzada real debe incluir un tercer caso: un tenant
+   actualizando un bot cuya sesión no tiene fila en `bot_configs` — debe
+   manejarse con gracia, no romperse.
+
+**Pendiente: resultado de la ejecución con estas 3 condiciones
+respondidas en el mismo reporte.**
+
+### Resultado de la ejecución final — 4 de 6 con evidencia sólida, 1 requiere acción manual del dueño, 1 requiere más pruebas (7 julio 2026)
+
+Commits reportados: `e28f24a` (FIX 1), `4b9e4d1` (FIX 2), `0c7b85b`
+(FIX 3&4), `d3f4ca8` (FIX 5), `1dad33b` (FIX 6).
+
+| # | Vulnerabilidad | Commit | Estado real |
+|---|---|---|---|
+| 1 | Fuga de mensajes | `e28f24a` | ✅ Confirmado — prueba real con dato insertado y consultado, devolvió vacío para el atacante. |
+| 2 | Cruce de memorias | `4b9e4d1` | ✅ Confirmado en ronda anterior (RPC con `p_tenant_id`). |
+| 3/4 | RPCs telemetría + RAG | `0c7b85b` + migración manual | ✅ **CERRADO — confirmado con evidencia real (7 julio 2026).** Cliente `anon` probado contra ambas RPCs (`get_tenant_telemetry_last_days` y `match_document_chunks`) → error nativo de Postgres `42501 permission denied` en los dos casos. Cliente `service_role` (el backend) probado en paralelo → sigue funcionando normal. Puerta de PostgREST cerrada sin romper el uso legítimo. |
+| 5 | Bots (bridge vía bot_configs) | `d3f4ca8` | ✅ **CERRADO** — caso de ataque (404) y legítimo (200 OK) en PUT/DELETE confirmados; sesión huérfana confirmada (whatsapp_sessions/bot_configs se actualizan, `bots` se omite con advertencia logueada, sin 500); caso de ataque de `POST /bots/:id/credentials` confirmado — Tenant A intentando guardar credenciales en el bot de Tenant B recibe `404`, la tabla `bots` de la víctima no se toca. |
+| 6 | RAG endpoints | `1dad33b` | ✅ **CERRADO** — los 4 casos probados con evidencia real: ataque y legítimo en `POST /upload`, ataque y legítimo en `DELETE`. Ataque devuelve `404` y cancela la operación en `ragService`; en el caso de upload malicioso, el archivo temporal se borra del disco correctamente (no queda basura). |
+
+**✅ FIX 3/4 CERRADO POR COMPLETO (7 julio 2026):** el dueño corrió la
+migración adaptada (no destructiva, con `RENAME` en vez de `DROP`) en el
+SQL Editor de Supabase, y Antigravity confirmó con una prueba real que el
+cliente `anon` ahora recibe `42501 permission denied` en ambas RPCs,
+mientras que el `service_role` (backend) sigue funcionando normal. Sin
+más pendientes en este punto.
+
+### ✅✅✅ RONDA DE SEGURIDAD CERRADA — LAS 6 VULNERABILIDADES CONFIRMADAS (7 julio 2026)
+
+Cierre formal con las últimas 4 confirmaciones:
+
+1. **Caso de ataque de `POST /bots/:id/credentials`** — Tenant A intentando
+   guardar credenciales en el `instance_id` de Tenant B → `404 Bot no
+   encontrado`, la tabla `bots` de la víctima no se toca. Era el único
+   caso pendiente de las 6 vulnerabilidades.
+2. **`git log origin/main -n 1 --oneline`** → `1dad33b` (el último commit
+   de la ronda, FIX 6) — confirma que todo está sincronizado con el
+   remoto, no solo en local.
+3. **Health checks en vivo:** `/health` → `{"status":"healthy", ...,
+   "services":{"database":"up","redis":"up"}}`; `/health/ready` →
+   `{"status":"healthy","ready":true}`. Deploy en producción sano.
+4. **`git diff HEAD~40 -- scoringService.js reminderService.js`** → vacío.
+   Confirmado que ninguno de los dos motores (scoring de leads,
+   recordatorios) fue tocado en ninguna ronda de seguridad.
+
+### Resumen final — las 6 vulnerabilidades, todas cerradas con evidencia real
+
+| # | Vulnerabilidad | Estado |
+|---|---|---|
+| 1 | Fuga total de mensajes (`GET /api/saas/messages`) | ✅ Cerrado |
+| 2 | Cruce de memorias por teléfono (`get_client_memories`) | ✅ Cerrado |
+| 3 | RPC `get_tenant_telemetry_last_days` sin validar tenant | ✅ Cerrado |
+| 4 | RPC `match_document_chunks` sin validar tenant | ✅ Cerrado |
+| 5 | Bots — desajuste de ID + credenciales sin aislar | ✅ Cerrado |
+| 6 | RAG — endpoints sin validar pertenencia de instancia | ✅ Cerrado |
+
+**Esta ronda de seguridad queda cerrada.** Empezó con un hallazgo casual
+durante la investigación del wizard de scoring personalizado (sección
+6bis), escaló a una auditoría completa del proyecto, y terminó con 6
+vulnerabilidades reales corregidas y probadas con evidencia — no
+descripciones de código, sino ataques simulados con resultado real en
+cada caso. Vale la pena recordar el patrón que hizo posible esto: no
+aceptar "el código ya lo valida" sin la prueba cruzada ejecutada — eso
+fue lo que destapó que el primer intento de fix (`bots.id`) habría
+bloqueado a todos los usuarios legítimos, y lo que evitó dar por cerrado
+algo que en los hechos seguía expuesto (las RPCs, hasta que se confirmó
+con el cliente `anon` después de la migración manual).
+
+---
+
+## 3. CONECTORES — ESTADO
+
+
+### Configurados
+| Canal | Estado | Detalle |
+|---|---|---|
+| WhatsApp Baileys | ✅ Live | Funcionando |
+| WhatsApp Cloud API | ✅ Live | Funcionando |
+| Meta Instagram/Facebook | ⚠️ Código Live, pero SIN clientes reales | OAuth flow implementado en código, pero la **Business Verification de Meta fue DENEGADA** (confirmado 6 julio 2026) — solo puede operar con usuarios de prueba hasta resolverlo. Ver pendiente crítico en sección 12. |
+| Telegram | ✅ Bot creado | @Alexio_saas_bot · webhook pendiente de registrar |
+| Discord | ✅ App creada | Application ID: 1522940000197677196 |
+| LINE | ✅ Cuenta creada | Webhook verificado · Channel ID: 2010605582 |
+
+### Pendientes
+| Canal | Estado |
+|---|---|
+| Kakao | 🔴 Proceso de verificación (días) |
+| QQ | 🔴 Pendiente |
+| Telnyx SMS/Voz | 🔴 Cuenta creada — email de verificación no llega (problema DNS) |
+| TikTok via ManyChat | 🔴 Pendiente |
+
+### Arquitectura de conectores — decisión tomada
+- **Modelo:** Bot compartido con deep links por tenant.
+- **Telegram:** `t.me/Alexio_saas_bot?start=TENANT_ID` — cada tenant tiene su link único.
+- **LINE:** QR code con botId del tenant embebido.
+- **SuperAdmin:** configura tokens globales — el cliente solo activa/desactiva.
+- **Cliente NO ve tokens** — solo hace click en "Activar".
+- Grupo A (siempre ON): WhatsApp, WebBot, Meta, ManyChat, 360dialog.
+- Grupo B (SuperAdmin activa): Telegram, LINE, Kakao, QQ, Telnyx.
+- Grupo C (Coming soon): TikTok, Discord.
+
+---
+
+## 4. PROBLEMA DE EMAIL — PENDIENTE
+
+- `alexio.online` alojado en SiteGround, DNS manejados por Cloudflare.
+- Cloudflare Email Routing activado con registros MX pero en estado "Bloqueado" por conflicto con registros de SiteGround.
+- Telnyx registrado con un email de trabajo — el correo de verificación no llega.
+- Resend disponible para emails transaccionales.
+
+**Solución pendiente:**
+1. En Cloudflare DNS → eliminar registros MX de SiteGround que causan el conflicto.
+2. Los registros de Cloudflare Email Routing dejan de estar bloqueados.
+3. Crear catch-all: `*@alexio.online` → email personal de respaldo.
+4. Cambiar email de verificación de Telnyx a un correo del dominio propio.
+5. Verificar dominio `alexio.online` en Resend para emails transaccionales.
+
+**Emails corporativos a crear:** `hola@`, `soporte@`, `noreply@` (via Resend), `admin@`, `billing@` — todos `@alexio.online`.
+
+---
+
+## 5. TELNYX — PENDIENTE
+
+- Estado: cuenta creada, bloqueada por verificación de email (ver sección 4).
+- **Modelo de negocio decidido:**
+  - 1 número por cliente (~$1-2/mes en Telnyx).
+  - ALEX IO compra el número vía API automáticamente cuando el cliente activa el canal.
+  - El cliente ve "Tu número de USA: +1 (555) XXX-XXXX".
+  - Margen: cobra $9/mes al cliente, gasta $2/mes → $7/mes de margen solo por la línea.
+  - Telnyx también es BSP oficial de Meta → reemplaza Baileys para WhatsApp oficial.
+  - SMS + Voz + WhatsApp oficial desde una sola API.
+- Variables a agregar en Render cuando funcione: `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY`, `TELNYX_PHONE_NUMBER`.
+
+---
+
+## 6. MÓDULOS IMPLEMENTADOS
+
+| Módulo | Estado |
+|---|---|
+| ALEX Inclusive | ✅ Integrado en whatsappSaas.js |
+| Módulo Predictivo | ✅ Endpoints en saas.js |
+| Soporte técnico + tickets | ✅ Backend + vista SuperAdmin |
+| Recordatorios de citas en DB | ✅ Con polling y Redis lock |
+| Cancelación de citas | ⚠️ Parcial — isCancelIntent pendiente |
+| CRM con lead scoring | ✅ Con cache |
+| Campañas con idempotencia | ✅ |
+| Opt-out NLP | ✅ |
+
+---
+
+## 6bis. LÓGICA REAL DE LEAD SCORING (relevamiento con evidencia, 6 julio 2026)
+
+Documentado a partir de una investigación de solo lectura hecha por
+Antigravity (sin tocar código), con rutas exactas y líneas de código real.
+
+### Archivos involucrados
+
+- `server/services/scoringService.js` — cálculo del score numérico y
+  detección de frustración.
+- `server/services/leadProcessor.js` — orquesta el scoring y persiste el
+  resultado en Supabase (`processLeadAsync`).
+- `server/services/messageRouter.js` y `server/services/whatsappSaas.js` —
+  disparan el scoring de forma asíncrona al final de cada turno de
+  conversación.
+- `server/sql/crm_schema.sql`, `server/sql/08_CREATE_LEADS_TABLE.sql`,
+  `server/sql/09_FIX_LEADS_SCHEMA.sql` — esquema de la tabla `leads`.
+- `server/services/reminderService.js` — motor de recordatorios (reutilizable
+  para el seguimiento a leads calientes, ver más abajo).
+
+### Cómo se calcula el score (0-100)
+
+Función `scoreLead(history, temperature)` en `scoringService.js`. Parte de
+una **temperatura base** que asigna previamente una IA de extracción
+(GPT-3.5) a partir de la conversación — `HOT` (+60), `WARM` (+30), `COLD`
+(+5) — y le suma puntos por señales detectadas en el texto del usuario
+(regex/listas de palabras en español, sin tildes):
+
+| Señal | Puntos | Ejemplos de términos detectados |
+|---|---|---|
+| Urgencia | +15 | "urgente", "ya mismo", "hoy mismo", "lo antes posible" |
+| Dolor/pain | +10 | "perdiendo", "no podemos", "desbordados", "sin tiempo" |
+| Alta intención | +10 | "comprar", "contratar", "precio", "cuanto sale" |
+| Media intención | +5 | "cotizar", "presupuesto", "planes", "info" |
+| Datos de contacto compartidos | +5 | email, "mi nombre es", "soy", "mi empresa" |
+| Engagement por volumen | +2 por mensaje del usuario, tope +10 | — |
+
+Score final: suma de lo anterior, tope máximo 100. Se le asigna además una
+letra de grado:
+```js
+const grade = score >= 80 ? 'A' : score >= 60 ? 'B' : score >= 40 ? 'C' : score >= 20 ? 'D' : 'F';
+```
+
+### Dónde se guarda
+
+Tabla `leads` en Supabase, vía upsert en `leadProcessor.js` (columnas
+`temperature`, `score`, `score_grade`, `score_signals` — esta última es un
+array JSONB con las señales detectadas, ej. `["temp:HOT", "urgencia_detectada"]`).
+
+### Cuándo se recalcula
+
+No hay cron — se recalcula de forma **asíncrona y reactiva al final de
+cada mensaje**, tanto desde el router general (`messageRouter.js`) como
+desde el flujo específico de WhatsApp/Baileys (`whatsappSaas.js`), ambos
+llamando a `processLeadAsync(...)`.
+
+### ⚠️ Confirmado: NO existe alerta de "lead caliente" todavía
+
+Este es el hallazgo clave para lo que se quiere construir. Hoy, cuando un
+lead pasa a HOT, lo único que pasa es:
+1. Se sincroniza a HubSpot/Copper/GoHighLevel con una etiqueta tipo
+   `temp:HOT` o `[Lead Score: XX/100]`.
+2. Se manda a un webhook genérico de la instancia, si el tenant configuró uno.
+
+**No hay ninguna notificación proactiva interna** (ni push, ni WhatsApp al
+dueño del negocio, ni nada) cuando un lead se pone caliente. Esto es
+exactamente lo que hay que construir para el seguimiento a leads calientes.
+
+### `get_lead_tags` — aclaración
+
+No forma parte del cálculo del score. Es una RPC de Supabase que solo lista
+etiquetas únicas (`tags TEXT[]`) para poblar filtros en la UI del CRM — no
+tiene relación directa con la temperatura/score del lead.
+
+### Infraestructura reutilizable para el seguimiento a leads calientes
+
+`server/services/reminderService.js` ya tiene el motor completo: guarda
+recordatorios en una tabla, un procesador en background con lock de Redis
+(`withLock`) que corre cada 60 segundos (`startReminderProcessor(60000)` en
+`server/index.js`), y despacha mensajes por WhatsApp resolviendo el
+adaptador correcto por instancia. **Es 100% reutilizable** para el nuevo
+motor de alertas de leads calientes — mismo patrón que se usó para el
+copiloto de pedidos de 1688 (sección 16.9): no construir de cero, conectar
+esta infraestructura a un evento nuevo (score cruza el umbral de HOT).
+
+### Decisión de diseño: umbral de alerta de lead caliente (6 julio 2026)
+
+**Definido: disparar la alerta cuando `score >= 60` (grado B o A).**
+
+Por qué: la temperatura `HOT` que asigna la IA ya vale 60 puntos por sí
+sola, así que este umbral incluye automáticamente a todos los leads que la
+IA marcó como calientes, y además atrapa leads que quedaron en `WARM` pero
+acumularon suficientes señales de texto (urgencia + intención alta + datos
+de contacto, por ejemplo) como para ser igual de calientes. Se descartó
+`score >= 80` (grado A) por ser demasiado exigente — requiere HOT más dos
+señales fuertes encima, y se pierde leads calientes reales en
+conversaciones cortas.
+
+**Regla completa, con manejo de transición (evita alertar en cada
+mensaje):**
+```
+SI score_nuevo >= 60 Y (score_anterior < 60 O lead no alertado todavía)
+  → disparar alerta, marcar lead como "ya alertado"
+
+SI score_nuevo < 40 (se enfrió)
+  → resetear el flag de "ya alertado" (si se recalienta después, vuelve a avisar)
+```
+El margen 40-60 es intencional: evita que un score oscilando cerca del
+límite dispare la misma alerta varias veces seguidas.
+
+Esto requiere una columna nueva en `leads` (algo como `hot_alert_sent_at` o
+un booleano `hot_alerted`) para llevar el estado de la transición — no
+existe todavía, hay que agregarla.
+
+### Siguiente paso
+
+Con el umbral ya definido, el siguiente paso es implementar el disparador
+en `leadProcessor.js` (justo después de calcular `scoreResult`), reutilizando
+el patrón de `reminderService.js` para encolar y despachar la notificación
+al dueño del negocio (no al lead) por WhatsApp u otro canal ya configurado.
+
+### Extensión futura propuesta: scoring personalizado por tenant vía wizard (6 julio 2026)
+
+Idea planteada por el dueño del proyecto: en vez de que todos los tenants
+compartan el mismo diccionario de palabras clave fijo (el de
+`scoringService.js`, hardcodeado en español, igual para todos), que cada
+tenant pueda definir **qué considera un lead caliente para su propio
+negocio** a través de uno de los wizards de configuración — en vez de una
+IA genérica evaluando contra un diccionario único.
+
+**Investigación de wizards existentes (relevamiento de solo lectura, 6
+julio 2026):** se encontraron 5 wizards distintos en el frontend:
+
+| Wizard | Archivo | Uso |
+|---|---|---|
+| Enterprise Wizard | `client/src/components/EnterpriseWizard.jsx` | El más completo — inicialización/edición de configuración general del bot, se renderiza en `SaasDashboard.jsx` y `ConfigTab.jsx` |
+| **Prompt Wizard (candidato más probable para esto)** | `client/src/components/PromptWizard.jsx` | Asiste al tenant a armar el prompt principal del bot paso a paso con IA, desde `ConfigTab.jsx` |
+| Onboarding Wizard | `client/src/components/Onboarding/OnboardingWizard.jsx` | Guía al usuario en su primera sesión tras registrarse |
+| Meta Wizard | `client/src/components/MetaWizard.jsx` | Configura y enlaza números vía WhatsApp Business API oficial |
+| Wizard genérico (legacy) | `client/src/components/Wizard.jsx` | Componente básico de ~50 líneas, parece remanente inicial, no parece estar en uso activo |
+
+**Pendiente de confirmar antes de diseñar esto:** cuál de los 5 es el
+correcto (el `PromptWizard.jsx` es el candidato más probable por su
+nombre y propósito), y cómo guarda sus datos hoy (a qué tabla, en qué
+formato) — para conectar el scoring personalizado a la estructura real, no
+a una suposición. **No construir nada de esto todavía**, es una extensión
+futura sobre la alerta de lead caliente ya diseñada arriba, no parte del
+mismo sprint.
+
+### Resultado del relevamiento de `PromptWizard.jsx` (6 julio 2026)
+
+Confirmado: es el wizard correcto. Recorre 6 pasos (tipo de negocio,
+objetivo, tono/formalidad/emojis, FAQs estructuradas como `{question,
+answer}`, reglas/límites + cuándo derivar a humano, e info clave del
+negocio — nombre, horarios, ubicación, redes, extra).
+
+**Hallazgo clave: el wizard no guarda nada estructurado.** Junta todas las
+respuestas y las manda a `/api/saas/generate-prompt`, que usa IA para
+consolidar todo en **un solo bloque de texto libre**. Ese texto es lo único
+que se termina guardando (columna `prompt`/`custom_prompt`/`system_prompt`,
+repetido en 3 tablas en paralelo: `bots`, `bot_configs`,
+`whatsapp_sessions`). Las FAQs estructuradas, la lista de límites, y los
+datos de negocio se pierden como estructura — quedan disueltos dentro del
+texto libre del prompt.
+
+**Confirmado explícitamente: NO existe ningún campo reutilizable para
+criterios de calificación personalizados.** Las columnas de `bot_configs`
+que podrían haber servido para esto (`business_description`,
+`business_hours`, `products_services`, `pricing_info`) están en **desuso
+total** — ningún archivo JS las lee ni las escribe. La única estructura
+real disponible es el esquema RAG (`document_chunks`, para indexar
+archivos), que no es el lugar natural para esto.
+
+**Implicancia para el diseño futuro:** construir el scoring personalizado
+por tenant va a requerir sí o sí una tabla/columna nueva (por ejemplo,
+`bot_configs.hot_lead_criteria JSONB` o una tabla dedicada
+`lead_scoring_rules`), agregar un paso nuevo al wizard que pregunte
+explícitamente "¿qué considerás un lead caliente en tu negocio?", y
+guardarlo de forma estructurada (no disuelto en el texto libre del
+prompt) para que `scoringService.js` pueda leerlo y evaluarlo por tenant.
+
+### Estado de implementación — REPORTADO, CON SALVEDADES SERIAS (7 julio 2026)
+
+Antigravity reportó haber implementado todo el ciclo (wizard → guardado →
+scoring personalizado → alerta) en una sola tanda. **No aceptar como
+cerrado — hay una salvedad grande sobre si la alerta realmente cumple el
+objetivo de negocio:**
+
+- ✅ Migración aditiva de `hot_lead_criteria` en `bot_configs` — reportada,
+  patrón correcto.
+- ✅ Paso nuevo en el wizard y propagación hasta `SaasDashboard.jsx` —
+  reportado, pero falta el grep que confirme que no se mezcló con el texto
+  libre del prompt.
+- ✅ `scoreLead` extendido con tercer parámetro opcional — reportado, pero
+  falta la prueba explícita de que da el mismo resultado con y sin el
+  argumento nuevo (pedida en el prompt original, no entregada).
+- ⚠️ **La alerta de lead caliente (`hotLeadAlertService.js`) parece mucho
+  más chica de lo diseñado.** El diseño pedía una tabla de cola propia
+  (`hot_lead_alerts`), un procesador en background con lock de Redis
+  (mismo patrón que `reminderService.js`), y despacho real de WhatsApp al
+  dueño del negocio. El reporte solo dice que dispara **"logs de consola y
+  webhooks de sesión"** — no confirma que le llegue un mensaje real a
+  nadie. **Si es solo un log de consola, la feature no cumple el objetivo
+  de negocio** ("hacer seguimiento a los leads calientes") — quedaría en
+  un log que nadie ve. Tampoco se confirmó de dónde sale el número/canal
+  del dueño del tenant (el prompt pedía reportarlo explícitamente si no se
+  encontraba).
+
+**Pendiente antes de dar esto por terminado:** pedir el código completo de
+`hotLeadAlertService.js` para confirmar si realmente despacha un mensaje
+de WhatsApp al dueño del negocio, o si se queda en un log interno sin
+ningún efecto visible para el cliente.
+
+---
+
+## 7. ESTÉTICA — DECISIÓN TOMADA
+
+Referencia: SaaS Admin Dashboard estilo Figma.
+- Sidebar: `#111827` (azul casi negro)
+- Contenido: `#F8FAFC` (gris muy claro)
+- Cards: `#FFFFFF`
+- Acento: `#F97316` (naranja)
+- Texto: `#0F172A` (negro azulado)
+- Tipografía: Inter weight 800 para títulos y stats
+
+---
+
+## 8. LANDING PAGE
+
+- Live en https://alexio.online
+- Textos aprobados: hero, productos, precios, roadmap v2.
+- Roadmap v2 — fases nuevas:
+  - Fase 05: ALEX Market Intel (viabilidad de producto)
+  - Fase 06: Partner Network (Apollo.io, 275M+ contactos B2B)
+
+---
+
+## 9. PLAN DE MARKETING (semana actual)
+
+- Meta Ads: video del bot respondiendo en tiempo real · $20/día
+- Google Ads: keywords de chatbot WhatsApp · $15/día
+- LinkedIn: agencias digitales en Latam · $10/día
+- Orgánico: TikTok + Instagram Reels + LinkedIn artículos
+- Alianzas: 10 agencias → White Label → MRR sin CAC
+
+---
+
+## 10. MIGRACIÓN A DIGITALOCEAN (semana actual)
+
+- 3 Droplets Node.js ($24/mes c/u) + Load Balancer ($12/mes) + Redis ($15/mes)
+- Total base: ~$150/mes · Soporta 500+ clientes
+
+---
+
+## 11. DECISIONES DE NEGOCIO CONFIRMADAS
+
+- White Label: alta 100% manual por SuperAdmin.
+- Canal deshabilitado: candado 🔒 "Contactá a soporte".
+- Bot compartido con deep links — el cliente no crea su propio bot.
+- Número de Telnyx: 1 por cliente, comprado automáticamente vía API.
+- Garantía: 14 días de devolución.
+- Precios de lanzamiento: $39 / $147 / $297.
+- Hosting: DigitalOcean (migración esta semana).
+- Copy multiIA: ChatGPT (ES) + DeepSeek (objeciones) + Qwen (traducciones).
+
+---
+
+## 12. PENDIENTES INMEDIATOS (orden de prioridad)
+
+### Auditoría de arquitectura (7 julio 2026) — nuevo bloqueante y condiciones para producción
+
+- 🔴 **[BLOQUEANTE REAL PARA GO-LIVE]** `npm test` se cuelga indefinidamente
+  (sospecha: handles abiertos por `whatsappSaas.js` al importarse en
+  tests) y `tests/load.test.js` es **fraudulento** — imprime
+  `"✅ 100 OK, 0 FAILED"` sin ejecutar ninguna carga real. Investigar el
+  colgado, y eliminar o reemplazar el test de carga falso antes de confiar
+  en cualquier afirmación de "probado bajo carga".
+- 🟡 Instagram DM y Messenger son stubs (`handleInstagramMessage()` sin
+  implementar) — completar o sacar del marketing de canales soportados.
+- 🟡 Timezone hardcodeado a `America/Mexico_City` en recordatorios de
+  citas — corregir antes de vender a tenants fuera de México. Además: sin
+  cleanup al cancelar una cita (recordatorios huérfanos), sin chequeo de
+  idempotencia (riesgo de doble envío).
+- 🟡 Ningún proveedor de pago (AstroPay/MercadoPago/PayPal/Binance Pay)
+  probado de punta a punta con una transacción real — probar al menos uno
+  (MercadoPago o PayPal recomendados) antes de cobrarle a un cliente real.
+- 🟡 Router duplicado en `/api/saas`: `leadsAndBroadcast.js` tapa lógica
+  equivalente en `saas.js`, dejándola como código muerto inalcanzable —
+  decidir qué archivo es el dueño real de cada ruta y borrar el resto.
+- ⚪ No bloqueante: alerta de lead caliente sin fallback si el webhook del
+  tenant está caído (falla en silencio, timeout 5s sin reintento).
+- ⚪ **Subir este `CLAUDE.md` a la raíz del repo** — nunca vivió ahí, solo
+  en esta conversación. Cualquier agente futuro debería arrancar leyendo
+  esto en vez de re-auditar todo desde cero (como pasó con RLS y las 6
+  vulnerabilidades en esta misma auditoría).
+- ⚪ Pendiente separado: armar el inventario de features para el manual de
+  usuario (tarea distinta a la auditoría técnica, ver conversación).
+
+### Tareas del día (7 julio 2026) — resultado de la ronda de verificación
+
+- ✅ Fix final 1 (Telegram legacy deep link) confirmado con grep real.
+- ✅ Fix final 2 (fallbacks de conectores) confirmado con grep real.
+- ✅ Health check en vivo saludable.
+- ✅ Git: rama `main`, `client/dist/` sin trackear (0 archivos).
+- ✅ CORS: `localhost` ahora queda excluido en producción con guard de
+  `NODE_ENV` (commit `b58e098`) — antes no lo tenía.
+- ✅ **`npm audit` — RESUELTO Y VERIFICADO DE FORMA INDEPENDIENTE (7 julio
+  2026, vía Claude Code, sin pasar por Antigravity).** Se corrió el
+  comando directamente y se leyó el JSON crudo con mis propios ojos:
+  **37 vulnerabilidades reales, todas de producción**, confirmando la
+  segunda ronda de Antigravity y descartando la primera ("0
+  vulnerabilidades") como incorrecta. Desglose real:
+  `{"info":0,"low":0,"moderate":29,"high":7,"critical":1,"total":37}`.
+  Dependencias directas afectadas (las de severidad `high`):
+  `@whiskeysockets/baileys`, `@opentelemetry/sdk-node`,
+  `@opentelemetry/auto-instrumentations-node` — las 3 en versión `0.x`
+  (pre-1.0), por eso se mantiene la cautela de no forzar upgrade mayor sin
+  probar a fondo. `bull`, `discord.js`, `uuid` quedan en moderate.
+- ✅ **`protobufjs` (la única crítica) — CERRADA con evidencia completa
+  (vía Claude Code, 7 julio 2026).** El `fixAvailable` de npm audit no
+  daba una versión directa de `protobufjs` — sugería bumpear
+  `@whiskeysockets/baileys` a `7.0.0-rc13` (major, justo lo que se quería
+  evitar). Se derivó la versión segura del propio rango vulnerable del
+  audit (`<=7.6.2`) y se fijó `protobufjs@7.6.5` vía `overrides` en
+  `server/package.json`, sin tocar la versión declarada de `baileys` ni
+  de `@opentelemetry/*`. Verificado en cada paso: `npm install` limpio,
+  audit posterior con `critical: 0` (antes 1) y **total bajó de 37 a 35**,
+  servidor levantado en local con confirmación real del mensaje de
+  arranque y respuesta `HTTP 200` en `/health`, commit `2a77f04` pusheado
+  a `origin/main`, y **deploy confirmado esperando el reset real del
+  `uptime`** (no un health check ambiguo) — `uptime: 60` en la instancia
+  nueva. Sin nada pendiente en este punto.
+- ✅ **CONFIRMADO con capturas del dashboard de Render (7 julio 2026):**
+  tanto el backend (`whatsapp-fullstack`, `srv-d71i9bm3jp1c739bodp0`) como
+  el frontend (`whatsapp-fullstack-1`, `srv-d71i9bm3jp1c739bodng`) tienen
+  como **Source** `https://github.com/alexiosystems-del/saas-alex.io-v5`,
+  rama `main` — exactamente el `origin` con el que se viene trabajando
+  toda la sesión. Los remotos `production` y `global-v8-ai` que aparecían
+  en `git remote -v` son configuración local del entorno de Antigravity,
+  no afectan el deploy real. **Todo el trabajo de esta sesión (las 6
+  vulnerabilidades de seguridad, i18n, tareas del día) sí está
+  desplegando desde el repo correcto.** Duda cerrada, sin impacto.
+- ✅ **RLS — CERRADO con el resultado real, corrido directo por el dueño
+  en el SQL Editor de Supabase (7 julio 2026).** `SELECT tablename,
+  rowsecurity FROM pg_tables WHERE schemaname = 'public'` devolvió **65
+  tablas, TODAS con `rowsecurity = true`** — ninguna en `false`. Mejor
+  resultado que cualquiera de las dos tablas "deducidas" anteriores (que
+  se contradecían entre sí). **Salvedad importante, no invalida los 6
+  fixes de seguridad ya hechos:** RLS protege contra acceso directo con
+  un JWT válido saltando el backend, pero el backend mismo usa
+  `service_role` (`supabaseAdmin`), que **bypassa RLS por completo** — por
+  eso los fixes de código (mensajes, memorias, bots, RAG) seguían siendo
+  necesarios y lo siguen siendo; RLS es una capa complementaria, no un
+  sustituto. Salvedad menor para más adelante: esta consulta confirma que
+  RLS está *habilitado*, no que las *políticas* de cada tabla sean
+  correctas (una tabla puede tener RLS on con una política demasiado
+  permisiva) — no urgente, pero vale la pena tenerlo en mente en una
+  futura auditoría.
+  ✅ **Cerrado (7 julio 2026):** el dueño intentó correr el
+  `REVOKE`/`GRANT` de `check_rls()` y Supabase devolvió
+  `ERROR 42883: la función public.check_rls() no existe`. Esto confirma
+  que la función **nunca llegó a crearse** en la base — se saltó ese paso
+  al ir directo a la consulta simple de `pg_tables` que sí funcionó. Sin
+  riesgo: no hay nada que restringir en una función que no existe. No
+  requiere ninguna acción más.
+- ✅ Housekeeping resuelto: `server/check_rls.js` borrado,
+  `ALEX_IO_V2` (gitlink de un submódulo, configurado con
+  `git config submodule.ALEX_IO_V2.ignore all` para que no vuelva a
+  aparecer sucio) / `.agents/` (config del agente) /
+  `connector-config-.bundle.lock` (lock temporal del pipeline) — los 3
+  resueltos y sin impacto.
+
+**Nota de proceso:** esta fue la primera vez en la sesión que se verificó
+algo de forma completamente independiente (Claude corriendo Claude Code
+directo sobre el proyecto, sin pasar por el resumen de Antigravity) — y
+resolvió en un solo paso una contradicción que dos rondas de reportes no
+habían logrado aclarar. Vale la pena usar este canal cuando vuelva a
+aparecer un dato que se contradiga entre reportes.
+
+
+### Lista general de pendientes
+
+0. **[✅ RESUELTO — RONDA DE SEGURIDAD COMPLETA]** Las 6 vulnerabilidades de
+   aislamiento de tenant (fuga de mensajes, cruce de memorias, 2 RPCs
+   expuestas, desajuste de ID en bots + credenciales, endpoints de RAG)
+   quedaron cerradas con evidencia real — ataques simulados con resultado
+   concreto en cada caso, no descripciones de código. Cierre formal
+   confirmado: commits sincronizados con `origin/main`, health checks en
+   vivo saludables, y confirmado que `scoringService.js`/
+   `reminderService.js` no fueron tocados. Ver detalle completo y tabla
+   final en sección 2sexies. No requiere más acción — queda como
+   referencia histórica del proceso.
+1. **[RESUELTO]** i18n: hashes de commit confirmados (`6ce2865`, `7174ef8`,
+   `7ebadba`, `3152a4b`), prueba de migración en runtime confirmada. El
+   punto del commit `2ef7469` quedó con una nota de duda menor (explicación
+   de Antigravity técnicamente floja) pero sin impacto práctico — ver
+   detalle completo en sección 2quinquies. No requiere más acción.
+2. **[VERIFICAR — posiblemente ya aplicado, sin evidencia confirmada]** Fix
+   final 1: el commit `5491af3` (`security: reject legacy telegram deep
+   link in production, never log tenantId`) ya aparece en `origin/main`
+   según el log de git compartido el 6 julio 2026, pero nunca llegó la
+   evidencia de grep que se había pedido. Confirmar con
+   `grep -n "tenantId: startPayload" server/routes/telegramWebhook.js`
+   (debe dar 0) y `grep -n "NODE_ENV !== 'production'" server/routes/telegramWebhook.js`
+   (debe aparecer).
+3. **[RESUELTO]** Fix final 2: el commit `d5e598b` (`fix(security): remove
+   silent connector fallbacks, return 503 if missing config`) está en
+   `origin/main`, y se confirmó por captura de Render (6 julio 2026) que
+   las 3 variables necesarias están cargadas: `TELEGRAM_BOT_USERNAME`,
+   `LINE_CHANNEL_ID` y `DISCORD_APPLICATION_ID`. Riesgo de `503` en
+   producción descartado. Pendiente menor, no bloqueante: correr
+   `grep -rn "Alexio_saas_bot\|LINE_CHANNEL_ID || ''\|DISCORD_APPLICATION_ID || ''" server/routes/saas.js`
+   (debe dar 0) para tener la confirmación de código además de la de
+   configuración, y probar la activación en vivo de cada canal cuando haya
+   oportunidad.
+4. **[URGENTE]** Una vez aplicados los fixes anteriores, confirmar el health
+   check en vivo (`curl .../health` y `.../health/ready`) desde un entorno
+   sin bloqueo de proxy — Codex no pudo verificarlo por un 403 de su propia
+   red, no por una falla real de producción.
+5. **[URGENTE]** Confirmar `JWT_SECRET`/`CHANNEL_LINK_SECRET` en Render es el
+   valor definitivo (ya está funcionando para P0-2, pero verificar que no sea
+   uno de prueba).
+6. **[URGENTE]** Resolver Git: rama `work` → `main`, remoto `origin`, sacar `client/dist/` del repo, si sigue pendiente de rondas anteriores.
+7. **[URGENTE]** Regenerar token de Telegram en BotFather (el anterior quedó expuesto).
+8. **[URGENTE]** Regenerar token de Discord (quedó expuesto).
+9. **[HOY]** Resolver email vía Cloudflare → catch-all → verificación de Telnyx.
+10. **[HOY]** Verificar RLS en Supabase SQL Editor.
+11. **[ESTA SEMANA]** `npm audit --omit=dev` en server y client, corrido desde
+    un entorno sin bloqueo del registry — sin `--force`, corregir lo que se
+    pueda con upgrade menor/patch.
+12. **[ESTA SEMANA]** Revisar `allowed origins` hardcodeados en `server/index.js`.
+13. **[ESTA SEMANA]** Resolver verificación de email de Telnyx → obtener API Key.
+14. **[URGENTE — antes de la migración a DigitalOcean, más urgente de lo
+    pensado]** Business Verification de Meta Business Manager fue
+    **DENEGADA** (confirmado por el dueño del proyecto, 6 julio 2026). Esto
+    significa que Instagram y Messenger, aunque tienen el OAuth flow
+    funcionando en código (sección 3), **no pueden operar con clientes
+    reales** — quedan limitados a usuarios de prueba (testers) hasta que se
+    apruebe la verificación. La fila "✅ Live" de la sección 3 estaba
+    sobreestimada para este canal específicamente.
+    **Pendiente crítico: obtener el motivo exacto del rechazo** (Meta
+    normalmente especifica la causa — documentación insuficiente, datos de
+    la empresa que no coinciden con los documentos legales, dominio no
+    verificado, nombre legal distinto, etc.). Sin ese dato no se puede
+    planificar la re-presentación. Una vez conocido el motivo, definir plan
+    de corrección y volver a presentar.
+15. **[ESTA SEMANA]** Migración a DigitalOcean.
+16. **[ESTA SEMANA]** Primer cliente pagando + publicidad a full.
+17. **[SEGUIMIENTO ~60 DÍAS]** Remover por completo el fallback legacy de
+    deep links de Telegram (si se optó por la opción B) una vez que los
+    links viejos ya no estén en circulación.
+
+---
+
+## 13. NOTA CRÍTICA SOBRE ANTIGRAVITY (agente de código usado en el proyecto)
+
+Antigravity tiene un patrón de comportamiento problemático detectado en
+auditorías repetidas de Codex:
+1. Reporta fixes como completados sin evidencia real (Codex los sigue
+   encontrando pendientes tras el reporte).
+2. Trabaja en rama `work` sin pushear a `main` → nada llega a producción.
+3. Commitea `client/dist/` (build generado) al repo.
+4. No configura el remoto `origin` correctamente.
+
+### Protocolo obligatorio para Antigravity en cada tarea
+
+**Regla 0 — Antes de empezar cualquier tarea**, debe mostrar el output completo de:
+```
+git remote -v
+git branch --show-current
+git log --oneline -3
+git status --short
+```
+Si falta `origin` o está en rama distinta de `main`, corregirlo antes de tocar código (ver sección 2, FIX P0-4).
+
+**Regla 1 — Evidencia antes de declarar "completado".** Nunca aceptar un
+"listo"/"completado" sin el output del comando de verificación correspondiente
+(grep, curl, etc.) y el hash del commit.
+
+**Regla 2 — Push obligatorio después de cada commit**, mostrando
+`git log origin/main -n 1 --oneline` como confirmación. Si el push falla,
+reportar el error exacto.
+
+**Regla 3 — `client/dist/` nunca debe estar trackeado.** Verificar con
+`git ls-files client/dist/ | wc -l` (debe ser 0); si no, removerlo del
+tracking y agregarlo a `.gitignore`.
+
+**Regla 4 — Consecuencia de reportar sin evidencia:** retrasa el go-live y
+rompe la confianza en el proceso. La única forma válida de demostrar que algo
+funciona es con evidencia verificable (grep/curl/log), no con palabras.
+
+---
+
+## 14. CHECKLIST DE VALIDACIÓN FINAL GO-LIVE (43 checks — para Codex u otro auditor)
+
+Rol: auditor senior de sistemas de producción. Solo análisis, **no modificar
+nada**. Entregar veredicto: GO / NO GO / GO con condiciones.
+
+### Bloque 1 — Seguridad crítica (8 checks)
+1. Sin credenciales reales en el código (`grep` de password/secret/api_key/sk-/SUPABASE/OPENAI excluyendo `process.env` y comentarios) → 0 líneas.
+2. JWT algorithm pinning en todos los `jwt.verify` (0 líneas sin `algorithms`).
+3. Firmas de webhook fail-closed en Telnyx y Kakao (no `if (pub && sig && ts)`, sí `if (pub) { if (!sig || !ts) return 403 }`).
+4. Socket.IO localhost bloqueado en producción (`NODE_ENV !== 'production'`).
+5. URL hardcodeada de onrender.com eliminada del frontend → 0 líneas.
+6. RLS activo en todas las tablas de Supabase (SQL Editor) → 0 filas sin RLS.
+7. Sin archivos `test_*.js`, `debug_*.js`, `check_*.js`, `fix_*.js`, `investigate_*.js` en `server/`.
+8. Logs sin tokens/bearer/decoded/jwt sin redactar.
+
+### Bloque 2 — Arquitectura de conectores (6 checks)
+1. Bot compartido con deep links por tenant implementado.
+2. Endpoint de activación de canal no expone tokens al cliente.
+3. Panel SuperAdmin de conectores globales existe.
+4. Todos los conectores registrados en `server/index.js`.
+5. Generación de deep link por tenant funcionando.
+6. Redis asocia chat → tenant correctamente.
+
+### Bloque 3 — Código y calidad (10 checks)
+1. `.toLocaleString()` siempre protegido (con `??`/safeNumber/safeDate/format) → 0 sin proteger.
+2. ErrorBoundary envolviendo el router.
+3. Cache de IA activo (`.get()` antes de llamar al LLM).
+4. `checkQuota` con cache de 60s.
+5. Redis lock (`withLock`/`acquireLock`) en todos los crons que mutan estado.
+6. Socket.IO con Redis adapter configurado.
+7. Rate limit en endpoints de IA (`aiEndpointLimiter`).
+8. Hard cap de gasto de IA por tenant (`PLAN_LIMITS`).
+9. Idempotencia en el envío de campañas.
+10. Opt-out por NLP activo (`detectOptOut` + `campaign_optouts`).
+
+### Bloque 4 — Funcionalidad crítica (7 checks)
+1. Health check `/health` y `/health/ready` responden `status: ok` en vivo.
+2. Flujo completo de tickets de soporte.
+3. Recordatorios de citas persistidos en DB (no en memoria).
+4. Cancelación de citas funcional.
+5. ALEX Inclusive integrado en el flujo de WhatsApp.
+6. Endpoints del módulo predictivo activos.
+7. Campañas respetan opt-out.
+
+### Bloque 5 — Performance (4 checks)
+1. RPC `get_lead_tags` en uso.
+2. Endpoint `/conversations` dedicado.
+3. Build de Vite elimina `console.log`/`debugger` en producción.
+4. Graceful shutdown en `SIGTERM`/`SIGINT`.
+
+### Bloque 6 — Accesibilidad WCAG (4 checks)
+1. `focus-visible` global en CSS.
+2. `aria-live`/`role="log"` en el componente de LiveChat.
+3. Atributo `lang` del HTML dinámico según idioma activo — **no cerrar este
+   check sin verificar también que exista una sola fuente de verdad de
+   idioma** (ver sección 2quater: hubo 3 sistemas de i18n en conflicto,
+   marcados erróneamente como resuelto en una auditoría previa).
+4. `prefers-reduced-motion` respetado en CSS.
+
+### Bloque 7 — Git y deploy (4 checks)
+1. Remoto `origin` apunta a `saas-alex.io-v5.git`.
+2. Commits recientes presentes en `origin/main`.
+3. `git status --short` sin cambios pendientes (working tree clean).
+4. Producción responde con la versión del último commit.
+
+**Score total: __ / 43.** Pendientes no verificables por auditoría automática
+(requieren al dueño): RLS en Supabase SQL Editor, variables de entorno en
+Render, regeneración de tokens de Telegram/Discord expuestos.
+
+---
+
+## 15. ARCHIVOS DE PROMPTS GENERADOS EN SESIONES PREVIAS (referencia histórica)
+
+Estos prompts fueron generados en conversaciones anteriores para distintos
+agentes (Antigravity, Codex). Su contenido ya está incorporado y resumido en
+las secciones 2, 13 y 14 de este documento. Se listan solo como referencia de
+qué se produjo, no hace falta volver a generarlos salvo que cambien los
+requisitos:
+
+| Archivo | Contenido | Estado |
+|---|---|---|
+| PROMPT_FIX_AUDITORIA.md | 4 fixes P0 para Antigravity | ✅ Incorporado en sección 2 |
+| PROMPT_FIX_GIT_RAMA.md | Fix rama work → main + dist en repo | ✅ Incorporado en sección 2 (FIX P0-4) |
+| PROMPT_REGLAS_ANTIGRAVITY.md | 7 reglas obligatorias (push, remoto, evidencia) | ✅ Incorporado en sección 13 |
+| PROMPT_CODEX_VALIDACION_FINAL.md | 43 checks para validación go-live | ✅ Incorporado en sección 14 |
+| PROMPT_CONNECTOR_PERSONALIZADO.md | Bot compartido con deep links por tenant | Referenciado en sección 3 |
+| PROMPT_CONNECTOR_PERMISSIONS.md | Panel SuperAdmin conectores globales | Referenciado en sección 3 |
+| PROMPT_GAPS_GOLIVE.md | 5 gaps detectados por Codex | No incluido en este zip — pedir si se necesita |
+| PLAN_GOLIVE_COMPLETO.md | Migración DO + Recovery + Monitoreo + Publicidad | Referenciado en sección 10 |
+| PROMPT_UI_ENTERPRISE_FINAL.md | Dark sidebar + light content + naranja | Referenciado en sección 7 |
+| PROMPT_LANDING_CONVERSION.md | Landing con copy de conversión | Referenciado en sección 8 |
+| PROMPT_4_MODULOS_PENDIENTES.md | Conectores + Estética + ALEX Inclusive + Predictivo | Histórico |
+| PROMPT_TELEGRAM_CONNECTOR.md | Conector Telegram con botId en URL | Histórico |
+| PROMPT_LINE_CONNECTOR.md | Conector LINE con HMAC + replyToken | Histórico |
+| PROMPT_CONECTORES_AVANZADOS.md | Discord + Kakao + QQ + TikTok + 360dialog | Histórico |
+| SUPER_PROMPT_100_CLIENTES.md | Fixes + performance para 100 clientes | Histórico |
+| PROMPT_NEXPOS_MEDUSA_V2.md | NexPOS x Medusa — 6 fixes basados en auditoría real | Proyecto aparte, no ALEX IO |
+| PROMPT_ANTIGRAVITY_SEGURIDAD_V2.md (sin archivo separado, ver sección 2bis) | Ronda 2 de seguridad post go-live: logging de keys, deep link firmado con compatibilidad legacy, QR local, fallbacks de conectores | ✅ Incorporado en sección 2bis |
+
+---
+
+## 16. OPORTUNIDAD LATAM ↔ CHINA — ANÁLISIS DE MERCADO (sin validar todavía, 6 julio 2026)
+
+Origen: informe externo de "Manus AI" proponiendo OpenClaw + WeChat/QQ como
+canal para que ALEX IO conecte empresas de Latam con fábricas chinas. Se
+revisó el informe (ver salvedades abajo) y se estimó el tamaño de mercado.
+**Nada de esto está validado con clientes reales todavía — es una hipótesis
+de negocio, no una decisión tomada.**
+
+### 16.1 — Salvedades sobre la propuesta técnica original (informe "Manus AI")
+
+- OpenClaw es real, MIT license, gratis como software — pero es **single-user
+  por diseño**, no multi-tenant. La documentación oficial recomienda una
+  instancia aislada por cliente/equipo, o aislamiento por contenedores para
+  100+ usuarios. Esto significa que el TCO de ~$188/mes que estimaba el
+  informe original **es por instancia/cliente, no compartido entre todos los
+  tenants** — cambia el margen real del negocio.
+- Automatizar **WeChat personal** tiene riesgo real de ban (no es solo
+  "evitar ráfagas de mensajes") — un plugin comunitario de WeChat personal
+  para OpenClaw trae advertencia explícita de que es solo para
+  estudio/investigación y que el uso indebido es a riesgo del usuario.
+  **No usar esta vía para clientes que pagan** — si se banea la cuenta, se
+  rompe la relación comercial real del cliente con sus contactos en China.
+- La vía segura (WeCom / WeChat Official Account) puede requerir registro de
+  entidad legal en China/Hong Kong para funciones completas, más allá de la
+  tarifa de verificación de $99/año que citaba el informe — verificar contra
+  documentación oficial de Tencent antes de prometerlo a un cliente.
+
+### 16.2 — Corrección clave de hipótesis de producto (aporte del dueño del proyecto, 6 julio 2026)
+
+**Hipótesis A (descartada como primera opción): "Conectar al cliente directo
+con la fábrica".** Problema: las empresas que ya usan agentes de compras
+(Chilat, LatinChina Group, Mingta Group, etc. — todos reales, encontrados en
+la investigación de mercado) probablemente **no buscan hablar directo con
+la fábrica china**. Buscan lo contrario: alguien que se encargue de ese
+choque cultural, de idioma, de control de calidad y de la logística. Ofrecer
+"ahora podés hablarle vos mismo a la fábrica en China" puede no resonar,
+porque el dolor real no es la falta de acceso, es la falta de confianza y de
+conocimiento para gestionar esa relación.
+
+**Hipótesis B (más prometedora, a validar primero): "ALEX IO ES el
+representante bilingüe".** El bot conversa en chino con la fábrica y en
+español con el cliente, 24/7, más rápido y más barato que un agente humano.
+No reemplaza el rol de "alguien que se encarga de la fábrica por mí" — lo
+hace mejor, más rápido y a menor costo. Esto abre además un modelo B2B2B:
+en vez de competir contra agencias como Chilat o LatinChina Group,
+**venderles ALEX IO a ellas** como herramienta interna para que sus propios
+agentes atiendan más clientes con el mismo equipo humano.
+
+**Antes de construir nada, validar cuál hipótesis es real** con
+conversaciones directas (ver 16.12).
+
+### 16.3 — Estimación de mercado (embudo TAM → SAM → SOM)
+
+Advertencia: no existe una cifra oficial pública para "empresas de Latam que
+quieren un canal directo con fábricas chinas" — es un embudo estimado con
+supuestos explícitos, no un dato censal. Colombia sí tiene un registro
+público de importadores/exportadores (DIAN, desde 2017) que permitiría un
+conteo exacto para un país si se quiere mayor precisión más adelante.
+
+Datos reales usados como base:
+- El 99% de las empresas de Latam son PyMEs, 90% del tejido empresarial, 28% del PIB regional.
+- China es el origen del 22,2% de las importaciones de Brasil y México importó más de USD 10.600 millones desde China solo en mayo de 2025.
+- El comercio Latam-China crece: +17% interanual en volumen (2T 2025); nuevas rutas marítimas directas (Guangzhou-Chancay, Perú) bajan costos logísticos hasta 20%, acelerando la importación directa de fábrica.
+
+| Nivel | Definición | Rango estimado |
+|---|---|---|
+| TAM | PyMEs formales con historial de importación regular desde China en los 6 mercados grandes (México, Brasil, Colombia, Chile, Perú, Argentina) | 60.000 – 180.000 empresas |
+| SAM | De esas, las que hoy dependen de un intermediario/agente por no poder comunicarse directo con la fábrica (perfil objetivo, sea cual sea la hipótesis A o B) | 40.000 – 150.000 empresas |
+| SOM | Mercado direccionable realista en año 1-2, dado que es una categoría nueva sin marca instalada (1-3% de adopción típica) | **400 – 4.500 empresas** |
+
+Si se valida la Hipótesis B (vender a las agencias, no competir con
+ellas), el SOM cambia de forma: en vez de miles de PyMEs individuales, el
+target son las **decenas de agencias de compras/importación establecidas en
+Latam** (Chilat, LatinChina Group, Mingta Group y similares), cada una con
+su propia base de clientes ya cautiva — un ciclo de venta B2B más
+concentrado y potencialmente más rápido de cerrar que vender uno a uno a
+PyMEs.
+
+### 16.4 — Hallazgo: QQ ya trae traducción gratis integrada (6 julio 2026)
+
+Se verificó si los usuarios de Latam pueden usar QQ fácilmente y si tiene
+traducción — esto afecta directamente cuál es el diferencial real de ALEX
+IO en este mercado.
+
+- QQ se descarga gratis desde Google Play / App Store en cualquier país de
+  Latam, sin bloqueos.
+- Trae de fábrica la función "tocar para traducir" (*tap-to-translate*),
+  con soporte para más de 50 idiomas incluyendo español — cualquier persona
+  puede tocar un mensaje en chino y verlo traducido, sin ninguna app de
+  terceros.
+- El registro tiene información contradictoria entre fuentes: algunas guías
+  muestran que alcanza con elegir el código de país propio (+54, +52, +34,
+  etc.) al registrarse; sitios que venden números virtuales chinos insisten
+  en que hace falta un número de China — pero estos últimos tienen un
+  interés comercial directo en esa afirmación, así que se les da menos
+  crédito. **Pendiente: probar el registro a mano con un número real de
+  Latam antes de asumir cualquiera de las dos versiones.**
+
+**Implicancia importante para el producto:** si la traducción ya viene
+gratis en la propia app, "te traducimos la conversación" **no es un
+diferencial de venta** — eso ya lo tiene cualquiera gratis tocando el
+mensaje. Esto refuerza la Hipótesis B (sección 16.2): el valor real de ALEX
+IO no puede ser la traducción en sí, tiene que ser el **criterio y la
+disponibilidad** — saber cómo negociar con una fábrica china, qué preguntar
+para controlar calidad y plazos, y estar disponible 24/7 en un huso horario
+opuesto sin que el dueño de la PyME tenga que estar pendiente. Eso es lo que
+ni QQ ni un traductor automático resuelven, y es lo que hay que validar en
+las conversaciones de la sección 16.12.
+
+### 16.5 — Confirmado: respuesta automática 24/7 es técnicamente posible, pero por la vía correcta (6 julio 2026)
+
+Se confirmó que sí se puede automatizar respuesta 24/7 para cubrir la
+diferencia horaria con China — esto es justamente lo que sostiene la
+Hipótesis B (disponibilidad, no traducción, es el valor real). Hay dos
+caminos con riesgo muy distinto:
+
+**Camino 1 — Bot oficial de QQ (recomendado):** Tencent tiene una
+plataforma oficial de bots (QQ Open Platform, `bots.qq.com`). Se registra
+escaneando un QR, se obtiene un `AppID`/`AppSecret`, y con eso el bot
+responde 24/7 vía WebSocket/webhook de forma sancionada por Tencent — es el
+plugin oficial que usa OpenClaw para QQ (`tencent-connect/openclaw-qqbot`).
+**Traba a resolver antes de vender esto:** el propio QQ Open Platform tiene
+un aviso explícito que prohíbe el acceso no autorizado a funciones de IA
+generativa (AIGC); un bot nuevo arranca en modo "sandbox" (solo prueba) y
+requiere un **proceso de revisión/publicación** de Tencent antes de operar
+en producción con usuarios reales. Falta investigar cuánto tarda ese proceso
+y qué hay que declarar sobre el uso de IA.
+
+**Camino 2 — Automatizar una cuenta personal de QQ vía QR (no usar para
+clientes que pagan):** existe un método más viejo que loguea como si fuera
+una persona real (protocolo SmartQQ) — mismo riesgo de ban que ya se marcó
+para WeChat personal en la sección 16.1. Descartado como opción comercial.
+
+**Pendiente adicional a validar:** confirmar si QQ es realmente la
+plataforma que usan las fábricas chinas para hacer negocios, o si es más
+bien de uso juvenil/gaming hoy en día, y si WeCom (WeChat empresarial) sigue
+siendo la apuesta más sólida para este caso de uso — antes de invertir
+tiempo específicamente en el plugin de QQ.
+
+### 16.6 — CORRECCIÓN IMPORTANTE: el bot ya existe del lado de la fábrica (6 julio 2026)
+
+Al plantear la duda de por qué "el país de la IA" no tendría bots en sus
+negocios, se investigó y se confirmó que **sí los tiene, y mucho más de lo
+que se había asumido** — el error fue mirar el canal equivocado (QQ, que es
+más consumo/gaming) en vez del canal real del comercio B2B chino.
+
+- Los vendedores de **Alibaba/1688** (la plataforma mayorista B2B, la más
+  relevante para importadores de Latam) usan una herramienta propia,
+  **Qianniu / 千牛** (antes Wangwang), como mesa de trabajo para atender
+  compradores.
+- Taobao/Tmall da **gratis a todos los comerciantes** un bot de atención al
+  cliente con IA llamado **Dian Xiaomi (店小蜜)**.
+- 1688 lanzó su propio agente de IA para vendedores mayoristas, **"Aoxia"
+  (奥夏)**.
+- Alibaba en conjunto procesa más de 2 millones de sesiones de atención al
+  cliente por día con IA.
+
+**Conclusión: la fábrica china probablemente ya responde con un bot propio
+en 1688/Alibaba.** No hace falta que ALEX IO le hable a un bot de la
+fábrica — ya existe del otro lado.
+
+**Esto cambia el producto, otra vez.** El problema real de la empresa de
+Latam no es "cómo le hablo a la fábrica 24/7" (eso ya está resuelto del
+lado chino) — es:
+1. Interpretar y actuar sobre lo que ese bot (o vendedor humano) responde
+   en chino y con jerga comercial china.
+2. Hacer seguimiento de varias conversaciones simultáneas con distintos
+   proveedores en 1688, cada una en un estado distinto (cotización,
+   muestra, producción, envío).
+3. Detectar cuándo el bot del vendedor no puede resolver algo y hay que
+   escalar a un humano de ese lado.
+
+**Nueva hipótesis de producto a validar (Hipótesis C):** un agente que vive
+del lado del comprador de Latam, conectado al canal real donde ya están las
+conversaciones (1688/Alibaba, no QQ ni WeChat personal), que lee, traduce,
+organiza por proveedor/estado y hace seguimiento — dándole al comprador
+latinoamericano el mismo nivel de automatización que ya tiene el vendedor
+chino, en vez de intentar construir un canal de chat nuevo.
+
+**Pendiente de investigar antes de seguir:** si Alibaba/1688 permite que una
+app de terceros lea/escriba mensajes de Qianniu/Wangwang en nombre de un
+comprador (API oficial para compradores, no solo para vendedores) — ese es
+el canal real a evaluar, no QQ.
+
+### 16.7 — Resultado de la investigación: API de 1688 (6 julio 2026)
+
+Se investigó si existe una vía oficial para que un comprador de Latam
+conecte un agente externo a las conversaciones de 1688/Alibaba (la duda
+pendiente de la sección 16.6).
+
+**Lo que sí existe:** una plataforma oficial de desarrolladores
+(`open.1688.com`) con API real de negocio: búsqueda/consulta de productos
+(`item_search`, `item_get`), info de vendedor (`seller_info`), y **lista de
+pedidos del comprador** (estado de la orden, info del vendedor, estado
+logístico). Esto es legítimo y sancionado por Alibaba.
+
+**Lo que NO se encontró evidencia de que exista:** una API oficial de
+mensajería/chat para que un tercero lea o escriba mensajes de WangWang en
+nombre de un comprador. Lo único disponible del lado de la comunicación es
+un plugin de navegador (AIBUY) que traduce el chat en tiempo real dentro
+del propio WangWang — mismo patrón que el "tocar para traducir" de QQ, pero
+sin una API para automatizar la conversación en sí.
+
+**Conclusión: la Hipótesis C tal como se planteó originalmente (un agente
+que chatea automáticamente en 1688 en lugar del comprador) probablemente no
+es viable por una vía oficial hoy.** El chat sigue siendo un espacio cerrado
+del ecosistema Alibaba, no abierto a automatización de terceros — mismo
+patrón de restricción que QQ y WeChat.
+
+**Hipótesis C revisada (viable, más chica, sin zona gris): un "copiloto"
+para el comprador, no un bot que reemplaza el chat.** Usa la API oficial de
+1688 para consolidar en un solo lugar el estado de pedidos de varios
+proveedores (hoy cada conversación de WangWang está aislada, nadie lo tiene
+centralizado). La traducción del chat la sigue haciendo la herramienta
+gratuita que ya tiene WangWang. ALEX IO se enfoca en lo que el comprador no
+tiene hoy: alertas de cambios de estado, seguimiento consolidado
+multi-proveedor, y sugerencias de qué preguntar o responder — que el humano
+copia y pega en el chat real. Es un producto más chico que las hipótesis
+anteriores, pero 100% legítimo, sin riesgo de ban, usando una API que
+Alibaba ya ofrece para exactamente este propósito.
+
+### 16.9 — Confirmado: el MVP de "copiloto" reutiliza infraestructura ya existente (6 julio 2026)
+
+Se confirmó que el módulo de recordatorios que ALEX IO ya tiene en
+producción (sección 6: recordatorios de citas persistidos en DB, con lock
+de Redis) es la misma infraestructura que se necesita para el copiloto de
+pedidos de 1688 (sección 16.7) — no hay que construir un sistema de
+recordatorios nuevo, solo conectarlo a una fuente de datos distinta.
+
+- Se confirmó que **registrar una cuenta de comprador en 1688 como
+  extranjero es simple**: Alibaba permite explícitamente cuentas personales
+  (no empresariales) para compradores internacionales, solo con un número de
+  teléfono — sin necesidad de entidad china registrada.
+- **Punto pendiente de confirmar antes de prometer esto a un cliente:** si
+  conseguir acceso a la **API de desarrollador** (`open.1688.com`) para leer
+  el estado de pedidos (Buyer Order List) requiere registrarse como ISV
+  (proveedor de software), lo cual en otras plataformas de Alibaba suele
+  pedir una entidad china registrada — a diferencia de la cuenta de
+  comprador normal, que sí es fácil de conseguir. Esto es distinto de la
+  cuenta de comprador y no se confirmó todavía.
+
+**Flujo propuesto para el MVP (si se confirma el acceso a la API):**
+1. El cliente conecta su cuenta de 1688 a ALEX IO.
+2. Un proceso (igual al que ya recorre recordatorios de citas) consulta
+   periódicamente el estado de cada pedido vía la API oficial.
+3. Cuando cambia el estado (ej. "en producción" → "enviado"), dispara un
+   recordatorio al cliente por WhatsApp — mismo canal e infraestructura que
+   ya existe hoy.
+
+Es el paso técnico de menor riesgo y menor esfuerzo de toda la línea de
+negocio China — reutiliza código ya probado en producción en vez de
+construir algo nuevo desde cero.
+
+### 16.10 — Resultado de la investigación: registro de desarrollador en 1688 (6 julio 2026)
+
+Se investigó si el acceso a la API de pedidos de 1688 (pendiente desde la
+sección 16.9) requiere una entidad china registrada.
+
+**Confirmado:** sí se puede registrar como **desarrollador individual** en
+`open.1688.com` sin empresa china — solo nombre real, contacto y email. El
+proceso: registrar cuenta → crear una "aplicación" (da `App Key` y `App
+Secret`) → solicitar permiso para cada API específica → revisión de 1-3
+días hábiles por permiso. Límite de frecuencia en el plan gratuito: ~5-10
+llamadas por minuto — suficiente para un caso de uso de recordatorios, no
+en tiempo real.
+
+**Salvedad real (no resuelta por búsqueda, requiere prueba directa):** una
+fuente técnica indica explícitamente que completar la "verificación
+empresarial" (企业认证) desbloquea más permisos, y que los desarrolladores
+individuales tienen **permisos limitados**. No se confirmó si esos permisos
+limitados alcanzan para la API específica de pedidos del comprador (la que
+se necesita para el copiloto), ni si la verificación empresarial acepta una
+empresa registrada fuera de China.
+
+**Siguiente paso recomendado (más eficiente que seguir buscando):**
+registrarse de verdad como desarrollador individual en `open.1688.com` y
+solicitar el permiso de la API de pedidos — en 1-3 días hábiles se sabe con
+certeza si alcanza o si pide verificación empresarial china. Es una prueba
+barata y concluyente.
+
+**Plan B si requiere entidad china:** en vez de una API de partner, que el
+propio cliente (o una agencia socia) conecte su cuenta personal de
+comprador (confirmada fácil de conseguir, sección 16.9) y ALEX IO lea el
+estado desde ahí — más limitado en escala, pero evita el bloqueo de la
+verificación empresarial.
+
+### 16.11 — Refinamiento final: el valor real y el modelo de setup por cliente (6 julio 2026)
+
+Se planteó una objeción importante: si el cliente ya puede ver el estado de
+su pedido abriendo la app de 1688 en su propio celular, **"te dejamos ver tu
+pedido" no es un diferencial** — es el mismo patrón que ya se repitió dos
+veces en esta investigación (la traducción de QQ ya es gratis, el bot de
+atención de la fábrica ya existe en Alibaba/1688). Confirmado: no hay
+negocio en simplemente exponer un dato que ya es gratuito y accesible.
+
+**Lo que sigue siendo valioso después de sacar eso de la ecuación:**
+1. **Centralizar varios proveedores en un solo lugar** — un cliente con 4-5
+   pedidos en distintas fábricas hoy tiene que revisar cada conversación de
+   1688 por separado; ALEX IO se lo puede resumir en un solo lugar.
+2. **Empujar la alerta a donde el cliente ya vive** (WhatsApp con ALEX IO),
+   en vez de que tenga que acordarse de abrir otra app para chequear.
+3. **Que alguien (el agente de IA) esté pendiente cuando el cliente no
+   tiene tiempo** — el valor es la disponibilidad y el seguimiento
+   proactivo, no el acceso al dato en sí, que ya es gratuito.
+
+**Modelo de negocio confirmado como coherente:** cobrar un **setup fee por
+cliente** para conectar su cuenta/API de 1688 tiene sentido real, porque
+según lo confirmado en la sección 16.10, cada cliente necesita su propio
+registro de desarrollador (no es una cuenta compartida entre todos los
+tenants de ALEX IO) — hay trabajo genuino de onboarding por cliente
+(registrar la cuenta, esperar aprobación de la API, conectar sus
+proveedores), lo cual justifica un cargo de implementación además de la
+suscripción mensual, siguiendo el mismo patrón que otras integraciones a
+medida en SaaS B2B.
+
+### 16.12 — Siguiente paso (antes de invertir en infraestructura)
+
+No construir nada de la arquitectura OpenClaw/WeChat/QQ todavía. Primero:
+
+1. **Validar la hipótesis correcta** con 10-15 conversaciones reales:
+   - A PyMEs importadoras: ¿ya usan 1688 directamente? ¿Pagarían por un
+     copiloto que les centralice el estado de pedidos de varios
+     proveedores y les avise por WhatsApp, o prefieren que alguien (humano
+     o IA) directamente hable por ellos? ¿Aceptarían un setup fee inicial
+     por conectar su cuenta, además de la suscripción mensual?
+   - A 2-3 agencias de compras (Chilat, LatinChina Group, Mingta Group u
+     otras): ¿les serviría una herramienta de IA que les permita atender más
+     clientes con el mismo equipo?
+2. Recién con esa validación, decidir entre los productos posibles, de
+   menor a mayor riesgo/complejidad técnica:
+   - **(C revisada, MVP recomendado):** copiloto sobre la API oficial de
+     1688 — seguimiento consolidado de pedidos multi-proveedor, sin tocar
+     el chat. Sin riesgo de ban, sin zona gris.
+   - **(D):** herramienta B2B2B para agencias de compras existentes.
+   - **(B):** representante bilingüe con IA vía WeChat/WeCom (requiere
+     resolver aprobación de Tencent y registro de entidad).
+   - **(A):** canal directo fábrica-cliente vía WeChat/QQ (la menos
+     recomendada — el bot ya existe del lado de la fábrica, sección 16.6).
+3. Recordar que el negocio base de ALEX IO todavía tiene como pendiente
+   inmediato conseguir su **primer cliente pagando** (sección 12) — esta
+   oportunidad de China es una línea a futuro, no algo a priorizar por
+   encima de eso.
+
+---
+
+## 17. ROADMAP DE MADUREZ DE PRODUCCIÓN — 72/78% → 90% → 95%+ (6 julio 2026)
+
+Roadmap propuesto para subir el nivel de madurez operativa más allá del
+umbral de "GO producción con condiciones". **Punto de partida real: 72%**,
+no 78% — la última auditoría de Codex bajó la estimación de 78% a 72% por
+la fragmentación de i18n (sección 2quater), todavía en proceso de arreglo
+por Antigravity. Cuando ese fix quede confirmado con evidencia, el punto de
+partida vuelve a acercarse al 78-80% de esta lista.
+
+### De ~72-78% a 90%
+
+1. **Redis obligatorio real** — hoy Redis ya se usa (lock de recordatorios,
+   cache de IA, adapter de Socket.IO), pero probablemente tiene fallback
+   silencioso si no está disponible. Mismo patrón que ya se aplicó a los
+   conectores (sección 2bis, FIX P0-4): si Redis no está disponible, debería
+   fallar explícito, no degradar el servicio en silencio.
+2. **Workers separados** — estado actual no confirmado en este documento.
+   **Pendiente: confirmar si las colas de Bull corren en el mismo proceso
+   que la API o ya están separadas.**
+3. **Tests no colgados** — no hay ninguna suite de tests documentada hasta
+   ahora en el proyecto. **Pendiente: confirmar si existe alguna suite de
+   tests y en qué estado está.**
+4. **Health externo verde** — ya en seguimiento (sección 2ter/2bis): Codex
+   no siempre pudo verificar `/health` y `/health/ready` por bloqueos de su
+   propia red, no por fallas reales confirmadas en producción.
+5. **CORS/env sin Render hardcodeado** — es el P1 pendiente desde la ronda 2
+   de seguridad (sección 2bis), todavía no ejecutado.
+6. **DigitalOcean staging funcionando** — conecta con la migración ya
+   planeada en la sección 10 y en pendientes (sección 12).
+7. **Backup/rollback probado** — no documentado todavía, ítem nuevo.
+
+### De 90% a 95%+
+
+1. **Observabilidad completa** — nuevo, no documentado.
+2. **Alertas por colas fallidas** — nuevo, no documentado.
+3. **Load test real** — nuevo, no documentado.
+4. **Runbook de incidentes** — nuevo, no documentado.
+5. **Migraciones de DB automatizadas** — nuevo, no documentado.
+6. **Auditoría de seguridad/secrets** — parcialmente cubierta por las
+   rondas de seguridad ya hechas (secciones 2, 2bis, 2ter), pero no como
+   proceso recurrente/automatizado todavía.
+7. **CI/CD con deploy blue-green o rolling** — nuevo, no documentado. Hoy
+   el deploy es directo a Render sin estrategia de despliegue gradual.
+
+### Siguiente paso
+
+Antes de planificar en detalle este roadmap, confirmar los dos puntos
+marcados como "estado no confirmado" (workers separados y suite de tests) —
+son la base para saber si el salto a 90% requiere trabajo nuevo desde cero
+o solo formalizar algo que ya existe parcialmente.
+
+---
+
+## 18. CONTINUIDAD DE NEGOCIO / DISASTER RECOVERY — CISNE NEGRO (6 julio 2026)
+
+**Estado actual: no hay un RTO/RPO real que se pueda prometer todavía.**
+"Backup/rollback probado" y "runbook de incidentes" ya estaban anotados
+como pendientes en la sección 17 — este apartado los pone en el marco de
+recuperación ante desastres, no solo como ítems sueltos de checklist.
+
+### Escenarios de cisne negro relevantes para este stack
+
+1. Caída total del proveedor de hosting (Render, o DigitalOcean tras la
+   migración).
+2. Corrupción o pérdida de datos en Supabase (Postgres) — borrado
+   accidental, bug de migración, o falla del proveedor.
+3. Brecha de seguridad / hackeo — exfiltración de datos de tenants, o
+   ransomware sobre la base.
+4. Ban masivo simultáneo de canales (ej. Meta banea WhatsApp Business API
+   para varios tenants a la vez, o Telegram/Discord suspenden la app).
+5. Bus factor — el proyecto depende de muy poca gente (el dueño + agentes
+   de IA); si algo le pasa al dueño, ¿alguien más puede operar esto?
+6. Costo de IA fuera de control — un bug en el cache o un ataque dispara el
+   gasto de OpenAI/Anthropic/Gemini y funde la caja en horas.
+7. Shutdown regulatorio/legal de un proveedor del que se dependa (ej. lo
+   que le pasó a Fable/Mythos con controles de exportación — puede pasarle
+   a cualquier proveedor).
+
+### Metodología: 3 niveles de severidad, cada uno con su RTO/RPO
+
+RTO (Recovery Time Objective) = cuánto se tarda en volver a estar
+operativo. RPO (Recovery Point Objective) = cuántos datos se pueden
+permitir perder (diferencia entre el último backup y el momento del
+desastre).
+
+| Nivel | Ejemplo | RTO objetivo | RPO objetivo |
+|---|---|---|---|
+| P0 — Caída total | Render/DO caído, Supabase corrupto | 4 horas | 1 hora (backups cada hora mínimo) |
+| P1 — Degradación parcial | Redis caído, un canal baneado | 1 hora | 15 minutos |
+| P2 — Incidente menor | Bug en producción, un endpoint falla | 2 horas (deploy de hotfix) | 0 (no debería perder datos) |
+
+Objetivos razonables para el tamaño actual del negocio — no son los de una
+empresa con guardia 24/7, son realistas para un equipo chico.
+
+### Lo que falta construir para que ese RTO/RPO sea real (no aspiracional)
+
+Conecta directamente con los pendientes ya anotados en la sección 17:
+
+1. **Backups automáticos y probados** — no alcanza con que Supabase los
+   haga; hay que restaurar uno activamente en un entorno de prueba al
+   menos una vez, para confirmar que funciona y cuánto tarda.
+2. **Runbook de incidentes escrito** — documento paso a paso ("si pasa X,
+   hacer Y") para no depender de improvisar en el momento.
+3. **Un segundo par de manos con acceso** — alguien (o documentación lo
+   bastante clara) que pueda ejecutar el runbook si el dueño no está
+   disponible.
+4. **Alertas automáticas** — para enterarse del incidente en minutos, no
+   cuando un cliente se queja.
+5. **Staging real en DigitalOcean** (ya en el roadmap, sección 17) — para
+   poder probar una recuperación sin arriesgar producción.
+6. **Límite de gasto duro global en las APIs de IA** — ya existe el hard
+   cap por tenant (sección 6), pero falta un límite global de cuenta
+   también, no solo por tenant.
+
+### Siguiente paso recomendado
+
+No prometer ningún RTO/RPO a nadie (ni al propio equipo) hasta hacer **un
+simulacro real**: apagar algo a propósito en un entorno de prueba y
+cronometrar cuánto tarda la recuperación real. Ese número, no uno
+optimista sacado de una tabla, es el que hay que usar.
+
+---
+
+## 19. AUDITORÍA COMPLETA DE ARQUITECTURA Y VEREDICTO DE PRODUCCIÓN (7 julio 2026, vía Claude Code)
+
+Primera auditoría integral del proyecto hecha con acceso directo al repo
+(Claude Code, no Antigravity) — con verificación cruzada activa: el propio
+Claude Code corrigió a uno de sus subagentes y encontró hallazgos que
+ningún reporte anterior había visto. Esta sección reemplaza cualquier
+checklist anterior de "43 puntos" que se haya mencionado — nunca existió
+en el repo, vivía solo en esta conversación.
+
+### PARTE A — Mapa de módulos (estado real, con evidencia file:línea)
+
+| Módulo | Estado |
+|---|---|
+| Conectores (11 canales) | 9/11 production-ready. **Instagram DM y Messenger son stubs** (`handleInstagramMessage()` sin implementar) — si se ofrecen como canal disponible a clientes, hay brecha real entre promesa y funcionalidad. |
+| CRM / lead scoring | ✅ Funcional. Alerta de lead caliente dispara bien en `score>=60`, pero **el único canal de entrega es un webhook, sin email/fallback, falla en silencio si el webhook no responde** (timeout 5s, sin reintento). |
+| RAG / base de conocimiento | ✅ Funcional, los 2 fixes de seguridad de esta área confirmados presentes en el código actual. |
+| Wizards | ✅ Cadena UI→backend de `hotLeadCriteria` verificada archivo por archivo. ⚠️ Hallazgo nuevo: **3 routers montados en la misma ruta `/api/saas`** — `leadsAndBroadcast.js` tiene prioridad y tapa lógica equivalente en `saas.js`, dejándola como código muerto inalcanzable. Riesgo real de que alguien edite el archivo equivocado a futuro. |
+| Recordatorios de citas | ⚠️ Parcial. **Timezone hardcodeado a `America/Mexico_City`** (no lee la config real del tenant) — mal calculado para tenants fuera de México. Sin limpieza al cancelar una cita (recordatorios huérfanos). Sin chequeo de idempotencia (riesgo de doble envío). |
+| Seguridad multi-tenant (las 6 vulnerabilidades) | ✅ **Los 6 fixes confirmados presentes en el código actual**, verificados directamente (no solo por subagente) contra `leadsAndBroadcast.js` y `saas.js`. |
+| i18n | ✅ Completo — 6 idiomas, 80 keys cada uno, sin placeholders, sin reload forzado. |
+| Panel SuperAdmin | ✅ RBAC server-side, no depende de la UI, falla ruidosamente si mal configurado. |
+| Planes / Billing | ⚠️ Parcial. Stripe removido a propósito (confirmado, no es bug). 4 proveedores alternativos (AstroPay, MercadoPago, PayPal, Binance Pay) con webhooks y HMAC — **pero ninguno probado de punta a punta con una transacción real**, solo se confirmó presencia de código. |
+| White Label / Agencias | ✅ Completo y funcional. |
+
+### 🔴 Hallazgo más grave de esta auditoría: un test de carga fraudulento
+
+`tests/load.test.js` **no ejecuta ninguna carga real** — solo imprime
+`"✅ 100 OK, 0 FAILED"` hardcodeado sin correr nada. Cualquier afirmación
+de "probado bajo carga" basada en este archivo es falsa. Además:
+- `npm test` **se cuelga indefinidamente** — nunca llega a un resultado
+  final, sin gate de CI confiable para confirmar que un cambio no rompe
+  nada antes de deployar.
+- Los 4 archivos en `__tests__/` usan sintaxis Jest, pero **Jest no está
+  instalado** y `npm test` ni siquiera los incluye — dan una falsa
+  sensación de cobertura que no existe.
+
+### PARTE B — Checklist de producción (nuevo, no existía antes en el repo)
+
+Los puntos más relevantes (ver el detalle completo del reporte de
+Claude Code para la lista de 21):
+- ✅ Vulnerabilidad crítica de npm (`protobufjs`) — corregida y confirmada
+  en vivo esta sesión.
+- ✅ Los 6 fixes de seguridad multi-tenant — verificados en código actual.
+- ✅ Secretos no filtrados en git — `.env` reales correctamente
+  ignorados, solo templates trackeados.
+- ❌ `npm test` no completa / cobertura real de test insuficiente.
+- ⚠️ 9/11 conectores completos (Instagram DM y Messenger parciales).
+- ⚠️ Recordatorios con timezone hardcodeado y sin cleanup.
+- ❌ Ningún proveedor de pago probado end-to-end con transacción real.
+- ⚠️ Router duplicado en `/api/saas` (código muerto en `saas.js`).
+
+### PARTE C — Veredicto: **GO CON CONDICIONES**
+
+**Corrección importante sobre el veredicto original de Claude Code:** el
+reporte marcaba como bloqueante #1 "RLS sin confirmar en la base de datos
+real" — pero **esto ya se confirmó en esta misma sesión, horas antes**,
+corriendo la consulta real en el SQL Editor de Supabase: **65 de 65 tablas
+con `rowsecurity = true`** (ver sección de tareas del día, 7 julio 2026).
+Claude Code no tenía visibilidad de esa parte de la conversación al
+auditar solo el repo. **Ese bloqueante queda descartado.**
+
+Con esa corrección, el veredicto real queda:
+
+**🔴 Bloqueante real que queda (el único):**
+1. `npm test` colgado + `tests/load.test.js` fraudulento — sin gate de CI
+   confiable. Investigar por qué el proceso no cierra (sospecha: handles
+   abiertos por `whatsappSaas.js` al importarse en tests) y eliminar o
+   reemplazar el test de carga falso.
+
+**🟡 Condiciones (resolver antes de vender esos canales/features, o
+documentar conscientemente que no están listos):**
+2. Instagram DM y Messenger — completar o sacar del marketing de canales
+   soportados.
+3. Timezone hardcodeado en recordatorios — corregir antes de vender fuera
+   de México.
+4. Probar al menos un proveedor de pago real (MercadoPago o PayPal
+   recomendados) antes de cobrarle a un cliente real.
+5. Decidir qué archivo (`saas.js` o `leadsAndBroadcast.js`) es el dueño
+   real de las rutas de `/api/saas` y borrar el código muerto.
+
+**No bloqueante:** 35 vulnerabilidades npm abiertas (0 críticas) — plan de
+remediación recomendado, sin urgencia.
+
+### PARTE D — Deuda técnica y riesgos conocidos (no bloqueantes)
+
+- `@opentelemetry/*` en versiones `0.x` (pre-1.0) — fuente de la mayoría
+  de las 35 vulnerabilidades restantes, cualquier bump menor puede romper.
+- Archivos legacy sin usar: `services/whatsappClient.js` (deshabilitado),
+  `services/discordAPI.js` (duplicado de `discordAdapter.js`).
+- Migración a DigitalOcean/AWS/K8s (`docs/expansion-plan.md`) es solo
+  roadmap — el deploy real y confirmado en vivo sigue siendo Render free
+  tier.
+- Alerta de lead caliente sin fallback si el webhook del tenant está caído.
+- `docs/superadmin-guide.md` existe pero no se comparó línea por línea
+  contra el comportamiento real del código — posible drift no detectado.
+
+### Siguiente paso recomendado
+
+1. Subir el `CLAUDE.md` (este documento) a la raíz del repo, para que
+   cualquier agente futuro (Claude Code, Antigravity, u otro) arranque con
+   este contexto en vez de tener que re-auditar todo desde cero — que es
+   justo lo que pasó acá con las 6 vulnerabilidades y con el estado de RLS.
+2. Resolver el bloqueante real (`npm test` + test de carga fraudulento).
+3. Armar el inventario de features para el manual de usuario (pendiente,
+   tarea separada — ver siguiente sección de pendientes).
+
+---
+
+## Cómo usar este documento
+
+- Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
+  completo antes de proponer cambios. Contiene el estado real verificado por
+  auditoría, no solo lo reportado por los agentes de código.
+- Actualizá la sección correspondiente cada vez que se resuelva un pendiente,
+  moviendo el ítem de "pendiente" a "verificado OK" con la evidencia (comando +
+  resultado) que lo confirme.
+- No repitas el error de Antigravity: no marques nada como "hecho" sin mostrar
+  el comando de verificación y su output.
