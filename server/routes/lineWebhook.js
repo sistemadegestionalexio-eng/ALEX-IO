@@ -126,6 +126,27 @@ router.post('/', async (req, res) => {
             }, { onConflict: 'bot_id,user_id' }).catch(() => {});
 
             // Detectar perfil de accesibilidad (ALEX Inclusive)
+            // Declaración explícita (ej. "soy sordo") corta el turno acá
+            // mismo, antes de llamar a la IA.
+            const { detectExplicitAccessibilityIntent, CONFIRMATION_MESSAGES } = require('../services/accessibilityIntent');
+            const explicitProfileType = detectExplicitAccessibilityIntent(text);
+            if (explicitProfileType) {
+                const { setManualProfile } = require('../services/inclusiveProfileService');
+                await setManualProfile(`line_${userId}`, tenantId, explicitProfileType).catch(() => {});
+                await axios.post(
+                    'https://api.line.me/v2/bot/message/reply',
+                    { replyToken, messages: [{ type: 'text', text: CONFIRMATION_MESSAGES[explicitProfileType] }] },
+                    {
+                        headers: {
+                            'Content-Type':  'application/json',
+                            'Authorization': `Bearer ${botConfig.line_channel_access_token || process.env.LINE_CHANNEL_ACCESS_TOKEN}`
+                        },
+                        timeout: 10000
+                    }
+                ).catch(() => {});
+                continue;
+            }
+
             let accessProfile = { profile_type: 'standard' };
             if (analyzeAndUpdateProfile) {
                 accessProfile = await analyzeAndUpdateProfile({

@@ -81,6 +81,37 @@ function calculateSeniorScore(signals) {
     return Math.min(score, 1.0);
 }
 
+// Configuraciones para perfiles declarados explícitamente por el usuario
+// (no inferidos por patrones de escritura, ver detectExplicitAccessibilityIntent).
+// NOTA: "deaf_or_hard_of_hearing" bloquea el audio de salida porque el
+// usuario mismo lo pidió — no porque el sistema pueda "detectar" audición
+// real a partir de texto (eso no es técnicamente posible con los
+// proveedores de IA usados acá, ver CLAUDE.md sección 20).
+const EXPLICIT_PROFILE_CONFIGS = {
+    deaf_or_hard_of_hearing: {
+        profile_type:          'deaf_or_hard_of_hearing',
+        detection_confidence:  1,
+        font_size_multiplier:  1.0,
+        high_contrast:         false,
+        max_message_length:    null,     // no acortar, la persona lee bien
+        quick_replies_only:    false,
+        simplified_language:   false,
+        avatar_sign_language:  false,
+        audio_first:           false,    // nunca mandar nota de voz, pidió texto
+    },
+    speech_difficulty: {
+        profile_type:          'speech_difficulty',
+        detection_confidence:  1,
+        font_size_multiplier:  1.0,
+        high_contrast:         false,
+        max_message_length:    null,
+        quick_replies_only:    true,     // menos que tenga que escribir/hablar
+        simplified_language:   true,
+        avatar_sign_language:  false,
+        audio_first:           false,    // no presionar con TTS que invite a "hablar" de vuelta
+    }
+};
+
 // Determinar configuración según score
 function buildProfileConfig(score, signals) {
     if (score < THRESHOLDS.CONFIDENCE_TO_ACTIVATE) {
@@ -210,6 +241,49 @@ async function analyzeAndUpdateProfile({
     return updatedProfile;
 }
 
+// Fijar un perfil de accesibilidad de forma explícita (el usuario lo pidió
+// directamente, ej. "soy sordo", en vez de inferirlo por patrones de
+// escritura). Marca manually_set para que analyzeAndUpdateProfile no lo
+// sobreescriba después con su propia inferencia.
+async function setManualProfile(userIdentifier, tenantId, profileType) {
+    const cacheKey = `${userIdentifier}:${tenantId}`;
+
+    const baseConfig = profileType === 'standard'
+        ? { profile_type: 'standard', detection_confidence: 1 }
+        : EXPLICIT_PROFILE_CONFIGS[profileType];
+
+    if (!baseConfig) {
+        throw new Error(`Perfil de accesibilidad desconocido: ${profileType}`);
+    }
+
+    const profile = {
+        user_identifier: userIdentifier,
+        tenant_id: tenantId,
+        messages_analyzed: 0,
+        avg_message_length: 0,
+        avg_response_time_sec: 0,
+        typo_rate: 0,
+        short_message_rate: 0,
+        ...baseConfig,
+        manually_set: profileType !== 'standard',
+        updated_at: new Date().toISOString()
+    };
+
+    memoryCache.set(cacheKey, profile);
+
+    if (supabase) {
+        try {
+            await supabase
+                .from('user_accessibility_profiles')
+                .upsert(profile, { onConflict: 'user_identifier,tenant_id' });
+        } catch (err) {
+            // Ignorar error de tabla no existente
+        }
+    }
+
+    return profile;
+}
+
 // Obtener perfil para adaptar respuesta
 async function getProfile(userIdentifier, tenantId) {
     const cacheKey = `${userIdentifier}:${tenantId}`;
@@ -286,4 +360,5 @@ module.exports = {
     analyzeAndUpdateProfile,
     getProfile,
     adaptResponse,
+    setManualProfile,
 };

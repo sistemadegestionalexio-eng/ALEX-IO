@@ -184,6 +184,21 @@ router.post('/', async (req, res) => {
             .catch(() => {}));
 
         // 4. Detectar perfil de accesibilidad (ALEX Inclusive)
+        // Declaración explícita (ej. "soy sordo") corta el turno acá mismo,
+        // antes de llamar a la IA.
+        const { detectExplicitAccessibilityIntent, CONFIRMATION_MESSAGES } = require('../services/accessibilityIntent');
+        const explicitProfileType = detectExplicitAccessibilityIntent(text);
+        if (explicitProfileType) {
+            const { setManualProfile } = require('../services/inclusiveProfileService');
+            await setManualProfile(`tg_${userId}`, tenantId, explicitProfileType).catch(() => {});
+            await sendTelegramMessage(
+                botConfig.telegram_bot_token || process.env.TELEGRAM_BOT_TOKEN,
+                chatId,
+                CONFIRMATION_MESSAGES[explicitProfileType]
+            );
+            return;
+        }
+
         const accessProfile = await analyzeAndUpdateProfile({
             userIdentifier: `tg_${userId}`,
             tenantId,

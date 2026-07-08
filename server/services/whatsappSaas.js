@@ -505,6 +505,22 @@ async function handleQRMessage(sock, msg, instanceId) {
 
         // --- ALEX Inclusive: Accessibility Detection ---
         const inclusiveService = require('./inclusiveProfileService');
+
+        // Declaración explícita del usuario (ej. "soy sordo") tiene prioridad
+        // sobre la inferencia automática por patrones de escritura, y corta
+        // el turno acá mismo — no hace falta llamar a la IA para confirmar esto.
+        const { detectExplicitAccessibilityIntent, CONFIRMATION_MESSAGES } = require('./accessibilityIntent');
+        const explicitProfileType = detectExplicitAccessibilityIntent(text);
+        if (explicitProfileType) {
+            try {
+                await inclusiveService.setManualProfile(remoteJid, config.tenantId, explicitProfileType);
+            } catch (err) {
+                console.warn('⚠️ [Inclusive] No se pudo fijar el perfil manual:', err.message);
+            }
+            await sock.sendMessage(remoteJid, { text: CONFIRMATION_MESSAGES[explicitProfileType] });
+            return;
+        }
+
         const accessProfile = await inclusiveService.analyzeAndUpdateProfile({
             userIdentifier: remoteJid,
             tenantId:       config.tenantId,
@@ -540,7 +556,13 @@ async function handleQRMessage(sock, msg, instanceId) {
                 customerId: remoteJid,
                 remoteJid:  remoteJid,
             },
-            isAudio: isAudioMessage || config.voiceEnabled === true
+            // ALEX Inclusive: si el perfil de accesibilidad marcó
+            // audio_first: false (perfil senior, sordo/hipoacúsico o con
+            // dificultad del habla), nunca responder con nota de voz,
+            // sin importar cómo escribió el cliente o si el bot tiene
+            // voz activada. Antes este flag se calculaba y se guardaba
+            // pero nunca se consultaba acá — el bot igual mandaba audio.
+            isAudio: (isAudioMessage || config.voiceEnabled === true) && accessProfile.audio_first !== false
         });
 
         // --- ALEX Inclusive: Adapt Response ---
