@@ -1261,10 +1261,24 @@ Referencia: SaaS Admin Dashboard estilo Figma.
   distintas.
 - 🟡 Instagram DM y Messenger son stubs (`handleInstagramMessage()` sin
   implementar) — completar o sacar del marketing de canales soportados.
-- 🟡 Timezone hardcodeado a `America/Mexico_City` en recordatorios de
-  citas — corregir antes de vender a tenants fuera de México. Además: sin
-  cleanup al cancelar una cita (recordatorios huérfanos), sin chequeo de
-  idempotencia (riesgo de doble envío).
+- ✅ **RESUELTO (8 julio 2026, commit `b8b2858`, prioridad #3 de la lista
+  de limpieza)** — Timezone en recordatorios. Era solo un bug de
+  visualización (el cálculo de cuándo disparar el recordatorio ya usaba
+  matemática UTC correcta) — el texto del mensaje mostraba la hora en
+  huso de México sin importar el tenant real. `business_settings.timezone`
+  ya existía como columna (default `America/Mexico_City`, nunca leída).
+  Agregado `getTenantTimezone()` con cache por ciclo de polling. Los
+  otros dos sub-puntos de esta prioridad **ya estaban resueltos** al
+  investigar (no fue necesario tocar código): el cleanup al cancelar ya
+  existe en dos lugares (`routes/appointments.js` y
+  `conversationalBookingService.js`), y la idempotencia ya tiene lock de
+  Redis en `processDueReminders()` — queda una ventana angosta (envío
+  exitoso + falla al marcar `sent_at`) que requeriría una columna nueva
+  para cerrarse del todo; no se hizo por ser una migración de esquema
+  para un caso borde de baja frecuencia, no bloqueante. Verificado con
+  script descartable (5/5 checks: mismo instante UTC formatea distinto
+  en México vs Argentina, 3h de diferencia real) + test suite completo
+  (19/19, exit 0).
 - 🟡 Ningún proveedor de pago (AstroPay/MercadoPago/PayPal/Binance Pay)
   probado de punta a punta con una transacción real — probar al menos uno
   (MercadoPago o PayPal recomendados) antes de cobrarle a un cliente real.
@@ -2169,7 +2183,7 @@ Claude Code para la lista de 21):
   ignorados, solo templates trackeados.
 - ❌ `npm test` no completa / cobertura real de test insuficiente.
 - ⚠️ 9/11 conectores completos (Instagram DM y Messenger parciales).
-- ⚠️ Recordatorios con timezone hardcodeado y sin cleanup.
+- ✅ Recordatorios — timezone corregido, cleanup ya existía. Resuelto 8 julio 2026, commit `b8b2858` (ver sección 12).
 - ❌ Ningún proveedor de pago probado end-to-end con transacción real.
 - ✅ Router duplicado en `/api/saas` — resuelto 8 julio 2026, commit `444d239` (ver sección 12).
 
