@@ -1,0 +1,37 @@
+name: Backup independiente de Supabase
+
+# Corre en la infraestructura de GitHub — no depende de que Supabase ni
+# nuestros propios droplets estén funcionando. Ver
+# DISASTER_RECOVERY_PROTOCOL.md, Fase 0.5.
+on:
+  schedule:
+    - cron: '0 8 * * *'   # 08:00 UTC todos los días
+  workflow_dispatch: {}    # permite dispararlo manualmente para el simulacro trimestral
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar herramientas (pg_dump, gpg, aws cli)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client gnupg awscli
+
+      - name: Ejecutar backup
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          DO_SPACES_KEY: ${{ secrets.DO_SPACES_KEY }}
+          DO_SPACES_SECRET: ${{ secrets.DO_SPACES_SECRET }}
+          DO_SPACES_BUCKET: ${{ secrets.DO_SPACES_BUCKET }}
+          DO_SPACES_REGION: ${{ secrets.DO_SPACES_REGION }}
+        run: |
+          chmod +x scripts/backup-supabase.sh
+          ./scripts/backup-supabase.sh
+
+      - name: Notificar si falló
+        if: failure()
+        run: echo "::error::Backup independiente de Supabase FALLÓ — revisar logs. No confiar en el RPO hasta corregir esto."

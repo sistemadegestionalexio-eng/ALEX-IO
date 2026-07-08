@@ -46,8 +46,32 @@ Esta fase es la que realmente determina si los 45 minutos son ciertos. Nada de l
 
 ### 0.5 — Backup independiente, fuera de Supabase (defensa en profundidad real)
 PITR vive *dentro* de la infraestructura de Supabase — no protege si la cuenta de Supabase es comprometida o el proyecto se pierde a nivel proveedor. Para ese escenario específico:
-- [ ] `pg_dump` lógico programado (semanal como mínimo) subido a un storage independiente (Backblaze/S3/Google Drive), cifrado.
-- [ ] Confirmar que ese dump se puede restaurar en un Supabase nuevo desde cero — probarlo, no asumirlo.
+
+**✅ Construido (8 julio 2026):** `scripts/backup-supabase.sh` +
+`.github/workflows/backup-supabase.yml`. Corre diario a las 08:00 UTC en
+la infraestructura de GitHub Actions (no depende de Supabase ni de
+nuestros propios droplets) — hace `pg_dump` en formato custom, lo cifra
+con AES-256 (`gpg`, cifrado simétrico) y lo sube a DigitalOcean Spaces
+(storage de objetos independiente de Supabase). Borra automáticamente
+backups con más de 90 días (configurable vía `BACKUP_RETENTION_DAYS`).
+También se puede disparar manualmente (`workflow_dispatch`) para el
+simulacro trimestral (0.6). Script de restauración simétrico:
+`scripts/restore-supabase-backup.sh` (pide confirmación explícita
+escribiendo "RESTAURAR" antes de tocar cualquier base — no es
+automático a propósito, restaurar es una operación destructiva).
+
+- [ ] **Pendiente de activar (no es automático solo por estar commiteado):**
+  configurar estos secrets en GitHub → Settings → Secrets and variables →
+  Actions (nunca en el repo, nunca en este documento):
+  - `SUPABASE_DB_URL` — connection string directa de Postgres (Supabase
+    Dashboard → Settings → Database → Connection string → URI).
+  - `BACKUP_ENCRYPTION_KEY` — generar con `openssl rand -base64 32`,
+    guardar también en el vault de secretos (0.3) — sin esta clave,
+    los backups viejos quedan ilegibles para siempre.
+  - `DO_SPACES_KEY` / `DO_SPACES_SECRET` — DigitalOcean → API → Spaces Keys.
+  - `DO_SPACES_BUCKET` / `DO_SPACES_REGION` — crear un Space dedicado a
+    backups (no reusar el de assets de la app).
+- [ ] Confirmar que ese dump se puede restaurar en un Supabase nuevo desde cero — probarlo con `restore-supabase-backup.sh` contra un proyecto descartable, no asumirlo.
 
 ### 0.6 — Simulacro trimestral
 - [ ] Cada 3 meses: ejecutar el protocolo completo contra un entorno de prueba (droplet + proyecto Supabase descartables) y medir el tiempo real. Si tarda más de 45 minutos, esta fase 0 tiene algo mal hecho — corregir ahí, no bajar la promesa de RTO en silencio.
