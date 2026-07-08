@@ -2235,6 +2235,73 @@ remediación recomendado, sin urgencia.
 
 ---
 
+## 20. VERIFICACIÓN DE PROMESAS DE MARKETING DEL MANUAL DE USUARIO (8 julio 2026)
+
+El dueño pidió verificar contra el código real (no solo confiar en el
+manual) 4 features que suenan a promesa de marketing fuerte. Resultado,
+con evidencia file:línea:
+
+### 1. "ALEX IO Predictivo" (lee mensajes del CRM y predice si la oferta está mal comunicada)
+**✅ REAL, no es solo marketing.** `server/services/conversationAnalysisService.js`
+analiza transcripciones completas de conversación con Gemini (fallback a
+OpenAI gpt-4o-mini) y devuelve JSON estructurado con: punto de abandono
+del funnel, objeciones detectadas con cita textual, calidad de respuesta
+del bot, oportunidades perdidas, **`recommendations.script_improvement`**
+(ajuste concreto al guion) y **`recommendations.ad_optimization`** ("qué
+cambiar en la publicidad/landing para filtrar mejor") — esto es
+literalmente predecir si la oferta/comunicación está funcionando o no.
+Persiste en `conversation_analyses` y dispara alertas de lead caliente
+con >70% probabilidad de cierre. Rutas `/analyze-conversation` y
+`/conversation-analyses` en `saas.js` (no tocadas por la limpieza del
+router duplicado).
+
+### 2. Traducción en tiempo real del Live Chat
+**✅ REAL.** `client/src/components/LiveChat.jsx` llama a
+`POST /api/saas/translate` tanto automáticamente (mensajes entrantes que
+detecta como no-español) como con botón manual. El backend
+(`alexBrain.js:translateIncomingMessage`) traduce con Gemini/OpenAI y
+detecta si el texto ya está en español para no traducir de más.
+
+### 3. Campañas — protección anti-baneo (35-60s entre mensajes)
+**✅ REAL, número exacto confirmado.** `services/campaignQueueService.js:77`:
+`const delay = 35000 + Math.floor(Math.random() * 25000); // 35-60s anti-ban`,
+con lock de Redis por instancia para secuenciar el envío. Coincide
+exactamente con lo que dice el manual.
+
+### 4. ALEX Inclusive — detección de adultos mayores con problemas de audición/lectura
+**⚠️ REAL pero la promesa de marketing exagera lo que el código puede
+medir.** `services/inclusiveProfileService.js` sí es un motor real,
+conectado de verdad al flujo de mensajes (`whatsappSaas.js`, `index.js`,
+`telegramWebhook.js`, `lineWebhook.js` — no es código muerto). Detecta,
+con heurísticas sobre el **texto escrito**: mensajes consistentemente
+cortos, typos de "dedo gordo" (posible artritis táctil), respuestas
+lentas entre mensajes, y patrones de solo sí/no. Con eso calcula un score
+de confianza y activa un "perfil senior" que simplifica el lenguaje,
+acorta respuestas, sube el contraste visual y ofrece botones de
+respuesta rápida.
+**El problema:** la promesa de marketing dice que detecta "problemas de
+audición" (presbiacusia) — pero el sistema **no tiene ninguna señal de
+audio**, todo el análisis es sobre patrones de texto escrito. No hay
+forma técnica de inferir capacidad auditiva a partir de cómo alguien
+escribe en un chat. Lo que sí detecta razonablemente (dificultad motriz
+táctil, preferencia por respuestas simples/cortas, posible edad avanzada
+por patrón de uso) es real y útil, pero el manual y el marketing no
+deberían decir específicamente "detecta problemas de audición" — es una
+sobre-promesa que puede generar expectativas falsas o cuestionamientos
+legítimos si un cliente pregunta cómo funciona.
+**Acción sugerida (no aplicada todavía, pendiente de decisión del
+dueño):** reformular el marketing/manual a algo defendible como "detecta
+patrones de escritura que sugieren dificultad de uso (edad, motricidad)
+y simplifica automáticamente la conversación" en vez de mencionar
+audición específicamente.
+
+### Pendiente de esta sección
+No se corrigió nada de código en este punto — es una verificación de
+afirmaciones, no un bug de código. La única acción sugerida es de
+copywriting (sección 4), a decidir por el dueño del proyecto.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
