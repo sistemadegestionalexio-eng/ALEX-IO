@@ -1340,10 +1340,16 @@ Referencia: SaaS Admin Dashboard estilo Figma.
   explícita de "qué NO incluir todavía" para que el manual no prometa
   funcionalidad incompleta (Instagram DM, pagos sin probar end-to-end,
   timezone de recordatorios, canales bloqueados por verificación externa).
-  **Siguiente paso, delegado a Antigravity:** escribir el manual completo
-  (`docs/manual-usuario.md`) a partir de ese inventario — prompt entregado
-  en la conversación con Claude Code del 8 julio 2026. Pendiente de
-  revisión contra el inventario cuando Antigravity lo entregue.
+  **✅ Manual entregado y revisado (8 julio 2026):** Antigravity escribió
+  `docs/manual-usuario.md` (369 líneas, 15 secciones) y lo pusheó por su
+  cuenta (commit `9d15c95`). Revisado contra el código real, no solo
+  contra el inventario — 3 afirmaciones específicas y "raras" del manual
+  se verificaron ciertas (cadena de hashes SHA-256 + Claude 3.5 Sonnet en
+  `DataCompliance.jsx`, perfiles de voz, login con Google + Turnstile).
+  Se encontraron y corrigieron 2 problemas reales (commit `2d496bd`): el
+  botón "Exportar CSV" no tenía `onClick` (implementado), y el manual
+  decía "7 pasos" del Prompt Wizard pero listaba 8 (corregido a 8, que es
+  lo real). Manual aceptado como confiable.
 
 ### Tareas del día (7 julio 2026) — resultado de la ronda de verificación
 
