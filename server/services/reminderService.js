@@ -52,6 +52,21 @@ async function scheduleReminders(tenantId, appointmentId, startTime, channel = '
     }
 }
 
+// Cache corta de timezone por tenant (evita 1 query extra por recordatorio
+// dentro del mismo ciclo de polling; se re-lee en cada corrida de
+// processDueReminders porque el Map se recrea cada vez que se llama).
+async function getTenantTimezone(tenantId, cache) {
+    if (cache.has(tenantId)) return cache.get(tenantId);
+    const { data } = await supabase
+        .from('business_settings')
+        .select('timezone')
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+    const tz = data?.timezone || 'America/Mexico_City';
+    cache.set(tenantId, tz);
+    return tz;
+}
+
 /**
  * Periodically processes all due reminders and sends them via the appropriate bot instance adapter.
  */
@@ -90,6 +105,8 @@ async function processDueReminders() {
 
         console.log(`[ReminderService] Processing ${reminders.length} due reminders...`);
 
+        const timezoneCache = new Map();
+
         for (const rem of reminders) {
             const apt = rem.appointments;
             if (!apt) {
@@ -98,11 +115,12 @@ async function processDueReminders() {
                 continue;
             }
 
-            const formattedTime = new Date(apt.start_time).toLocaleString('es-MX', { 
-                timeZone: 'America/Mexico_City', 
-                hour: '2-digit', 
-                minute: '2-digit', 
-                day: '2-digit', 
+            const tenantTimezone = await getTenantTimezone(apt.tenant_id, timezoneCache);
+            const formattedTime = new Date(apt.start_time).toLocaleString('es-MX', {
+                timeZone: tenantTimezone,
+                hour: '2-digit',
+                minute: '2-digit',
+                day: '2-digit',
                 month: '2-digit',
                 year: 'numeric'
             });
