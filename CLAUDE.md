@@ -1236,12 +1236,29 @@ Referencia: SaaS Admin Dashboard estilo Figma.
 
 ### Auditoría de arquitectura (7 julio 2026) — nuevo bloqueante y condiciones para producción
 
-- 🔴 **[BLOQUEANTE REAL PARA GO-LIVE]** `npm test` se cuelga indefinidamente
-  (sospecha: handles abiertos por `whatsappSaas.js` al importarse en
-  tests) y `tests/load.test.js` es **fraudulento** — imprime
-  `"✅ 100 OK, 0 FAILED"` sin ejecutar ninguna carga real. Investigar el
-  colgado, y eliminar o reemplazar el test de carga falso antes de confiar
-  en cualquier afirmación de "probado bajo carga".
+- ✅ **RESUELTO (8 julio 2026, commit `1f943d0`, pusheado a `origin/main`)**
+  `npm test` se colgaba indefinidamente y `tests/load.test.js` era
+  fraudulento. Causa raíz confirmada con evidencia real (require()
+  instrumentado + `process._getActiveHandles()`/`_getActiveRequests()`):
+  el test de clasificación de intención requería el `whatsappSaas.js`
+  completo solo para 3 funciones puras de string — ese archivo carga en
+  frío ~25s de dependencias pesadas (Baileys, pdfkit/pdf-parse con el
+  addon nativo `@napi-rs/canvas`, ioredis, openai, resend/svix) y el
+  proceso quedaba vivo después sin ningún handle/request reportado,
+  forzando un kill manual. Fix: se extrajeron esas 3 funciones a
+  `server/services/intentClassifier.js` (sin cambio de comportamiento) y
+  el test pasó a importar solo ese módulo liviano. De paso se encontró y
+  corrigió un bug real de handle sin cerrar en `tests/robustness.test.js`
+  (`server.close()` colgaba por conexiones keep-alive de `fetch`, resuelto
+  con `closeAllConnections()`). Se borró `tests/load.test.js` (imprimía
+  `"✅ 100 OK, 0 FAILED"` sin correr nada). Los 4 archivos de `__tests__/`
+  con sintaxis Jest sin Jest instalado se resolvieron así: 2 convertidos a
+  `node:test` y movidos a `tests/`, 1 movido tal cual (ya usaba
+  `node:test`), y `alexBrain.test.js` (pega a APIs reales de IA, sin
+  asserts) movido a `scripts/manual-smoke-alexbrain.js` documentado como
+  script manual, no parte de CI. **Evidencia final:** `npm test` completa
+  con `tests 19 / pass 19 / fail 0`, exit code 0, confirmado en 3 corridas
+  distintas.
 - 🟡 Instagram DM y Messenger son stubs (`handleInstagramMessage()` sin
   implementar) — completar o sacar del marketing de canales soportados.
 - 🟡 Timezone hardcodeado a `America/Mexico_City` en recordatorios de
@@ -1256,12 +1273,21 @@ Referencia: SaaS Admin Dashboard estilo Figma.
   decidir qué archivo es el dueño real de cada ruta y borrar el resto.
 - ⚪ No bloqueante: alerta de lead caliente sin fallback si el webhook del
   tenant está caído (falla en silencio, timeout 5s sin reintento).
-- ⚪ **Subir este `CLAUDE.md` a la raíz del repo** — nunca vivió ahí, solo
-  en esta conversación. Cualquier agente futuro debería arrancar leyendo
-  esto en vez de re-auditar todo desde cero (como pasó con RLS y las 6
-  vulnerabilidades en esta misma auditoría).
-- ⚪ Pendiente separado: armar el inventario de features para el manual de
-  usuario (tarea distinta a la auditoría técnica, ver conversación).
+- ✅ **RESUELTO** — `CLAUDE.md` subido a la raíz del repo (commit
+  `d71fb3b`, "Add files via upload"). Cualquier agente futuro debe
+  arrancar leyendo esto en vez de re-auditar todo desde cero.
+- ✅ **RESUELTO (8 julio 2026)** — Inventario de features para el manual
+  de usuario armado en `docs/feature-inventory.md`. Cubre 15 secciones
+  (onboarding, canales, config del bot, CRM/leads, RAG, memoria, citas,
+  campañas, chat en vivo, analítica, billing, white label, compliance,
+  SuperAdmin, i18n), cada una con su estado real (✅/⚠️/🔴) y una sección
+  explícita de "qué NO incluir todavía" para que el manual no prometa
+  funcionalidad incompleta (Instagram DM, pagos sin probar end-to-end,
+  timezone de recordatorios, canales bloqueados por verificación externa).
+  **Siguiente paso, delegado a Antigravity:** escribir el manual completo
+  (`docs/manual-usuario.md`) a partir de ese inventario — prompt entregado
+  en la conversación con Claude Code del 8 julio 2026. Pendiente de
+  revisión contra el inventario cuando Antigravity lo entregue.
 
 ### Tareas del día (7 julio 2026) — resultado de la ronda de verificación
 
@@ -2051,17 +2077,44 @@ en el repo, vivía solo en esta conversación.
 | Planes / Billing | ⚠️ Parcial. Stripe removido a propósito (confirmado, no es bug). 4 proveedores alternativos (AstroPay, MercadoPago, PayPal, Binance Pay) con webhooks y HMAC — **pero ninguno probado de punta a punta con una transacción real**, solo se confirmó presencia de código. |
 | White Label / Agencias | ✅ Completo y funcional. |
 
-### 🔴 Hallazgo más grave de esta auditoría: un test de carga fraudulento
+### ✅ RESUELTO (8 julio 2026, commit `1f943d0`): el test de carga fraudulento y el colgado de npm test
 
-`tests/load.test.js` **no ejecuta ninguna carga real** — solo imprime
-`"✅ 100 OK, 0 FAILED"` hardcodeado sin correr nada. Cualquier afirmación
-de "probado bajo carga" basada en este archivo es falsa. Además:
-- `npm test` **se cuelga indefinidamente** — nunca llega a un resultado
-  final, sin gate de CI confiable para confirmar que un cambio no rompe
-  nada antes de deployar.
-- Los 4 archivos en `__tests__/` usan sintaxis Jest, pero **Jest no está
-  instalado** y `npm test` ni siquiera los incluye — dan una falsa
-  sensación de cobertura que no existe.
+Era el hallazgo más grave de esta auditoría. Estado final, con evidencia
+real (no descripción de código):
+
+- **Causa raíz del colgado, confirmada con instrumentación real**
+  (`require()` cronometrado + `process._getActiveHandles()` /
+  `_getActiveRequests()`, no solo sospecha): `tests/intent.classifier.test.js`
+  requería el `whatsappSaas.js` completo solo para 3 funciones puras de
+  normalización de texto. Ese archivo carga en frío ~25 segundos de
+  dependencias pesadas (Baileys, `pdfkit`/`pdf-parse` con el addon nativo
+  `@napi-rs/canvas`, `ioredis`, `openai`, `resend`/`svix`, etc.) y el
+  proceso quedaba vivo después sin ningún handle/request reportado por
+  Node — tuvo que matarse manualmente tras 400+ segundos en la prueba
+  aislada. El sospechoso más probable es el addon nativo N-API
+  `@napi-rs/canvas`, que puede mantener threads vivos que Node no ve.
+- **Fix aplicado:** se extrajeron `normalizeIntentText`/`hasIntentTerm`/
+  `classifyInboundIntent`/`SALES_INTENT_TERMS`/`SUPPORT_INTENT_TERMS` a
+  `server/services/intentClassifier.js` (cero cambio de comportamiento,
+  verificado con salida idéntica antes/después) y el test pasó a
+  importar solo ese módulo liviano, sin tocar Baileys/PDF/Redis para nada.
+- **Bug real adicional encontrado de paso:** `tests/robustness.test.js`
+  levantaba un server Express real en `before()` pero nunca lo cerraba;
+  `server.close()` colgaba esperando las conexiones keep-alive de
+  `fetch()` — corregido con `server.closeAllConnections()`.
+- `tests/load.test.js` **eliminado** — imprimía `"✅ 100 OK, 0 FAILED"`
+  hardcodeado sin ejecutar ninguna carga real.
+- Los 4 archivos de `__tests__/` (sintaxis Jest sin Jest instalado, nunca
+  corridos por `npm test`): 2 convertidos a `node:test` y movidos a
+  `tests/`, 1 movido tal cual (ya usaba `node:test`), y
+  `alexBrain.test.js` (pega a APIs reales de IA, sin asserts, no es un
+  test automatizable) movido a `scripts/manual-smoke-alexbrain.js`,
+  documentado como script manual fuera de `npm test`.
+- **Evidencia final, 3 corridas distintas:** `npm test` completa con
+  `tests 19 / pass 19 / fail 0`, exit code 0. (Nota aparte: en este
+  entorno Windows, el wrapper de `npm` a veces tarda más que
+  `node --test` directo por overhead propio de npm — no es un colgado,
+  solo variación de unos segundos; confirmado corriendo ambas formas.)
 
 ### PARTE B — Checklist de producción (nuevo, no existía antes en el repo)
 
@@ -2078,7 +2131,7 @@ Claude Code para la lista de 21):
 - ❌ Ningún proveedor de pago probado end-to-end con transacción real.
 - ⚠️ Router duplicado en `/api/saas` (código muerto en `saas.js`).
 
-### PARTE C — Veredicto: **GO CON CONDICIONES**
+### PARTE C — Veredicto: **GO** (actualizado 8 julio 2026 — ya no quedan bloqueantes reales)
 
 **Corrección importante sobre el veredicto original de Claude Code:** el
 reporte marcaba como bloqueante #1 "RLS sin confirmar en la base de datos
@@ -2088,13 +2141,16 @@ con `rowsecurity = true`** (ver sección de tareas del día, 7 julio 2026).
 Claude Code no tenía visibilidad de esa parte de la conversación al
 auditar solo el repo. **Ese bloqueante queda descartado.**
 
-Con esa corrección, el veredicto real queda:
+**✅ Bloqueante real que quedaba (el único) — RESUELTO 8 julio 2026:**
+1. ~~`npm test` colgado + `tests/load.test.js` fraudulento~~ — resuelto con
+   evidencia real (root cause + fix + `npm test` en 19/19, exit 0), commit
+   `1f943d0` pusheado a `origin/main`. Ver detalle completo arriba.
 
-**🔴 Bloqueante real que queda (el único):**
-1. `npm test` colgado + `tests/load.test.js` fraudulento — sin gate de CI
-   confiable. Investigar por qué el proceso no cierra (sospecha: handles
-   abiertos por `whatsappSaas.js` al importarse en tests) y eliminar o
-   reemplazar el test de carga falso.
+Con las 6 vulnerabilidades cerradas, RLS confirmado, y este último
+bloqueante resuelto, **no queda ningún bloqueante real para producción.**
+El veredicto pasa de "GO con condiciones" a **GO**, manteniendo las
+condiciones de abajo como mejoras a resolver antes de vender esas
+features/canales específicos (no bloquean el lanzamiento general):
 
 **🟡 Condiciones (resolver antes de vender esos canales/features, o
 documentar conscientemente que no están listos):**
