@@ -1212,10 +1212,22 @@ Referencia: SaaS Admin Dashboard estilo Figma.
 
 ---
 
-## 10. MIGRACIÓN A DIGITALOCEAN (semana actual)
+## 10. MIGRACIÓN A DIGITALOCEAN
 
 - 3 Droplets Node.js ($24/mes c/u) + Load Balancer ($12/mes) + Redis ($15/mes)
 - Total base: ~$150/mes · Soporta 500+ clientes
+- **✅ CONFIRMADO (8 julio 2026): decisión tomada, ya no es solo roadmap.**
+  DigitalOcean pasa a ser la infraestructura primaria (Render queda atrás).
+  `DISASTER_RECOVERY_PROTOCOL.md` se reescribió por completo asumiendo esto
+  (v2, ver también sección 18) — la lógica central es 2+ droplets detrás
+  de un DO Load Balancer para que perder un droplet no sea ni un
+  incidente, más un snapshot/imagen lista y un script de reconstrucción
+  para que el RTO de 45 minutos sea real y medible (simulacro
+  trimestral), no una promesa optimista. Confirmado además que las
+  sesiones de WhatsApp (Baileys) sobreviven un desastre de servidor
+  porque persisten en Supabase (`whatsapp_auth_state`, ver
+  `services/useSupabaseAuthState.js`), no en disco local — los clientes
+  no necesitan reescanear el QR tras una recuperación normal.
 
 ---
 
@@ -2045,9 +2057,26 @@ o solo formalizar algo que ya existe parcialmente.
 
 ---
 
-## 18. CONTINUIDAD DE NEGOCIO / DISASTER RECOVERY — CISNE NEGRO (6 julio 2026)
+## 18. CONTINUIDAD DE NEGOCIO / DISASTER RECOVERY — CISNE NEGRO (6 julio 2026, actualizado 8 julio 2026)
 
-**Estado actual: no hay un RTO/RPO real que se pueda prometer todavía.**
+**✅ ACTUALIZACIÓN (8 julio 2026):** `DISASTER_RECOVERY_PROTOCOL.md` se
+reescribió por completo (v2) asumiendo DigitalOcean como infraestructura
+primaria (ver sección 10) y confirmando que el plan de Supabase es
+Team/Enterprise con **PITR real activado** — esto corrige el RPO de "1
+hora" que se asumía más abajo en esta sección: con PITR el RPO real es
+de **~1-5 minutos**, no 1 hora. El RTO de "4 horas" para P0 sigue siendo
+razonable como número **conservador para el escenario combinado peor
+caso** (Supabase Y los droplets comprometidos/perdidos a la vez) — el
+documento nuevo lo estima en 3-6 horas para ese caso específico, en la
+misma zona. Para el caso más común y acotado (se pierden los droplets
+pero Supabase está sano, o hay corrupción de datos con la infraestructura
+de cómputo intacta), el documento nuevo apunta a un RTO real de 20-45
+minutos, sostenido por redundancia real (2+ droplets detrás de un DO
+Load Balancer) en vez de solo prometerlo. Ver `DISASTER_RECOVERY_PROTOCOL.md`
+para el detalle completo por escenario y el checklist de preparación
+(Fase 0) que hace que esos tiempos sean reales y no aspiracionales.
+
+**Estado anterior (todavía aplica a los puntos no cubiertos arriba):**
 "Backup/rollback probado" y "runbook de incidentes" ya estaban anotados
 como pendientes en la sección 17 — este apartado los pone en el marco de
 recuperación ante desastres, no solo como ítems sueltos de checklist.
@@ -2233,6 +2262,23 @@ activos y necesitan testeo funcional antes de actualizarse.
 
 ### PARTE D — Deuda técnica y riesgos conocidos (no bloqueantes)
 
+- **🆕 Nuevo hallazgo (8 julio 2026): el "Worker Manager" de SuperAdmin no
+  es una arquitectura de workers real.** Investigado a pedido del dueño.
+  Agregar un worker desde la UI (`WorkerManager.tsx`) requiere crear
+  manualmente un Web Service completo en Render/DO y pegar la URL —
+  ningún automatismo real. Más grave: **`worker_id` se guarda en la tabla
+  `users` pero ningún archivo del backend lo lee para decidir dónde
+  correr el bot de WhatsApp de ese tenant** (confirmado con grep en
+  `whatsappSaas.js` e `index.js`) — es una etiqueta informativa sin
+  efecto real, no hay proxy/ruteo entre instancias. Además, hay un bug
+  real en `routes/superadmin.js` (`POST /move-tenant`, líneas ~774-780):
+  `current_bots: db.rpc ? undefined : undefined` — ambas ramas del
+  ternario son `undefined`, así que el contador de ocupación del worker
+  de destino nunca se actualiza de verdad al mover un tenant. No se
+  corrigió nada de esto todavía — es un hallazgo de arquitectura para
+  decidir si se invierte en hacerlo real (parte de la migración a
+  DigitalOcean con Load Balancer, sección 10) o se simplifica la UI para
+  no prometer algo que no hace.
 - ✅ **RESUELTO (8 julio 2026, commit `da986c9`, prioridad #4 de la lista
   de limpieza)** — `@opentelemetry/*`. El plan original era actualizar a
   versión mayor, pero al investigar se encontró que

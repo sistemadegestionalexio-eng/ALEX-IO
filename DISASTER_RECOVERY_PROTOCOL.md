@@ -1,102 +1,119 @@
-# 🦅 PROTOCOLO FÉNIX: Plan de Recuperación ante Desastres (ALEX IO)
+# 🦅 PROTOCOLO FÉNIX v2: Plan de Recuperación ante Desastres (ALEX IO)
 
-**Clasificación:** Confidencial / Crítico  
-**RTO (Recovery Time Objective):** 45 Minutos  
-**RPO (Recovery Point Objective):** 24 Horas (según el último backup de Supabase)
+**Clasificación:** Confidencial / Crítico
+**Infraestructura objetivo:** DigitalOcean (reemplaza a Render como plataforma primaria — este documento asume la migración ya en curso, ver `docs/expansion-plan.md` sección A)
+**RTO (Recovery Time Objective):** 45 minutos — **objetivo real, no aspiracional**, sostenido por la arquitectura descrita abajo, no por suerte ni por rapidez manual
+**RPO (Recovery Point Objective):** ~1-5 minutos, vía PITR de Supabase (plan Team/Enterprise) — **corrige la versión anterior de este documento, que asumía 24hs por pensar solo en backups diarios**
 
-Este documento contiene los procedimientos técnicos exactos para levantar toda la infraestructura de la SaaS **ALEX IO v5** desde cero en caso de pérdida total (Cisne Negro).
-
----
-
-## 🛑 FASE 0: PREVENCIÓN Y REQUISITOS (Checklist en Tiempos de Paz)
-Para que este protocolo funcione, debes asegurarte de cumplir esto hoy mismo:
-1. **Bóveda `.env`:** El archivo `.env` de producción (con claves de Stripe, Supabase, Meta, OpenAI) debe estar guardado en un gestor de contraseñas offline o encriptado (ej. 1Password o Bitwarden).
-2. **Backups en frío:** Descarga un `.zip` de la rama `main` de GitHub cada viernes y guárdalo en un disco duro local o Google Drive aislado.
-3. **Esquema de BD:** Conserva siempre el archivo `server/sql/control_center_schema.sql` actualizado.
-4. **Dominio Maestro:** Mantén tu dominio (`alexio.online` o similar) alojado en **Cloudflare** para tener la capacidad de cambiar IPs de manera instantánea si el servidor principal cae.
+**Última actualización:** 8 julio 2026. Reemplaza la versión anterior (asumía Render como primario y VPS como plan de emergencia).
 
 ---
 
-## 🚨 FASE 1: DECLARACIÓN DE EMERGENCIA (Minuto 0 al 5)
-1. **Aislar el Problema:** Identifica qué cayó (Render, Supabase, Vercel, o todo).
-2. **Comunicación:** Publica un aviso estandarizado en tus canales de soporte: *"Estamos realizando un mantenimiento crítico de infraestructura para proteger la integridad de los datos. El servicio se reanudará en 60 minutos."*
-3. **Extraer Arsenal:** Abre tu bóveda de seguridad, extrae el `.env` maestro y ten a mano el último `.zip` del repositorio o clona desde GitHub si sigue vivo.
+## Por qué 45 minutos ahora es un número real, no una promesa
+
+La versión anterior de este documento prometía 45 minutos para *cualquier* desastre, incluyendo la caída total combinada de proveedor de hosting + base de datos — eso no es realista con una arquitectura de un solo servidor. La diferencia acá es de fondo: **en vez de prometer que vamos a reaccionar rápido después de que todo se caiga, la arquitectura evita que "todo se caiga" para empezar.**
+
+Los 45 minutos dependen de 3 piezas de preparación que hay que tener armadas **en tiempos de paz**, no inventadas durante el incidente:
+
+1. **Redundancia real** — 2 droplets de DigitalOcean corriendo el mismo contenedor detrás de un DO Load Balancer. Si se cae uno, el otro sigue sirviendo tráfico — RTO de ese escenario: **prácticamente cero**, ni siquiera llega a ser un "incidente".
+2. **Automatización, no pasos manuales** — un script único que reconstruye el droplet desde una imagen/snapshot ya armada, no "instalar Docker a mano por SSH mientras el cliente espera".
+3. **TTL de DNS bajo desde ya** — si hay que cambiar dónde apunta el dominio, la propagación tarda minutos, no horas, porque el TTL ya está en 300s desde antes del incidente, no se baja durante la emergencia.
+
+Sin estas 3 cosas hechas de antemano, el RTO real vuelve a ser de horas, sin importar cuántos documentos digan "45 minutos".
 
 ---
 
-## 🗄️ FASE 2: RESTAURACIÓN DE BASE DE DATOS (Minuto 5 al 15)
-Si Supabase ha sido vulnerado o eliminado:
-1. **Nueva Instancia:** Ve a [Supabase.com](https://supabase.com) y crea un proyecto nuevo (elige la región AWS/GCP más cercana a tus clientes).
-2. **Recrear el Esquema SQL:**
-   * Entra a *SQL Editor* -> *New Query*.
-   * Abre tu archivo local `server/sql/control_center_schema.sql`. Copia todo su contenido, pégalo en el editor y presiona `RUN`.
-   * Esto recreará instantáneamente las tablas `users`, `messages`, `bots`, `partners` y aplicará las políticas de seguridad RLS.
-3. **Volcado de Datos (Restore):**
-   * Si tienes un backup `.sql` de tus datos, córrelo en el SQL Editor.
-   * Si es un plan de pago de Supabase (PITR), contacta a soporte o usa la herramienta de restauración a un punto en el tiempo.
-4. **Nuevas Claves:** Ve a *Project Settings -> API*. Copia la nueva `URL` y el nuevo `service_role secret` (necesario para saltarse el RLS del admin). Actualiza estas dos claves en tu archivo `.env` maestro.
+## 🛑 FASE 0: PREPARACIÓN (hacer esto ahora, no durante un incidente)
+
+Esta fase es la que realmente determina si los 45 minutos son ciertos. Nada de lo de abajo es opcional si el objetivo de RTO es en serio.
+
+### 0.1 — Redundancia (elimina la mayoría de los "desastres" antes de que existan)
+- [ ] 2 droplets de DigitalOcean (mínimo), misma imagen, corriendo `docker-compose` de este repo.
+- [ ] DO Load Balancer al frente, health check apuntando a `/health`.
+- [ ] Confirmar que ambos droplets leen la misma base de Supabase (sin estado local crítico — ya es así: las sesiones de Baileys viven en `whatsapp_auth_state` en Supabase, no en disco local, confirmado en `services/useSupabaseAuthState.js`).
+
+### 0.2 — Imagen/snapshot lista para reconstruir en minutos
+- [ ] Crear un DO Droplet Snapshot (o una DO Image) con Docker + el repo ya clonado + dependencias del sistema instaladas. Reconstruir desde snapshot tarda 1-3 minutos, no los 10+ minutos de instalar todo desde cero.
+- [ ] Alternativa/complemento: un script único `./scripts/disaster-recovery.sh` que automatice: `doctl compute droplet create` desde el snapshot → esperar boot → `docker-compose up -d` → verificar `/health`. Nada de esto debería requerir tipear comandos improvisados durante el incidente.
+
+### 0.3 — Secretos accesibles sin depender de una persona
+- [ ] Los secretos de producción (`.env`) en un vault real (1Password, Bitwarden, o el propio secret manager de DigitalOcean/Doppler) — accesible por más de una persona del equipo, no solo "el dueño tiene el .env guardado en su compu".
+- [ ] Confirmar que el vault tiene: credenciales de Supabase (URL + service role key), API keys de IA, credenciales de los conectores (Meta, Telegram, LINE, Discord), y las de los proveedores de pago.
+
+### 0.4 — DNS preparado
+- [ ] Dominio en Cloudflare (ya es así según `docs/expansion-plan.md`).
+- [ ] **TTL del registro A/CNAME bajado a 300s (5 min) desde ahora**, no durante el incidente — si el TTL está en el default de 1h+, un cambio de IP puede tardar horas en propagar para algunos usuarios/DNS cacheados.
+
+### 0.5 — Backup independiente, fuera de Supabase (defensa en profundidad real)
+PITR vive *dentro* de la infraestructura de Supabase — no protege si la cuenta de Supabase es comprometida o el proyecto se pierde a nivel proveedor. Para ese escenario específico:
+- [ ] `pg_dump` lógico programado (semanal como mínimo) subido a un storage independiente (Backblaze/S3/Google Drive), cifrado.
+- [ ] Confirmar que ese dump se puede restaurar en un Supabase nuevo desde cero — probarlo, no asumirlo.
+
+### 0.6 — Simulacro trimestral
+- [ ] Cada 3 meses: ejecutar el protocolo completo contra un entorno de prueba (droplet + proyecto Supabase descartables) y medir el tiempo real. Si tarda más de 45 minutos, esta fase 0 tiene algo mal hecho — corregir ahí, no bajar la promesa de RTO en silencio.
 
 ---
 
-## 🚀 FASE 3: DESPLIEGUE DEL BACKEND (Minuto 15 al 30)
+## 🚨 FASE 1: DECLARACIÓN DE EMERGENCIA (Minuto 0 al 3)
 
-### Ruta A: Recuperación en Render (Si el proveedor PaaS sigue funcionando)
-1. Ve al Dashboard de Render.
-2. Crea un **New Web Service** y conéctalo al repo de GitHub `saas-alex.io-v5`.
-3. Configuración:
-   * Build Command: `npm install`
-   * Start Command: `node server/index.js`
-4. Ve a la pestaña *Environment* y pega tu archivo `.env` actualizado (asegúrate de que las claves nuevas de Supabase estén allí).
-5. Dale a `Deploy`.
-
-### Ruta B: Despliegue en VPS Propio (AWS / DigitalOcean) - [Protocolo Prueba de Balas]
-Si Render cae por completo, esta es la forma de levantar tu servidor de forma independiente usando Docker:
-1. Compra un VPS con Ubuntu (Recomendado: 16GB RAM, 8 vCPUs).
-2. Conéctate por SSH e instala Docker:
-   ```bash
-   apt update && apt install docker.io docker-compose -y
-   ```
-3. Sube el código fuente a la máquina (usando `git clone` o `scp`).
-   ```bash
-   git clone https://github.com/tu-usuario/saas-alex.io-v5.git
-   cd saas-alex.io-v5
-   ```
-4. Crea tu archivo de entorno:
-   ```bash
-   nano .env
-   # Pega aquí el contenido de tu bóveda. Guarda con Ctrl+O, Enter, Ctrl+X.
-   ```
-5. Levanta toda la infraestructura en modo *detached*:
-   ```bash
-   docker-compose up -d --build
-   ```
-6. El backend estará disponible en el puerto `3000`.
+1. **Confirmar que el Load Balancer + ambos droplets están realmente caídos** (si solo cayó uno, esto no es un incidente de Fase 2+ — el otro droplet ya está sirviendo tráfico sin intervención).
+2. **Comunicación estándar** en canales de soporte: *"Estamos realizando un mantenimiento crítico de infraestructura. El servicio se reanudará en los próximos 45 minutos."*
+3. Abrir el vault de secretos (paso 0.3) — no hay que "extraer un .env de un cajón", el acceso ya está preparado.
 
 ---
 
-## 🖥️ FASE 4: RESTAURACIÓN DEL FRONTEND (Minuto 30 al 40)
-1. **Re-compilación Local:**
-   * Abre tu terminal local, ve a la carpeta `client`.
-   * Edita el `.env.production` (o `.env`) para que `VITE_API_URL` apunte a la nueva URL de tu backend de la Fase 3.
-   * Ejecuta: `npm run build`
-2. **Hosting de Emergencia:**
-   * Ve a [Netlify Drop](https://app.netlify.com/drop) o Vercel.
-   * Arrastra la carpeta `/client/dist` completa para que se aloje estáticamente en 30 segundos.
-3. **Redirección de Dominio (DNS):**
-   * Entra a Cloudflare.
-   * Cambia el registro `CNAME` o `A` de tu dominio principal para que apunte a la nueva URL que te dio Netlify/Vercel (Frontend).
-   * Cambia el registro `api.tudominio.com` para que apunte a la IP de tu VPS (Backend).
+## 🗄️ FASE 2: RESTAURACIÓN DE BASE DE DATOS (Minuto 3 al 20)
+
+**Escenario normal (corrupción de datos / borrado accidental / migración mala) — el más común:**
+1. Supabase Dashboard → Database → Backups → Point in Time Recovery → elegir el timestamp justo antes del incidente.
+2. Disparar la restauración. **Esto es lo que más tarda de todo el protocolo** — proporcional al tamaño de la base, calculado en el simulacro trimestral (0.6), no adivinado.
+3. Mientras se restaura (es asíncrono), seguir con Fase 3 en paralelo si el droplet no fue el problema.
+4. Al terminar: la tabla `whatsapp_auth_state` se restaura junto con todo lo demás — **las sesiones de WhatsApp no se pierden**, los clientes no tienen que reescanear el QR (a diferencia de lo que asumía la versión anterior de este documento, que pensaba en sesiones solo-en-disco).
+
+**Escenario cisne negro real (Supabase también comprometido/perdido):**
+1. Crear proyecto Supabase nuevo.
+2. Correr `server/sql/control_center_schema.sql` para recrear el esquema.
+3. Restaurar desde el dump independiente (paso 0.5) — **este escenario específico no entra en el objetivo de 45 minutos**, es honestamente un evento de varias horas por la cantidad de piezas a reconstruir desde cero. Ver nota al final.
 
 ---
 
-## 🔌 FASE 5: REHABILITACIÓN DE CLIENTES (Minuto 40 al 45)
-1. **WhatsApp (Baileys):**
-   * Como los archivos de sesión locales (carpeta `/sessions`) se perdieron con el servidor antiguo, todos los bots de WhatsApp estarán desconectados.
-   * Envía un correo masivo a tus clientes: *"El sistema ha sido migrado exitosamente por seguridad. Para reactivar tu bot, ingresa al panel y escanea el código QR nuevamente."*
-2. **Webhooks de Facturación:**
-   * Ve a Stripe / MercadoPago y actualiza la URL del webhook de pagos apuntándola a tu nuevo dominio de backend (`https://nuevo-api.dominio.com/api/payments/stripe/webhook`).
-3. **Webhooks Omnicanal:**
-   * Ve a Meta Developers (Instagram/Facebook) y Telegram BotFather para cambiar las URLs de los webhooks al nuevo servidor. (Si lograste conservar tu dominio en Cloudflare, este paso no es necesario).
+## 🚀 FASE 3: RECONSTRUCCIÓN DEL SERVIDOR (Minuto 3 al 30, en paralelo con Fase 2)
+
+Solo si ambos droplets están realmente perdidos (no solo uno):
+
+1. `doctl compute droplet create alexio-recovery --image alexio-snapshot-latest --size <el que corresponda> --region <la región configurada>` (o el paso equivalente vía el script de 0.2).
+2. Esperar boot (1-3 min desde snapshot).
+3. Conectar por SSH, pull del `.env` actualizado desde el vault (si cambiaron las credenciales de Supabase por ser un proyecto nuevo).
+4. `docker-compose up -d --build`.
+5. Verificar `/health` responde antes de avanzar a Fase 4.
 
 ---
-*Fin del Protocolo Fénix. Imprimir y guardar copia física en caja fuerte.*
+
+## 🖥️ FASE 4: DNS Y VERIFICACIÓN (Minuto 30 al 40)
+
+1. Si el droplet nuevo tiene una IP distinta: actualizar el registro A en Cloudflare. Con el TTL ya en 300s (paso 0.4), la propagación real toma minutos, no horas.
+2. Si se restauró en el mismo Load Balancer/IP (droplet de reemplazo detrás del mismo LB), **este paso no es necesario** — es la ventaja real de la redundancia de la Fase 0.
+3. Verificar `/health` y `/health/ready` desde afuera (no localhost) antes de dar el incidente por cerrado.
+
+---
+
+## 🔌 FASE 5: VERIFICACIÓN DE CANALES (Minuto 40 al 45)
+
+1. **WhatsApp (Baileys):** con `whatsapp_auth_state` restaurado desde Supabase, los bots deberían reconectar solos al arrancar el proceso — verificar en el panel SuperAdmin que los bots vuelven a estado `online` sin intervención manual.
+2. **Webhooks de pago (Stripe/MercadoPago/PayPal/etc.):** si el dominio no cambió (solo la IP detrás de Cloudflare), **no hay que tocar nada** en los proveedores de pago.
+3. **Webhooks omnicanal (Meta/Telegram/LINE):** mismo caso — si el dominio se mantuvo, no requieren cambios.
+4. Confirmar con un mensaje de prueba real a uno de los bots antes de cerrar el incidente.
+
+---
+
+## Resumen honesto de tiempos por escenario
+
+| Escenario | RTO real | Nota |
+|---|---|---|
+| Se cae 1 de los 2 droplets | ~0 min | El Load Balancer ya redirige, no es un incidente de este protocolo |
+| Corrupción de datos / borrado accidental (Supabase con PITR, droplets intactos) | **20-30 min** | Dominado por el tiempo de restauración de PITR, no por nuestros pasos |
+| Se pierden ambos droplets, Supabase intacto | **35-45 min** | Con Fase 0 hecha (snapshot + script + DNS bajo) — este es el escenario que el "45 minutos" describe honestamente |
+| Cisne negro real: Supabase Y droplets comprometidos/perdidos juntos | **3-6 horas** | No entra en el objetivo de 45 min — depende de reconstruir todo desde el dump independiente (0.5). Ningún documento debería prometer 45 minutos para este caso específico; prometerlo sería la falsa sensación de seguridad que este documento buscaba evitar. |
+
+---
+*Fin del Protocolo Fénix v2. Revisar y re-probar cada trimestre (paso 0.6) — un RTO nunca probado no es un RTO real.*
