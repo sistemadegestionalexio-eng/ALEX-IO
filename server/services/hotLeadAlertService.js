@@ -6,6 +6,7 @@
 
 const { supabase } = require('./supabaseClient');
 const axios = require('axios');
+const { sendOwnerAlertEmail } = require('./emailChannel');
 
 /**
  * Evalúa si un lead clasifica para disparar o resetear una alerta de Lead Caliente.
@@ -52,12 +53,17 @@ async function handleHotLeadCheck(tenantId, instanceId, remoteJid, newScore) {
                 console.error('❌ [HotLeadAlert] Error al actualizar hot_alerted:', updateErr.message);
             }
 
-            // B. Enviar alerta externa (Webhook de la instancia/sesión)
+            // B. Enviar alerta externa (Webhook de la instancia/sesión,
+            // con fallback por email al dueño si el webhook falla o no
+            // está configurado)
             const { data: session } = await supabase
                 .from('whatsapp_sessions')
-                .select('webhook_url, company_name')
+                .select('webhook_url, company_name, owner_email')
                 .eq('instance_id', instanceId)
                 .maybeSingle();
+
+            const phone = (remoteJid || '').split('@')[0];
+            let webhookDelivered = false;
 
             if (session && session.webhook_url) {
                 try {
@@ -68,16 +74,37 @@ async function handleHotLeadCheck(tenantId, instanceId, remoteJid, newScore) {
                         instance_id: instanceId,
                         company_name: session.company_name,
                         remote_jid: remoteJid,
-                        phone: (remoteJid || '').split('@')[0],
+                        phone,
                         lead_name: lead.name || 'desconocido',
                         score: newScore
                     }, { timeout: 5000 });
                     console.log(`📡 [HotLeadAlert] Alerta enviada exitosamente a webhook: ${session.webhook_url}`);
+                    webhookDelivered = true;
                 } catch (webhookErr) {
                     console.warn(`⚠️ [HotLeadAlert] Error al despachar webhook a ${session.webhook_url}:`, webhookErr.message);
                 }
             }
-        } 
+
+            // Fallback: si el webhook no está configurado o falló, avisar
+            // por email al dueño del negocio (si tenemos su email).
+            if (!webhookDelivered && session?.owner_email) {
+                const companyName = session.company_name || 'tu negocio';
+                const emailResult = await sendOwnerAlertEmail({
+                    to: session.owner_email,
+                    subject: `🔥 Lead caliente en ${companyName} (score ${newScore})`,
+                    text: `${lead.name || 'Un cliente'} (${phone}) alcanzó un score de ${newScore}/100 en ${companyName}. Te recomendamos contactarlo pronto.`,
+                    html: `<p><strong>${lead.name || 'Un cliente'}</strong> (${phone}) alcanzó un score de <strong>${newScore}/100</strong> en <strong>${companyName}</strong>.</p><p>Te recomendamos contactarlo pronto.</p>`,
+                    tenantId
+                });
+                if (emailResult.success) {
+                    console.log(`📧 [HotLeadAlert] Fallback por email enviado a ${session.owner_email}`);
+                } else {
+                    console.warn(`⚠️ [HotLeadAlert] Fallback por email también falló:`, emailResult.error);
+                }
+            } else if (!webhookDelivered) {
+                console.warn(`⚠️ [HotLeadAlert] Sin webhook ni owner_email configurados para instance ${instanceId} — la alerta de lead caliente no se entregó a nadie.`);
+            }
+        }
         // Regla: Resetear alerta si el score cae por debajo de 40
         else if (newScore < 40 && previouslyAlerted) {
             console.log(`❄️ [HotLeadAlert] Reset de alerta de Lead Caliente (Score: ${newScore}). Tenant: ${tenantId}, JID: ${remoteJid}`);

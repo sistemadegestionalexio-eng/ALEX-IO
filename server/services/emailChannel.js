@@ -140,10 +140,61 @@ async function saveEmailMessage({ tenantId, instanceId, fromEmail, toEmail, subj
     }
 }
 
+/**
+ * Enviar un email de alerta interna al dueño del negocio (no es una
+ * respuesta a un cliente — sin prefijo "Re:", remitente genérico de
+ * alertas). Usado como fallback cuando un webhook de la instancia
+ * falla o no está configurado.
+ */
+async function sendOwnerAlertEmail({ to, subject, html, text, tenantId }) {
+    if (!to) {
+        return { success: false, error: 'No destination email provided' };
+    }
+
+    try {
+        if (!resend) {
+            throw new Error('La API de Resend no está configurada (Falta RESEND_API_KEY en variables de entorno).');
+        }
+
+        let displayName = 'ALEX IO';
+        if (tenantId) {
+            try {
+                const { getPartnerBranding } = require('./whiteLabelService');
+                const branding = await getPartnerBranding(tenantId);
+                if (branding && branding.name) {
+                    displayName = branding.name;
+                }
+            } catch (brandErr) {
+                console.warn('[Branding] Error in sendOwnerAlertEmail:', brandErr.message);
+            }
+        }
+
+        const { data, error } = await resend.emails.send({
+            from: `${displayName} Alertas <alertas@${EMAIL_DOMAIN}>`,
+            to: [to],
+            subject,
+            html: html || `<p>${text}</p>`,
+            text
+        });
+
+        if (error) {
+            console.error('[EMAIL] ❌ Error de la API de Resend (alerta):', error.message || error);
+            return { success: false, error: error.message };
+        }
+
+        console.log(`[EMAIL] ✅ Alerta enviada a ${to} (ID: ${data?.id})`);
+        return { success: true, id: data?.id };
+    } catch (err) {
+        console.error('[EMAIL] ❌ Excepción enviando alerta:', err.message);
+        return { success: false, error: err.message };
+    }
+}
+
 module.exports = {
     getBotEmail,
     resolveTenantFromEmail,
     resolveInstanceForTenant,
     sendEmailReply,
-    saveEmailMessage
+    saveEmailMessage,
+    sendOwnerAlertEmail
 };
