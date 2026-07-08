@@ -85,6 +85,30 @@ router.post('/leads/:id/tag', async (req, res) => {
   }
 });
 
+// DELETE /api/crm/leads/:id/tag — Remove a tag
+router.delete('/leads/:id/tag', async (req, res) => {
+  try {
+    const { tag } = req.body;
+    if (!tag) return res.status(400).json({ error: 'tag requerido' });
+    await crm.removeTag(req.params.id, tag, req.tenant.id);
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: safeMsg(e) });
+  }
+});
+
+// PATCH /api/crm/leads/:id/accessibility — Marcar/desmarcar que este lead
+// necesita el modo accesible de ALEX IO (ver services/inclusiveProfileService.js)
+router.patch('/leads/:id/accessibility', async (req, res) => {
+  try {
+    const { enabled } = req.body;
+    await crm.setLeadAccessibilityFlag(req.params.id, req.tenant.id, !!enabled);
+    res.json({ success: true });
+  } catch (e) {
+    res.status(400).json({ error: safeMsg(e) });
+  }
+});
+
 // POST /api/crm/leads/:id/assign — Assign to team member
 router.post('/leads/:id/assign', async (req, res) => {
   try {

@@ -219,6 +219,45 @@ async function addTag(leadId, tag, tenantId) {
     if (error) throw new Error(safeError(error));
 }
 
+// ── removeTag ─────────────────────────────────────────────────────────────────
+
+async function removeTag(leadId, tag, tenantId) {
+    const { data: lead, error: fetchErr } = await supabase
+        .from('leads').select('tags').eq('id', leadId).eq('tenant_id', tenantId).single();
+    if (fetchErr || !lead) throw new Error('Lead no encontrado');
+
+    const existing = Array.isArray(lead.tags) ? lead.tags : [];
+    if (!existing.includes(tag)) return; // already doesn't have tag
+
+    const { error } = await supabase
+        .from('leads')
+        .update({ tags: existing.filter(t => t !== tag), updated_at: new Date().toISOString() })
+        .eq('id', leadId)
+        .eq('tenant_id', tenantId);
+
+    if (error) throw new Error(safeError(error));
+}
+
+// ── setLeadAccessibilityFlag ────────────────────────────────────────────────────
+// Usado por el tilde de "necesita accesibilidad" en el CRM de consultorios
+// médicos: el consultorio marca manualmente a un paciente que necesita el
+// modo accesible de ALEX IO (texto siempre, nunca notas de voz), sin
+// depender de que el propio paciente escriba una frase como "soy sordo" y
+// sin preguntarle a cada persona que le escribe al bot.
+async function setLeadAccessibilityFlag(leadId, tenantId, enabled) {
+    const { data: lead, error: fetchErr } = await supabase
+        .from('leads').select('remote_jid').eq('id', leadId).eq('tenant_id', tenantId).single();
+    if (fetchErr || !lead) throw new Error('Lead no encontrado');
+    if (!lead.remote_jid) throw new Error('El lead no tiene remote_jid asociado');
+
+    const inclusiveService = require('./inclusiveProfileService');
+    await inclusiveService.setManualProfile(
+        lead.remote_jid,
+        tenantId,
+        enabled ? 'deaf_or_hard_of_hearing' : 'standard'
+    );
+}
+
 // ── assignLead ────────────────────────────────────────────────────────────────
 
 async function assignLead(leadId, userId, tenantId) {
@@ -255,4 +294,4 @@ async function getPipelineSummary(tenantId) {
     return summary;
 }
 
-module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, addNote, addTag, assignLead, getPipelineSummary };
+module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, addNote, addTag, removeTag, setLeadAccessibilityFlag, assignLead, getPipelineSummary };

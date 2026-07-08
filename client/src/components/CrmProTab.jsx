@@ -1,7 +1,7 @@
 import { safeCurrency } from '../utils/format';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw } from 'lucide-react';
+import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 import { supabase } from '../supabaseClient';
 import ConversationInsights from './ConversationInsights';
@@ -13,20 +13,31 @@ const STAGES = [
   { id: 'converted', label: 'Cerrados', color: 'bg-emerald-500' }
 ];
 
+// Tilde manual por lead — solo visible para tenants de rubro médico/clínica
+// (ver PromptWizard.jsx: opción de tipo de negocio 'Clínica/Salud'). Marca
+// que ESE paciente puntual necesita el modo accesible de ALEX IO (texto
+// siempre, nunca notas de voz — ver services/inclusiveProfileService.js),
+// sin tener que preguntarle a todos los que le escriben al bot. Lo activa
+// el consultorio, no el paciente ni el sistema automáticamente.
+const MEDICAL_TAG = 'Necesita_Accesibilidad';
+const isMedicalIndustry = (industry = '') =>
+  /medic|clinic|salud/i.test(industry || '');
+
 export default function CrmProTab() {
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [selectedLeadForInsights, setSelectedLeadForInsights] = useState(null);
+  const [isMedicalTenant, setIsMedicalTenant] = useState(false);
 
   const fetchLeads = async () => {
     setLoading(true);
     try {
-      const res = await fetchJsonWithApiFallback('/api/crm/leads', {
+      const { data } = await fetchJsonWithApiFallback('/api/crm/leads', {
         headers: getAuthHeaders()
       });
-      setLeads(res.leads || []);
+      setLeads(data.leads || []);
     } catch (err) {
       console.error('Error fetching leads:', err);
     } finally {
@@ -34,10 +45,48 @@ export default function CrmProTab() {
     }
   };
 
+  const fetchTenantIndustry = async () => {
+    try {
+      const { data } = await fetchJsonWithApiFallback('/api/saas/bots', {
+        headers: getAuthHeaders()
+      });
+      const bots = data.bots || data || [];
+      setIsMedicalTenant(bots.some(b => isMedicalIndustry(b.industry)));
+    } catch (err) {
+      console.error('Error fetching bot industry:', err);
+    }
+  };
+
+  const toggleMedicalFlag = async (lead) => {
+    const flagged = (lead.tags || []).includes(MEDICAL_TAG);
+    const enabling = !flagged;
+    try {
+      // 1. Guardar el tag (así el checkbox refleja el estado sin joins extra)
+      await fetchJsonWithApiFallback(`/api/crm/leads/${lead.id}/tag`, {
+        method: flagged ? 'DELETE' : 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ tag: MEDICAL_TAG })
+      });
+      // 2. Activar/desactivar de verdad el modo accesible para ese paciente
+      await fetchJsonWithApiFallback(`/api/crm/leads/${lead.id}/accessibility`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ enabled: enabling })
+      });
+      setLeads(prev => prev.map(l => l.id === lead.id
+        ? { ...l, tags: flagged ? (l.tags || []).filter(t => t !== MEDICAL_TAG) : [...(l.tags || []), MEDICAL_TAG] }
+        : l));
+    } catch (err) {
+      console.error('Error toggling medical flag:', err);
+      alert('No se pudo actualizar el estado de accesibilidad: ' + err.message);
+    }
+  };
+
   const [newLeadAlert, setNewLeadAlert] = useState(null);
 
   useEffect(() => {
     fetchLeads();
+    fetchTenantIndustry();
 
     // Realtime listener for NEW clients
     const tenantId = localStorage.getItem('alex_io_tenant') || '';
@@ -186,20 +235,23 @@ export default function CrmProTab() {
                 <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Estado AI</th>
                 <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Lead Score</th>
                 <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Último Mensaje</th>
+                {isMedicalTenant && (
+                  <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Accesibilidad</th>
+                )}
                 <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
               {loading ? (
                 <tr>
-                  <td colSpan="5" className="px-6 py-20 text-center">
+                  <td colSpan={isMedicalTenant ? 6 : 5} className="px-6 py-20 text-center">
                     <RefreshCw className="animate-spin text-indigo-500 mx-auto mb-4" size={32} />
                     <p className="text-slate-500 font-black uppercase tracking-widest text-[10px]">Sincronizando Leads...</p>
                   </td>
                 </tr>
               ) : leads.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="px-6 py-20 text-center text-slate-500 italic text-sm">
+                  <td colSpan={isMedicalTenant ? 6 : 5} className="px-6 py-20 text-center text-slate-500 italic text-sm">
                     No se encontraron leads en la base de datos.
                   </td>
                 </tr>
@@ -250,6 +302,19 @@ export default function CrmProTab() {
                         <div className="text-[9px] text-slate-600 mt-1 uppercase font-black">{lead.time || 'Reciente'}</div>
                     </div>
                   </td>
+                  {isMedicalTenant && (
+                    <td className="px-6 py-5">
+                      <button
+                        onClick={() => toggleMedicalFlag(lead)}
+                        title="Marcar que este paciente necesita el modo accesible de ALEX IO (texto siempre, sin notas de voz)"
+                        className="transition-colors"
+                      >
+                        {(lead.tags || []).includes(MEDICAL_TAG)
+                          ? <CheckCircle2 size={20} className="text-emerald-500" />
+                          : <Circle size={20} className="text-slate-600 hover:text-slate-400" />}
+                      </button>
+                    </td>
+                  )}
                   <td className="px-6 py-5">
                     <div className="flex items-center gap-2">
                         <button className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">

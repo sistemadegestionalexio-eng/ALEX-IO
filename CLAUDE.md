@@ -2295,10 +2295,82 @@ patrones de escritura que sugieren dificultad de uso (edad, motricidad)
 y simplifica automáticamente la conversación" en vez de mencionar
 audición específicamente.
 
+**✅ ACTUALIZACIÓN (8 julio 2026, commit `7b33aa3`) — se corrigió un bug
+de arquitectura real encontrado al revisar esto a pedido del dueño:**
+`inclusiveProfileService.js` ya calculaba `audio_first: false` para
+perfiles detectados, pero **nada lo consultaba nunca** — en
+`whatsappSaas.js`, la decisión de si el bot responde con nota de voz
+(`isAudio`) solo miraba si el cliente mandó audio o si el bot tenía voz
+activada, ignorando por completo el perfil de accesibilidad. Un usuario
+ya marcado como "no debería recibir audio" igual podía recibir notas de
+voz. Corregido: `isAudio` ahora respeta `accessProfile.audio_first`.
+Además se agregó declaración explícita de accesibilidad (no solo
+inferida por patrones de tipeo): frases como "soy sordo" o "no puedo
+hablar" (`services/accessibilityIntent.js`) fijan el perfil manualmente
+(`setManualProfile`, con dos tipos nuevos: `deaf_or_hard_of_hearing` y
+`speech_difficulty`) y ese perfil ya no se sobreescribe con la
+inferencia automática. Conectado en WhatsApp, Telegram y LINE.
+**No se implementó** el "etiquetado de sonido" que proponía el mail del
+dueño (ej. "[el cliente se ríe]") — Whisper/Deepgram no hacen detección
+de eventos acústicos genéricos de forma confiable, así que fabricar esa
+feature habría sido marketing falso, no una feature real. Verificado con
+script descartable (9/9 checks) + test suite completo (19/19, exit 0).
+
 ### Pendiente de esta sección
-No se corrigió nada de código en este punto — es una verificación de
-afirmaciones, no un bug de código. La única acción sugerida es de
-copywriting (sección 4), a decidir por el dueño del proyecto.
+Los puntos 1, 2 y 3 eran verificación de afirmaciones, sin cambios de
+código. El punto 4 (ALEX Inclusive) sí tuvo un fix de código real (ver
+arriba, commit `7b33aa3`) más una feature nueva construida a pedido del
+dueño en el CRM (ver sección 21). La única acción pendiente sin aplicar
+es de copywriting (reformular la promesa de "detecta audición" en el
+marketing), a decidir por el dueño del proyecto.
+
+---
+
+## 21. TILDE DE ACCESIBILIDAD EN EL CRM PARA CONSULTORIOS MÉDICOS + BUG DE PRODUCCIÓN ENCONTRADO (8 julio 2026)
+
+A pedido del dueño: agregar en el CRM un tilde manual, **solo visible para
+tenants de rubro médico/clínica**, para que el consultorio marque a UN
+paciente puntual que necesita el modo accesible de ALEX IO (texto
+siempre, sin notas de voz) — sin tener que preguntarle a todos los que le
+escriben al bot, y sin depender de que el propio paciente lo declare.
+
+### Feature construida (commit pendiente de hash — ver siguiente commit)
+
+- **Backend:** `crmProService.js` — nueva `setLeadAccessibilityFlag(leadId, tenantId, enabled)`
+  que busca el `remote_jid` del lead y llama a
+  `inclusiveProfileService.setManualProfile(remote_jid, tenantId, enabled ? 'deaf_or_hard_of_hearing' : 'standard')`
+  (la misma infraestructura real agregada en la sección 20, no algo
+  paralelo). Nueva ruta `PATCH /api/crm/leads/:id/accessibility`.
+  También se agregó `removeTag()` + `DELETE /api/crm/leads/:id/tag`
+  (antes solo existía el POST para agregar, faltaba el simétrico para
+  destildar).
+- **Frontend:** `CrmProTab.jsx` — al montar, consulta `GET /api/saas/bots`
+  y si algún bot del tenant tiene `industry` que matchea
+  `/medic|clinic|salud/i`, muestra una columna extra "Accesibilidad" con
+  un ícono tildable por fila. Al tildar/destildar un lead: guarda el tag
+  `Necesita_Accesibilidad` (estado visual del checkbox) Y llama al nuevo
+  endpoint que activa/desactiva el perfil real.
+- Verificado con script descartable (4/4 checks: lee el lead, activar
+  deja `audio_first: false` y `manually_set: true` para ese `remote_jid`
+  puntual, desactivar vuelve a `standard`) + build real de Vite (2058
+  módulos, exit 0) + test suite completo (19/19, exit 0).
+
+### 🔴 Bug de producción real encontrado de rebote (no relacionado a la feature pedida)
+
+Mientras se armaba esta feature, se encontró que **`CrmProTab.jsx` nunca
+mostraba ningún lead en producción.** `fetchJsonWithApiFallback()`
+devuelve `{ response, data }` (confirmado leyendo `client/src/api.js`),
+pero `fetchLeads()` hacía `setLeads(res.leads || [])` — leyendo `.leads`
+directo del objeto envolvente en vez de `res.data.leads`. Como `res.leads`
+siempre es `undefined`, la lista quedaba vacía siempre, silenciosamente
+(sin error visible, porque `res.leads || []` cae a `[]` sin tirar
+excepción). Otra función del mismo archivo (`handleStageChange`) sí
+usaba la forma correcta (`res.response.ok`), lo que sugiere que el bug
+viene de una actualización de `fetchJsonWithApiFallback` en algún punto
+sin actualizar todos los call sites. **Corregido** a `const { data } = await fetchJsonWithApiFallback(...); setLeads(data.leads || [])`.
+Esto no tiene relación con lo que pidió el dueño — se encontró porque la
+nueva feature necesitaba que la lista de leads realmente cargara para
+poder probarla.
 
 ---
 
