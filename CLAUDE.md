@@ -2246,6 +2246,32 @@ activos y necesitan testeo funcional antes de actualizarse.
   `uuid`, `file-type`/`music-metadata`) y necesitan testeo funcional real
   antes de actualizarse con seguridad — **nuevo ítem de seguimiento más
   chico, no bloqueante, no crítico, no resuelto en esta ronda.**
+
+  **✅ Sub-actualización (8 julio 2026, commit `130bbd4`):** se bumpeó
+  `uuid` de `^9.0.1` a `^14.0.1` en el código propio de la app (3 usos,
+  mismo patrón simple, verificado que `require('uuid').v4()` sigue
+  funcionando). **Importante — esto NO bajó el conteo de `npm audit`,
+  sigue en 9.** Investigando por qué: `@whiskeysockets/baileys` y `bull`
+  traen **cada uno su propia copia interna de `uuid` vieja**
+  (`node_modules/@whiskeysockets/baileys/node_modules/uuid@10.0.0` y
+  `node_modules/bull/node_modules/uuid@8.3.2`, ambas `<11.1.1`,
+  vulnerables) que npm no puede compartir/deduplicar con la copia
+  directa de la app porque Baileys y Bull piden rangos de `uuid`
+  incompatibles con la 14.x en su propio `package.json`. Esas copias las
+  usa el código interno de Baileys/Bull, no el nuestro. **Conclusión
+  real: las 9 vulnerabilidades se reducen a solo 2-3 causas raíz** —
+  Baileys (aporta su propia alta severidad + `file-type` +
+  `music-metadata` + su copia vieja de `uuid`), el ecosistema de
+  `discord.js` (`@discordjs/rest`, `@discordjs/ws`, `undici`, sí mismo),
+  y `bull` (su copia vieja de `uuid`; el "fix" de `npm audit` sugería
+  bajar Bull de v4 a v1.1.3, casi seguro un dato erróneo, no
+  investigado a fondo todavía). **Decisión explícita del dueño: parar
+  acá por ahora** — tocar Baileys (motor real de WhatsApp en
+  producción, el fix sugerido es un release candidate `7.0.0-rc13`) o
+  Discord.js (posible downgrade de 14.x a 13.17.1, raro) requiere
+  pruebas funcionales reales (idealmente escanear un QR de WhatsApp de
+  verdad) antes de aplicarse — queda para una sesión futura con el
+  dueño presente para esa verificación.
   Verificado: `node -c` en `index.js` y `observability.js`, test suite
   completo (19/19, exit 0), y arranque real del servidor confirmando
   `"System Online"` sin errores.
