@@ -1,15 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { __intentUtils } = require('../services/whatsappSaas');
-
 const {
     normalizeIntentText,
     hasIntentTerm,
     classifyInboundIntent,
     SALES_INTENT_TERMS,
     SUPPORT_INTENT_TERMS
-} = __intentUtils;
+} = require('../services/intentClassifier');
 
 test('normalizeIntentText limpia acentos, signos y espacios', () => {
     const input = '  ¡Cotización   URGENTE! ¿Puedo pagar con Tárjeta?  ';

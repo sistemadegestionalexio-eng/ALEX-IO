@@ -1,3 +1,6 @@
+// Manual smoke script — NOT part of `npm test`. Hits real Gemini/OpenAI APIs,
+// needs real keys in .env, and has no pass/fail exit code. Run directly with
+// `node scripts/manual-smoke-alexbrain.js` when debugging the AI cascade.
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
 const alexBrain = require('../services/alexBrain');
 const assert = require('assert');

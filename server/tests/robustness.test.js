@@ -1,4 +1,4 @@
-const { test, describe, before } = require('node:test');
+const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert');
 const express = require('express');
 const cors = require('cors');
@@ -36,17 +36,23 @@ describe('Security Hardening Robustness', () => {
     let app;
     let port;
     let baseUrl;
+    let server;
 
     before(async () => {
         app = createApp();
         return new Promise((resolve) => {
-            const server = app.listen(0, () => {
+            server = app.listen(0, () => {
                 port = server.address().port;
                 baseUrl = `http://localhost:${port}`;
                 resolve();
             });
         });
     });
+
+    after(() => new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+    }));
 
     test('CORS should allow trusted origin', async () => {
         const res = await fetch(`${baseUrl}/api/test-cors`, {
