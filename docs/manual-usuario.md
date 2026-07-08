@@ -44,7 +44,7 @@ Al entrar por primera vez, verás una guía interactiva de bienvenida de 3 pasos
 3. **Paso 3: Listo para el Despegue.** Verás un resumen de confiabilidad (0% tasa de error, disponibilidad 24/7). Haz clic en **Comenzar Ahora** para entrar al panel de control de tu negocio.
 
 ### Asistente de Creación del Bot (Prompt Wizard)
-Si no sabes cómo darle instrucciones a tu bot, ALEX IO incluye un asistente guiado por IA de 7 pasos interactivos:
+Si no sabes cómo darle instrucciones a tu bot, ALEX IO incluye un asistente guiado por IA de 8 pasos interactivos:
 1. **Tipo de Negocio:** Elige la categoría de tu empresa (ej. Restaurante, Clínica, Inmobiliaria) o escribe una personalizada.
 2. **Objetivo Principal:** Elige qué quieres que haga el bot (vender, agendar citas, responder dudas, tomar pedidos, etc.).
 3. **Personalidad y Tono:** Selecciona cómo debe expresarse (formal, amigable, experto o casual) y configura los extras (si tutear o hablar de "usted", y el nivel de emojis).

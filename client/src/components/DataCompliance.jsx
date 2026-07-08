@@ -31,6 +31,38 @@ export default function DataCompliance({ instanceId, tenantId }) {
         m.remote_jid?.includes(searchTerm)
     );
 
+    const escapeCsv = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+
+    const handleExportCsv = () => {
+        const header = ['Fecha', 'Telefono', 'Direccion', 'Mensaje', 'Hash SHA-256', 'Previous Hash', 'Estado Auditoria', 'Risk Score', 'Motivo'];
+        const rows = filteredMessages.map(msg => {
+            const isFailed = msg.audit_flag === 'FAILED';
+            const claudeLog = msg.shadow_audit_logs?.[0];
+            const riskScore = claudeLog?.claude_analysis?.risk_score ?? '';
+            return [
+                msg.created_at ? new Date(msg.created_at).toISOString() : '',
+                msg.remote_jid?.split('@')[0] || '',
+                msg.direction || '',
+                msg.content || '',
+                msg.message_hash || '',
+                msg.previous_hash || '',
+                isFailed ? 'VIOLACION' : (claudeLog ? 'Seguro' : ''),
+                riskScore,
+                isFailed ? (msg.audit_reason || '') : ''
+            ].map(escapeCsv).join(',');
+        });
+        const csv = [header.map(escapeCsv).join(','), ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `alexio-compliance-logs-${instanceId || 'export'}-${Date.now()}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    };
+
     return (
         <div className="bg-slate-900 border border-slate-700 rounded-xl p-6 h-full flex flex-col">
             <div className="flex justify-between items-center mb-6">
@@ -129,7 +161,11 @@ export default function DataCompliance({ instanceId, tenantId }) {
 
             <div className="mt-4 flex justify-between items-center text-[10px] text-slate-500">
                 <p>⚡ Audited by Claude 3.5 Sonnet (Shadow Mode)</p>
-                <button className="flex items-center gap-1 hover:text-cyan-400 transition-colors">
+                <button
+                    onClick={handleExportCsv}
+                    disabled={filteredMessages.length === 0}
+                    className="flex items-center gap-1 hover:text-cyan-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
                     <FileText size={12} /> Exportar Logs Inmutables (CSV)
                 </button>
             </div>
