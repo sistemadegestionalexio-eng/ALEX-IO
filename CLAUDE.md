@@ -2216,16 +2216,39 @@ documentar conscientemente que no están listos):**
    de México.
 4. Probar al menos un proveedor de pago real (MercadoPago o PayPal
    recomendados) antes de cobrarle a un cliente real.
-5. Decidir qué archivo (`saas.js` o `leadsAndBroadcast.js`) es el dueño
-   real de las rutas de `/api/saas` y borrar el código muerto.
+5. ~~Decidir qué archivo (`saas.js` o `leadsAndBroadcast.js`) es el dueño
+   real de las rutas de `/api/saas` y borrar el código muerto.~~ ✅
+   Resuelto, commit `444d239` (ver sección 12).
 
-**No bloqueante:** 35 vulnerabilidades npm abiertas (0 críticas) — plan de
-remediación recomendado, sin urgencia.
+**No bloqueante:** vulnerabilidades npm abiertas bajaron de 35 a 9 (0
+críticas) tras eliminar los paquetes muertos de `@opentelemetry/*`
+(commit `da986c9`, ver sección 12) — las 9 restantes están en paquetes
+activos y necesitan testeo funcional antes de actualizarse.
 
 ### PARTE D — Deuda técnica y riesgos conocidos (no bloqueantes)
 
-- `@opentelemetry/*` en versiones `0.x` (pre-1.0) — fuente de la mayoría
-  de las 35 vulnerabilidades restantes, cualquier bump menor puede romper.
+- ✅ **RESUELTO (8 julio 2026, commit `da986c9`, prioridad #4 de la lista
+  de limpieza)** — `@opentelemetry/*`. El plan original era actualizar a
+  versión mayor, pero al investigar se encontró que
+  `auto-instrumentations-node`, `sdk-node` y `exporter-trace-otlp-http`
+  **no se usaban en absoluto** — cero `require()` en todo el código
+  (confirmado con grep en todos los `.js`), y sin carga indirecta vía
+  `NODE_OPTIONS`/`--require`/env vars `OTEL_*` en scripts, `render.yaml`
+  ni Dockerfile. Se borraron los 3 paquetes en vez de actualizarlos
+  (más seguro: eliminar vulnerabilidades de código muerto que actualizar
+  código muerto arriesgando romper algo sin beneficio real). Se mantuvo
+  `@opentelemetry/api` porque `services/observability.js` sí lo usa
+  (`withTrace()`), y funciona solo sin un SDK configurado detrás (ya era
+  efectivamente un no-op, porque nunca se inicializó ningún `NodeSDK`).
+  **128 paquetes eliminados. Vulnerabilidades: 35 → 9** (6 moderate, 3
+  high, 0 críticas). Las 9 restantes están en paquetes que sí se usan de
+  verdad (`discord.js`/`@discordjs`, `@whiskeysockets/baileys`, `bull`,
+  `uuid`, `file-type`/`music-metadata`) y necesitan testeo funcional real
+  antes de actualizarse con seguridad — **nuevo ítem de seguimiento más
+  chico, no bloqueante, no crítico, no resuelto en esta ronda.**
+  Verificado: `node -c` en `index.js` y `observability.js`, test suite
+  completo (19/19, exit 0), y arranque real del servidor confirmando
+  `"System Online"` sin errores.
 - ✅ Archivos legacy sin usar — borrados 8 julio 2026, commit `6383b12` (ver sección 12).
 - Migración a DigitalOcean/AWS/K8s (`docs/expansion-plan.md`) es solo
   roadmap — el deploy real y confirmado en vivo sigue siendo Render free
