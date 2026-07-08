@@ -1292,8 +1292,19 @@ Referencia: SaaS Admin Dashboard estilo Figma.
      feature real.
   Verificado con `node -c` en los 3 archivos tocados y test suite
   completo (19/19, exit 0) antes de commitear.
-- ⚪ No bloqueante: alerta de lead caliente sin fallback si el webhook del
-  tenant está caído (falla en silencio, timeout 5s sin reintento).
+- ✅ **RESUELTO (8 julio 2026, commit `3d61759`, prioridad #6 de la lista
+  de limpieza)** — Alerta de lead caliente ahora tiene fallback por email.
+  Se agregó `sendOwnerAlertEmail()` a `services/emailChannel.js`
+  reutilizando el cliente de Resend ya configurado (sin dependencia
+  nueva). Si el webhook de la instancia falla o no está configurado,
+  `hotLeadAlertService.js` manda un email a `whatsapp_sessions.owner_email`
+  (columna ya existente, ya usada en otro lado del código) con nombre,
+  teléfono y score del lead. Si tampoco hay `owner_email`, ahora loguea
+  una advertencia explícita de que la alerta no se entregó a nadie, en
+  vez de fallar en silencio sin dejar rastro. Verificado con un script
+  descartable (mock de `supabaseClient`/`axios`/`resend` simulando el
+  webhook caído) que confirmó que el fallback dispara con el destinatario
+  y asunto correctos. Test suite completo sigue en 19/19, exit 0.
 - ✅ **RESUELTO (8 julio 2026, commit `6383b12`, prioridad #5 de la lista
   de limpieza)** — Archivos legacy sin usar borrados: `services/discordAPI.js`
   (nunca importado, tenía su propio comentario diciendo que no se usaba),
@@ -2205,7 +2216,7 @@ remediación recomendado, sin urgencia.
 - Migración a DigitalOcean/AWS/K8s (`docs/expansion-plan.md`) es solo
   roadmap — el deploy real y confirmado en vivo sigue siendo Render free
   tier.
-- Alerta de lead caliente sin fallback si el webhook del tenant está caído.
+- ✅ Alerta de lead caliente sin fallback — resuelto 8 julio 2026, commit `3d61759` (ver sección 12).
 - **Nuevo (8 julio 2026, encontrado al limpiar el router duplicado):**
   `PUT /bots/:id` no actualiza `tone`/`status` en la tabla `bots` — gap
   preexistente, no bloqueante, ver detalle en sección 12.
