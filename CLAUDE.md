@@ -1268,11 +1268,42 @@ Referencia: SaaS Admin Dashboard estilo Figma.
 - 🟡 Ningún proveedor de pago (AstroPay/MercadoPago/PayPal/Binance Pay)
   probado de punta a punta con una transacción real — probar al menos uno
   (MercadoPago o PayPal recomendados) antes de cobrarle a un cliente real.
-- 🟡 Router duplicado en `/api/saas`: `leadsAndBroadcast.js` tapa lógica
-  equivalente en `saas.js`, dejándola como código muerto inalcanzable —
-  decidir qué archivo es el dueño real de cada ruta y borrar el resto.
+- ✅ **RESUELTO (8 julio 2026, commit `444d239`, prioridad #1 de la lista
+  de limpieza)** — Router duplicado en `/api/saas`. Confirmado con `grep`
+  que `leadsAndBroadcast.js` (mounted primero) nunca llama a `next()` en
+  todo el archivo, así que cualquier ruta que define gana siempre y deja
+  inalcanzable lo mismo registrado después. Se borraron de `saas.js`:
+  `GET /bots`, `POST /bots`, `PUT /bots/:id`, `GET /leads`, `GET
+  /leads/tags`; de `whatsappSaas.js`: un alias `GET /bots`. Cada handler
+  se diffeó contra su versión ganadora antes de borrar (no solo se asumió
+  por nombre de archivo). Dos hallazgos reales que quedaron **anotados,
+  no corregidos** (son gaps preexistentes, no regresiones de esta
+  limpieza):
+  1. El `PUT /bots/:id` ganador (`leadsAndBroadcast.js`) no actualiza
+     `tone` ni `status` en la tabla `bots`, a diferencia del handler
+     muerto que se borró — si un cliente manda `{tone}` o `{status}`, hoy
+     no pasa nada (y no pasaba antes tampoco, porque el handler muerto
+     nunca corría).
+  2. El alias `GET /bots` borrado de `whatsappSaas.js` devolvía una forma
+     distinta (`{success, sessions, active_sessions}` con estado
+     `paused` en memoria) vs. la que gana (`{bots: [...]}`) — se
+     confirmó con grep en `client/src` que ningún componente del
+     frontend depende de esa forma vieja, así que no hay pérdida de
+     feature real.
+  Verificado con `node -c` en los 3 archivos tocados y test suite
+  completo (19/19, exit 0) antes de commitear.
 - ⚪ No bloqueante: alerta de lead caliente sin fallback si el webhook del
   tenant está caído (falla en silencio, timeout 5s sin reintento).
+- ✅ **RESUELTO (8 julio 2026, commit `6383b12`, prioridad #5 de la lista
+  de limpieza)** — Archivos legacy sin usar borrados: `services/discordAPI.js`
+  (nunca importado, tenía su propio comentario diciendo que no se usaba),
+  `services/whatsappClient.js` y `server/index-baileys.js` (un entry
+  point huérfano encontrado al rastrear la única referencia a
+  `whatsappClient.js` — no está en `package.json`, `render.yaml` ni
+  Dockerfile, nunca se ejecuta en producción). Confirmado con `grep` antes
+  de borrar y con `node -c` + test suite completo (19/19) después. Discord
+  y WhatsApp reales no se tocaron (viven en `discordAdapter.js` y
+  `whatsappSaas.js`).
 - ✅ **RESUELTO** — `CLAUDE.md` subido a la raíz del repo (commit
   `d71fb3b`, "Add files via upload"). Cualquier agente futuro debe
   arrancar leyendo esto en vez de re-auditar todo desde cero.
@@ -2129,7 +2160,7 @@ Claude Code para la lista de 21):
 - ⚠️ 9/11 conectores completos (Instagram DM y Messenger parciales).
 - ⚠️ Recordatorios con timezone hardcodeado y sin cleanup.
 - ❌ Ningún proveedor de pago probado end-to-end con transacción real.
-- ⚠️ Router duplicado en `/api/saas` (código muerto en `saas.js`).
+- ✅ Router duplicado en `/api/saas` — resuelto 8 julio 2026, commit `444d239` (ver sección 12).
 
 ### PARTE C — Veredicto: **GO** (actualizado 8 julio 2026 — ya no quedan bloqueantes reales)
 
@@ -2170,12 +2201,14 @@ remediación recomendado, sin urgencia.
 
 - `@opentelemetry/*` en versiones `0.x` (pre-1.0) — fuente de la mayoría
   de las 35 vulnerabilidades restantes, cualquier bump menor puede romper.
-- Archivos legacy sin usar: `services/whatsappClient.js` (deshabilitado),
-  `services/discordAPI.js` (duplicado de `discordAdapter.js`).
+- ✅ Archivos legacy sin usar — borrados 8 julio 2026, commit `6383b12` (ver sección 12).
 - Migración a DigitalOcean/AWS/K8s (`docs/expansion-plan.md`) es solo
   roadmap — el deploy real y confirmado en vivo sigue siendo Render free
   tier.
 - Alerta de lead caliente sin fallback si el webhook del tenant está caído.
+- **Nuevo (8 julio 2026, encontrado al limpiar el router duplicado):**
+  `PUT /bots/:id` no actualiza `tone`/`status` en la tabla `bots` — gap
+  preexistente, no bloqueante, ver detalle en sección 12.
 - `docs/superadmin-guide.md` existe pero no se comparó línea por línea
   contra el comportamiento real del código — posible drift no detectado.
 
