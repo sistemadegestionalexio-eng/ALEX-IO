@@ -19,9 +19,6 @@ const Dialog360Service    = require('./dialog360Service');
 const { loadInstanceConfig } = require('./instanceLoader');
 const { logError, logInfo }  = require('../utils/logger');
 
-// NOTE: discordAPI.js is a legacy duplicate of discordAdapter.js and is NOT used here.
-// It should not be imported directly — always use DiscordAdapter via this factory.
-
 // In-memory cache for instanced adapters (persistent connections)
 const adapterCache = new Map(); // key: instance_id
 
