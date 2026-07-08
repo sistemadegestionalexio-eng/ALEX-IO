@@ -1855,60 +1855,12 @@ router.post('/status/:instanceId/sync', async (req, res) => {
     res.json({ success: true, message: 'La memoria ya está sincronizada o no hay datos en DB.', info });
 });
 
-// Alias for /status required by some frontend components
-router.get('/bots', async (req, res) => {
-    // Re-use the logic from /status to ensure consistency
-    const tenantId = req.tenant?.id;
-    const isAdmin = req.tenant?.role === 'SUPERADMIN';
-
-    let allSessions = Array.from(sessionStatus.entries()).map(([instanceId, info]) => ({
-        instanceId,
-        ...info,
-        paused: operationalState.isPaused(instanceId),
-        tenantId: clientConfigs.get(instanceId)?.tenantId || info?.tenantId || null,
-        ownerEmail: clientConfigs.get(instanceId)?.ownerEmail || info?.ownerEmail || null,
-        provider: info.provider || clientConfigs.get(instanceId)?.provider || 'baileys'
-    }));
-
-    if (allSessions.length === 0 && isSupabaseEnabled) {
-        try {
-            const query = supabase.from(sessionsTable)
-                .select('instance_id,status,qr_code,updated_at,company_name,tenant_id,owner_email')
-                .order('updated_at', { ascending: false })
-                .limit(50);
-
-            if (!isAdmin && tenantId) {
-                query.eq('tenant_id', tenantId);
-            }
-
-            const { data } = await query;
-            allSessions = (data || []).map(row => ({
-                instanceId: row.instance_id,
-                status: row.status,
-                paused: operationalState.isPaused(row.instance_id),
-                qr_code: row.qr_code,
-                updatedAt: row.updated_at,
-                companyName: row.company_name,
-                tenant_id: row.tenant_id,
-                ownerEmail: row.owner_email,
-                provider: 'baileys'
-            }));
-        } catch (e) {
-            console.warn('⚠️ Supabase fallback for /bots failed:', e.message);
-        }
-    }
-
-    const sessions = isAdmin
-        ? allSessions
-        : allSessions.filter(s => s.tenantId === tenantId);
-
-    res.json({
-        success: true,
-        sessions,
-        active_sessions: sessions.length
-    });
-});
-
+// NOTE: GET /bots lives in routes/leadsAndBroadcast.js, mounted before
+// this router in index.js — that's the version that actually handles
+// this request. See git history for the dead alias that used to sit
+// here (it returned a different shape — {success, sessions,
+// active_sessions} with live in-memory `paused` state — flagged
+// separately as a possible pre-existing feature gap, not fixed here).
 
 // --- RAG: DOCUMENT KNOWLEDGE MANAGEMENT ---
 router.get('/knowledge/:instanceId', async (req, res) => {
