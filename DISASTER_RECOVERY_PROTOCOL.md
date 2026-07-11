@@ -44,6 +44,31 @@ Esta fase es la que realmente determina si los 45 minutos son ciertos. Nada de l
 - [ ] Dominio en Cloudflare (ya es así según `docs/expansion-plan.md`).
 - [ ] **TTL del registro A/CNAME bajado a 300s (5 min) desde ahora**, no durante el incidente — si el TTL está en el default de 1h+, un cambio de IP puede tardar horas en propagar para algunos usuarios/DNS cacheados.
 
+**✅ Herramienta construida (8 julio 2026):** `scripts/cloudflare-dns.js`
+— habla con la API de Cloudflare en vez de requerir tocar el dashboard a
+mano, tanto para esta preparación como para el corte real de DNS en la
+Fase 4 de un incidente.
+
+```bash
+# Requiere CLOUDFLARE_API_TOKEN (token con permiso "Edit zone DNS" para
+# el dominio, generado en Cloudflare -> Perfil -> API Tokens) y
+# CLOUDFLARE_DOMAIN=alexio.online como variables de entorno.
+
+# 1. Ver el estado actual de todos los records
+node scripts/cloudflare-dns.js list
+
+# 2. Bajar el TTL del record que apunta al backend (el que puede cambiar
+#    de IP en un incidente real) -- si el record está "proxied" (nube
+#    naranja), el script avisa que no aplica, Cloudflare ya lo maneja solo
+node scripts/cloudflare-dns.js lower-ttl api.alexio.online 300
+```
+
+Durante un incidente real (Fase 4), el mismo script corta el DNS sin
+clickear nada bajo presión:
+```bash
+node scripts/cloudflare-dns.js update api.alexio.online <nueva-ip-del-droplet>
+```
+
 ### 0.5 — Backup independiente, fuera de Supabase (defensa en profundidad real)
 PITR vive *dentro* de la infraestructura de Supabase — no protege si la cuenta de Supabase es comprometida o el proyecto se pierde a nivel proveedor. Para ese escenario específico:
 
@@ -132,7 +157,7 @@ Solo si ambos droplets están realmente perdidos (no solo uno):
 
 ## 🖥️ FASE 4: DNS Y VERIFICACIÓN (Minuto 30 al 40)
 
-1. Si el droplet nuevo tiene una IP distinta: actualizar el registro A en Cloudflare. Con el TTL ya en 300s (paso 0.4), la propagación real toma minutos, no horas.
+1. Si el droplet nuevo tiene una IP distinta: `node scripts/cloudflare-dns.js update api.alexio.online <nueva-ip>` (no entrar al dashboard a mano). Con el TTL ya en 300s (paso 0.4), la propagación real toma minutos, no horas.
 2. Si se restauró en el mismo Load Balancer/IP (droplet de reemplazo detrás del mismo LB), **este paso no es necesario** — es la ventaja real de la redundancia de la Fase 0.
 3. Verificar `/health` y `/health/ready` desde afuera (no localhost) antes de dar el incidente por cerrado.
 
