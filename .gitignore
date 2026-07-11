@@ -83,3 +83,15 @@ gitleaks-report.json
 ALEX_IO_V2/
 .agents/
 connector-config-.bundle.lock
+
+# Terraform -- el state guarda env_file_content (el .env completo) en
+# texto plano dentro de user_data, jamás debe llegar a git. Usar backend
+# remoto cifrado (Terraform Cloud / DO Spaces con encryption) en vez de
+# state local para uso real en equipo -- ver infra/README.md.
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/*.tfvars
+infra/*.tfvars.json
+infra/crash.log
+infra/crash.*.log

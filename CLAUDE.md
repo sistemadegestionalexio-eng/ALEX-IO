@@ -1228,6 +1228,10 @@ Referencia: SaaS Admin Dashboard estilo Figma.
   porque persisten en Supabase (`whatsapp_auth_state`, ver
   `services/useSupabaseAuthState.js`), no en disco local — los clientes
   no necesitan reescanear el QR tras una recuperación normal.
+- **✅ Construido (11 julio 2026):** `infra/` — el Terraform que crea
+  esto por código (droplets + Load Balancer + bootstrap automático vía
+  cloud-init). Ver detalle en sección 19 Parte D y `infra/README.md`.
+  Código listo, todavía no aplicado en la cuenta real de DO.
 
 ---
 
@@ -2285,6 +2289,27 @@ activos y necesitan testeo funcional antes de actualizarse.
   `control_center_schema.sql`, solo faltaba llamarlos bien. Verificado
   con script descartable (mock de `db.rpc`, confirmó que ambos RPCs se
   llaman con los argumentos correctos) + test suite completo (19/19).
+  El hallazgo de fondo (worker_id sin ruteo real) sigue abierto — ver
+  `infra/` más abajo, entra directo en esa decisión.
+- ✅ **Construido (11 julio 2026): `infra/` — Terraform para la Fase 0.1
+  del Protocolo Fénix** (2+ droplets DigitalOcean + DO Load Balancer con
+  health check en `/health`, por código en vez de a mano en el
+  dashboard). Cada droplet se auto-bootstrapea vía cloud-init (Docker +
+  clone del repo + `.env` + `docker-compose up -d`), y recibe un
+  `WORKER_ID` único (`worker-01`, `worker-02`...) generado por Terraform
+  para no colisionar con el hardcode de `docker-compose.yml` — sin esto,
+  2 droplets se hubieran registrado como el mismo worker y roto el
+  contador `current_bots` recién arreglado arriba. **No corrido
+  todavía** (requiere que el dueño cargue su DO API token + SSH key +
+  `.env` de producción y corra `terraform apply`, ver `infra/README.md`)
+  — la infraestructura real (2 droplets + LB activos) sigue pendiente,
+  solo el código para crearla está listo. Documentado el riesgo de que
+  `terraform.tfstate` guarda el `.env` completo en texto plano (agregado
+  a `.gitignore`, recomendado backend remoto en DO Spaces en el README).
+  Este Terraform no resuelve el hallazgo de fondo de arriba (worker_id
+  sin ruteo real) — sigue siendo solo un contador de capacidad, no un
+  router; resolverlo de verdad implicaría que el backend consulte a qué
+  worker está asignado un tenant y proxee el tráfico, lo cual no existe.
 - ✅ **RESUELTO (8 julio 2026, commit `da986c9`, prioridad #4 de la lista
   de limpieza)** — `@opentelemetry/*`. El plan original era actualizar a
   versión mayor, pero al investigar se encontró que

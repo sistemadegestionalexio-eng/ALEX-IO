@@ -30,7 +30,38 @@ Esta fase es la que realmente determina si los 45 minutos son ciertos. Nada de l
 ### 0.1 — Redundancia (elimina la mayoría de los "desastres" antes de que existan)
 - [ ] 2 droplets de DigitalOcean (mínimo), misma imagen, corriendo `docker-compose` de este repo.
 - [ ] DO Load Balancer al frente, health check apuntando a `/health`.
-- [ ] Confirmar que ambos droplets leen la misma base de Supabase (sin estado local crítico — ya es así: las sesiones de Baileys viven en `whatsapp_auth_state` en Supabase, no en disco local, confirmado en `services/useSupabaseAuthState.js`).
+- [x] Confirmar que ambos droplets leen la misma base de Supabase (sin estado local crítico — ya es así: las sesiones de Baileys viven en `whatsapp_auth_state` en Supabase, no en disco local, confirmado en `services/useSupabaseAuthState.js`).
+
+**✅ Herramienta construida (11 julio 2026):** `infra/` — Terraform que
+crea los 2+ droplets y el Load Balancer por código, no a mano en el
+dashboard. Cada droplet se auto-bootstrapea al crearse vía cloud-init:
+instala Docker, clona el repo, escribe el `.env` y levanta
+`docker-compose up -d`. Detalle importante que este Terraform resuelve:
+`docker-compose.yml` trae `WORKER_ID=worker-01` hardcodeado — si los N
+droplets lo usaran tal cual, todos se registrarían como el mismo worker
+y romperían el contador `current_bots` por worker
+(`server/sql/control_center_schema.sql`, el mismo que se arregló en
+`routes/superadmin.js` esta sesión). El Terraform genera un
+`docker-compose.override.yml` por droplet con un `WORKER_ID` único
+(`worker-01`, `worker-02`, ...), mismo patrón que ya usa el repo para
+staging.
+
+```bash
+cd infra
+terraform init
+terraform apply \
+  -var="do_token=$DO_TOKEN" \
+  -var="ssh_key_ids=[\"<fingerprint-o-id-de-tu-ssh-key-en-DO>\"]" \
+  -var="env_file_content=$(cat /ruta/al/.env.production)"
+
+# Salida: load_balancer_ip -- este es el valor a apuntar en Cloudflare
+# (node scripts/cloudflare-dns.js update api.alexio.online <load_balancer_ip>)
+```
+
+Pendiente manual: no requiere pasos manuales de servidor, solo cargar
+la SSH key en la cuenta de DO una vez y decidir de dónde sale
+`env_file_content` en la práctica (ideal: leerlo del vault de 0.3, no
+de un archivo en el disco del operador).
 
 ### 0.2 — Imagen/snapshot lista para reconstruir en minutos
 - [ ] Crear un DO Droplet Snapshot (o una DO Image) con Docker + el repo ya clonado + dependencias del sistema instaladas. Reconstruir desde snapshot tarda 1-3 minutos, no los 10+ minutos de instalar todo desde cero.
