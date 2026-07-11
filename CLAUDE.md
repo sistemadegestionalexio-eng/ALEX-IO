@@ -2262,23 +2262,29 @@ activos y necesitan testeo funcional antes de actualizarse.
 
 ### PARTE D — Deuda técnica y riesgos conocidos (no bloqueantes)
 
-- **🆕 Nuevo hallazgo (8 julio 2026): el "Worker Manager" de SuperAdmin no
-  es una arquitectura de workers real.** Investigado a pedido del dueño.
+- **Hallazgo (8 julio 2026): el "Worker Manager" de SuperAdmin no es una
+  arquitectura de workers real.** Investigado a pedido del dueño.
   Agregar un worker desde la UI (`WorkerManager.tsx`) requiere crear
   manualmente un Web Service completo en Render/DO y pegar la URL —
   ningún automatismo real. Más grave: **`worker_id` se guarda en la tabla
   `users` pero ningún archivo del backend lo lee para decidir dónde
   correr el bot de WhatsApp de ese tenant** (confirmado con grep en
   `whatsappSaas.js` e `index.js`) — es una etiqueta informativa sin
-  efecto real, no hay proxy/ruteo entre instancias. Además, hay un bug
-  real en `routes/superadmin.js` (`POST /move-tenant`, líneas ~774-780):
-  `current_bots: db.rpc ? undefined : undefined` — ambas ramas del
-  ternario son `undefined`, así que el contador de ocupación del worker
-  de destino nunca se actualiza de verdad al mover un tenant. No se
-  corrigió nada de esto todavía — es un hallazgo de arquitectura para
-  decidir si se invierte en hacerlo real (parte de la migración a
-  DigitalOcean con Load Balancer, sección 10) o se simplifica la UI para
-  no prometer algo que no hace.
+  efecto real, no hay proxy/ruteo entre instancias. **Esta parte sigue
+  sin resolver** — es una decisión de arquitectura (hacerlo real como
+  parte del Load Balancer de DigitalOcean, sección 10, o simplificar la
+  UI para no prometer algo que no hace), no un bug puntual.
+  ✅ **RESUELTO (8 julio 2026, commit `cb293d8`) — el bug puntual sí se
+  corrigió:** en `routes/superadmin.js` (`POST /move-tenant`), tanto
+  `db.from('workers').rpc || await db.rpc(...)` (siempre evaluaba al
+  mismo lado por accidente, pero era código sin sentido) como
+  `current_bots: db.rpc ? undefined : undefined` (ambas ramas del
+  ternario eran `undefined` — el contador del worker de destino nunca se
+  actualizaba de verdad). Ambos RPCs necesarios
+  (`increment_worker_bots`/`decrement_worker_bots`) ya existían en
+  `control_center_schema.sql`, solo faltaba llamarlos bien. Verificado
+  con script descartable (mock de `db.rpc`, confirmó que ambos RPCs se
+  llaman con los argumentos correctos) + test suite completo (19/19).
 - ✅ **RESUELTO (8 julio 2026, commit `da986c9`, prioridad #4 de la lista
   de limpieza)** — `@opentelemetry/*`. El plan original era actualizar a
   versión mayor, pero al investigar se encontró que
