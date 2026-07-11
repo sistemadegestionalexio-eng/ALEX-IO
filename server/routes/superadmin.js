@@ -770,14 +770,14 @@ router.post('/move-tenant', async (req, res) => {
             .eq('id', tid);
         if (error) throw error;
 
-        // Update worker bot counts
+        // Update worker bot counts (RPCs definidos en control_center_schema.sql,
+        // ambos con GREATEST(0, ...) / suma simple para evitar contadores negativos)
         if (fromWorker) {
-            await db.from('workers').rpc || await db.rpc('decrement_worker_bots', { p_worker_id: fromWorker })
-                .catch(() => {});
+            const { error: decErr } = await db.rpc('decrement_worker_bots', { p_worker_id: fromWorker });
+            if (decErr) console.warn(`⚠️ [SUPERADMIN] No se pudo decrementar current_bots de ${fromWorker}:`, decErr.message);
         }
-        await db.from('workers')
-            .update({ current_bots: db.rpc ? undefined : undefined })
-            .eq('id', toWorker);
+        const { error: incErr } = await db.rpc('increment_worker_bots', { p_worker_id: toWorker });
+        if (incErr) console.warn(`⚠️ [SUPERADMIN] No se pudo incrementar current_bots de ${toWorker}:`, incErr.message);
 
         console.log(`🔀 [SUPERADMIN] Tenant ${tid} moved from ${fromWorker} to ${toWorker} by ${req.tenant.email}`);
         res.json({ success: true, message: `Tenant migrado a ${toWorker}` });
