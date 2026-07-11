@@ -1,0 +1,11 @@
+[Unit]
+Description=Corre el backup independiente de Supabase todos los días a las 08:00 UTC
+
+[Timer]
+OnCalendar=*-*-* 08:00:00 UTC
+# Si el droplet estuvo apagado a esa hora, corre apenas vuelve a estar
+# disponible en vez de esperar al día siguiente.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

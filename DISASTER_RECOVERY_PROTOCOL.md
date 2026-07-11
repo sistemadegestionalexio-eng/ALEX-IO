@@ -47,30 +47,47 @@ Esta fase es la que realmente determina si los 45 minutos son ciertos. Nada de l
 ### 0.5 — Backup independiente, fuera de Supabase (defensa en profundidad real)
 PITR vive *dentro* de la infraestructura de Supabase — no protege si la cuenta de Supabase es comprometida o el proyecto se pierde a nivel proveedor. Para ese escenario específico:
 
-**✅ Construido (8 julio 2026):** `scripts/backup-supabase.sh` +
-`.github/workflows/backup-supabase.yml`. Corre diario a las 08:00 UTC en
-la infraestructura de GitHub Actions (no depende de Supabase ni de
-nuestros propios droplets) — hace `pg_dump` en formato custom, lo cifra
-con AES-256 (`gpg`, cifrado simétrico) y lo sube a DigitalOcean Spaces
-(storage de objetos independiente de Supabase). Borra automáticamente
+**✅ Construido (8 julio 2026, ajustado el mismo día):** `scripts/backup-supabase.sh`
+hace `pg_dump` en formato custom, lo cifra con AES-256 (`gpg`, cifrado
+simétrico) y lo sube a DigitalOcean Spaces. Borra automáticamente
 backups con más de 90 días (configurable vía `BACKUP_RETENTION_DAYS`).
-También se puede disparar manualmente (`workflow_dispatch`) para el
-simulacro trimestral (0.6). Script de restauración simétrico:
-`scripts/restore-supabase-backup.sh` (pide confirmación explícita
-escribiendo "RESTAURAR" antes de tocar cualquier base — no es
-automático a propósito, restaurar es una operación destructiva).
+Script de restauración simétrico: `scripts/restore-supabase-backup.sh`
+(pide confirmación explícita escribiendo "RESTAURAR" antes de tocar
+cualquier base — no es automático a propósito, restaurar es una
+operación destructiva).
 
-- [ ] **Pendiente de activar (no es automático solo por estar commiteado):**
-  configurar estos secrets en GitHub → Settings → Secrets and variables →
-  Actions (nunca en el repo, nunca en este documento):
-  - `SUPABASE_DB_URL` — connection string directa de Postgres (Supabase
-    Dashboard → Settings → Database → Connection string → URI).
-  - `BACKUP_ENCRYPTION_KEY` — generar con `openssl rand -base64 32`,
-    guardar también en el vault de secretos (0.3) — sin esta clave,
-    los backups viejos quedan ilegibles para siempre.
-  - `DO_SPACES_KEY` / `DO_SPACES_SECRET` — DigitalOcean → API → Spaces Keys.
-  - `DO_SPACES_BUCKET` / `DO_SPACES_REGION` — crear un Space dedicado a
-    backups (no reusar el de assets de la app).
+**Dónde corre (cambiado el 8 julio 2026):** el plan original era GitHub
+Actions (`.github/workflows/backup-supabase.yml`), pero la cuenta de
+GitHub tenía un bloqueo de facturación ("recent account payments have
+failed or your spending limit needs to be increased") que impedía correr
+*cualquier* Action, no solo esta. En vez de depender de resolver eso, se
+movió a un **systemd timer corriendo directo en el droplet de
+DigitalOcean** (`scripts/alexio-backup.service` + `.timer` +
+`scripts/setup-backup-cron.sh` para instalarlo). Diario a las 08:00 UTC.
+
+⚠️ **Nota honesta sobre independencia:** corriendo en GitHub Actions, el
+backup era independiente tanto de Supabase como de nuestra propia
+infraestructura de cómputo — la defensa más fuerte posible. Corriendo en
+el propio droplet de DigitalOcean, **ya no es independiente de
+DigitalOcean** — si la cuenta de DO se compromete o se pierde a nivel
+proveedor, el droplet Y el backup podrían perderse juntos. Sigue siendo
+independiente de Supabase específicamente (el escenario original que
+motivó este punto), pero no es la defensa en profundidad completa. Si en
+algún momento se resuelve el tema de facturación de GitHub, volver a
+GitHub Actions (el workflow queda documentado acá, se puede recrear) es
+estrictamente más seguro que el cron en el droplet.
+
+- [ ] **Pendiente de activar** — correr en el droplet, una sola vez:
+  ```bash
+  sudo REPO_DIR=/opt/alexio /opt/alexio/scripts/setup-backup-cron.sh
+  sudo nano /etc/alexio-backup.env   # completar los 6 valores reales
+  sudo systemctl start alexio-backup.service   # probarlo ya, sin esperar a las 08:00 UTC
+  journalctl -u alexio-backup.service -f
+  ```
+  Valores necesarios en `/etc/alexio-backup.env` (mismos que se hubieran
+  usado en GitHub Secrets — nunca en el repo, nunca en este documento):
+  `SUPABASE_DB_URL`, `BACKUP_ENCRYPTION_KEY`, `DO_SPACES_KEY`,
+  `DO_SPACES_SECRET`, `DO_SPACES_BUCKET`, `DO_SPACES_REGION`.
 - [ ] Confirmar que ese dump se puede restaurar en un Supabase nuevo desde cero — probarlo con `restore-supabase-backup.sh` contra un proyecto descartable, no asumirlo.
 
 ### 0.6 — Simulacro trimestral

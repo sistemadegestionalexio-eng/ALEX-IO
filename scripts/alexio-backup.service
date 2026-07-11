@@ -1,0 +1,16 @@
+[Unit]
+Description=ALEX IO - Backup independiente de Supabase
+# Ver DISASTER_RECOVERY_PROTOCOL.md, Fase 0.5.
+# No requiere que el stack de la app (docker-compose) esté corriendo --
+# corre a nivel del host, solo necesita salida a internet.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/alexio-backup.env
+WorkingDirectory=/opt/alexio
+ExecStart=/opt/alexio/scripts/backup-supabase.sh
+# Si falla, queda en los logs de journalctl -- no falla en silencio.
+StandardOutput=journal
+StandardError=journal
