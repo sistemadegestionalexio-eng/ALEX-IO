@@ -2324,6 +2324,23 @@ activos y necesitan testeo funcional antes de actualizarse.
   que todavía no existen (infra/ no fue aplicado). El snapshot en sí
   (0.2, primer ítem) sigue pendiente porque necesita un droplet corriendo
   para sacarle la foto — hasta entonces el script usa el camino lento.
+- ✅ **Construido (11 julio 2026): `scripts/list-required-secrets.js` —
+  Fase 0.3 (vault de secretos).** Al armar el checklist de qué debía
+  tener el vault se encontró que `server/.env.example` está
+  desactualizado (confirmado con grep real de `process.env.X` en todo
+  `server/**/*.js`: 151 variables usadas de verdad, contra ~20 en el
+  ejemplo — faltan Stripe, PayPal, MercadoPago, AstroPay, Binance,
+  wallets cripto, Discord, Anthropic, DeepSeek, Gemini, MiniMax,
+  Cloudflare, Sentry, Turnstile, ZeroBounce, Resend). En vez de copiar
+  esa lista a mano al protocolo (se pudriría igual), el script la genera
+  bajo demanda y clasifica cada variable por heurística de nombre:
+  69 secretos reales, 75 config operativa (no necesita vault), 7 sin
+  clasificar (revisar a mano). Sesgo conservador confirmado y aceptado:
+  un par de public keys (`DISCORD_PUBLIC_KEY`, `TELNYX_PUBLIC_KEY`) caen
+  como "secreto" sin serlo — inofensivo, no vale la pena afinar la
+  heurística para ese caso. Se dejó anotada por separado (spawn_task,
+  fuera de este trabajo de infra) la limpieza real de
+  `server/.env.example` para que quede sincronizado con el código.
 - ✅ **RESUELTO (8 julio 2026, commit `da986c9`, prioridad #4 de la lista
   de limpieza)** — `@opentelemetry/*`. El plan original era actualizar a
   versión mayor, pero al investigar se encontró que

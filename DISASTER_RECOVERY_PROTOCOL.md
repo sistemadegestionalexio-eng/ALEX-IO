@@ -90,7 +90,31 @@ cloud-init), que funciona pero tarda varios minutos más, no 1-3.
 
 ### 0.3 — Secretos accesibles sin depender de una persona
 - [ ] Los secretos de producción (`.env`) en un vault real (1Password, Bitwarden, o el propio secret manager de DigitalOcean/Doppler) — accesible por más de una persona del equipo, no solo "el dueño tiene el .env guardado en su compu".
-- [ ] Confirmar que el vault tiene: credenciales de Supabase (URL + service role key), API keys de IA, credenciales de los conectores (Meta, Telegram, LINE, Discord), y las de los proveedores de pago.
+- [ ] Confirmar que el vault tiene los 69 secretos reales que usa el código (ver herramienta abajo) — no la lista genérica de antes.
+
+**✅ Herramienta construida (11 julio 2026):** `scripts/list-required-secrets.js`
+— se descubrió que `server/.env.example` está desactualizado (le faltan
+Stripe, PayPal, MercadoPago, Discord, Anthropic, DeepSeek, Cloudflare,
+wallets cripto y más, todos usados de verdad en el código). En vez de
+mantener a mano otra lista que se pudre igual, este script escanea
+`process.env.X` en todo `server/**/*.js` y clasifica cada variable por
+heurística de nombre (contiene `SECRET`/`TOKEN`/`KEY`/`PASSWORD`/`WALLET`
+→ secreto real; `PORT`/`NODE_ENV`/flags/URLs públicas → config operativa,
+no necesita vault). Correr antes de repoblar el vault, no confiar en una
+corrida vieja:
+
+```bash
+node scripts/list-required-secrets.js
+```
+
+Al 11 de julio 2026: 69 secretos reales, 75 de config operativa, 7 sin
+clasificar automáticamente (revisar a mano — cosas como IDs de precio de
+Stripe o el username de un bot, donde no es obvio si tratarlos como
+secreto). El sesgo del script es conservador: un par de public keys
+(`DISCORD_PUBLIC_KEY`, `TELNYX_PUBLIC_KEY`) quedan marcadas como
+"secreto" aunque no lo son estrictamente — guardarlas en el vault de
+todos modos no genera ningún problema, así que no valía la pena afinar
+la heurística para ese caso.
 
 ### 0.4 — DNS preparado
 - [ ] Dominio en Cloudflare (ya es así según `docs/expansion-plan.md`).
