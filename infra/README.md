@@ -24,26 +24,39 @@ droplet que sea un punto de falla.
    SSH Keys) — copiar su fingerprint o ID.
 4. El `.env` de producción completo, a mano o desde el vault (Fase 0.3).
 
+## Estado
+
+Validado con Terraform real (v1.9.8) el 11 julio 2026: `terraform init`,
+`terraform validate` y `terraform fmt -check` pasan los tres sin errores.
+**Todavía no se corrió `terraform apply`** — decisión explícita del
+dueño de no tocar la cuenta real de DigitalOcean todavía. El código
+queda listo para cuando se decida avanzar; alcanza con completar
+`infra/terraform.auto.tfvars` (plantilla ya armada, ver más abajo) y
+correr `terraform apply`.
+
 ## Uso
+
+Camino recomendado: completar `infra/terraform.auto.tfvars` a mano en un
+editor de texto (plantilla ya generada, con los 3 valores marcados para
+completar) — Terraform lo carga solo por el nombre del archivo, sin
+pasar nada por la terminal. Ese archivo está en `.gitignore`
+(`infra/*.tfvars`), nunca llega a git.
 
 ```bash
 cd infra
 terraform init
+terraform plan    # muestra qué va a crear -- do_token y env_file_content
+                   # salen como "(sensitive value)", nunca en texto plano
+terraform apply    # pide confirmar "yes"
+```
 
-terraform plan \
-  -var="do_token=$DO_TOKEN" \
-  -var='ssh_key_ids=["<fingerprint-o-id>"]' \
-  -var="env_file_content=$(cat /ruta/segura/.env.production)"
-
+Alternativa sin el archivo (pasar todo por variable de entorno en el momento):
+```bash
 terraform apply \
   -var="do_token=$DO_TOKEN" \
   -var='ssh_key_ids=["<fingerprint-o-id>"]' \
   -var="env_file_content=$(cat /ruta/segura/.env.production)"
 ```
-
-No usar un `.tfvars` committeado para `do_token` ni `env_file_content` —
-son `sensitive` en `variables.tf` a propósito. Pasarlos por variable de
-entorno o leerlos del vault en el momento.
 
 Al terminar, `terraform output load_balancer_ip` da la IP a apuntar en
 Cloudflare:

@@ -2310,6 +2310,19 @@ activos y necesitan testeo funcional antes de actualizarse.
   sin ruteo real) — sigue siendo solo un contador de capacidad, no un
   router; resolverlo de verdad implicaría que el backend consulte a qué
   worker está asignado un tenant y proxee el tráfico, lo cual no existe.
+  **Actualización (11 julio 2026, mismo día):** se instaló Terraform real
+  (v1.9.8, sin permisos de admin — zip directo de HashiCorp, agregado al
+  PATH del usuario) y se corrió `terraform init` + `validate` + `fmt
+  -check` contra el código de `infra/` — los tres pasan sin errores, ya
+  no es solo una revisión manual del HCL. **`terraform apply` NO se
+  corrió a propósito** — decisión explícita del dueño de no tocar la
+  cuenta real de DigitalOcean todavía ("hoy no hacemos digital ocean,
+  dejalo listo para subir"). Se preparó `infra/terraform.auto.tfvars`
+  (plantilla local, gitignored, confirmado con `git check-ignore`) para
+  que el dueño complete el token/SSH key/.env él mismo en su editor sin
+  que pasen por este chat — los dos campos sensibles ya estaban
+  marcados `sensitive = true` en `variables.tf`, así que ni siquiera un
+  `terraform plan` futuro los mostraría en texto plano.
 - ✅ **Construido (11 julio 2026): `scripts/disaster-recovery.sh` — Fase
   0.2/Fase 3 del Protocolo Fénix.** El documento nombraba este script
   desde su reescritura (8 julio) pero no existía; la Fase 3 eran
