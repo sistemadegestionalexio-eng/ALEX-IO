@@ -65,7 +65,28 @@ de un archivo en el disco del operador).
 
 ### 0.2 — Imagen/snapshot lista para reconstruir en minutos
 - [ ] Crear un DO Droplet Snapshot (o una DO Image) con Docker + el repo ya clonado + dependencias del sistema instaladas. Reconstruir desde snapshot tarda 1-3 minutos, no los 10+ minutos de instalar todo desde cero.
-- [ ] Alternativa/complemento: un script único `./scripts/disaster-recovery.sh` que automatice: `doctl compute droplet create` desde el snapshot → esperar boot → `docker-compose up -d` → verificar `/health`. Nada de esto debería requerir tipear comandos improvisados durante el incidente.
+
+**✅ Herramienta construida (11 julio 2026):** `scripts/disaster-recovery.sh`
+— automatiza exactamente lo que pedía este punto: `doctl compute droplet
+create` (desde snapshot si `DISASTER_RECOVERY_SNAPSHOT_ID` está seteado,
+o desde Ubuntu base + el mismo `infra/cloud-init.yml.tpl` que usa el
+Terraform de 0.1 si no hay snapshot todavía) → esperar boot → verificar
+`/health` con timeout → enganchar el droplet nuevo al Load Balancer
+existente (`doctl compute load-balancer add-droplets`) → avisar si hace
+falta tocar el DNS (solo si el LB mismo también se perdió). Nada de
+comandos improvisados durante el incidente.
+
+```bash
+DROPLET_ENV_FILE=/ruta/al/.env.production \
+DO_SSH_KEY_IDS=<id-de-la-ssh-key-en-DO> \
+DISASTER_RECOVERY_SNAPSHOT_ID=<id-del-snapshot>  # opcional, camino rápido
+bash scripts/disaster-recovery.sh
+```
+
+Pendiente: el snapshot en sí (`- [ ]` de arriba) todavía no existe —
+requiere un droplet ya corriendo (de `infra/`, aplicado) para tomarle la
+foto. Hasta entonces, el script usa el camino lento (Ubuntu base +
+cloud-init), que funciona pero tarda varios minutos más, no 1-3.
 
 ### 0.3 — Secretos accesibles sin depender de una persona
 - [ ] Los secretos de producción (`.env`) en un vault real (1Password, Bitwarden, o el propio secret manager de DigitalOcean/Doppler) — accesible por más de una persona del equipo, no solo "el dueño tiene el .env guardado en su compu".
@@ -178,11 +199,8 @@ estrictamente más seguro que el cron en el droplet.
 
 Solo si ambos droplets están realmente perdidos (no solo uno):
 
-1. `doctl compute droplet create alexio-recovery --image alexio-snapshot-latest --size <el que corresponda> --region <la región configurada>` (o el paso equivalente vía el script de 0.2).
-2. Esperar boot (1-3 min desde snapshot).
-3. Conectar por SSH, pull del `.env` actualizado desde el vault (si cambiaron las credenciales de Supabase por ser un proyecto nuevo).
-4. `docker-compose up -d --build`.
-5. Verificar `/health` responde antes de avanzar a Fase 4.
+1. `DROPLET_ENV_FILE=<.env actualizado del vault> DO_SSH_KEY_IDS=<id> bash scripts/disaster-recovery.sh` (ver 0.2) — crea el droplet, espera `/health`, y lo engancha al Load Balancer existente automáticamente. Si cambiaron las credenciales de Supabase por ser un proyecto nuevo, actualizar `DROPLET_ENV_FILE` antes de correrlo.
+2. El script ya verifica `/health` internamente antes de terminar — si falla, no engancha el droplet al LB y avisa por qué.
 
 ---
 

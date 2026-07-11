@@ -2310,6 +2310,20 @@ activos y necesitan testeo funcional antes de actualizarse.
   sin ruteo real) — sigue siendo solo un contador de capacidad, no un
   router; resolverlo de verdad implicaría que el backend consulte a qué
   worker está asignado un tenant y proxee el tráfico, lo cual no existe.
+- ✅ **Construido (11 julio 2026): `scripts/disaster-recovery.sh` — Fase
+  0.2/Fase 3 del Protocolo Fénix.** El documento nombraba este script
+  desde su reescritura (8 julio) pero no existía; la Fase 3 eran
+  comandos `doctl` manuales con placeholders. Ahora: crea el droplet
+  (desde snapshot si existe uno, o desde Ubuntu base + el mismo
+  `infra/cloud-init.yml.tpl` de Terraform — una sola fuente de verdad
+  para el bootstrap, no dos versiones divergentes), espera `/health` con
+  timeout, y engancha el droplet al Load Balancer existente vía `doctl
+  compute load-balancer add-droplets`. Verificado con `bash -n` (sintaxis
+  válida) — no se pudo probar en ejecución real porque requiere una
+  cuenta de DigitalOcean con `doctl` autenticado y un droplet/LB reales,
+  que todavía no existen (infra/ no fue aplicado). El snapshot en sí
+  (0.2, primer ítem) sigue pendiente porque necesita un droplet corriendo
+  para sacarle la foto — hasta entonces el script usa el camino lento.
 - ✅ **RESUELTO (8 julio 2026, commit `da986c9`, prioridad #4 de la lista
   de limpieza)** — `@opentelemetry/*`. El plan original era actualizar a
   versión mayor, pero al investigar se encontró que
