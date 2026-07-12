@@ -1520,6 +1520,12 @@ aparecer un dato que se contradiga entre reportes.
 17. **[SEGUIMIENTO ~60 DÍAS]** Remover por completo el fallback legacy de
     deep links de Telegram (si se optó por la opción B) una vez que los
     links viejos ya no estén en circulación.
+18. **[PLANEADO, NO INICIADO]** Agente autónomo de seguimiento de
+    leads/pacientes vía Claude Managed Agents (re-enganche de leads fríos,
+    seguimiento de turnos sin confirmar/no-show) — plan completo con
+    grounding real contra el schema en la sección 22. Bloqueado por 4
+    decisiones de negocio del dueño (alcance, templates de Meta a aprobar,
+    presupuesto, reglas exactas de "frío"/"no-show").
 
 ---
 
@@ -2561,6 +2567,109 @@ sin actualizar todos los call sites. **Corregido** a `const { data } = await fet
 Esto no tiene relación con lo que pidió el dueño — se encontró porque la
 nueva feature necesitaba que la lista de leads realmente cargara para
 poder probarla.
+
+---
+
+## 22. PLAN (NO CONSTRUIDO): AGENTE AUTÓNOMO DE SEGUIMIENTO DE LEADS/PACIENTES vía Claude Managed Agents (11 julio 2026)
+
+A pedido del dueño, tras investigar qué "agentes de Claude" existen y cuáles
+se pueden conectar programáticamente a un producto propio (no las apps para
+uso humano directo como Cowork/Claude para Chrome). Esto es un plan, **no
+está construido todavía** — requiere decisiones de negocio del dueño antes
+de escribir código (ver más abajo).
+
+### Objetivo
+Un agente que revisa periódicamente leads/pacientes y decide si hace falta
+re-engancharlos — no reemplaza los recordatorios "duros" que ya existen
+(`reminderService.js` sigue siendo el que avisa de una cita ya agendada),
+sino que cubre lo que hoy nadie hace: detectar un lead que se enfrió y
+redactar un mensaje de re-enganche, o notar que un turno quedó en
+`no-show`/`pending` sin confirmar y decidir si vale la pena un segundo
+intento.
+
+### Grounding real (verificado contra el schema del repo, no inventado)
+- `leads`: `tenant_id`, `phone`, `status`, `stage`, `temperature`,
+  `last_message_at` (`server/sql/09_FIX_LEADS_SCHEMA.sql`).
+- `appointments`: `tenant_id`, `customer_id → leads.id`, `start_time`,
+  `status IN ('pending','confirmed','cancelled','no-show')`
+  (`server/sql/13_APPOINTMENT_SCHEDULING.sql`).
+- `opt_outs` ya existe (`tenant_id`, `channel`, `user_phone`,
+  `server/sql/12_CONVERSATION_STATES_AND_OPTOUTS.sql`) — el agente
+  **tiene que** consultar esta tabla antes de escribirle a nadie, sin
+  excepción.
+- `campaign_jobs` ya existe para auditar envíos masivos — el agente debería
+  loguear ahí sus envíos, igual que un broadcast manual, no inventar una
+  tabla de auditoría paralela.
+- `reminderService.js`, `crmProService.js`, `hotLeadAlertService.js`: la
+  infraestructura de recordatorios/alertas ya existe pero es basada en
+  reglas fijas (dispara en horarios fijos con mensajes fijos) — no decide
+  ni redacta nada. Este agente es la capa de encima, no un reemplazo.
+
+### Restricción crítica: ventana de 24 horas de WhatsApp Business
+Confirmado en código: `routes/leadsAndBroadcast.js` (`POST /broadcast`, línea
+~538) ya tiene un campo `isTemplate` que distingue mensaje libre vs.
+plantilla — esto existe porque **Meta no permite texto libre fuera de la
+ventana de 24hs desde el último mensaje del usuario**, solo Message
+Templates pre-aprobados con variables (`{{1}}`, `{{2}}`). Consecuencia
+directa para el diseño de este agente:
+- Si `last_message_at` del lead/paciente está dentro de las últimas 24hs →
+  el agente puede redactar texto 100% libre.
+- Si está fuera de esa ventana (el caso más común para "lead frío") → el
+  agente tiene que elegir entre templates pre-aprobados con slots de
+  variables, no inventar el mensaje completo. Esto hay que diseñarlo desde
+  el principio, no parchearlo después.
+
+### Arquitectura propuesta
+- **Claude Managed Agents** con **Scheduled Deployment** (cron, ej. diario
+  por tenant a una hora razonable — ojo con multi-timezone, reusar
+  `getTenantTimezone()` que ya existe en `reminderService.js`).
+- Conector **MCP hacia Supabase con credenciales escopadas por tenant**,
+  **no** el `service_role` key completo que usa el backend
+  (`supabaseAdmin`). Esto es crítico: gran parte de esta sesión fue
+  aislamiento de tenant (sección 2sexies) — un agente con escritura sin
+  scope de tenant sería un vector de fuga cross-tenant nuevo que hoy no
+  existe.
+- Lee: `leads` (`stage`, `temperature`, `last_message_at`), `appointments`
+  (`status`, `start_time`), `opt_outs`.
+- Decide con reglas explícitas (no "usá tu criterio libre"):
+  - `temperature = cold` o sin respuesta hace N días → candidato a
+    re-enganche.
+  - `appointments.status = 'pending'` con `start_time` a menos de 48hs →
+    candidato a recordatorio de confirmación.
+  - `appointments.status = 'no-show'` → candidato a mensaje de
+    reprogramación.
+  - Si está en `opt_outs` para ese canal → excluir siempre, sin excepción.
+- Escribe: actualiza `leads.stage` (o una columna de seguimiento nueva a
+  definir) y deja registro en `campaign_jobs`.
+
+### Decisiones de negocio pendientes del dueño (bloquean el inicio del código)
+1. ¿Aplica a leads en general, solo a pacientes de consultorios médicos
+   (mismo segmento que el tilde de accesibilidad de la sección 21), o
+   ambos con reglas distintas?
+2. Qué Message Templates hay que dar de alta y aprobar en Meta Business
+   Manager para los mensajes fuera de la ventana de 24hs — tiene tiempo de
+   aprobación externo, no es instantáneo.
+3. Frecuencia del cron y presupuesto: Managed Agents cobra $0.08/hora de
+   sesión + el costo normal de tokens de Claude por corrida — variable
+   según cuántos leads/tenants se evalúan por corrida, sin un número
+   cerrado todavía.
+4. Reglas exactas de "lead frío" (¿cuántos días sin respuesta?) y de
+   "no-show" (¿cuánto tiempo después del turno se reintenta, cuántas
+   veces?).
+
+### Riesgos a resolver antes de escribir código
+- Aislamiento de tenant en el conector MCP (no reusar el `service_role`
+  key tal cual).
+- Cumplimiento real de la ventana de 24hs / templates aprobados por Meta —
+  si se ignora esto, Meta puede banear el número o bajar la calidad del
+  canal.
+- No duplicar `reminderService.js` — dejar clara la frontera entre "el
+  recordatorio duro de una cita ya agendada" (existente) y "la decisión de
+  si hace falta re-enganchar o insistir" (este agente, nuevo).
+
+### Estado
+📋 **PLANEADO, no construido.** Requiere las 4 decisiones de negocio de
+arriba antes de empezar cualquier código real.
 
 ---
 
