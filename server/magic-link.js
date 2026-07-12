@@ -1,16 +1,26 @@
 const { createClient } = require('@supabase/supabase-js');
 
-const SUPABASE_URL = 'https://euknjjnjcgdlksrcbkde.supabase.co';
-const SUPABASE_SERVICE_ROLE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV1a25qam5qY2dkbGtzcmNia2RlIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3NDM3NTEzNSwiZXhwIjoyMDg5OTUxMTM1fQ.2ywPFvZnP7v0CZqy-LPL5yEMvJxvoSRU9wpzmV8VR2E';
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    console.error('❌ Faltan SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY en el entorno. Este script las lee de variables de entorno -- nunca hardcodear la service_role key acá (ver CLAUDE.md sección 22, hallazgo de seguridad 11 julio 2026).');
+    process.exit(1);
+}
 
 const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
     auth: { autoRefreshToken: false, persistSession: false }
 });
 
 async function getMagicLink() {
+    const targetEmail = process.env.MAGIC_LINK_EMAIL;
+    if (!targetEmail) {
+        console.error('❌ Falta MAGIC_LINK_EMAIL en el entorno -- el email para el que generar el link ya no está hardcodeado.');
+        process.exit(1);
+    }
     const { data, error } = await adminClient.auth.admin.generateLink({
         type: 'magiclink',
-        email: 'visasytrabajos@gmail.com',
+        email: targetEmail,
     });
 
     if (error) {
