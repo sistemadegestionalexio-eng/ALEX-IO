@@ -28,6 +28,15 @@ ALTER TABLE public.business_settings ADD COLUMN IF NOT EXISTS last_followup_summ
 --    al dueño en cada ciclo por la misma conversación.
 ALTER TABLE public.conversation_states ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMPTZ;
 
+-- 6. Nombre real del Message Template aprobado en Meta/360dialog para cada
+--    tenant que use 360dialog o Meta Cloud API (no Baileys). Sin esto, el
+--    agente no puede mandar nada fuera de la ventana de 24hs para esos
+--    canales -- se queda en null hasta que el tenant registre y apruebe
+--    su propio template (nombres de template son por WABA, no globales).
+ALTER TABLE public.business_settings ADD COLUMN IF NOT EXISTS whatsapp_template_appointment_name TEXT;
+ALTER TABLE public.business_settings ADD COLUMN IF NOT EXISTS whatsapp_template_reengagement_name TEXT;
+ALTER TABLE public.business_settings ADD COLUMN IF NOT EXISTS whatsapp_template_language TEXT DEFAULT 'es';
+
 CREATE INDEX IF NOT EXISTS idx_leads_followup_lookup ON public.leads (tenant_id, last_followup_at);
 CREATE INDEX IF NOT EXISTS idx_appointments_followup_lookup ON public.appointments (tenant_id, status, followup_sent_at);
 CREATE INDEX IF NOT EXISTS idx_conv_states_escalation ON public.conversation_states (tenant_id, is_bot_paused, escalated_at);

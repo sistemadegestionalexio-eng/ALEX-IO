@@ -1527,12 +1527,15 @@ aparecer un dato que se contradiga entre reportes.
     seguimiento de leads/pacientes, 19 tipos de seguimiento en total (ver
     catálogo en sección 22). **Fase 1 (8 ítems: 1,3,4,8,9,10,18,19)
     implementada directo en el backend** (`server/services/followUpAgentService.js`,
-    sin Managed Agents), verificada con mocks (9/9) y con el servidor real
-    levantado (`/health` 200). Falta para activarla: correr
-    `server/sql/14_FOLLOWUP_AGENT_SCHEMA.sql` en Supabase y poner
+    sin Managed Agents), con **Baileys, 360dialog y Meta Cloud API los 3
+    cableados** (24hs + template real para los últimos dos), verificada
+    con mocks (9/9 + 5/5) y con el servidor real levantado (`/health`
+    200). Falta para activarla: correr
+    `server/sql/14_FOLLOWUP_AGENT_SCHEMA.sql` en Supabase, poner
     `business_settings.followup_agent_enabled = true` en al menos un
-    tenant. Fase 2 (9 ítems, necesitan schema nuevo) y Fase 3 (4 ítems
-    sensibles) siguen sin construir.
+    tenant, y para 360dialog/Meta Cloud registrar+aprobar los 2 templates
+    del catálogo. Fase 2 (9 ítems, necesitan schema nuevo) y Fase 3 (4
+    ítems sensibles) siguen sin construir.
 
 ---
 
@@ -2747,21 +2750,61 @@ los tenants que usen `metaCloudAdapter.js` en vez de Baileys — y para
 esos, hay que cablear `isTemplate` de verdad antes de que un template
 aprobado sirva para algo. **Pendiente técnico real, no solo de negocio.**
 
-### Catálogo de templates propuesto (consolidado, no 16 sueltos) — solo aplica a tenants en Meta Cloud API
-| Categoría Meta | Ítems del catálogo que cubre | Texto propuesto |
-|---|---|---|
-| UTILITY | 8, 9, 10, 12 (turno, no-show, cancelación, control vencido) | "Hola {{1}}, te escribimos de {{2}} para recordarte tu turno del {{3}}. ¿Podés confirmar respondiendo SI o NO?" |
-| UTILITY | 11, 13, 14 (post-consulta, seguimiento clínico, NPS) | "Hola {{1}}, esperamos que estés bien. ¿Cómo te sentiste con tu {{2}} del {{3}}? Contanos del 1 al 10." |
-| MARKETING | 1, 2, 3, 4, 5, 15, 16, 17 (re-enganche, cross-sell, reseña, renovación) | "Hola {{1}}, en {{2}} tenemos algo que puede interesarte: {{3}}. ¿Querés que te cuente más?" |
-| MARKETING | 6 (fechas especiales) | "¡Feliz cumpleaños, {{1}}! De parte de {{2}}, tenemos un regalo para vos: {{3}}." |
+### Catálogo de templates propuesto (consolidado, no 16 sueltos) — 360dialog y Meta Cloud API
+**Corrección (11 julio 2026) sobre la primera versión de esta tabla:** los
+templates de Meta son texto FIJO pre-aprobado con variables `{{n}}` que se
+llenan con datos reales conocidos (nombre, empresa, servicio) — **no se
+puede meter ahí una "oferta" redactada por IA en el momento**, Meta
+rechaza contenido no revisado dentro de un template aprobado. Por eso el
+catálogo bajó de 4 templates con 3 variables "libres" a 2 templates con
+variables 100% concretas, ya cableados en `followUpAgentService.js`:
 
-(7, 18, 19 son internos, no le escriben al lead/paciente, no necesitan
-template.) Nota: **MARKETING cuesta más por conversación que UTILITY en
-la tarifa de Meta**, y el destinatario puede desactivar MARKETING sin
-bloquear UTILITY — separar bien las dos categorías no es opcional.
-Borradores listos para que el dueño los suba a Meta Business Manager de
-cada tenant que use Cloud API — Claude no puede enviarlos ni aprobarlos,
-requiere acceso real a esa cuenta.
+| Categoría Meta | Ítems que cubre | Texto | Variables (reales, no inventadas) |
+|---|---|---|---|
+| UTILITY | 8, 9, 10 (turno sin confirmar, no-show, cancelación) | "Hola {{1}}, te escribimos de {{2}} sobre tu turno de {{3}}. Respondé o llamanos para coordinar." | nombre, empresa, servicio |
+| MARKETING | 1, 3, 4 (lead frío, caliente estancado, nutrición tibia) | "Hola {{1}}, en {{2}} todavía tenemos lugar para vos. ¿Seguís interesado/a?" | nombre, empresa |
+
+Nombre real de cada template configurable por tenant en
+`business_settings.whatsapp_template_appointment_name` /
+`whatsapp_template_reengagement_name` (los nombres de template son por
+WABA, no globales — cada tenant registra el suyo). Los ítems 11-17 (Fase
+2/3, todavía sin construir) necesitarán sus propios templates cuando se
+implementen. Nota: **MARKETING cuesta más por conversación que UTILITY
+en la tarifa de Meta**, y el destinatario puede desactivarlo sin bloquear
+UTILITY. Borradores listos para que el dueño los suba a Meta Business
+Manager / 360dialog de cada tenant — Claude no puede enviarlos ni
+aprobarlos, requiere acceso real a esa cuenta.
+
+### ✅ 360dialog y Meta Cloud API CABLEADOS (11 julio 2026, mismo día que la Fase 1)
+El dueño preguntó específicamente por 360dialog. Se encontró que
+`dialog360Service.js` ya tenía `sendTemplateMessage(phone, templateName,
+components, language)` completo (payload real de Meta), y
+`whatsappCloudAPI.js` tenía `sendTemplate()` pero **sin soporte de
+variables** — se extendió (cambio chico, aditivo, sin callers previos
+verificado por grep) para aceptar un `components` opcional, mismo formato
+que el resto de la API real de Meta. `sendFollowUp()` ahora:
+- Baileys → siempre texto libre (no pasa por la API oficial).
+- 360dialog / Meta Cloud, `lastMessageAt` dentro de 24hs → texto libre.
+- Fuera de 24hs → usa el template configurado (`business_settings.whatsapp_template_*`)
+  con variables reales, nunca texto de Claude.
+- Sin template configurado → salta el envío y loguea el motivo, no
+  intenta nada que Meta rechazaría.
+
+**Verificado** con script descartable (mock de `optOutService`,
+`instanceLoader`, `adapterFactory`) — 5/5 checks: Baileys manda texto
+libre siempre, 360dialog dentro de 24hs manda texto libre, 360dialog
+fuera de 24hs usa `sendTemplateMessage` con los componentes correctos,
+sin template configurado se salta con el motivo correcto. Script
+borrado después de correr. `node -c` en los 2 archivos tocados,
+servidor real levantado de nuevo (`/health` 200,
+`[FollowUpAgent] Procesador de seguimiento iniciado` sin errores), test
+suite completo 20/20.
+
+Migración `14_FOLLOWUP_AGENT_SCHEMA.sql` actualizada con 3 columnas
+nuevas: `whatsapp_template_appointment_name`,
+`whatsapp_template_reengagement_name`, `whatsapp_template_language`
+(default `'es'`) — sigue sin correrse en Supabase, mismo pendiente que
+antes.
 
 ### ✅ Decisión de negocio (11 julio 2026): feature de pago aparte, no incluida en los planes base
 El dueño confirmó que todo este agente (los 19 tipos de seguimiento) es
@@ -2889,12 +2932,14 @@ código.
 - ~~Aislamiento de tenant en el conector MCP~~ **No aplica: la Fase 1 no
   usa MCP, usa `supabaseAdmin` directo con `tenant_id` filtrado a mano,
   igual que el resto del backend.**
-- Cumplimiento real de la ventana de 24hs / templates aprobados por Meta —
-  sigue vigente para tenants en Meta Cloud API; la Fase 1 lo mitiga
-  saltando el envío en vez de mandar texto libre que Meta rechazaría (ver
-  `sendFollowUp()` en `followUpAgentService.js`), pero **no lo resuelve**
-  — esos tenants simplemente no reciben seguimiento todavía hasta que se
-  cablee `isTemplate` de verdad.
+- ~~Cumplimiento real de la ventana de 24hs / templates aprobados por
+  Meta~~ **Actualizado (11 julio 2026, mismo día): cableado para
+  360dialog y Meta Cloud API** — `sendFollowUp()` ahora sí manda por
+  template real fuera de la ventana de 24hs (ver más abajo). Lo único que
+  falta para que un tenant en esos canales reciba seguimiento es que el
+  dueño le registre y apruebe su template en Meta/360dialog y complete
+  `business_settings.whatsapp_template_*` — ya no es una limitación de
+  código.
 - No duplicar `reminderService.js` — **resuelto por diseño:** este agente
   no toca `appointment_reminders` (el recordatorio duro de una cita ya
   agendada), solo actúa cuando esa cita quedó en un estado que el
@@ -2906,14 +2951,18 @@ código.
 ### Estado
 ✅ **Fase 1 CONSTRUIDA (11 julio 2026)** — 8 de los 19 ítems (1, 3, 4, 8,
 9, 10, 18, 19) implementados y verificados (ver arriba), directo en el
-backend, sin Managed Agents. **No está corriendo para nadie todavía:**
-falta (1) correr `14_FOLLOWUP_AGENT_SCHEMA.sql` en Supabase, (2) que
-algún tenant tenga `business_settings.followup_agent_enabled = true`
-(hoy nadie lo tiene), (3) confirmar `ANTHROPIC_API_KEY` está configurada
-en el entorno de producción (ya se usa para el Shadow Audit de
-`alexBrain.js`, debería estar). 📋 Fase 2 (9 ítems que necesitan schema
-nuevo) y Fase 3 (4 ítems sensibles con aprobación humana) siguen
-planeadas, no construidas.
+backend, sin Managed Agents, con **los 3 canales cableados** (Baileys
+texto libre, 360dialog y Meta Cloud API con ventana de 24hs + template).
+**No está corriendo para nadie todavía:** falta (1) correr
+`14_FOLLOWUP_AGENT_SCHEMA.sql` en Supabase, (2) que algún tenant tenga
+`business_settings.followup_agent_enabled = true` (hoy nadie lo tiene),
+(3) para tenants en 360dialog/Meta Cloud específicamente, que el dueño
+registre y apruebe sus 2 templates y complete
+`business_settings.whatsapp_template_*` (para Baileys no hace falta este
+paso), (4) confirmar `ANTHROPIC_API_KEY` configurada en producción (ya
+se usa para el Shadow Audit de `alexBrain.js`, debería estar). 📋 Fase 2
+(9 ítems que necesitan schema nuevo) y Fase 3 (4 ítems sensibles con
+aprobación humana) siguen planeadas, no construidas.
 
 ---
 

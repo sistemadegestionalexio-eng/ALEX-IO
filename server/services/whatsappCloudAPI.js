@@ -87,20 +87,28 @@ class WhatsAppCloudAPI {
     }
 
     /**
-     * Send a template message
+     * Send a template message.
+     * @param {Array} [components] - Optional Meta template components (e.g.
+     *   [{ type: 'body', parameters: [{ type: 'text', text: 'Juan' }] }]) for
+     *   templates with {{1}}, {{2}}... variables. Omit for zero-variable templates.
      */
-    async sendTemplate(to, templateName, languageCode = 'es') {
+    async sendTemplate(to, templateName, languageCode = 'es', components = null) {
         try {
+            const template = {
+                name: templateName,
+                language: { code: languageCode }
+            };
+            if (components && components.length > 0) {
+                template.components = components;
+            }
+
             const response = await axios.post(
                 `${this.baseUrl}/${this.phoneNumberId}/messages`,
                 {
                     messaging_product: 'whatsapp',
                     to: to,
                     type: 'template',
-                    template: {
-                        name: templateName,
-                        language: { code: languageCode }
-                    }
+                    template
                 },
                 {
                     headers: {

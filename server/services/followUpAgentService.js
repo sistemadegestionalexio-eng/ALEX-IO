@@ -22,6 +22,17 @@
  * Es un upsell pago (business_settings.followup_agent_enabled, default
  * false) -- no corre para tenants que no lo tengan prendido.
  *
+ * Soporta 3 proveedores de envío, cada uno con sus reglas:
+ *   - baileys: texto libre siempre (no pasa por la API oficial de Meta).
+ *   - 360dialog / meta / whatsapp_cloud (API oficial de WhatsApp Business):
+ *     texto libre SOLO dentro de la ventana de 24hs desde el último mensaje
+ *     del lead; fuera de esa ventana usa un Message Template pre-aprobado
+ *     (business_settings.whatsapp_template_appointment_name /
+ *     whatsapp_template_reengagement_name) con variables reales conocidas
+ *     (nombre, empresa, servicio), nunca texto libre generado por IA dentro
+ *     del template. Si el tenant no tiene el template configurado, se salta
+ *     el envío y se loguea el motivo -- no manda nada que Meta rechazaría.
+ *
  * Los 4 ítems marcados ⚠️ en el plan (7, 11, 13, 14) NO están acá --
  * necesitan un mecanismo de aprobación humana/de tenant que todavía no
  * existe, quedan para una fase posterior.
@@ -122,16 +133,52 @@ async function logCampaignJob({ tenantId, instanceId, phone, message, status, er
     }
 }
 
+// Proveedores que pasan por la API oficial de WhatsApp Business (360dialog,
+// Meta Cloud API directo) -- les aplica la ventana de 24hs y requieren
+// Message Template aprobado fuera de ella. Baileys no está acá porque no
+// pasa por esa API en absoluto (ver hallazgo en CLAUDE.md sección 22).
+const OFFICIAL_API_PROVIDERS = new Set(['360dialog', 'meta', 'whatsapp', 'whatsapp_cloud']);
+const TWENTY_FOUR_HOURS_MS = 24 * 3600000;
+
+// Cache corta (por corrida) de config de templates por tenant.
+async function getTemplateConfig(tenantId, cache) {
+    if (cache.has(tenantId)) return cache.get(tenantId);
+    const { data } = await db()
+        .from('business_settings')
+        .select('whatsapp_template_appointment_name, whatsapp_template_reengagement_name, whatsapp_template_language')
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+    const info = {
+        appointmentTemplate: data?.whatsapp_template_appointment_name || null,
+        reengagementTemplate: data?.whatsapp_template_reengagement_name || null,
+        language: data?.whatsapp_template_language || 'es'
+    };
+    cache.set(tenantId, info);
+    return info;
+}
+
+function buildTemplateComponents(params) {
+    return [{
+        type: 'body',
+        parameters: params.map(p => ({ type: 'text', text: String(p ?? '') }))
+    }];
+}
+
 /**
- * Envía un mensaje de seguimiento respetando opt-out y, para canales que no
- * son Baileys (Meta Cloud API y similares), la ventana de 24hs de WhatsApp
- * Business -- ver hallazgo en CLAUDE.md sección 22: `isTemplate` todavía no
- * está cableado en el envío real, así que para esos canales NO se manda
- * texto libre (Meta lo rechazaría o penalizaría la cuenta); se salta y se
- * deja logueado para revisión manual.
+ * Envía un mensaje de seguimiento respetando opt-out y la ventana de 24hs de
+ * WhatsApp Business para los canales que pasan por la API oficial
+ * (360dialog, Meta Cloud API):
+ * - Baileys: siempre texto libre (no pasa por la API oficial de Meta).
+ * - 360dialog / Meta Cloud: texto libre SOLO si `lastMessageAt` está dentro
+ *   de las últimas 24hs; fuera de esa ventana usa un Message Template
+ *   pre-aprobado (`templateName` + `templateParams`, llenando {{1}}, {{2}}...
+ *   con datos reales conocidos, nunca texto libre generado por IA -- Meta
+ *   rechaza contenido no aprobado dentro de un template). Si no hay
+ *   `templateName` configurado para ese tenant (`business_settings.whatsapp_template_*`),
+ *   se salta el envío y se loguea el motivo en vez de fallar en silencio.
  */
-async function sendFollowUp({ tenantId, instanceId, phone, message }) {
-    if (!phone || !message) return { sent: false, reason: 'missing_phone_or_message' };
+async function sendFollowUp({ tenantId, instanceId, phone, message, lastMessageAt, templateName, templateParams, templateLanguage }) {
+    if (!phone) return { sent: false, reason: 'missing_phone' };
 
     const optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', phone);
     if (optedOut) return { sent: false, reason: 'opted_out' };
@@ -139,16 +186,51 @@ async function sendFollowUp({ tenantId, instanceId, phone, message }) {
     const config = await loadInstanceConfig(instanceId);
     if (!config) return { sent: false, reason: 'no_instance_config' };
 
-    if (config.provider !== 'baileys') {
-        console.warn(`[FollowUpAgent] Instancia ${instanceId} usa provider="${config.provider}" -- requiere Message Template aprobado por Meta y "isTemplate" cableado, ninguno de los dos existe todavía. Saltando envío.`);
-        return { sent: false, reason: 'meta_template_not_wired' };
+    const adapter = await getAdapterByInstanceId(instanceId);
+    if (!adapter) return { sent: false, reason: 'no_adapter' };
+
+    if (config.provider === 'baileys') {
+        if (!message) return { sent: false, reason: 'missing_message' };
+        try {
+            await adapter.sendMessage(phone, message);
+            return { sent: true, mode: 'free_text' };
+        } catch (err) {
+            return { sent: false, reason: err.message };
+        }
     }
 
+    if (!OFFICIAL_API_PROVIDERS.has(config.provider)) {
+        console.warn(`[FollowUpAgent] Instancia ${instanceId} usa provider="${config.provider}", no soportado todavía (ni Baileys ni un proveedor oficial reconocido). Saltando.`);
+        return { sent: false, reason: `unsupported_provider_${config.provider}` };
+    }
+
+    const withinWindow = lastMessageAt && (Date.now() - new Date(lastMessageAt).getTime()) < TWENTY_FOUR_HOURS_MS;
+    if (withinWindow && message) {
+        try {
+            await adapter.sendMessage(phone, message);
+            return { sent: true, mode: 'free_text_within_24h' };
+        } catch (err) {
+            return { sent: false, reason: err.message };
+        }
+    }
+
+    if (!templateName) {
+        console.warn(`[FollowUpAgent] Tenant ${tenantId} (provider ${config.provider}) fuera de la ventana de 24hs y sin template configurado en business_settings -- saltando.`);
+        return { sent: false, reason: 'no_template_configured' };
+    }
+
+    const components = templateParams ? buildTemplateComponents(templateParams) : undefined;
     try {
-        const adapter = await getAdapterByInstanceId(instanceId);
-        if (!adapter) return { sent: false, reason: 'no_adapter' };
-        await adapter.sendMessage(phone, message);
-        return { sent: true };
+        if (typeof adapter.sendTemplateMessage === 'function') {
+            // Dialog360Service: sendTemplateMessage(phone, templateName, components, language)
+            await adapter.sendTemplateMessage(phone, templateName, components || [], templateLanguage || 'es');
+        } else if (typeof adapter.sendTemplate === 'function') {
+            // WhatsAppCloudAPI: sendTemplate(to, templateName, languageCode, components)
+            await adapter.sendTemplate(phone, templateName, templateLanguage || 'es', components);
+        } else {
+            return { sent: false, reason: 'adapter_has_no_template_method' };
+        }
+        return { sent: true, mode: 'template' };
     } catch (err) {
         return { sent: false, reason: err.message };
     }
@@ -170,7 +252,7 @@ async function getCompanyName(instanceId, cache) {
 
 // --- Ítems 1, 3, 4: seguimiento de leads por temperatura/inactividad ---
 
-async function checkLeadEngagement(tenantIds, sessionCache) {
+async function checkLeadEngagement(tenantIds, sessionCache, templateCache) {
     const cutoffCold = new Date(Date.now() - RULES.COLD_LEAD_DAYS * 86400000).toISOString();
     const cutoffHot = new Date(Date.now() - RULES.HOT_STALLED_DAYS * 86400000).toISOString();
     const cutoffWarm = new Date(Date.now() - RULES.WARM_NURTURE_DAYS * 86400000).toISOString();
@@ -207,10 +289,19 @@ async function checkLeadEngagement(tenantIds, sessionCache) {
 
         const { companyName } = await getCompanyName(lead.instance_id, sessionCache);
         const message = await draftFollowUpMessage({ reason, leadName: lead.name, companyName });
-        if (!message) continue;
+        const { reengagementTemplate, language } = await getTemplateConfig(lead.tenant_id, templateCache);
 
-        const result = await sendFollowUp({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message });
-        await logCampaignJob({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+        const result = await sendFollowUp({
+            tenantId: lead.tenant_id,
+            instanceId: lead.instance_id,
+            phone,
+            message,
+            lastMessageAt: lead.last_message_at,
+            templateName: reengagementTemplate,
+            templateParams: [lead.name || 'Cliente', companyName || 'nuestro negocio'],
+            templateLanguage: language
+        });
+        await logCampaignJob({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
 
         if (result.sent) {
             await db().from('leads').update({
@@ -223,12 +314,12 @@ async function checkLeadEngagement(tenantIds, sessionCache) {
 
 // --- Ítems 8, 9, 10: seguimiento de citas (sin confirmar / no-show / cancelada) ---
 
-async function checkAppointmentFollowUp(tenantIds, sessionCache) {
+async function checkAppointmentFollowUp(tenantIds, sessionCache, templateCache) {
     const unconfirmedDeadline = new Date(Date.now() + RULES.APPOINTMENT_UNCONFIRMED_HOURS_BEFORE * 3600000).toISOString();
 
     const { data: appts, error } = await db()
         .from('appointments')
-        .select('id, tenant_id, instance_id, customer_name, customer_phone, start_time, status, followup_sent_at, services(name)')
+        .select('id, tenant_id, instance_id, customer_name, customer_phone, start_time, status, followup_sent_at, services(name), leads:customer_id(last_message_at)')
         .in('tenant_id', tenantIds)
         .is('followup_sent_at', null)
         .or(`and(status.eq.pending,start_time.lte.${unconfirmedDeadline}),status.eq.no-show,status.eq.cancelled`)
@@ -256,10 +347,19 @@ async function checkAppointmentFollowUp(tenantIds, sessionCache) {
 
         const { companyName } = await getCompanyName(apt.instance_id, sessionCache);
         const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
-        if (!message) continue;
+        const { appointmentTemplate, language } = await getTemplateConfig(apt.tenant_id, templateCache);
 
-        const result = await sendFollowUp({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message });
-        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+        const result = await sendFollowUp({
+            tenantId: apt.tenant_id,
+            instanceId: apt.instance_id,
+            phone,
+            message,
+            lastMessageAt: apt.leads?.last_message_at || null,
+            templateName: appointmentTemplate,
+            templateParams: [apt.customer_name || 'Cliente', companyName || 'nuestro negocio', apt.services?.name || 'tu servicio'],
+            templateLanguage: language
+        });
+        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${appointmentTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
 
         if (result.sent) {
             await db().from('appointments').update({ followup_sent_at: new Date().toISOString() }).eq('id', apt.id);
@@ -358,10 +458,11 @@ async function processFollowUps() {
         if (tenantIds.length === 0) return; // nadie contrató el upsell todavía
 
         const sessionCache = new Map();
+        const templateCache = new Map();
         console.log(`[FollowUpAgent] Procesando ${tenantIds.length} tenant(s) con el agente habilitado...`);
 
-        await checkLeadEngagement(tenantIds, sessionCache);
-        await checkAppointmentFollowUp(tenantIds, sessionCache);
+        await checkLeadEngagement(tenantIds, sessionCache, templateCache);
+        await checkAppointmentFollowUp(tenantIds, sessionCache, templateCache);
         await checkStaleEscalation(tenantIds, sessionCache);
         await checkDailySummary(tenantIds, sessionCache);
     });
@@ -389,5 +490,5 @@ module.exports = {
     startFollowUpProcessor,
     stopFollowUpProcessor,
     // Exportado para testing con mocks, no para uso externo normal
-    _internal: { checkLeadEngagement, checkAppointmentFollowUp, checkStaleEscalation, checkDailySummary, draftFollowUpMessage, sendFollowUp, RULES }
+    _internal: { checkLeadEngagement, checkAppointmentFollowUp, checkStaleEscalation, checkDailySummary, draftFollowUpMessage, sendFollowUp, getTemplateConfig, buildTemplateComponents, RULES }
 };
