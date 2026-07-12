@@ -1246,12 +1246,13 @@ Referencia: SaaS Admin Dashboard estilo Figma.
 - Hosting: DigitalOcean (migración esta semana).
 - Copy multiIA: ChatGPT (ES) + DeepSeek (objeciones) + Qwen (traducciones).
 - **Agente de seguimiento de leads/pacientes (11 julio 2026): upsell pago
-  aparte**, no incluido en $39/$147/$297. Costo real de Claude medido
-  (no Managed Agents, la Fase 1 corre directo en el backend): ~$1-6/mes
-  por tenant en tokens de Claude según volumen — **marginal frente a los
-  precios de los planes, no limita el precio del upsell por abajo** (ver
-  detalle en sección 22). Precio final del upsell sigue siendo decisión
-  de negocio pendiente, no técnica.
+  aparte**, no incluido en $39/$147/$297. Redacción con `claude-sonnet-5`
+  (no Haiku — el dueño confirmó que el costo no limita, así que se
+  prioriza calidad de copy sobre ahorro). Costo real medido: ~$1.60-16/mes
+  por tenant según volumen — **marginal frente a los precios de los
+  planes, no limita el precio del upsell por abajo** (ver detalle en
+  sección 22). Precio final del upsell sigue siendo decisión de negocio
+  pendiente, no técnica.
 
 ---
 
@@ -2919,26 +2920,48 @@ Corregido en los 2 call sites reales:
 - `node -c` en ambos archivos + test suite completo 20/20 después del
   cambio.
 
-### 💰 Costo real de Claude para el upsell (lo que se pidió)
-Con `claude-haiku-4-5` ($1.00 input / $5.00 output por millón de tokens)
-para `checkLeadEngagement`/`checkAppointmentFollowUp`, asumiendo ~400
-tokens de entrada (system+user prompt) y ~100 tokens de salida (mensaje
-corto) por redacción:
+### 💰 Costo real de Claude para el upsell (actualizado 11 julio 2026, mismo día — cambio de modelo)
+Como el dueño confirmó que el costo no es la restricción, `draftFollowUpMessage()`
+pasó de `claude-haiku-4-5` a **`claude-sonnet-5`** — es contenido que le
+llega directo al cliente del tenant (el texto que decide si un lead se
+re-engancha o no), tiene sentido priorizar calidad de redacción sobre
+ahorrar centavos. `thinking` se apagó explícito
+(`{type: 'disabled'}`) porque Sonnet 5 corre thinking adaptativo por
+default si se omite, y para un mensaje corto de WhatsApp no aporta
+calidad, solo latencia extra en el ciclo de 200+ candidatos. Se sacó
+`temperature: 0.6` (Sonnet 5 rechaza valores de `temperature` no-default
+con 400 — mismo ajuste que se hizo en `alexBrain.js`).
 
-- **Costo por mensaje redactado: ~$0.0009** (menos de un décimo de
-  centavo).
-- Tenant chico (30 candidatos/día): ~900 mensajes/mes → **~$0.80-1/mes**
-  en tokens de Claude.
-- Tenant grande (200 candidatos/día): ~6000 mensajes/mes → **~$5-6/mes**.
+Con Sonnet 5, ~400 tokens de entrada + ~100 de salida por redacción:
 
-**Conclusión honesta:** el costo de Claude es marginal frente a los
-precios de $39/$147/$297 — **el precio del upsell no está limitado por
+| | Precio introductorio (hasta 2026-08-31) | Precio normal (después) |
+|---|---|---|
+| Costo por mensaje | ~$0.0018 | ~$0.0027 |
+| Tenant chico (900 msj/mes) | ~$1.60/mes | ~$2.40/mes |
+| Tenant grande (6000 msj/mes) | ~$10.80/mes | ~$16.20/mes |
+
+**Ojo con el timing:** el precio introductorio de Sonnet 5 ($2/$10 por
+millón) vence el **31 de agosto de 2026** — a partir de ahí sube a
+$3/$15 (50% más caro). Con la fecha de hoy (11 julio 2026) quedan menos
+de 2 meses de precio introductorio; no cambia la conclusión de fondo
+pero vale tenerlo en cuenta si se está por fijar el precio del upsell
+ahora mismo.
+
+**Conclusión honesta:** incluso con Sonnet 5 y precio normal (el peor
+caso), el costo de Claude sigue siendo marginal frente a los precios de
+$39/$147/$297 — **el precio del upsell sigue sin estar limitado por
 abajo por el costo de la API**, se puede fijar por el valor que aporta
 (leads recuperados, turnos confirmados), no por "costo + margen". El
 costo real que sí puede importar más es el de **Managed Agents** si en
 algún momento se migra la Fase 2/3 a esa arquitectura (ahí sí entra el
 $0.08/hora de sesión) — la Fase 1 actual, al correr directo en el
 backend, no tiene ese costo adicional.
+
+Verificado con script descartable (mock de axios): 4/4 checks —
+`model: 'claude-sonnet-5'` correcto, sin `temperature` en el payload,
+`thinking.type === 'disabled'` correcto, parseo del mensaje de
+respuesta sigue funcionando igual. Script borrado después de correr.
+Test suite completo 20/20.
 
 **Lo que NO se pudo verificar (honesto, no asumido):**
 - La query `.or('and(status.eq.pending,start_time.lte.X),status.eq.no-show,status.eq.cancelled')`

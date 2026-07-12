@@ -95,9 +95,12 @@ Contexto adicional: ${context || 'ninguno'}`;
 
     try {
         const response = await axios.post('https://api.anthropic.com/v1/messages', {
-            model: 'claude-haiku-4-5',
+            model: 'claude-sonnet-5',
             max_tokens: 150,
-            temperature: 0.6,
+            // Sin thinking: esto es redacción corta y rápida, no una tarea que
+            // se beneficie de razonamiento extendido -- lo apaga explícito
+            // porque Sonnet 5 corre thinking adaptativo por default si se omite.
+            thinking: { type: 'disabled' },
             system: systemPrompt,
             messages: [{ role: 'user', content: userPayload }]
         }, {
