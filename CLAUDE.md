@@ -1523,15 +1523,16 @@ aparecer un dato que se contradiga entre reportes.
 17. **[SEGUIMIENTO ~60 DÍAS]** Remover por completo el fallback legacy de
     deep links de Telegram (si se optó por la opción B) una vez que los
     links viejos ya no estén en circulación.
-18. **[PLANEADO, NO INICIADO]** Agente autónomo de seguimiento de
-    leads/pacientes vía Claude Managed Agents — alcance ampliado a **19
-    tipos de seguimiento** (ventas, turnos, post-venta, alertas internas,
-    ver catálogo completo en sección 22). De los 19: 7 corren con el
-    schema actual (empezar por ahí, Fase 1), 9 necesitan columnas/tablas
-    nuevas (Fase 2), 4 son sensibles y necesitan aprobación humana/de
-    tenant antes de autonomía total (Fase 3). Bloqueado por: reglas
-    exactas de cada ítem, templates de Meta a dar de alta (varios, no
-    uno), y presupuesto de Managed Agents.
+18. **[FASE 1 CONSTRUIDA, no activada todavía]** Agente autónomo de
+    seguimiento de leads/pacientes, 19 tipos de seguimiento en total (ver
+    catálogo en sección 22). **Fase 1 (8 ítems: 1,3,4,8,9,10,18,19)
+    implementada directo en el backend** (`server/services/followUpAgentService.js`,
+    sin Managed Agents), verificada con mocks (9/9) y con el servidor real
+    levantado (`/health` 200). Falta para activarla: correr
+    `server/sql/14_FOLLOWUP_AGENT_SCHEMA.sql` en Supabase y poner
+    `business_settings.followup_agent_enabled = true` en al menos un
+    tenant. Fase 2 (9 ítems, necesitan schema nuevo) y Fase 3 (4 ítems
+    sensibles) siguen sin construir.
 
 ---
 
@@ -2576,7 +2577,7 @@ poder probarla.
 
 ---
 
-## 22. PLAN (NO CONSTRUIDO): AGENTE AUTÓNOMO DE SEGUIMIENTO DE LEADS/PACIENTES vía Claude Managed Agents (11 julio 2026)
+## 22. AGENTE AUTÓNOMO DE SEGUIMIENTO DE LEADS/PACIENTES — Fase 1 construida (11 julio 2026)
 
 A pedido del dueño, tras investigar qué "agentes de Claude" existen y cuáles
 se pueden conectar programáticamente a un producto propio (no las apps para
@@ -2771,6 +2772,96 @@ cargo fijo mensual o por volumen de mensajes/corridas (dado que el costo
 real de Managed Agents es variable, cobrar fijo tiene riesgo de margen
 negativo en tenants con muchos leads).
 
+### ✅ Fase 1 CONSTRUIDA (11 julio 2026) — directo en el backend, no Managed Agents
+El dueño decidió (ante la pregunta explícita de si Managed Agents o
+backend propio) **arrancar directo en el backend de ALEX IO**, mismo
+patrón que `reminderService.js`, en vez de esperar a tener cuenta/API key
+de Claude Managed Agents. Esto además **resuelve solo el riesgo de
+aislamiento de tenant vía MCP** que estaba anotado más abajo — no hay
+MCP acá, es el mismo `supabaseAdmin` que ya usa el resto del backend,
+con `tenant_id` filtrado a mano en cada query como en todo el resto del
+código.
+
+**Archivos:**
+- `server/sql/14_FOLLOWUP_AGENT_SCHEMA.sql` (nuevo, no corrido en
+  Supabase todavía — el dueño tiene que ejecutarlo manualmente en el SQL
+  Editor, mismo flujo que el resto de los `.sql` del repo): agrega
+  `leads.last_followup_at`, `leads.followup_count`,
+  `appointments.followup_sent_at`,
+  `business_settings.followup_agent_enabled` (default `false` — apagado
+  hasta que un tenant contrate el upsell),
+  `business_settings.last_followup_summary_at`,
+  `conversation_states.escalated_at`.
+- `server/services/followUpAgentService.js` (nuevo): implementa los 8
+  ítems de la Fase 1, consolidados en 4 funciones (no 8 casi-duplicadas):
+  - `checkLeadEngagement()` — ítems 1, 3, 4 (mismo mecanismo, distinto
+    umbral de días según `temperature`: frío 5 días, caliente estancado 3
+    días, tibio en nutrición 7 días).
+  - `checkAppointmentFollowUp()` — ítems 8, 9, 10 (turno sin confirmar
+    <24hs antes / no-show / cancelado).
+  - `checkStaleEscalation()` — ítem 19 (conversación pausada >12hs sin
+    respuesta humana, alerta por email al dueño vía
+    `sendOwnerAlertEmail`, ya construido en la sección 21).
+  - `checkDailySummary()` — ítem 18 (resumen por email, como máximo una
+    vez cada 20hs por tenant, marca persistente en
+    `business_settings.last_followup_summary_at` para no duplicar entre
+    los 2+ droplets de `infra/`).
+  - Redacción de mensajes vía Claude API directa (`axios` +
+    `ANTHROPIC_API_KEY`, mismo patrón ya usado en `alexBrain.js` para el
+    Shadow Audit de compliance — no un SDK nuevo).
+  - Respeta `opt_outs` (vía `optOutService.isOptedOut`) antes de cualquier
+    envío.
+  - Para canales que no son Baileys (`config.provider !== 'baileys'`,
+    ej. Meta Cloud API) **no manda texto libre** — salta el envío y
+    loguea la razón (`meta_template_not_wired`), consistente con el
+    hallazgo de que `isTemplate` sigue sin cablearse en
+    `campaignQueueService.js`.
+  - Lock distribuido por Redis (`withLock`, mismo helper que
+    `reminderService.js`) para que solo un droplet procese cada ciclo,
+    dado que `infra/` ya prevé 2+ droplets.
+  - Cada envío se audita en `campaign_jobs` (tabla ya existente, tal como
+    especificaba el plan original — no se creó una tabla paralela).
+- `server/index.js`: agregado `startFollowUpProcessor(6 * 60 * 60 * 1000)`
+  (cada 6 horas) al arranque, mismo lugar donde arranca
+  `startReminderProcessor`.
+
+**Verificado (evidencia real, no asumido):**
+- `node -c` en `followUpAgentService.js` e `index.js`: sintaxis OK.
+- Script descartable con mocks de `supabaseClient`, `adapterFactory`,
+  `instanceLoader`, `optOutService`, `emailChannel`, `redis` y la llamada
+  a Claude — **9/9 checks pasaron**: lead frío manda mensaje, se loguea
+  en `campaign_jobs`, se marca `last_followup_at`; no-show manda mensaje
+  y marca `followup_sent_at`; conversación pausada manda email de
+  escalado y marca `escalated_at`; resumen diario manda email y marca
+  `last_followup_summary_at`. Script borrado después de correr (mismo
+  criterio que el resto de la sesión).
+- **Servidor levantado en local de verdad** (no solo el script mockeado):
+  `node index.js`, esperó ~45s de carga en frío (mismo motivo ya
+  documentado en la sección 12 — Baileys/pdfkit son pesados), `GET
+  /health` respondió `200`, y el log de arranque mostró
+  `[FollowUpAgent] Procesador de seguimiento iniciado (intervalo:
+  21600000ms)` sin ningún error en stderr (solo un warning de Node sobre
+  `punycode`, preexistente y no relacionado). Test suite completo sigue
+  en 20/20.
+
+**Lo que NO se pudo verificar (honesto, no asumido):**
+- La query `.or('and(status.eq.pending,start_time.lte.X),status.eq.no-show,status.eq.cancelled')`
+  de `checkAppointmentFollowUp()` sigue la sintaxis documentada de
+  PostgREST/Supabase para `or()` anidado con `and()`, pero no se probó
+  contra una base de Supabase real (solo contra el mock) — confirmar en
+  la primera corrida real contra datos de verdad.
+- Los umbrales de `RULES` (5 días frío, 3 días caliente estancado, etc.)
+  son valores de partida razonables, **no una decisión de negocio
+  cerrada** — siguen abiertos en el punto 4 de la lista de abajo.
+- No se corrió `14_FOLLOWUP_AGENT_SCHEMA.sql` en Supabase — sin eso, las
+  columnas nuevas no existen y el servicio fallará al consultarlas la
+  primera vez que un tenant tenga `followup_agent_enabled = true` (hoy
+  nadie lo tiene en `true`, así que no corre para nadie todavía, es
+  seguro que el código esté deployado sin haber corrido la migración).
+- No se probó contra un tenant real con Baileys conectado de verdad
+  (requiere una sesión de WhatsApp activa, fuera del alcance de lo que se
+  puede verificar sin tocar producción).
+
 ### Decisiones de negocio pendientes del dueño (bloquean el inicio del código)
 1. ~~¿Aplica a leads en general o solo a pacientes médicos?~~ **Resuelto:
    los 19, alcance completo, ambos segmentos.**
@@ -2779,38 +2870,50 @@ negativo en tenants con muchos leads).
    Manager (acción manual suya, no de Claude) — y pendiente cablear
    `isTemplate` de verdad en `campaignQueueService.js` antes de que
    sirvan para algo en los tenants de Meta Cloud API.**
-3. Frecuencia del cron y presupuesto: Managed Agents cobra $0.08/hora de
-   sesión + el costo normal de tokens de Claude por corrida — con 19
-   tipos de chequeo por lead/tenant en vez de 2-3, el volumen de tokens
-   por corrida sube; conviene medir costo real en la Fase 1 antes de
-   prender las fases 2 y 3. Esto además define el precio mínimo viable
-   del upsell de arriba (no se puede cobrar menos de lo que cuesta correrlo).
+3. ~~Managed Agents cobra $0.08/hora~~ **Ya no aplica igual: la Fase 1 se
+   construyó directo en el backend (arriba), sin Managed Agents — el
+   costo real es solo tokens de Claude API por mensaje redactado (1 corrida
+   de `draftFollowUpMessage` por lead/cita candidato, cada 6hs). Falta
+   medir el costo real en producción una vez que algún tenant tenga
+   `followup_agent_enabled = true`, para fijar el precio del upsell.**
 4. Reglas exactas de cada uno de los 19 (días de inactividad, cuántos
-   reintentos de no-show, periodicidad de controles, etc.) y quién aprueba
-   los 4 ítems marcados ⚠️ antes de que salgan solos.
+   reintentos de no-show, periodicidad de controles, etc.) — la Fase 1
+   quedó con valores de partida (`RULES` en
+   `followUpAgentService.js`: 5/3/7 días según temperatura, cooldown de
+   7 días, máximo 3 intentos, 24hs de anticipación para turnos sin
+   confirmar, 12hs para escalar conversación pausada) que el dueño puede
+   ajustar sin tocar la arquitectura. Falta definir quién aprueba los 4
+   ítems ⚠️ (Fase 3) antes de que salgan solos.
 
-### Riesgos a resolver antes de escribir código
-- Aislamiento de tenant en el conector MCP (no reusar el `service_role`
-  key tal cual).
+### Riesgos (actualizado tras construir la Fase 1)
+- ~~Aislamiento de tenant en el conector MCP~~ **No aplica: la Fase 1 no
+  usa MCP, usa `supabaseAdmin` directo con `tenant_id` filtrado a mano,
+  igual que el resto del backend.**
 - Cumplimiento real de la ventana de 24hs / templates aprobados por Meta —
-  si se ignora esto, Meta puede banear el número o bajar la calidad del
-  canal. Con 19 tipos de seguimiento el volumen de mensajes fuera de la
-  ventana sube, así que este riesgo pesa más que en la versión acotada
-  original.
-- No duplicar `reminderService.js` — dejar clara la frontera entre "el
-  recordatorio duro de una cita ya agendada" (existente) y "la decisión de
-  si hace falta re-enganchar o insistir" (este agente, nuevo).
+  sigue vigente para tenants en Meta Cloud API; la Fase 1 lo mitiga
+  saltando el envío en vez de mandar texto libre que Meta rechazaría (ver
+  `sendFollowUp()` en `followUpAgentService.js`), pero **no lo resuelve**
+  — esos tenants simplemente no reciben seguimiento todavía hasta que se
+  cablee `isTemplate` de verdad.
+- No duplicar `reminderService.js` — **resuelto por diseño:** este agente
+  no toca `appointment_reminders` (el recordatorio duro de una cita ya
+  agendada), solo actúa cuando esa cita quedó en un estado que el
+  recordatorio duro no cubre (sin confirmar, no-show, cancelada).
 - Los 4 ítems ⚠️ (7, 11, 13, 14) mandando contenido sensible sin ningún
-  filtro humano — riesgo de reputación/confianza si el tono no es el
-  adecuado, no solo un riesgo técnico.
+  filtro humano — **siguen sin construirse** (Fase 3), no forman parte de
+  lo que se implementó.
 
 ### Estado
-📋 **PLANEADO, no construido — alcance ampliado a los 19 tipos de
-seguimiento por decisión del dueño (11 julio 2026).** Sigue bloqueado por
-las 4 decisiones de negocio de arriba (ahora más el trámite de templates
-de Meta y el schema nuevo de la Fase 2) antes de empezar cualquier código
-real. Arrancar por la Fase 1 (los 7 ítems que ya corren con el schema
-actual) en cuanto el dueño confirme las reglas exactas del punto 4.
+✅ **Fase 1 CONSTRUIDA (11 julio 2026)** — 8 de los 19 ítems (1, 3, 4, 8,
+9, 10, 18, 19) implementados y verificados (ver arriba), directo en el
+backend, sin Managed Agents. **No está corriendo para nadie todavía:**
+falta (1) correr `14_FOLLOWUP_AGENT_SCHEMA.sql` en Supabase, (2) que
+algún tenant tenga `business_settings.followup_agent_enabled = true`
+(hoy nadie lo tiene), (3) confirmar `ANTHROPIC_API_KEY` está configurada
+en el entorno de producción (ya se usa para el Shadow Audit de
+`alexBrain.js`, debería estar). 📋 Fase 2 (9 ítems que necesitan schema
+nuevo) y Fase 3 (4 ítems sensibles con aprobación humana) siguen
+planeadas, no construidas.
 
 ---
 

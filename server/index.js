@@ -1569,6 +1569,15 @@ async function startServer() {
             } catch (remErr) {
                 console.error('❌ Failed to start reminder processor:', remErr.message);
             }
+
+            // Start follow-up agent processor (Fase 1, upsell pago -- solo
+            // corre para tenants con business_settings.followup_agent_enabled)
+            try {
+                const { startFollowUpProcessor } = require('./services/followUpAgentService');
+                startFollowUpProcessor(6 * 60 * 60 * 1000); // cada 6 horas
+            } catch (followUpErr) {
+                console.error('❌ Failed to start follow-up agent processor:', followUpErr.message);
+            }
         });
     } catch (err) {
         console.error('❌ [BOOT_FATAL]:', err.message);
