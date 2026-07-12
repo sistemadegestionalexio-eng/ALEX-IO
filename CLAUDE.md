@@ -1245,6 +1245,9 @@ Referencia: SaaS Admin Dashboard estilo Figma.
 - Precios de lanzamiento: $39 / $147 / $297.
 - Hosting: DigitalOcean (migración esta semana).
 - Copy multiIA: ChatGPT (ES) + DeepSeek (objeciones) + Qwen (traducciones).
+- **Agente de seguimiento de leads/pacientes (11 julio 2026): upsell pago
+  aparte**, no incluido en $39/$147/$297. Precio exacto pendiente (ver
+  sección 22) hasta medir el costo real de Managed Agents en la Fase 1.
 
 ---
 
@@ -2724,20 +2727,64 @@ considere de más impacto.
 aprobación resuelto primero (humana o de tenant) antes de que el agente
 los mande de forma autónoma.
 
+### 🔴 Hallazgo real encontrado al analizar los templates (11 julio 2026): `isTemplate` es un campo muerto hoy
+Verificado leyendo el código real, no asumido: `routes/leadsAndBroadcast.js`
+recibe `isTemplate` en el body de `POST /broadcast` y lo pasa a
+`campaignQueueService.enqueueCampaignMessage(...)`, que lo guarda en
+`job.data` (línea 34) — pero el envío real, `adapter.sendMessage(rawPhone,
+personalizedMsg, { mediaUrl, mediaType })` (línea 115), **nunca lo usa**.
+Consecuencia: hoy no hay ninguna rama de código que realmente decida
+"mandar como template aprobado" vs "mandar como texto libre" — el campo
+se guarda pero no hace nada. Además se confirmó que **Baileys es el
+proveedor por defecto** (`campaignQueueService.js:75`,
+`config.provider || 'baileys'`), con un delay anti-ban de 35-60s ya
+implementado para ese canal — Baileys no pasa por la API oficial de Meta,
+así que **no tiene sistema de templates en absoluto**; el riesgo real ahí
+es el baneo del número por patrón de mensajería automatizada, no la
+aprobación de contenido. El sistema de templates de Meta solo aplica a
+los tenants que usen `metaCloudAdapter.js` en vez de Baileys — y para
+esos, hay que cablear `isTemplate` de verdad antes de que un template
+aprobado sirva para algo. **Pendiente técnico real, no solo de negocio.**
+
+### Catálogo de templates propuesto (consolidado, no 16 sueltos) — solo aplica a tenants en Meta Cloud API
+| Categoría Meta | Ítems del catálogo que cubre | Texto propuesto |
+|---|---|---|
+| UTILITY | 8, 9, 10, 12 (turno, no-show, cancelación, control vencido) | "Hola {{1}}, te escribimos de {{2}} para recordarte tu turno del {{3}}. ¿Podés confirmar respondiendo SI o NO?" |
+| UTILITY | 11, 13, 14 (post-consulta, seguimiento clínico, NPS) | "Hola {{1}}, esperamos que estés bien. ¿Cómo te sentiste con tu {{2}} del {{3}}? Contanos del 1 al 10." |
+| MARKETING | 1, 2, 3, 4, 5, 15, 16, 17 (re-enganche, cross-sell, reseña, renovación) | "Hola {{1}}, en {{2}} tenemos algo que puede interesarte: {{3}}. ¿Querés que te cuente más?" |
+| MARKETING | 6 (fechas especiales) | "¡Feliz cumpleaños, {{1}}! De parte de {{2}}, tenemos un regalo para vos: {{3}}." |
+
+(7, 18, 19 son internos, no le escriben al lead/paciente, no necesitan
+template.) Nota: **MARKETING cuesta más por conversación que UTILITY en
+la tarifa de Meta**, y el destinatario puede desactivar MARKETING sin
+bloquear UTILITY — separar bien las dos categorías no es opcional.
+Borradores listos para que el dueño los suba a Meta Business Manager de
+cada tenant que use Cloud API — Claude no puede enviarlos ni aprobarlos,
+requiere acceso real a esa cuenta.
+
+### ✅ Decisión de negocio (11 julio 2026): feature de pago aparte, no incluida en los planes base
+El dueño confirmó que todo este agente (los 19 tipos de seguimiento) es
+un **upsell que se cobra aparte**, no parte de los planes $39/$147/$297
+ya confirmados (sección 11). Pendiente de definir (no bloqueante para
+empezar el desarrollo, sí para lanzarlo): precio del upsell, si es un
+cargo fijo mensual o por volumen de mensajes/corridas (dado que el costo
+real de Managed Agents es variable, cobrar fijo tiene riesgo de margen
+negativo en tenants con muchos leads).
+
 ### Decisiones de negocio pendientes del dueño (bloquean el inicio del código)
 1. ~~¿Aplica a leads en general o solo a pacientes médicos?~~ **Resuelto:
    los 19, alcance completo, ambos segmentos.**
-2. Qué Message Templates hay que dar de alta y aprobar en Meta Business
-   Manager — con 19 tipos de seguimiento, probablemente se necesiten
-   varios templates distintos (uno por tipo de mensaje fuera de la
-   ventana de 24hs), no uno solo. Tiene tiempo de aprobación externo, no
-   es instantáneo — conviene arrancar este trámite en paralelo a la Fase 1
-   de desarrollo, no después.
+2. ~~Qué Message Templates hay que dar de alta~~ **Resuelto: catálogo de
+   4 templates arriba, pendiente que el dueño los suba a Meta Business
+   Manager (acción manual suya, no de Claude) — y pendiente cablear
+   `isTemplate` de verdad en `campaignQueueService.js` antes de que
+   sirvan para algo en los tenants de Meta Cloud API.**
 3. Frecuencia del cron y presupuesto: Managed Agents cobra $0.08/hora de
    sesión + el costo normal de tokens de Claude por corrida — con 19
    tipos de chequeo por lead/tenant en vez de 2-3, el volumen de tokens
    por corrida sube; conviene medir costo real en la Fase 1 antes de
-   prender las fases 2 y 3.
+   prender las fases 2 y 3. Esto además define el precio mínimo viable
+   del upsell de arriba (no se puede cobrar menos de lo que cuesta correrlo).
 4. Reglas exactas de cada uno de los 19 (días de inactividad, cuántos
    reintentos de no-show, periodicidad de controles, etc.) y quién aprueba
    los 4 ítems marcados ⚠️ antes de que salgan solos.
