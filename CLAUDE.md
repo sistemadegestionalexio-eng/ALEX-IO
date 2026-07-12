@@ -1521,11 +1521,14 @@ aparecer un dato que se contradiga entre reportes.
     deep links de Telegram (si se optó por la opción B) una vez que los
     links viejos ya no estén en circulación.
 18. **[PLANEADO, NO INICIADO]** Agente autónomo de seguimiento de
-    leads/pacientes vía Claude Managed Agents (re-enganche de leads fríos,
-    seguimiento de turnos sin confirmar/no-show) — plan completo con
-    grounding real contra el schema en la sección 22. Bloqueado por 4
-    decisiones de negocio del dueño (alcance, templates de Meta a aprobar,
-    presupuesto, reglas exactas de "frío"/"no-show").
+    leads/pacientes vía Claude Managed Agents — alcance ampliado a **19
+    tipos de seguimiento** (ventas, turnos, post-venta, alertas internas,
+    ver catálogo completo en sección 22). De los 19: 7 corren con el
+    schema actual (empezar por ahí, Fase 1), 9 necesitan columnas/tablas
+    nuevas (Fase 2), 4 son sensibles y necesitan aprobación humana/de
+    tenant antes de autonomía total (Fase 3). Bloqueado por: reglas
+    exactas de cada ítem, templates de Meta a dar de alta (varios, no
+    uno), y presupuesto de Managed Agents.
 
 ---
 
@@ -2619,6 +2622,75 @@ directa para el diseño de este agente:
   variables, no inventar el mensaje completo. Esto hay que diseñarlo desde
   el principio, no parchearlo después.
 
+### Catálogo de seguimientos — alcance confirmado por el dueño (11 julio 2026): los 19, en esta versión
+El dueño pidió explícitamente incluir los 19 tipos, no un subconjunto.
+Marcados según si usan el schema que ya existe o necesitan algo nuevo:
+✅ = corre con las tablas/columnas actuales · 🆕 = necesita columna/tabla
+nueva (no inventada todavía, señalada para diseñar antes de construir) ·
+⚠️ = contenido sensible (salud/satisfacción), no debería salir 100%
+autónomo sin revisión humana o al menos un tono pre-aprobado por el
+tenant, a diferencia del resto que sí puede ser autónomo.
+
+**A. Leads / ventas**
+1. ✅ Lead frío por inactividad — `leads.last_message_at`, `temperature`.
+2. 🆕 Chat abandonado a medias (preguntó precio/info, no cerró) — `stage`
+   existe pero no hay un valor estándar tipo "cotizando" consistente entre
+   tenants; definirlo antes de automatizar sobre él.
+3. ✅ Lead caliente sin conversión — `temperature` + `stage`.
+4. ✅ Nutrición progresiva de leads tibios — `temperature`.
+5. 🆕 Reactivación de clientes inactivos — requiere saber "ya fue
+   cliente" (compra/pago confirmado); no se verificó en esta sesión si
+   existe una tabla de compras separada de `leads`.
+6. 🆕 Fechas especiales (cumpleaños, aniversario) — no hay columna de
+   fecha de nacimiento/aniversario en `leads` hoy.
+7. ⚠️🆕 Detección de intención de baja por sentimiento — factible leyendo
+   el historial de mensajes (probablemente ya se guarda en alguna tabla
+   de conversación), pero no hay un campo de "sentimiento" precalculado;
+   y por ser una lectura de tono, conviene que dispare una alerta interna
+   (tipo D) antes que un mensaje automático al lead.
+
+**B. Turnos / citas**
+8. ✅ Turno sin confirmar — `appointments.status = 'pending'` +
+   `start_time`.
+9. ✅ No-show — `appointments.status = 'no-show'`.
+10. ✅ Cancelación con oferta de reprogramar — `appointments.status = 'cancelled'`.
+11. ⚠️🆕 Post-consulta / satisfacción — se puede disparar con `end_time`
+    ya pasado, pero falta una columna que marque "ya se le preguntó" para
+    no repetir; sensible por tocar la experiencia clínica.
+12. 🆕 Controles periódicos vencidos — no existe un campo de periodicidad
+    por servicio (cada cuánto se espera que un paciente vuelva); haría
+    falta agregarlo a `services` o a `appointments`.
+13. ⚠️ Seguimiento clínico post-tratamiento ("¿cómo seguís después de
+    X?") — mismo disparador que el 11, pero el contenido lo debería
+    aprobar el profesional/tenant antes de activarse, no queda a
+    criterio libre del agente.
+
+**C. Post-venta / retención**
+14. ⚠️🆕 Encuesta corta de satisfacción (NPS) — no existe tabla para
+    guardar respuestas de encuesta.
+15. 🆕 Cross-sell / upsell según historial — `appointments.service_id`
+    da una pista de qué contrató, pero falta modelar "qué más le puedo
+    ofrecer" (catálogo de servicios relacionados por tenant).
+16. 🆕 Pedido de reseña/testimonio — no hay tracking de si ya se le pidió
+    reseña a alguien (para no repetir el pedido).
+17. 🆕 Alerta de renovación — aplica a tenants con algo recurrente
+    (membresías, tratamientos por sesiones); no hay tabla de
+    suscripción/recurrencia de los *clientes del tenant* (distinto del
+    billing de ALEX IO como SaaS, que sí existe).
+
+**D. Interno (avisa al equipo, no le escribe al lead/paciente)**
+18. ✅ Resumen diario/semanal de pendientes — pura agregación de datos ya
+    existentes (`leads`, `appointments`), sin tabla nueva.
+19. ✅ Escalado por antigüedad sin respuesta humana — combinable con
+    `conversation_states.is_bot_paused` + `last_message_at`.
+
+**Resumen honesto:** de los 19, **7 corren hoy con el schema actual**
+(1, 3, 4, 8, 9, 10, 18, 19), **9 necesitan una columna o tabla nueva**
+antes de poder construirse bien (no son imposibles, son trabajo de
+schema previo), y **4 son sensibles** (7, 11, 13, 14) y deberían tener
+alguna forma de aprobación humana o de tenant antes de mandarse solas,
+al menos en la primera versión.
+
 ### Arquitectura propuesta
 - **Claude Managed Agents** con **Scheduled Deployment** (cron, ej. diario
   por tenant a una hora razonable — ojo con multi-timezone, reusar
@@ -2629,47 +2701,69 @@ directa para el diseño de este agente:
   aislamiento de tenant (sección 2sexies) — un agente con escritura sin
   scope de tenant sería un vector de fuga cross-tenant nuevo que hoy no
   existe.
-- Lee: `leads` (`stage`, `temperature`, `last_message_at`), `appointments`
-  (`status`, `start_time`), `opt_outs`.
-- Decide con reglas explícitas (no "usá tu criterio libre"):
-  - `temperature = cold` o sin respuesta hace N días → candidato a
-    re-enganche.
-  - `appointments.status = 'pending'` con `start_time` a menos de 48hs →
-    candidato a recordatorio de confirmación.
-  - `appointments.status = 'no-show'` → candidato a mensaje de
-    reprogramación.
-  - Si está en `opt_outs` para ese canal → excluir siempre, sin excepción.
-- Escribe: actualiza `leads.stage` (o una columna de seguimiento nueva a
-  definir) y deja registro en `campaign_jobs`.
+- Lee: `leads`, `appointments`, `opt_outs`, `conversation_states` (según el
+  ítem del catálogo de arriba).
+- Decide con reglas explícitas por cada uno de los 19 ítems del catálogo
+  (no "usá tu criterio libre") — las reglas exactas de cada uno (cuántos
+  días, cuántos reintentos) quedan en la decisión de negocio #4 de abajo.
+  Los marcados ⚠️ arriba requieren un paso de aprobación (humana o de
+  configuración por tenant) antes de enviar, no autonomía total desde el
+  día uno.
+  Si está en `opt_outs` para ese canal → excluir siempre, sin excepción,
+  en cualquiera de los 19.
+- Escribe: actualiza `leads.stage`/columnas nuevas según el ítem, y deja
+  registro en `campaign_jobs`.
+
+### Orden de implementación sugerido (dado que son 19 y 9 necesitan schema nuevo)
+**Fase 1** — los 7 que ya corren con el schema actual (1, 3, 4, 8, 9, 10,
+18, 19): arrancar por acá, es donde hay valor inmediato sin tocar la base.
+**Fase 2** — diseñar el schema nuevo que falta para los 9 marcados 🆕 (2,
+5, 6, 12, 14, 15, 16, 17), de a uno, priorizando los que el dueño
+considere de más impacto.
+**Fase 3** — los 4 sensibles (⚠️: 7, 11, 13, 14), con el mecanismo de
+aprobación resuelto primero (humana o de tenant) antes de que el agente
+los mande de forma autónoma.
 
 ### Decisiones de negocio pendientes del dueño (bloquean el inicio del código)
-1. ¿Aplica a leads en general, solo a pacientes de consultorios médicos
-   (mismo segmento que el tilde de accesibilidad de la sección 21), o
-   ambos con reglas distintas?
+1. ~~¿Aplica a leads en general o solo a pacientes médicos?~~ **Resuelto:
+   los 19, alcance completo, ambos segmentos.**
 2. Qué Message Templates hay que dar de alta y aprobar en Meta Business
-   Manager para los mensajes fuera de la ventana de 24hs — tiene tiempo de
-   aprobación externo, no es instantáneo.
+   Manager — con 19 tipos de seguimiento, probablemente se necesiten
+   varios templates distintos (uno por tipo de mensaje fuera de la
+   ventana de 24hs), no uno solo. Tiene tiempo de aprobación externo, no
+   es instantáneo — conviene arrancar este trámite en paralelo a la Fase 1
+   de desarrollo, no después.
 3. Frecuencia del cron y presupuesto: Managed Agents cobra $0.08/hora de
-   sesión + el costo normal de tokens de Claude por corrida — variable
-   según cuántos leads/tenants se evalúan por corrida, sin un número
-   cerrado todavía.
-4. Reglas exactas de "lead frío" (¿cuántos días sin respuesta?) y de
-   "no-show" (¿cuánto tiempo después del turno se reintenta, cuántas
-   veces?).
+   sesión + el costo normal de tokens de Claude por corrida — con 19
+   tipos de chequeo por lead/tenant en vez de 2-3, el volumen de tokens
+   por corrida sube; conviene medir costo real en la Fase 1 antes de
+   prender las fases 2 y 3.
+4. Reglas exactas de cada uno de los 19 (días de inactividad, cuántos
+   reintentos de no-show, periodicidad de controles, etc.) y quién aprueba
+   los 4 ítems marcados ⚠️ antes de que salgan solos.
 
 ### Riesgos a resolver antes de escribir código
 - Aislamiento de tenant en el conector MCP (no reusar el `service_role`
   key tal cual).
 - Cumplimiento real de la ventana de 24hs / templates aprobados por Meta —
   si se ignora esto, Meta puede banear el número o bajar la calidad del
-  canal.
+  canal. Con 19 tipos de seguimiento el volumen de mensajes fuera de la
+  ventana sube, así que este riesgo pesa más que en la versión acotada
+  original.
 - No duplicar `reminderService.js` — dejar clara la frontera entre "el
   recordatorio duro de una cita ya agendada" (existente) y "la decisión de
   si hace falta re-enganchar o insistir" (este agente, nuevo).
+- Los 4 ítems ⚠️ (7, 11, 13, 14) mandando contenido sensible sin ningún
+  filtro humano — riesgo de reputación/confianza si el tono no es el
+  adecuado, no solo un riesgo técnico.
 
 ### Estado
-📋 **PLANEADO, no construido.** Requiere las 4 decisiones de negocio de
-arriba antes de empezar cualquier código real.
+📋 **PLANEADO, no construido — alcance ampliado a los 19 tipos de
+seguimiento por decisión del dueño (11 julio 2026).** Sigue bloqueado por
+las 4 decisiones de negocio de arriba (ahora más el trámite de templates
+de Meta y el schema nuevo de la Fase 2) antes de empezar cualquier código
+real. Arrancar por la Fase 1 (los 7 ítems que ya corren con el schema
+actual) en cuanto el dueño confirme las reglas exactas del punto 4.
 
 ---
 
