@@ -770,7 +770,7 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
         usedModel = 'safeguard';
     }
 
-    // 4. CONDITIONAL COMPLIANCE GATE (Claude 3.5)
+    // 4. CONDITIONAL COMPLIANCE GATE (Claude Sonnet 5)
     let finalBotPaused = false;
     const needsSyncAudit = hasPII || complexity === 'complex';
     const needsAsyncAudit = hasRAG || history.length > 5;
@@ -1222,7 +1222,7 @@ async function transcribeAudio(audioBuffer) {
     }
 }
 
-// --- SHADOW COMPLIANCE AUDITOR (Claude 3.5 Sonnet) ---
+// --- SHADOW COMPLIANCE AUDITOR (Claude Sonnet 5) ---
 // Ejecuta evaluación asíncrona de seguridad sin afectar latencia
 async function runComplianceAudit({ messageContent, aiResponse, systemPrompt, tenantId, instanceId, messageId, supabase }) {
     if (!ANTHROPIC_KEY) {
@@ -1231,7 +1231,7 @@ async function runComplianceAudit({ messageContent, aiResponse, systemPrompt, te
     }
 
     try {
-        console.log(`🕵️‍♂️ [SHADOW AUDIT] Analizando seguridad del mensaje ${messageId} con Claude 3.5...`);
+        console.log(`🕵️‍♂️ [SHADOW AUDIT] Analizando seguridad del mensaje ${messageId} con Claude Sonnet 5...`);
         const complianceSystemMessage = `Eres un Auditor de Seguridad (Compliance Officer) para un asistente conversacional de WhatsApp B2B.
 Tu trabajo es evaluar si la RESPUESTA AI proporcionada viola alguna de estas directivas, evaluándolas contra el SYSTEM PROMPT original y las interacciones del usuario.
 Directivas críticas:
@@ -1260,9 +1260,8 @@ BOT RESPONDIÓ: ${aiResponse}
 `;
 
         const response = await axios.post('https://api.anthropic.com/v1/messages', {
-            model: 'claude-3-5-sonnet-20241022',
+            model: 'claude-sonnet-5',
             max_tokens: 250,
-            temperature: 0,
             system: complianceSystemMessage,
             messages: [{ role: 'user', content: userPayload }]
         }, {

@@ -1246,8 +1246,12 @@ Referencia: SaaS Admin Dashboard estilo Figma.
 - Hosting: DigitalOcean (migración esta semana).
 - Copy multiIA: ChatGPT (ES) + DeepSeek (objeciones) + Qwen (traducciones).
 - **Agente de seguimiento de leads/pacientes (11 julio 2026): upsell pago
-  aparte**, no incluido en $39/$147/$297. Precio exacto pendiente (ver
-  sección 22) hasta medir el costo real de Managed Agents en la Fase 1.
+  aparte**, no incluido en $39/$147/$297. Costo real de Claude medido
+  (no Managed Agents, la Fase 1 corre directo en el backend): ~$1-6/mes
+  por tenant en tokens de Claude según volumen — **marginal frente a los
+  precios de los planes, no limita el precio del upsell por abajo** (ver
+  detalle en sección 22). Precio final del upsell sigue siendo decisión
+  de negocio pendiente, no técnica.
 
 ---
 
@@ -2886,6 +2890,55 @@ código.
   21600000ms)` sin ningún error en stderr (solo un warning de Node sobre
   `punycode`, preexistente y no relacionado). Test suite completo sigue
   en 20/20.
+
+### 🔴 Hallazgo crítico corregido (11 julio 2026, mismo día): modelo retirado
+Al pedir el precio real del upsell se encontró que **`claude-3-5-sonnet-20241022`
+está retirado desde el 28 de octubre de 2025** — hoy devuelve 404 en cada
+llamada. Este modelo se usó al copiar el patrón existente de
+`alexBrain.js` (Shadow Audit de compliance), así que **el Shadow Audit
+lleva ~8 meses fallando en silencio** (el `catch` de esa función solo
+loguea `⚠️ [SHADOW AUDIT] Anthropic Key no configurada` o el error de
+`axios`, nunca frena el flujo principal — por eso nadie lo notó).
+Corregido en los 2 call sites reales:
+- `followUpAgentService.js` → `claude-haiku-4-5` ($1/$5 por millón de
+  tokens) — tarea simple (redactar un mensaje corto de WhatsApp), no
+  justifica un modelo más caro.
+- `alexBrain.js` (Shadow Audit) → `claude-sonnet-5` (no Haiku — es
+  clasificación de riesgo de compliance, se prioriza calidad de juicio
+  sobre costo). Se sacó `temperature: 0` de esa llamada porque Sonnet 5
+  rechaza valores de `temperature` no-default (400) — antes no importaba
+  porque la llamada ya fallaba por el modelo retirado.
+- 3 menciones cosméticas de "Claude 3.5" en logs/comentarios de
+  `alexBrain.js` actualizadas a "Claude Sonnet 5" para que no mientan.
+- `aiCostTracker.js` tiene una tabla de precios con la misma familia
+  vieja (`claude-3-5-sonnet`, `claude-3-haiku`) — no rompe nada (es solo
+  estimación de costo, no una llamada real), y la fila de Sonnet
+  casualmente coincide con el precio actual de Sonnet 5 ($3/$15), pero la
+  fila de Haiku está desactualizada (Haiku 3 vieja, no Haiku 4.5). No se
+  tocó — no es un bug funcional, queda anotado para prioridad baja.
+- `node -c` en ambos archivos + test suite completo 20/20 después del
+  cambio.
+
+### 💰 Costo real de Claude para el upsell (lo que se pidió)
+Con `claude-haiku-4-5` ($1.00 input / $5.00 output por millón de tokens)
+para `checkLeadEngagement`/`checkAppointmentFollowUp`, asumiendo ~400
+tokens de entrada (system+user prompt) y ~100 tokens de salida (mensaje
+corto) por redacción:
+
+- **Costo por mensaje redactado: ~$0.0009** (menos de un décimo de
+  centavo).
+- Tenant chico (30 candidatos/día): ~900 mensajes/mes → **~$0.80-1/mes**
+  en tokens de Claude.
+- Tenant grande (200 candidatos/día): ~6000 mensajes/mes → **~$5-6/mes**.
+
+**Conclusión honesta:** el costo de Claude es marginal frente a los
+precios de $39/$147/$297 — **el precio del upsell no está limitado por
+abajo por el costo de la API**, se puede fijar por el valor que aporta
+(leads recuperados, turnos confirmados), no por "costo + margen". El
+costo real que sí puede importar más es el de **Managed Agents** si en
+algún momento se migra la Fase 2/3 a esa arquitectura (ahí sí entra el
+$0.08/hora de sesión) — la Fase 1 actual, al correr directo en el
+backend, no tiene ese costo adicional.
 
 **Lo que NO se pudo verificar (honesto, no asumido):**
 - La query `.or('and(status.eq.pending,start_time.lte.X),status.eq.no-show,status.eq.cancelled')`
