@@ -79,14 +79,22 @@ const loadInstanceConfig = async (instanceId, tenantIdHint = null) => {
         }
 
         // Cross-prompting fix: customPrompt at TOP LEVEL config for easy access
-        // Priority: bot_configs.custom_prompt > bots.prompt > null (no fallback to ALEX IO)
+        // Priority: bot_configs.custom_prompt > bots.prompt > whatsapp_sessions.custom_prompt > null
         // BUG REAL encontrado el 13 julio 2026: acá decía `botData?.system_prompt`,
         // pero absolutamente todos los inserts/updates a bot_configs (wizard,
         // leadsAndBroadcast.js, metaOAuth.js, etc.) escriben la columna
         // `custom_prompt` -- `system_prompt` nunca tuvo el dato. Resultado:
         // TODO bot creado por el wizard caía siempre en el modo demo de ALEX IO,
         // sin importar qué prompt real hubiera generado el dueño.
-        config.customPrompt = botData?.custom_prompt || botRecord?.prompt || null;
+        //
+        // Se agregó `sessionData.custom_prompt` como tercera opción: antes de
+        // la migración 20, el INSERT a `bot_configs` fallaba completo (le
+        // faltaban columnas), pero el insert a `whatsapp_sessions` sí tenía
+        // esa columna desde antes y SÍ guardaba el prompt real -- bots
+        // creados antes del fix (ej. "Los Arcos") tienen su prompt real acá,
+        // no en bot_configs. Sin este fallback seguirían mostrando el prompt
+        // de demo hasta que alguien recree manualmente su bot_configs.
+        config.customPrompt = botData?.custom_prompt || botRecord?.prompt || sessionData?.custom_prompt || null;
         config.prompt       = config.customPrompt;
 
         if (botData) {
