@@ -1,5 +1,13 @@
 const normalize = (url) => (url || '').replace(/\/$/, '');
 
+// `code` values that middleware/auth.js sends for genuine token failures
+// (see server/middleware/auth.js buildAuthError). Any other 403 (role/plan
+// gates, channel-activation gates, etc.) must NOT trigger a client logout.
+const AUTH_FAILURE_CODES = new Set([
+  'INVALID_TOKEN', 'TOKEN_EXPIRED', 'INVALID_SIGNATURE',
+  'USER_NOT_FOUND', 'MALFORMED_TOKEN', 'SUPABASE_TOKEN_INVALID',
+]);
+
 const RENDER_BACKEND_HINT = import.meta.env.VITE_RENDER_BACKEND_URL || (typeof window !== 'undefined' ? window.location.origin : '');
 const DEFAULT_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 45000);
 const FORCE_PRIMARY_BACKEND = import.meta.env.VITE_FORCE_PRIMARY_BACKEND === 'true';
@@ -65,8 +73,22 @@ export const fetchWithApiFallback = async (path, options = {}) => {
 
       lastResolvedApiBase = base;
 
-      // Auto-logout on auth failures (stale/invalid tokens)
-      if ((response.status === 401 || response.status === 403) && !path.includes('/api/auth/')) {
+      // Auto-logout on auth failures (stale/invalid tokens).
+      // IMPORTANT: 403 is also used for non-auth business rules (e.g. role/plan
+      // gates, channel-activation gates) — only treat it as a session failure
+      // when the backend explicitly tags it as a token problem via `code`.
+      // A 401 always means "no/malformed token", so it's always a real auth failure.
+      let isAuthFailure = response.status === 401;
+      if (!isAuthFailure && response.status === 403) {
+        try {
+          const body = await response.clone().json();
+          isAuthFailure = AUTH_FAILURE_CODES.has(body?.code);
+        } catch (_) {
+          isAuthFailure = false;
+        }
+      }
+
+      if (isAuthFailure && !path.includes('/api/auth/')) {
         // Hard guard: redirect only once per app lifecycle to avoid infinite flicker.
         if (!window.__alexLogoutRedirecting) {
           console.warn('🔒 Token rechazado por el backend (HTTP', response.status, '). Limpiando sesión...');

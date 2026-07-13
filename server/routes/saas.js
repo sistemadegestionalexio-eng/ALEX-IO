@@ -498,7 +498,8 @@ router.get('/my-connectors', async (req, res) => {
         const { data: bots } = await supabase
             .from('bots')
             .select('provider, status, name, updated_at')
-            .eq('tenant_id', tenantId);
+            .eq('tenant_id', tenantId)
+            .catch(() => ({ data: [] }));
 
         const { data: connectors } = await supabase
             .from('connector_status')
