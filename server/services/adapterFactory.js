@@ -11,6 +11,7 @@ const InstagramDirectAPI  = require('./instagramDirectAPI');
 const DiscordAdapter      = require('./discordAdapter');      // renamed from DiscordAPI for clarity
 const TelegramAdapter     = require('./telegramAdapter');
 const TelnyxAdapter       = require('./telnyxAdapter');
+const TelnyxWhatsAppAdapter = require('./telnyxWhatsAppAdapter');
 const LineAdapter         = require('./lineAdapter');
 const KakaoAdapter        = require('./kakaoAdapter');
 const QQAdapter           = require('./qqAdapter');
@@ -154,6 +155,15 @@ function getAdapter(config, socketMap = null, hooks = {}) {
             case 'telnyx':
                 logInfo(`[AdapterFactory] Creating Telnyx adapter for ${config.instanceId}`);
                 instance = new TelnyxAdapter(config.instanceId, config, hooks);
+                break;
+
+            case 'telnyx_whatsapp':
+                logInfo(`[AdapterFactory] Creating Telnyx WhatsApp adapter for ${config.instanceId}`);
+                instance = new TelnyxWhatsAppAdapter({
+                    apiKey: config.credentials?.telnyx_api_key || config.credentials?.telnyxApiKey,
+                    fromNumber: config.credentials?.telnyx_phone_number || config.credentials?.telnyxPhoneNumber,
+                    language: config.credentials?.language
+                });
                 break;
 
             case 'line':

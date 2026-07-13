@@ -3337,6 +3337,93 @@ hoy cumple el piso de 2000 conversaciones/24hs de Meta.
 
 ---
 
+## 24. TELNYX COMO BSP DE MENSAJERÍA WHATSAPP (12 julio 2026)
+
+Hallazgo del dueño: "la api de telnix tiene todo los servicios tambien
+api de whatsapp". Investigado (WebFetch a
+`telnyx.com/products/whatsapp-business-api` +
+`developers.telnyx.com/docs/messaging/whatsapp/send-messages`, este
+último sí cargó a diferencia de varios intentos anteriores con
+360dialog/Telnyx que devolvieron 404): Telnyx **no es solo SMS+Voice**,
+es un BSP (Business Solution Provider) de WhatsApp completo — mismo rol
+que 360dialog, con mensajería de texto/template/media/interactivo/
+ubicación y gestión de templates propia.
+
+Implicación arquitectónica: técnicamente Telnyx podría reemplazar a
+360dialog para mensajería también, consolidando todo (SMS + WhatsApp
+Calling + ahora WhatsApp messaging) en un solo proveedor. **No se migró
+ningún tenant existente** — decisión explícita del dueño vía
+AskUserQuestion: *"Construir el adapter de mensajería de Telnyx ahora"*,
+es decir, agregarlo como opción nueva, no reemplazar 360dialog. La
+migración completa queda como decisión de negocio pendiente (mismo nivel
+que la migración de DigitalOcean — no se toca sin instrucción explícita).
+
+### API confirmada (real, no inferida)
+```
+POST https://api.telnyx.com/v2/messages/whatsapp
+Headers: Authorization: Bearer <TELNYX_API_KEY>, Content-Type: application/json
+
+Texto:    { from, to, whatsapp_message: { type: 'text', text: { body, preview_url: false } } }
+Template: { from, to, whatsapp_message: { type: 'template', template: { name, language: { policy: 'deterministic', code }, components } } }
+Media:    { from, to, whatsapp_message: { type: 'image'|'video'|'document'|..., image: { link, caption } } }
+
+Respuesta: { data: { record_type: 'message', id, type: 'WHATSAPP', ... } }
+```
+Misma regla de ventana de 24hs de Meta que cualquier BSP — Telnyx no la
+cambia ni la evita.
+
+### Archivos nuevos/tocados
+- `server/services/telnyxWhatsAppAdapter.js` (nuevo): clase
+  `TelnyxWhatsAppAdapter` con `sendMessage(to, text, options)` y
+  `sendTemplateMessage(to, templateName, components, language)` — mismo
+  patrón de forma que `dialog360Service.js` (constructor con
+  `{apiKey, fromNumber}`, sin heredar de `MessageAdapter` explícitamente,
+  igual que `Dialog360Service`), para que `sendFollowUp()` en
+  `followUpAgentService.js` lo detecte sin cambios (ya chequea
+  genéricamente `typeof adapter.sendTemplateMessage === 'function'`).
+  Archivo separado de `telnyxAdapter.js` (SMS/MMS, `POST /v2/messages`)
+  porque son sub-recursos distintos de la misma cuenta Telnyx.
+- `server/services/adapterFactory.js`: nuevo caso
+  `case 'telnyx_whatsapp':` en el switch de `getAdapter()`, lee
+  `config.credentials.telnyx_api_key`/`telnyx_phone_number` (mismos
+  nombres de campo que ya usa el caso `'telnyx'` existente, por
+  consistencia).
+
+### Verificado (evidencia real)
+- `node -c` en ambos archivos.
+- Script descartable con axios mockeado — **17/17 checks**: falta de
+  credenciales lanza error; `sendMessage` de texto pega a la URL/payload
+  exactos documentados arriba con el header `Authorization` correcto;
+  mensaje con media arma el tipo/`link` correcto; `sendTemplateMessage`
+  arma `name`/`language.policy`/`language.code`/`components` correctos;
+  components vacíos se omiten (`undefined`, no `[]`); el factory con
+  `provider: 'telnyx_whatsapp'` instancia la clase correcta y le pasa
+  `apiKey`/`fromNumber` desde `config.credentials`; `capabilities()`
+  reporta la plataforma. Script borrado después de correr.
+- Servidor real levantado (`node index.js`), `/health` → 200, sin errores
+  nuevos en el log (grep por "error/exception/cannot find module" solo
+  encontró una línea de log normal del error-tracker, no un error real).
+- Test suite: 20/20 tests reales pasan. `node --test` también recogió
+  `server/scratch/cross_tenant_test.js` (fecha 7 julio, anterior a esta
+  sesión) que falla por requerir `SUPABASE_URL`/`SERVICE_ROLE_KEY` reales
+  no disponibles en este entorno — no es un test real de la suite (es un
+  script standalone en `scratch/` que `node --test` recogió por el patrón
+  de nombre `*_test.js`), y no tiene relación con este cambio.
+
+### Para activarlo
+Nada que correr en Supabase (no requiere schema nuevo). Por tenant: dar
+de alta el número en Telnyx con WhatsApp habilitado, configurar el
+`instance` con `provider: 'telnyx_whatsapp'` y
+`credentials.telnyx_api_key`/`credentials.telnyx_phone_number` (mismo
+mecanismo que cualquier otro adapter vía `instanceLoader.js`).
+
+### Pendiente (negocio, no técnico)
+Decisión de negocio abierta: si en algún momento conviene consolidar
+mensajería en Telnyx en vez de mantener 360dialog + Telnyx en paralelo.
+No se decide ni se ejecuta sin instrucción explícita del dueño.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
