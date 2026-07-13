@@ -51,6 +51,11 @@ const { createApprovalToken } = require('../utils/followupApprovalToken');
 const BACKEND_URL = process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
 
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
+// Fallback si Anthropic falla (13 julio 2026, mismo criterio que
+// extractLeadInfo en alexBrain.js) -- antes, si Claude fallaba (key
+// inválida, rate limit, lo que sea), la redacción/clasificación
+// simplemente no pasaba, sin intentar otro proveedor.
+const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
 const db = () => supabaseAdmin || supabase;
 
 // Reglas por defecto -- ajustables, ver CLAUDE.md sección 22 punto 4
@@ -118,8 +123,8 @@ async function getEnabledTenantIds() {
 }
 
 async function draftFollowUpMessage({ reason, leadName, companyName, context }) {
-    if (!ANTHROPIC_KEY) {
-        console.warn('[FollowUpAgent] ANTHROPIC_API_KEY no configurada, no se puede redactar. Saltando.');
+    if (!ANTHROPIC_KEY && !OPENAI_KEY) {
+        console.warn('[FollowUpAgent] Ni ANTHROPIC_API_KEY ni OPENAI_API_KEY configuradas, no se puede redactar. Saltando.');
         return null;
     }
 
@@ -132,27 +137,48 @@ Respondé ÚNICAMENTE con el texto del mensaje final, sin comillas ni explicaci�
 Nombre del cliente: ${leadName || 'sin nombre registrado (no lo inventes, saludá genérico)'}
 Contexto adicional: ${context || 'ninguno'}`;
 
+    if (ANTHROPIC_KEY) {
+        try {
+            const response = await axios.post('https://api.anthropic.com/v1/messages', {
+                model: 'claude-sonnet-5',
+                max_tokens: 150,
+                // Sin thinking: esto es redacción corta y rápida, no una tarea que
+                // se beneficie de razonamiento extendido -- lo apaga explícito
+                // porque Sonnet 5 corre thinking adaptativo por default si se omite.
+                thinking: { type: 'disabled' },
+                system: systemPrompt,
+                messages: [{ role: 'user', content: userPayload }]
+            }, {
+                headers: {
+                    'x-api-key': ANTHROPIC_KEY,
+                    'anthropic-version': '2023-06-01',
+                    'content-type': 'application/json'
+                },
+                timeout: 15000
+            });
+            return (response.data.content[0].text || '').trim();
+        } catch (err) {
+            console.warn('[FollowUpAgent] Falló la redacción con Claude, probando OpenAI:', err.response?.data?.error?.message || err.message);
+        }
+    }
+
+    if (!OPENAI_KEY) return null;
+
     try {
-        const response = await axios.post('https://api.anthropic.com/v1/messages', {
-            model: 'claude-sonnet-5',
-            max_tokens: 150,
-            // Sin thinking: esto es redacción corta y rápida, no una tarea que
-            // se beneficie de razonamiento extendido -- lo apaga explícito
-            // porque Sonnet 5 corre thinking adaptativo por default si se omite.
-            thinking: { type: 'disabled' },
-            system: systemPrompt,
-            messages: [{ role: 'user', content: userPayload }]
+        const response = await axios.post('https://api.openai.com/v1/chat/completions', {
+            model: 'gpt-4o-mini',
+            messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPayload }
+            ],
+            max_tokens: 150
         }, {
-            headers: {
-                'x-api-key': ANTHROPIC_KEY,
-                'anthropic-version': '2023-06-01',
-                'content-type': 'application/json'
-            },
+            headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'content-type': 'application/json' },
             timeout: 15000
         });
-        return (response.data.content[0].text || '').trim();
+        return (response.data.choices?.[0]?.message?.content || '').trim();
     } catch (err) {
-        console.error('[FollowUpAgent] Falló la redacción con Claude:', err.message);
+        console.error('[FollowUpAgent] Falló la redacción con OpenAI también:', err.response?.data?.error?.message || err.message);
         return null;
     }
 }
@@ -778,7 +804,7 @@ async function checkRenewalAlert(tenantIds, sessionCache, templateCache) {
 // que es un diseño viejo sin uso real). ---
 
 async function classifyChurnRisk(recentInboundTexts, companyName) {
-    if (!ANTHROPIC_KEY || !recentInboundTexts || recentInboundTexts.length === 0) return null;
+    if ((!ANTHROPIC_KEY && !OPENAI_KEY) || !recentInboundTexts || recentInboundTexts.length === 0) return null;
 
     const systemPrompt = `Sos un analista que revisa los últimos mensajes de un cliente de WhatsApp para "${companyName || 'este negocio'}" y evalúa si muestra señales CLARAS de querer irse/cancelar/dejar de ser cliente.
 Respondé ÚNICAMENTE con JSON estricto, sin texto adicional ni markdown:
@@ -787,26 +813,50 @@ Marcá at_risk=true SOLO ante señales claras (queja explícita, pedido de cance
 
     const userPayload = `Últimos mensajes del cliente (más antiguo primero, más reciente al final):\n${recentInboundTexts.map(t => `- ${t}`).join('\n')}`;
 
+    if (ANTHROPIC_KEY) {
+        try {
+            const response = await axios.post('https://api.anthropic.com/v1/messages', {
+                model: 'claude-sonnet-5',
+                max_tokens: 150,
+                thinking: { type: 'disabled' },
+                system: systemPrompt,
+                messages: [{ role: 'user', content: userPayload }]
+            }, {
+                headers: {
+                    'x-api-key': ANTHROPIC_KEY,
+                    'anthropic-version': '2023-06-01',
+                    'content-type': 'application/json'
+                },
+                timeout: 15000
+            });
+            let text = (response.data.content[0].text || '').trim();
+            text = text.replace(/^```(json)?\n/, '').replace(/\n```$/, '').trim();
+            return JSON.parse(text);
+        } catch (err) {
+            console.warn('[FollowUpAgent] Falló la clasificación con Claude, probando OpenAI:', err.response?.data?.error?.message || err.message);
+        }
+    }
+
+    if (!OPENAI_KEY) return null;
+
     try {
-        const response = await axios.post('https://api.anthropic.com/v1/messages', {
-            model: 'claude-sonnet-5',
+        const response = await axios.post('https://api.openai.com/v1/chat/completions', {
+            model: 'gpt-4o-mini',
+            messages: [
+                { role: 'system', content: systemPrompt + '\nDevolvé SOLO el JSON, sin markdown.' },
+                { role: 'user', content: userPayload }
+            ],
             max_tokens: 150,
-            thinking: { type: 'disabled' },
-            system: systemPrompt,
-            messages: [{ role: 'user', content: userPayload }]
+            temperature: 0
         }, {
-            headers: {
-                'x-api-key': ANTHROPIC_KEY,
-                'anthropic-version': '2023-06-01',
-                'content-type': 'application/json'
-            },
+            headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'content-type': 'application/json' },
             timeout: 15000
         });
-        let text = (response.data.content[0].text || '').trim();
+        let text = (response.data.choices?.[0]?.message?.content || '').trim();
         text = text.replace(/^```(json)?\n/, '').replace(/\n```$/, '').trim();
         return JSON.parse(text);
     } catch (err) {
-        console.error('[FollowUpAgent] Falló la clasificación de intención de baja:', err.message);
+        console.error('[FollowUpAgent] Falló la clasificación con OpenAI también:', err.response?.data?.error?.message || err.message);
         return null;
     }
 }

@@ -4105,6 +4105,81 @@ datos reales apenas se generen nuevos leads.
 
 ---
 
+## 33. AUDITORÍA DE RESPALDO ENTRE LLMs + verificación de la anon key (13 julio 2026)
+
+El dueño pidió dos cosas puntuales: (1) revisar si algo se rompió por
+haber rotado la Anon Key de Supabase que estaba expuesta, y (2) asegurar
+que si falla la clave de un LLM, el sistema pase a otro en vez de
+quedarse sin respuesta.
+
+### Anon Key: sin problema
+Verificado: la anon key configurada hoy (local `.env`, y la que quedó
+compilada en el bundle del frontend ya desplegado en producción --
+confirmado descargando el JS real de `alexio.online` y buscando el JWT)
+son la MISMA, y funciona probándola en vivo contra Supabase. No hay
+ninguna rotura por este lado.
+
+### Auditoría de fallback entre LLMs -- 3 hallazgos reales, los 3 corregidos
+
+**1. `extractLeadInfo()` (ya corregido en la sección 32) -- Gemini roto,
+sin intentar OpenAI.** Documentado ahí.
+
+**2. `draftFollowUpMessage()` y `classifyChurnRisk()`
+(`followUpAgentService.js`) -- Claude sin ningún respaldo.** Ambas
+funciones solo intentaban Anthropic; si fallaba (key inválida, rate
+limit, lo que sea), devolvían `null` directo sin probar OpenAI, aunque
+esté configurado. Agregado el mismo patrón de fallback real: Claude
+primero, y si falla, intenta OpenAI (`gpt-4o-mini`) antes de rendirse.
+Verificado forzando una `ANTHROPIC_API_KEY` inválida en runtime: ambas
+funciones cayeron a OpenAI y devolvieron resultados reales y correctos
+(`draftFollowUpMessage` generó un mensaje real, `classifyChurnRisk`
+identificó correctamente una señal clara de baja).
+
+**3. `claude-3-haiku-20240307` en el Sync Risk Gate de `alexBrain.js`
+-- probablemente otro modelo retirado.** No se pudo probar en vivo (sin
+`ANTHROPIC_API_KEY` configurada en este entorno local), pero es el mismo
+patrón de bug ya confirmado dos veces esta sesión con otros modelos
+Claude 3.x. Actualizado a `claude-haiku-4-5` (equivalente vigente, mismo
+tier rápido/económico). Este gate en particular ya fallaba "abierto"
+(no bloqueaba nada si Claude fallaba), así que no rompía nada
+visible -- pero tampoco estaba auditando nada, en silencio.
+
+**4. Field name bug encontrado de yapa (mismo patrón que
+`instanceLoader.js`, sección 31) -- 4 llamadas a `alexBrain.generateResponse()`
+en `whatsappSaas.js` (generación de prompt del wizard, copiloto de
+edición de prompt, QA de prompts, y un endpoint `/support-chat` interno
+que ni siquiera lo llama el frontend) pasaban `botConfig.system_prompt`,
+un campo que `generateResponse()` nunca lee (`hasCustomPrompt` solo
+chequea `customPrompt`/`prompt`/`personality.systemPrompt`/`personality.constitution`).
+Las 4 llamadas terminaban usando el prompt de demo/ventas global de ALEX
+IO en vez de la instrucción específica que se les quería dar (aunque en
+la práctica el mensaje del usuario era tan explícito que probablemente
+igual funcionaban razonablemente bien). Corregidas las 4 a `customPrompt`.
+Nota: `/support-chat` tiene un prompt de soporte interno muy bien
+armado, pero no lo usa ningún componente del frontend -- queda
+como código huérfano, no se tocó su wiring por no ser parte de lo
+pedido.
+
+### Verificado (evidencia real)
+- Descarga real del bundle de producción (`alexio.online`) y comparación
+  byte a byte del JWT de la anon key contra `.env` -- coinciden.
+- Llamada real a Supabase con la anon key -- funciona.
+- Forzada una `ANTHROPIC_API_KEY` inválida en runtime y llamadas reales a
+  `draftFollowUpMessage()`/`classifyChurnRisk()` -- 3/3 checks: ambas
+  caen a OpenAI y devuelven resultados reales y correctos.
+- `node -c` en los 3 archivos tocados (`alexBrain.js`,
+  `followUpAgentService.js`, `whatsappSaas.js`).
+- Test suite completo: 20/20 reales (el fallo #21 sigue siendo el mismo
+  script preexistente sin relación).
+
+### Pendiente
+No se pudo confirmar en vivo si `claude-3-haiku-20240307` estaba
+realmente retirado (sin key de Anthropic en este entorno) -- se
+actualizó de todos modos por el patrón ya visto dos veces. Confirmar
+contra la key real de producción si hay oportunidad.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo

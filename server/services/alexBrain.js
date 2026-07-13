@@ -874,8 +874,14 @@ Devuelve SOLO JSON:
                 const userPayload = `USUARIO DIJO: ${normalizedUserMsg}\nBOT QUIERE RESPONDER: ${responseText}`;
 
                 console.log(`🛡️ [SYNC RISK GATE] Evaluando salida de ALTO RIESGO...`);
+                // claude-3-haiku-20240307 (marzo 2024) -- mismo tipo de bug ya
+                // encontrado y corregido dos veces esta sesión (modelo Claude
+                // retirado). No se pudo probar en vivo acá (sin
+                // ANTHROPIC_API_KEY configurada localmente), pero
+                // claude-haiku-4-5 es la actualización directa (mismo tier
+                // rápido/económico) y un modelo real vigente confirmado.
                 const complianceRes = await withTrace('compliance.sync', { complexity, hasPII }, () => axios.post('https://api.anthropic.com/v1/messages', {
-                    model: 'claude-3-haiku-20240307',
+                    model: 'claude-haiku-4-5',
                     max_tokens: 150,
                     temperature: 0,
                     system: complianceSystemMessage,

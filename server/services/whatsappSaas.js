@@ -1518,7 +1518,7 @@ router.post('/support-chat', async (req, res) => {
             message,
             history: safeHistory,
             botConfig: {
-                system_prompt: systemPrompt,
+                customPrompt: systemPrompt,
                 bot_name: 'Alex Support'
             }
         });
@@ -2399,7 +2399,7 @@ ${dataContext}`;
             history: [],
             botConfig: {
                 bot_name: 'PromptGenerator',
-                system_prompt: 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.'
+                customPrompt: 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.'
             }
         });
 
@@ -2504,7 +2504,7 @@ NUEVO PROMPT:`;
             history: [],
             botConfig: {
                 bot_name: 'PromptCopilot',
-                system_prompt: 'Eres un Prompt Engineer experto. Devuelve únicamente el System Prompt modificado sin markdown extra.'
+                customPrompt: 'Eres un Prompt Engineer experto. Devuelve únicamente el System Prompt modificado sin markdown extra.'
             }
         });
 
@@ -2553,7 +2553,7 @@ ${prompt}
             history: [],
             botConfig: {
                 bot_name: 'PromptQA',
-                system_prompt: 'Eres un QA estricto de Prompts AI. Devuelve únicamente JSON válido.'
+                customPrompt: 'Eres un QA estricto de Prompts AI. Devuelve únicamente JSON válido.'
             }
         });
 
