@@ -963,6 +963,11 @@ app.use('/api/webhooks', webhooksMulti);
 const telegramWebhookRouter = require('./routes/telegramWebhook');
 app.use('/api/telegram/webhook', telegramWebhookRouter);
 
+// Fase 3 del agente de seguimiento: links de aprobar/rechazar que recibe
+// el dueño por email (público, sin JWT -- seguridad vía token HMAC).
+const followupApprovalRouter = require('./routes/followupApproval');
+app.use('/api/followup-approval', followupApprovalRouter);
+
 const telnyxWebhookRouter = require('./routes/telnyxWebhook');
 app.use('/api/telnyx/webhook', telnyxWebhookRouter);
 

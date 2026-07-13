@@ -46,6 +46,9 @@ const { getAdapterByInstanceId } = require('./adapterFactory');
 const { loadInstanceConfig } = require('./instanceLoader');
 const optOutService = require('./optOutService');
 const { sendOwnerAlertEmail } = require('./emailChannel');
+const { createApprovalToken } = require('../utils/followupApprovalToken');
+
+const BACKEND_URL = process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
 
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 const db = () => supabaseAdmin || supabase;
@@ -61,7 +64,20 @@ const RULES = {
     MAX_FOLLOWUP_COUNT: 3,
     APPOINTMENT_UNCONFIRMED_HOURS_BEFORE: 24,
     STALE_HUMAN_ESCALATION_HOURS: 12,
-    DAILY_SUMMARY_MIN_GAP_HOURS: 20 // evita duplicar el resumen si el ciclo corre varias veces al día
+    DAILY_SUMMARY_MIN_GAP_HOURS: 20, // evita duplicar el resumen si el ciclo corre varias veces al día
+
+    // --- Fase 2 (11 julio 2026) ---
+    REACTIVATION_INACTIVE_DAYS: 30,       // ítem 5: cliente convertido sin escribir hace cuánto
+    BIRTHDAY_COOLDOWN_DAYS: 350,          // ítem 6: no saludar 2 veces el mismo año
+    CROSS_SELL_DELAY_HOURS: 24,           // ítem 15: esperar 1 día tras el turno antes de ofrecer el relacionado
+    REVIEW_REQUEST_DELAY_HOURS: 3,        // ítem 16: esperar a que termine el turno antes de pedir reseña
+    RENEWAL_REMINDER_DAYS_BEFORE: 7,      // ítem 17: avisar renovación con cuántos días de anticipación
+    RENEWAL_REMINDER_COOLDOWN_DAYS: 7,    // ítem 17: no repetir el aviso todos los días
+
+    // --- Fase 3 (11 julio 2026) ---
+    CHURN_ALERT_COOLDOWN_DAYS: 7,         // ítem 7: no re-alertar al dueño todos los días por el mismo lead
+    POST_CONSULT_CHECKIN_DELAY_HOURS: 4,  // ítems 11+13+14: esperar a que termine el turno antes de encolar
+    APPROVAL_QUEUE_EXPIRY_HOURS: 48       // Fase 3: si el dueño no responde, se descarta (coincide con el default de la tabla)
 };
 
 // --- Helpers compartidos ---
@@ -253,17 +269,21 @@ async function getCompanyName(instanceId, cache) {
     return info;
 }
 
-// --- Ítems 1, 3, 4: seguimiento de leads por temperatura/inactividad ---
+// --- Ítems 1, 3, 4, 5: seguimiento de leads por temperatura/inactividad,
+// más reactivación de clientes convertidos inactivos (ítem 5, Fase 2 --
+// usa `stage='converted'`, que ya existe en el enum real de
+// crmProService.js, sin necesitar columnas nuevas) ---
 
 async function checkLeadEngagement(tenantIds, sessionCache, templateCache) {
     const cutoffCold = new Date(Date.now() - RULES.COLD_LEAD_DAYS * 86400000).toISOString();
     const cutoffHot = new Date(Date.now() - RULES.HOT_STALLED_DAYS * 86400000).toISOString();
     const cutoffWarm = new Date(Date.now() - RULES.WARM_NURTURE_DAYS * 86400000).toISOString();
+    const cutoffReactivation = new Date(Date.now() - RULES.REACTIVATION_INACTIVE_DAYS * 86400000).toISOString();
     const cooldownCutoff = new Date(Date.now() - RULES.FOLLOWUP_COOLDOWN_DAYS * 86400000).toISOString();
 
     const { data: leads, error } = await db()
         .from('leads')
-        .select('id, tenant_id, instance_id, remote_jid, phone, name, temperature, last_message_at, last_followup_at, followup_count')
+        .select('id, tenant_id, instance_id, remote_jid, phone, name, temperature, stage, last_message_at, last_followup_at, followup_count')
         .in('tenant_id', tenantIds)
         .not('last_message_at', 'is', null)
         .lt('followup_count', RULES.MAX_FOLLOWUP_COUNT)
@@ -278,7 +298,9 @@ async function checkLeadEngagement(tenantIds, sessionCache, templateCache) {
     for (const lead of leads || []) {
         const temp = (lead.temperature || '').toLowerCase();
         let reason = null;
-        if (temp === 'cold' && lead.last_message_at < cutoffCold) {
+        if (lead.stage === 'converted' && lead.last_message_at < cutoffReactivation) {
+            reason = 'Cliente que ya convirtió antes pero dejó de escribir hace tiempo, reactivar sin sonar a venta forzada';
+        } else if (temp === 'cold' && lead.last_message_at < cutoffCold) {
             reason = 'Lead frío hace varios días, re-enganchar con interés genuino';
         } else if (temp === 'hot' && lead.last_message_at < cutoffHot) {
             reason = 'Lead caliente que se estancó sin convertir, insistir con valor sin ser pesado';
@@ -455,6 +477,468 @@ async function checkDailySummary(tenantIds, sessionCache) {
     }
 }
 
+// --- Ítem 6 (Fase 2): fechas especiales (cumpleaños) ---
+
+async function checkSpecialDates(tenantIds, sessionCache, templateCache) {
+    const { data: leads, error } = await db()
+        .from('leads')
+        .select('id, tenant_id, instance_id, remote_jid, phone, name, birthday, last_message_at, last_followup_at')
+        .in('tenant_id', tenantIds)
+        .not('birthday', 'is', null)
+        .limit(500);
+
+    if (error) {
+        console.error('[FollowUpAgent] Error consultando cumpleaños:', error.message);
+        return;
+    }
+
+    const today = new Date();
+    const todayMonth = today.getUTCMonth();
+    const todayDate = today.getUTCDate();
+    const cooldownCutoff = new Date(Date.now() - RULES.BIRTHDAY_COOLDOWN_DAYS * 86400000).toISOString();
+
+    for (const lead of leads || []) {
+        const bday = new Date(lead.birthday);
+        if (bday.getUTCMonth() !== todayMonth || bday.getUTCDate() !== todayDate) continue;
+        if (lead.last_followup_at && lead.last_followup_at > cooldownCutoff) continue; // ya se lo saludó hace poco
+
+        const phone = String(lead.phone || (lead.remote_jid || '').split('@')[0]).replace(/\D/g, '');
+        if (!phone) continue;
+
+        const { companyName } = await getCompanyName(lead.instance_id, sessionCache);
+        const reason = 'Hoy es el cumpleaños del cliente, saludarlo con calidez de parte del negocio';
+        const message = await draftFollowUpMessage({ reason, leadName: lead.name, companyName });
+        const { reengagementTemplate, language } = await getTemplateConfig(lead.tenant_id, templateCache);
+
+        // No hay template de cumpleaños aprobado todavía (ver CLAUDE.md
+        // sección 22) -- se reusa el de re-enganche solo como último
+        // recurso; si el tenant no lo aprobó tampoco, sendFollowUp salta
+        // el envío en vez de mandar texto libre fuera de la ventana.
+        const result = await sendFollowUp({
+            tenantId: lead.tenant_id,
+            instanceId: lead.instance_id,
+            phone,
+            message,
+            lastMessageAt: lead.last_message_at,
+            templateName: reengagementTemplate,
+            templateParams: [lead.name || 'Cliente', companyName || 'nuestro negocio'],
+            templateLanguage: language
+        });
+        await logCampaignJob({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+
+        if (result.sent) {
+            await db().from('leads').update({ last_followup_at: new Date().toISOString() }).eq('id', lead.id);
+        }
+    }
+}
+
+// --- Ítem 12 (Fase 2): controles periódicos vencidos ---
+
+async function checkPeriodicControls(tenantIds, sessionCache, templateCache) {
+    const { data: appts, error } = await db()
+        .from('appointments')
+        .select('id, tenant_id, instance_id, customer_id, customer_name, customer_phone, service_id, start_time, status, followup_sent_at, services(name, recurrence_days), leads:customer_id(last_message_at)')
+        .in('tenant_id', tenantIds)
+        .eq('status', 'confirmed')
+        .lt('start_time', new Date().toISOString())
+        .not('customer_id', 'is', null)
+        .limit(1000);
+
+    if (error) {
+        console.error('[FollowUpAgent] Error consultando controles periódicos:', error.message);
+        return;
+    }
+
+    // Quedarse con el turno MÁS RECIENTE por (customer_id, service_id) --
+    // si el cliente ya volvió después para el mismo servicio, ese turno
+    // viejo no cuenta para decidir si "le toca".
+    const latestByKey = new Map();
+    for (const apt of appts || []) {
+        if (!apt.services?.recurrence_days) continue;
+        const key = `${apt.customer_id}:${apt.service_id}`;
+        const existing = latestByKey.get(key);
+        if (!existing || apt.start_time > existing.start_time) latestByKey.set(key, apt);
+    }
+
+    for (const apt of latestByKey.values()) {
+        if (apt.followup_sent_at) continue;
+        const daysSince = (Date.now() - new Date(apt.start_time).getTime()) / 86400000;
+        if (daysSince < apt.services.recurrence_days) continue;
+
+        const phone = String(apt.customer_phone || '').replace(/\D/g, '');
+        if (!phone) continue;
+
+        const { companyName } = await getCompanyName(apt.instance_id, sessionCache);
+        const reason = `Le toca un control de ${apt.services.name} hace ${Math.floor(daysSince)} días, recordarle sin apurar`;
+        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
+        const { appointmentTemplate, language } = await getTemplateConfig(apt.tenant_id, templateCache);
+
+        const result = await sendFollowUp({
+            tenantId: apt.tenant_id,
+            instanceId: apt.instance_id,
+            phone,
+            message,
+            lastMessageAt: apt.leads?.last_message_at || null,
+            templateName: appointmentTemplate,
+            templateParams: [apt.customer_name || 'Cliente', companyName || 'nuestro negocio', apt.services.name],
+            templateLanguage: language
+        });
+        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${appointmentTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+
+        if (result.sent) {
+            await db().from('appointments').update({ followup_sent_at: new Date().toISOString() }).eq('id', apt.id);
+        }
+    }
+}
+
+// --- Ítem 15 (Fase 2): cross-sell / upsell según historial ---
+
+async function checkCrossSell(tenantIds, sessionCache, templateCache) {
+    const delayDeadline = new Date(Date.now() - RULES.CROSS_SELL_DELAY_HOURS * 3600000).toISOString();
+
+    const { data: appts, error } = await db()
+        .from('appointments')
+        .select('id, tenant_id, instance_id, customer_id, customer_name, customer_phone, service_id, start_time, status, cross_sell_sent_at, services(name, suggested_service_id), leads:customer_id(last_message_at)')
+        .in('tenant_id', tenantIds)
+        .eq('status', 'confirmed')
+        .lt('start_time', delayDeadline)
+        .is('cross_sell_sent_at', null)
+        .not('customer_id', 'is', null)
+        .limit(500);
+
+    if (error) {
+        console.error('[FollowUpAgent] Error consultando cross-sell:', error.message);
+        return;
+    }
+
+    for (const apt of appts || []) {
+        const suggestedId = apt.services?.suggested_service_id;
+        if (!suggestedId) continue;
+
+        // No ofrecer si ya tiene un turno futuro para el servicio sugerido.
+        const { data: futureAppt } = await db()
+            .from('appointments')
+            .select('id')
+            .eq('customer_id', apt.customer_id)
+            .eq('service_id', suggestedId)
+            .gt('start_time', new Date().toISOString())
+            .limit(1)
+            .maybeSingle();
+        if (futureAppt) {
+            await db().from('appointments').update({ cross_sell_sent_at: new Date().toISOString() }).eq('id', apt.id);
+            continue;
+        }
+
+        const { data: suggestedService } = await db().from('services').select('name').eq('id', suggestedId).maybeSingle();
+        if (!suggestedService) continue;
+
+        const phone = String(apt.customer_phone || '').replace(/\D/g, '');
+        if (!phone) continue;
+
+        const { companyName } = await getCompanyName(apt.instance_id, sessionCache);
+        const reason = `Ya completó ${apt.services.name}, ofrecerle ${suggestedService.name} como el siguiente paso natural, sin presionar`;
+        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
+        const { reengagementTemplate, language } = await getTemplateConfig(apt.tenant_id, templateCache);
+
+        const result = await sendFollowUp({
+            tenantId: apt.tenant_id,
+            instanceId: apt.instance_id,
+            phone,
+            message,
+            lastMessageAt: apt.leads?.last_message_at || null,
+            templateName: reengagementTemplate,
+            templateParams: [apt.customer_name || 'Cliente', companyName || 'nuestro negocio'],
+            templateLanguage: language
+        });
+        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+
+        await db().from('appointments').update({ cross_sell_sent_at: new Date().toISOString() }).eq('id', apt.id);
+    }
+}
+
+// --- Ítem 16 (Fase 2): pedido de reseña/testimonio ---
+
+async function checkReviewRequest(tenantIds, sessionCache, templateCache) {
+    const delayDeadline = new Date(Date.now() - RULES.REVIEW_REQUEST_DELAY_HOURS * 3600000).toISOString();
+
+    const { data: appts, error } = await db()
+        .from('appointments')
+        .select('id, tenant_id, instance_id, customer_id, customer_name, customer_phone, start_time, status, review_requested_at, services(name), leads:customer_id(last_message_at)')
+        .in('tenant_id', tenantIds)
+        .eq('status', 'confirmed')
+        .lt('start_time', delayDeadline)
+        .is('review_requested_at', null)
+        .limit(500);
+
+    if (error) {
+        console.error('[FollowUpAgent] Error consultando pedidos de reseña:', error.message);
+        return;
+    }
+
+    for (const apt of appts || []) {
+        const phone = String(apt.customer_phone || '').replace(/\D/g, '');
+        if (!phone) continue;
+
+        const { companyName } = await getCompanyName(apt.instance_id, sessionCache);
+        const reason = `Terminó su ${apt.services?.name || 'turno'} hace unas horas, pedirle amablemente una reseña/testimonio, sin insistir si no responde`;
+        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
+        const { reengagementTemplate, language } = await getTemplateConfig(apt.tenant_id, templateCache);
+
+        const result = await sendFollowUp({
+            tenantId: apt.tenant_id,
+            instanceId: apt.instance_id,
+            phone,
+            message,
+            lastMessageAt: apt.leads?.last_message_at || null,
+            templateName: reengagementTemplate,
+            templateParams: [apt.customer_name || 'Cliente', companyName || 'nuestro negocio'],
+            templateLanguage: language
+        });
+        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+
+        await db().from('appointments').update({ review_requested_at: new Date().toISOString() }).eq('id', apt.id);
+    }
+}
+
+// --- Ítem 17 (Fase 2): alerta de renovación ---
+
+async function checkRenewalAlert(tenantIds, sessionCache, templateCache) {
+    const upcomingDeadline = new Date(Date.now() + RULES.RENEWAL_REMINDER_DAYS_BEFORE * 86400000).toISOString();
+    const reminderCooldownCutoff = new Date(Date.now() - RULES.RENEWAL_REMINDER_COOLDOWN_DAYS * 86400000).toISOString();
+
+    const { data: subs, error } = await db()
+        .from('customer_subscriptions')
+        .select('id, tenant_id, lead_id, service_id, renews_at, status, last_renewal_reminder_at, leads:lead_id(instance_id, name, phone, remote_jid, last_message_at), services(name)')
+        .in('tenant_id', tenantIds)
+        .eq('status', 'active')
+        .lte('renews_at', upcomingDeadline)
+        .or(`last_renewal_reminder_at.is.null,last_renewal_reminder_at.lt.${reminderCooldownCutoff}`)
+        .limit(500);
+
+    if (error) {
+        console.error('[FollowUpAgent] Error consultando renovaciones:', error.message);
+        return;
+    }
+
+    for (const sub of subs || []) {
+        const lead = sub.leads;
+        if (!lead) continue;
+        const phone = String(lead.phone || (lead.remote_jid || '').split('@')[0]).replace(/\D/g, '');
+        if (!phone) continue;
+
+        const { companyName } = await getCompanyName(lead.instance_id, sessionCache);
+        const daysLeft = Math.ceil((new Date(sub.renews_at).getTime() - Date.now()) / 86400000);
+        const reason = `Su ${sub.services?.name || 'suscripción/membresía'} vence en ${daysLeft} día(s), recordarle que renueve sin sonar a cobro agresivo`;
+        const message = await draftFollowUpMessage({ reason, leadName: lead.name, companyName });
+        const { reengagementTemplate, language } = await getTemplateConfig(sub.tenant_id, templateCache);
+
+        const result = await sendFollowUp({
+            tenantId: sub.tenant_id,
+            instanceId: lead.instance_id,
+            phone,
+            message,
+            lastMessageAt: lead.last_message_at,
+            templateName: reengagementTemplate,
+            templateParams: [lead.name || 'Cliente', companyName || 'nuestro negocio'],
+            templateLanguage: language
+        });
+        await logCampaignJob({ tenantId: sub.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+
+        await db().from('customer_subscriptions').update({ last_renewal_reminder_at: new Date().toISOString() }).eq('id', sub.id);
+    }
+}
+
+// --- Ítem 7 (Fase 3): detección de intención de baja -- SOLO alerta
+// interna al dueño, nunca le escribe directo al lead. Usa la tabla real
+// `messages` (tenant_id + remote_jid + direction, confirmado por grep en
+// whatsappSaas.js -- no la `conversations`/`messages` de SaaS_Schema.sql,
+// que es un diseño viejo sin uso real). ---
+
+async function classifyChurnRisk(recentInboundTexts, companyName) {
+    if (!ANTHROPIC_KEY || !recentInboundTexts || recentInboundTexts.length === 0) return null;
+
+    const systemPrompt = `Sos un analista que revisa los últimos mensajes de un cliente de WhatsApp para "${companyName || 'este negocio'}" y evalúa si muestra señales CLARAS de querer irse/cancelar/dejar de ser cliente.
+Respondé ÚNICAMENTE con JSON estricto, sin texto adicional ni markdown:
+{"at_risk": true|false, "reason": "string corto explicando por qué, o null si at_risk es false"}
+Marcá at_risk=true SOLO ante señales claras (queja explícita, pedido de cancelación, comparación negativa con la competencia). No marques true por tono neutral o dudas normales.`;
+
+    const userPayload = `Últimos mensajes del cliente (más antiguo primero, más reciente al final):\n${recentInboundTexts.map(t => `- ${t}`).join('\n')}`;
+
+    try {
+        const response = await axios.post('https://api.anthropic.com/v1/messages', {
+            model: 'claude-sonnet-5',
+            max_tokens: 150,
+            thinking: { type: 'disabled' },
+            system: systemPrompt,
+            messages: [{ role: 'user', content: userPayload }]
+        }, {
+            headers: {
+                'x-api-key': ANTHROPIC_KEY,
+                'anthropic-version': '2023-06-01',
+                'content-type': 'application/json'
+            },
+            timeout: 15000
+        });
+        let text = (response.data.content[0].text || '').trim();
+        text = text.replace(/^```(json)?\n/, '').replace(/\n```$/, '').trim();
+        return JSON.parse(text);
+    } catch (err) {
+        console.error('[FollowUpAgent] Falló la clasificación de intención de baja:', err.message);
+        return null;
+    }
+}
+
+async function checkChurnIntent(tenantIds, sessionCache) {
+    const churnCooldownCutoff = new Date(Date.now() - RULES.CHURN_ALERT_COOLDOWN_DAYS * 86400000).toISOString();
+    const recentActivityCutoff = new Date(Date.now() - 3 * 86400000).toISOString();
+
+    const { data: leads, error } = await db()
+        .from('leads')
+        .select('id, tenant_id, instance_id, remote_jid, name, last_message_at, churn_alerted_at')
+        .in('tenant_id', tenantIds)
+        .gte('last_message_at', recentActivityCutoff)
+        .or(`churn_alerted_at.is.null,churn_alerted_at.lt.${churnCooldownCutoff}`)
+        .limit(100);
+
+    if (error) {
+        console.error('[FollowUpAgent] Error consultando leads para intención de baja:', error.message);
+        return;
+    }
+
+    for (const lead of leads || []) {
+        const { data: recentMessages } = await db()
+            .from('messages')
+            .select('content')
+            .eq('tenant_id', lead.tenant_id)
+            .eq('remote_jid', lead.remote_jid)
+            .eq('direction', 'INBOUND')
+            .order('created_at', { ascending: false })
+            .limit(5);
+
+        const texts = (recentMessages || []).map(m => m.content).filter(Boolean).reverse();
+        if (texts.length === 0) continue;
+
+        const { companyName, ownerEmail } = await getCompanyName(lead.instance_id, sessionCache);
+        if (!ownerEmail) continue;
+
+        const classification = await classifyChurnRisk(texts, companyName);
+        if (!classification) continue; // falló la clasificación -- reintentar el próximo ciclo, no marcar como evaluado
+
+        if (!classification.at_risk) {
+            await db().from('leads').update({ churn_alerted_at: new Date().toISOString() }).eq('id', lead.id);
+            continue;
+        }
+
+        await sendOwnerAlertEmail({
+            to: ownerEmail,
+            subject: `⚠️ Posible intención de baja -- ${lead.name || 'un cliente'} en ${companyName || 'tu negocio'}`,
+            text: `${lead.name || 'Un cliente'} mostró señales de querer irse: ${classification.reason}. Te recomendamos contactarlo antes de perderlo.`,
+            html: `<p><strong>${lead.name || 'Un cliente'}</strong> mostró señales de querer irse: ${classification.reason}</p><p>Te recomendamos contactarlo antes de perderlo.</p>`,
+            tenantId: lead.tenant_id
+        }).catch(e => console.error('[FollowUpAgent] Falló email de intención de baja:', e.message));
+
+        await db().from('leads').update({ churn_alerted_at: new Date().toISOString() }).eq('id', lead.id);
+    }
+}
+
+// --- Ítems 11+13+14 consolidados (Fase 3): post-consulta / seguimiento
+// clínico / NPS -- mismo disparador (cita completada), mismo contenido de
+// fondo (¿cómo te fue? + calificación). NO se manda solo -- se encola
+// para que el dueño apruebe (server/routes/followupApproval.js) porque
+// toca la experiencia clínica/de satisfacción del cliente. ---
+
+async function enqueueApproval({ tenantId, itemType, leadId, appointmentId, instanceId, phone, draftMessage, templateName, lastMessageAt, ownerEmail, companyName }) {
+    const { data: inserted, error } = await db()
+        .from('followup_approval_queue')
+        .insert({
+            tenant_id: tenantId,
+            item_type: itemType,
+            lead_id: leadId || null,
+            appointment_id: appointmentId || null,
+            instance_id: instanceId,
+            phone,
+            draft_message: draftMessage || null,
+            template_name: templateName || null,
+            last_message_at: lastMessageAt || null
+        })
+        .select('id')
+        .single();
+
+    if (error || !inserted) {
+        console.error('[FollowUpAgent] No se pudo encolar para aprobación:', error?.message);
+        return { queued: false, reason: error?.message };
+    }
+
+    if (!ownerEmail) {
+        console.warn(`[FollowUpAgent] Tenant ${tenantId} no tiene owner_email -- el mensaje quedó encolado pero nadie lo va a ver para aprobarlo.`);
+        return { queued: true, notified: false };
+    }
+
+    const approveUrl = `${BACKEND_URL}/api/followup-approval/${createApprovalToken(inserted.id, 'approve')}/approve`;
+    const rejectUrl = `${BACKEND_URL}/api/followup-approval/${createApprovalToken(inserted.id, 'reject')}/reject`;
+    const preview = draftMessage || `[template: ${templateName}]`;
+
+    await sendOwnerAlertEmail({
+        to: ownerEmail,
+        subject: `📝 Mensaje para aprobar -- ${companyName || 'tu negocio'}`,
+        text: `El agente de seguimiento preparó este mensaje:\n"${preview}"\n\nAprobar y enviar: ${approveUrl}\nDescartar: ${rejectUrl}\n\nSi no respondés en 48hs, no se envía nada.`,
+        html: `<p>El agente de seguimiento preparó este mensaje:</p><blockquote>${preview}</blockquote><p><a href="${approveUrl}">✅ Aprobar y enviar</a> &nbsp;|&nbsp; <a href="${rejectUrl}">❌ Descartar</a></p><p style="color:#888;font-size:0.9em">Si no respondés en 48hs, no se envía nada.</p>`,
+        tenantId
+    }).catch(e => console.error('[FollowUpAgent] Falló email de aprobación:', e.message));
+
+    return { queued: true, notified: true };
+}
+
+async function checkPostConsultCheckIn(tenantIds, sessionCache) {
+    const delayDeadline = new Date(Date.now() - RULES.POST_CONSULT_CHECKIN_DELAY_HOURS * 3600000).toISOString();
+
+    const { data: appts, error } = await db()
+        .from('appointments')
+        .select('id, tenant_id, instance_id, customer_id, customer_name, customer_phone, start_time, status, checkin_queued_at, services(name), leads:customer_id(last_message_at)')
+        .in('tenant_id', tenantIds)
+        .eq('status', 'confirmed')
+        .lt('start_time', delayDeadline)
+        .is('checkin_queued_at', null)
+        .limit(200);
+
+    if (error) {
+        console.error('[FollowUpAgent] Error consultando check-ins post-consulta:', error.message);
+        return;
+    }
+
+    for (const apt of appts || []) {
+        const phone = String(apt.customer_phone || '').replace(/\D/g, '');
+        if (!phone) continue;
+
+        const optedOut = await optOutService.isOptedOut(apt.tenant_id, 'whatsapp', phone);
+        if (optedOut) {
+            await db().from('appointments').update({ checkin_queued_at: new Date().toISOString() }).eq('id', apt.id);
+            continue;
+        }
+
+        const { companyName, ownerEmail } = await getCompanyName(apt.instance_id, sessionCache);
+        const reason = `Preguntarle cómo le fue con su ${apt.services?.name || 'turno'}, tono cálido, y pedirle que califique la experiencia del 1 al 10 en el mismo mensaje`;
+        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
+
+        if (message) {
+            await enqueueApproval({
+                tenantId: apt.tenant_id,
+                itemType: 'post_consult_checkin',
+                leadId: apt.customer_id,
+                appointmentId: apt.id,
+                instanceId: apt.instance_id,
+                phone,
+                draftMessage: message,
+                lastMessageAt: apt.leads?.last_message_at || null,
+                ownerEmail,
+                companyName
+            });
+        }
+
+        await db().from('appointments').update({ checkin_queued_at: new Date().toISOString() }).eq('id', apt.id);
+    }
+}
+
 async function processFollowUps() {
     return withLock(redis, 'followup_agent_processor', 300, async () => {
         const tenantIds = await getEnabledTenantIds();
@@ -468,6 +952,17 @@ async function processFollowUps() {
         await checkAppointmentFollowUp(tenantIds, sessionCache, templateCache);
         await checkStaleEscalation(tenantIds, sessionCache);
         await checkDailySummary(tenantIds, sessionCache);
+
+        // Fase 2 (11 julio 2026)
+        await checkSpecialDates(tenantIds, sessionCache, templateCache);
+        await checkPeriodicControls(tenantIds, sessionCache, templateCache);
+        await checkCrossSell(tenantIds, sessionCache, templateCache);
+        await checkReviewRequest(tenantIds, sessionCache, templateCache);
+        await checkRenewalAlert(tenantIds, sessionCache, templateCache);
+
+        // Fase 3 (11 julio 2026)
+        await checkChurnIntent(tenantIds, sessionCache);
+        await checkPostConsultCheckIn(tenantIds, sessionCache);
     });
 }
 
@@ -492,6 +987,16 @@ module.exports = {
     processFollowUps,
     startFollowUpProcessor,
     stopFollowUpProcessor,
+    // sendFollowUp se exporta de verdad (no solo bajo _internal) porque
+    // server/routes/followupApproval.js lo reusa al resolver un click de
+    // aprobar -- así respeta la misma lógica de ventana de 24hs/template
+    // en vez de reimplementar el envío.
+    sendFollowUp,
     // Exportado para testing con mocks, no para uso externo normal
-    _internal: { checkLeadEngagement, checkAppointmentFollowUp, checkStaleEscalation, checkDailySummary, draftFollowUpMessage, sendFollowUp, getTemplateConfig, buildTemplateComponents, RULES }
+    _internal: {
+        checkLeadEngagement, checkAppointmentFollowUp, checkStaleEscalation, checkDailySummary,
+        checkSpecialDates, checkPeriodicControls, checkCrossSell, checkReviewRequest, checkRenewalAlert,
+        checkChurnIntent, checkPostConsultCheckIn, classifyChurnRisk, enqueueApproval,
+        draftFollowUpMessage, sendFollowUp, getTemplateConfig, buildTemplateComponents, RULES
+    }
 };

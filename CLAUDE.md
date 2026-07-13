@@ -1253,6 +1253,25 @@ Referencia: SaaS Admin Dashboard estilo Figma.
   planes, no limita el precio del upsell por abajo** (ver detalle en
   sección 22). Precio final del upsell sigue siendo decisión de negocio
   pendiente, no técnica.
+- **✅ Precio del upsell DECIDIDO (11 julio 2026):** escalonado por plan,
+  no por uso (el costo real es tan bajo que facturar por mensaje sería
+  complejidad innecesaria por centavos):
+  - Starter ($39) → **+$19/mes**. Margen bajo a propósito (~15% en el
+    peor caso de volumen) — es la puerta de entrada, el objetivo es que
+    lo prueben, no maximizar margen ahí.
+  - Pro ($147) → **+$39/mes**. ~89% de margen en el peor caso.
+  - Enterprise ($297) → **incluido gratis** — diferenciador de venta del
+    tier más caro ("en Enterprise el seguimiento automático viene
+    incluido"), sin impacto real en costo (~$16/mes tenant grande,
+    insignificante contra $297).
+  - **Lanzar como "beta"/"early access" a mitad de precio** mientras solo
+    esté la Fase 1 (8 de 19 tipos) — subir al precio de arriba cuando
+    Fase 2 y 3 estén completas y sea el "seguimiento completo" que se
+    vende. Los early adopters quedan con el precio con el que entraron
+    (sin fricción para subir precio después).
+  - Números de partida razonables dado el costo real medido y los planes
+    actuales — **no validados todavía con clientes reales**, ajustar si
+    el mercado responde distinto.
 
 ---
 
@@ -1528,19 +1547,23 @@ aparecer un dato que se contradiga entre reportes.
 17. **[SEGUIMIENTO ~60 DÍAS]** Remover por completo el fallback legacy de
     deep links de Telegram (si se optó por la opción B) una vez que los
     links viejos ya no estén en circulación.
-18. **[FASE 1 CONSTRUIDA, no activada todavía]** Agente autónomo de
-    seguimiento de leads/pacientes, 19 tipos de seguimiento en total (ver
-    catálogo en sección 22). **Fase 1 (8 ítems: 1,3,4,8,9,10,18,19)
-    implementada directo en el backend** (`server/services/followUpAgentService.js`,
-    sin Managed Agents), con **Baileys, 360dialog y Meta Cloud API los 3
-    cableados** (24hs + template real para los últimos dos), verificada
-    con mocks (9/9 + 5/5) y con el servidor real levantado (`/health`
-    200). Falta para activarla: correr
-    `server/sql/14_FOLLOWUP_AGENT_SCHEMA.sql` en Supabase, poner
+18. **[LAS 3 FASES CONSTRUIDAS, no activado todavía]** Agente autónomo de
+    seguimiento de leads/pacientes, catálogo completo de 19 tipos (ver
+    sección 22) resuelto en código: **Fase 1** (8 ítems, envío directo),
+    **Fase 2** (7 ítems, envío directo, reusa infra de Fase 1) y **Fase 3**
+    (2 mecanismos: alerta interna de intención de baja + cola de
+    aprobación humana real con links firmados para post-consulta/NPS) —
+    el ítem 2 quedó documentado como redundante con la Fase 1, no
+    necesitó código propio. Todo en `server/services/followUpAgentService.js`
+    + `server/routes/followupApproval.js` + `server/utils/followupApprovalToken.js`,
+    sin Managed Agents, con **Baileys, 360dialog y Meta Cloud API los 3
+    cableados**. Verificado con mocks (9/9 + 5/5 + 13/13), un servidor
+    Express real de punta a punta para el flujo de aprobación (8/8), y el
+    servidor real levantado (`/health` 200). Falta para activarlo: correr
+    `server/sql/14_FOLLOWUP_AGENT_SCHEMA.sql` completo en Supabase, poner
     `business_settings.followup_agent_enabled = true` en al menos un
-    tenant, y para 360dialog/Meta Cloud registrar+aprobar los 2 templates
-    del catálogo. Fase 2 (9 ítems, necesitan schema nuevo) y Fase 3 (4
-    ítems sensibles) siguen sin construir.
+    tenant, templates aprobados para 360dialog/Meta Cloud, y
+    `owner_email` cargado para que la Fase 3 tenga a quién avisar.
 
 ---
 
@@ -2585,7 +2608,7 @@ poder probarla.
 
 ---
 
-## 22. AGENTE AUTÓNOMO DE SEGUIMIENTO DE LEADS/PACIENTES — Fase 1 construida (11 julio 2026)
+## 22. AGENTE AUTÓNOMO DE SEGUIMIENTO DE LEADS/PACIENTES — Fases 1, 2 y 3 construidas (11 julio 2026)
 
 A pedido del dueño, tras investigar qué "agentes de Claude" existen y cuáles
 se pueden conectar programáticamente a un producto propio (no las apps para
@@ -2996,13 +3019,18 @@ Test suite completo 20/20.
    medir el costo real en producción una vez que algún tenant tenga
    `followup_agent_enabled = true`, para fijar el precio del upsell.**
 4. Reglas exactas de cada uno de los 19 (días de inactividad, cuántos
-   reintentos de no-show, periodicidad de controles, etc.) — la Fase 1
-   quedó con valores de partida (`RULES` en
-   `followUpAgentService.js`: 5/3/7 días según temperatura, cooldown de
-   7 días, máximo 3 intentos, 24hs de anticipación para turnos sin
-   confirmar, 12hs para escalar conversación pausada) que el dueño puede
-   ajustar sin tocar la arquitectura. Falta definir quién aprueba los 4
-   ítems ⚠️ (Fase 3) antes de que salgan solos.
+   reintentos de no-show, periodicidad de controles, etc.) — quedaron con
+   valores de partida en `RULES` (`followUpAgentService.js`, ahora
+   incluye también los umbrales de Fase 2/3: cooldown de cumpleaños,
+   demora de cross-sell/reseña, anticipación de renovación, cooldown de
+   alerta de intención de baja) que el dueño puede ajustar sin tocar la
+   arquitectura.
+5. ~~Falta definir quién aprueba los 4 ítems ⚠️~~ **Resuelto en la Fase
+   3: aprueba el `owner_email` del tenant vía email con links firmados**
+   (no una persona específica del equipo de ALEX IO) — si un tenant no
+   tiene `owner_email` cargado en `whatsapp_sessions`, esos 2 mecanismos
+   simplemente no tienen a quién avisar y no hacen nada (fallan seguro,
+   no envían nada sin aprobación).
 
 ### Riesgos (actualizado tras construir la Fase 1)
 - ~~Aislamiento de tenant en el conector MCP~~ **No aplica: la Fase 1 no
@@ -3021,24 +3049,136 @@ Test suite completo 20/20.
   agendada), solo actúa cuando esa cita quedó en un estado que el
   recordatorio duro no cubre (sin confirmar, no-show, cancelada).
 - Los 4 ítems ⚠️ (7, 11, 13, 14) mandando contenido sensible sin ningún
-  filtro humano — **siguen sin construirse** (Fase 3), no forman parte de
-  lo que se implementó.
+  filtro humano — **resuelto en Fase 3** (ver abajo), con una cola de
+  aprobación humana real, no un filtro automático.
+
+### ✅ Fase 2 y 3 CONSTRUIDAS (11 julio 2026, mismo día que Fase 1 y 360dialog)
+El dueño pidió terminar las dos fases restantes. Antes de escribir código
+se re-derivó el conteo real (el original tenía un error de +1 arrastrado
+desde el mensaje anterior): de los 19 ítems, **8 son Fase 1** (ya
+construida), **7 son Fase 2** (2, 5, 6, 12, 15, 16, 17) y **4 son Fase 3**
+(7, 11, 13, 14) — 8+7+4=19, cierra.
+
+**Hallazgos al re-derivar el diseño contra el schema real (no asumido):**
+- **Ítem 2 (chat abandonado a medias) resultó redundante con la Fase 1**,
+  no se construyó por separado. `crmProService.js` tiene el enum real de
+  `stage` (`new/qualified/engaged/converted/lost` — no existe un valor
+  dedicado tipo "cotizando"), y la rama `temperature='hot'` que ya
+  construyó `checkLeadEngagement()` en la Fase 1 cubre funcionalmente el
+  mismo caso (lead que mostró interés fuerte y se enfrió). Construir un
+  chequeo aparte hubiera sido duplicar lógica sin agregar valor real.
+- **Ítem 5 (reactivación) NO necesitó schema nuevo** — se agregó como una
+  rama más dentro de `checkLeadEngagement()` (Fase 1), usando
+  `stage='converted'` que ya existe en el enum real.
+- **Ítem 7 (intención de baja) SÍ era construible**, al contrario de lo
+  que se había asumido al planear — se encontró que la tabla `messages`
+  real (confirmada con grep en `whatsappSaas.js`, no la de
+  `SaaS_Schema.sql` que es un diseño viejo sin uso real) sí guarda el
+  historial por `tenant_id + remote_jid`, suficiente para clasificar
+  intención de baja con Claude.
+
+**Fase 2 (7 ítems, mandan directo — no son sensibles) construida en
+`followUpAgentService.js`:**
+- Ítem 5 → rama nueva en `checkLeadEngagement()` (ver arriba).
+- Ítem 6 → `checkSpecialDates()` — `leads.birthday` nueva, saluda una vez
+  por año (cooldown de 350 días sobre `last_followup_at`).
+- Ítem 12 → `checkPeriodicControls()` — `services.recurrence_days` nueva,
+  se queda con el turno MÁS RECIENTE por (cliente, servicio) para no
+  molestar a alguien que ya volvió.
+- Ítem 15 → `checkCrossSell()` — `services.suggested_service_id` nueva,
+  chequea que no tenga ya un turno futuro del servicio sugerido antes de
+  ofrecerlo. Usa `appointments.cross_sell_sent_at`, **columna separada**
+  de `followup_sent_at` (ítem 12) a propósito — un mismo turno completado
+  puede disparar los dos ítems si el servicio tiene ambos campos
+  configurados, y compartir la columna hubiera hecho que el primero que
+  corra bloquee al otro para siempre.
+- Ítem 16 → `checkReviewRequest()` — `appointments.review_requested_at`
+  nueva.
+- Ítem 17 → `checkRenewalAlert()` — tabla nueva `customer_subscriptions`
+  (suscripciones/membresías de los CLIENTES del tenant, no el billing de
+  ALEX IO como SaaS, que es una tabla totalmente distinta).
+
+Ninguno de estos 6 (5 ya reusaba infra) tiene un Message Template propio
+todavía — reusan `reengagementTemplate`/`appointmentTemplate` de la Fase
+1 como mejor aproximación, y si el tenant está en 360dialog/Meta Cloud
+fuera de la ventana de 24hs sin ese template aprobado, `sendFollowUp()`
+simplemente salta el envío (mismo comportamiento seguro ya construido en
+Fase 1) — **no se inventaron 6 templates nuevos** sin que el dueño lo
+pidiera explícitamente.
+
+**Fase 3 (2 mecanismos, sensibles) construida:**
+- **Ítem 7 → `checkChurnIntent()`**: NUNCA le escribe al lead — consulta
+  los últimos 5 mensajes inbound reales del lead (tabla `messages`), los
+  manda a Claude (`claude-sonnet-5`, mismo criterio de calidad que el
+  redactor de la Fase 1) para clasificar `{at_risk, reason}`, y si hay
+  riesgo real, **alerta por email al dueño** (mismo patrón que
+  `checkStaleEscalation`), con `leads.churn_alerted_at` de cooldown (7
+  días) para no reevaluar todos los días al mismo lead. Si la
+  clasificación falla (sin `ANTHROPIC_API_KEY`, error de red), no marca
+  el cooldown — reintenta el próximo ciclo en vez de asumir "sin riesgo"
+  por un fallo técnico.
+- **Ítems 11+13+14 consolidados → `checkPostConsultCheckIn()`**: mismo
+  disparador (cita completada), mismo contenido de fondo (¿cómo te fue? +
+  calificación 1-10) — mismo criterio de consolidación que ya se usó en
+  la Fase 1. **Nunca manda solo** — encola en la tabla nueva
+  `followup_approval_queue` y le manda un email al dueño con el borrador
+  y 2 links firmados (aprobar/rechazar).
+- **Cola de aprobación real, no un stub:**
+  `server/utils/followupApprovalToken.js` (tokens HMAC sin estado, mismo
+  patrón que `server/utils/channelLinkToken.js` ya usado para deep links
+  de canales — no se inventó un esquema de firma nuevo), y
+  `server/routes/followupApproval.js` (ruta pública, sin JWT, montada en
+  `/api/followup-approval` — el dueño la clickea desde el email, no está
+  logueado en el dashboard). Al aprobar, **reusa `sendFollowUp()` de
+  verdad** (ahora exportado a nivel de módulo, no solo bajo `_internal`)
+  en vez de reimplementar el envío — importa porque entre que se encola
+  y que el dueño aprueba puede pasar tiempo real, y la ventana de 24hs /
+  template hay que re-chequearla al momento de aprobar, no al momento de
+  encolar. Vence a las 48hs si nadie responde (no se manda nada, se
+  descarta) — límite tanto en el default de la tabla como en `RULES`.
+
+**Verificado (evidencia real):**
+- `node -c` en los 4 archivos nuevos/tocados
+  (`followUpAgentService.js`, `followupApprovalToken.js`,
+  `followupApproval.js`, `index.js`).
+- Script descartable #1: cada una de las 8 funciones nuevas probada con
+  su propia fixture aislada (no una tabla compartida — el mock no filtra
+  `.eq()`/`.is()`/`.lt()` como Supabase real, compartir fixtures entre
+  checks causaba falsos positivos cruzados, corregido) — **13/13
+  checks**: cada ítem manda/encola lo que corresponde y marca el
+  dedup correcto; ítem 7 confirma que NUNCA manda directo al lead, solo
+  email interno; el post-consulta confirma que encola en vez de mandar.
+- Script descartable #2: servidor Express real (no mock) con la ruta de
+  aprobación montada, requests HTTP reales de punta a punta — **8/8
+  checks**: aprobar manda el mensaje real y marca `status='sent'`,
+  rechazar/expirado no mandan nada y marcan el status correcto, un
+  pedido ya resuelto no se reenvía, un token manipulado responde 400.
+- Servidor real levantado de nuevo (`node index.js`), `/health` → 200,
+  sin errores nuevos en stderr. Test suite completo 20/20.
+- Ambos scripts borrados después de correr (mismo criterio que toda la
+  sesión).
+
+**Lo que NO se pudo verificar (honesto):** ninguna de las queries nuevas
+contra Supabase real (solo contra mocks) — en particular
+`checkPeriodicControls()`/`checkCrossSell()` hacen joins con `services`
+vía la relación embebida de Supabase (`services(name, recurrence_days)`),
+sintaxis estándar de PostgREST pero no probada contra la base real
+todavía. Confirmar en la primera corrida real después de correr la
+migración.
 
 ### Estado
-✅ **Fase 1 CONSTRUIDA (11 julio 2026)** — 8 de los 19 ítems (1, 3, 4, 8,
-9, 10, 18, 19) implementados y verificados (ver arriba), directo en el
-backend, sin Managed Agents, con **los 3 canales cableados** (Baileys
-texto libre, 360dialog y Meta Cloud API con ventana de 24hs + template).
-**No está corriendo para nadie todavía:** falta (1) correr
-`14_FOLLOWUP_AGENT_SCHEMA.sql` en Supabase, (2) que algún tenant tenga
-`business_settings.followup_agent_enabled = true` (hoy nadie lo tiene),
-(3) para tenants en 360dialog/Meta Cloud específicamente, que el dueño
-registre y apruebe sus 2 templates y complete
-`business_settings.whatsapp_template_*` (para Baileys no hace falta este
-paso), (4) confirmar `ANTHROPIC_API_KEY` configurada en producción (ya
-se usa para el Shadow Audit de `alexBrain.js`, debería estar). 📋 Fase 2
-(9 ítems que necesitan schema nuevo) y Fase 3 (4 ítems sensibles con
-aprobación humana) siguen planeadas, no construidas.
+✅ **Fase 1, 2 y 3 CONSTRUIDAS (11 julio 2026)** — el catálogo completo
+de 19 ítems está resuelto en código (15 con envío directo, 2 vía cola de
+aprobación humana, 1 como alerta interna únicamente, 1 documentado como
+redundante). **No está corriendo para nadie todavía** — activarlo
+requiere: (1) correr `14_FOLLOWUP_AGENT_SCHEMA.sql` completo en Supabase
+(incluye las columnas/tablas de Fase 2/3, no solo Fase 1), (2)
+`business_settings.followup_agent_enabled = true` en al menos un tenant,
+(3) para 360dialog/Meta Cloud, templates aprobados (solo cubre Fase 1
+por ahora, Fase 2 reusa esos mismos 2 templates como mejor esfuerzo), (4)
+`ANTHROPIC_API_KEY` en producción, (5) `owner_email` cargado en
+`whatsapp_sessions` para que la Fase 3 (churn + aprobación) tenga a
+quién avisar.
 
 ---
 
