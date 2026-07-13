@@ -437,6 +437,17 @@ async function handleQRMessage(sock, msg, instanceId) {
     const processedText = translationResult.translated || translationResult.original;
 
     if (tenantId && isSupabaseEnabled) {
+        // NOTE: `messages` has no `intent` column in production (confirmed live
+        // against Supabase) — this insert used to send one anyway, which made
+        // PostgREST reject EVERY inbound row with "column messages.intent does
+        // not exist". Silent because it's fire-and-forget: the customer's
+        // message was simply never saved, so the live chat never showed it,
+        // the AI lost all prior customer turns on every subsequent reply (hence
+        // the repeated opening pitch), and nothing downstream had real
+        // conversation history to detect buying intent or accessibility needs
+        // from. Intent is already computed on read elsewhere (see the
+        // analytics endpoint below, off `msg.content`), so it doesn't need to
+        // be stored here too.
         supabase.from('messages').insert({
             instance_id: instanceId,
             tenant_id: tenantId,
@@ -445,8 +456,7 @@ async function handleQRMessage(sock, msg, instanceId) {
             message_type: 'text',
             content: processedText,
             content_original: translationResult.original,
-            translation_model: translationResult.model || 'none',
-            intent: classifyInboundIntent(processedText)
+            translation_model: translationResult.model || 'none'
         }).then(({ error }) => {
             if (error) console.warn(`⚠️ [${instanceId}] Error logging inbound message:`, error.message);
         });
