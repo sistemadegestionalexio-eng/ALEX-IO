@@ -604,9 +604,17 @@ router.get('/billing-overview', async (req, res) => {
 // ── POST /api/superadmin/set-plan ─────────────────────────────
 // Manually override a tenant's plan
 router.post('/set-plan', async (req, res) => {
-    const { tenantId, plan, months = 1 } = req.body;
-    const VALID_PLANS = ['free', 'starter', 'pro', 'enterprise'];
-    const PLAN_LIMITS = { free: 0, starter: 1500, pro: 15000, enterprise: 40000 };
+    const { tenantId, months = 1 } = req.body;
+    // Mayúscula a propósito -- todo el resto del sistema (req.tenant.plan
+    // vía planResolver.js, hasAddon(), etc.) compara en mayúscula. Antes
+    // esto escribía en minúscula, lo que en la práctica dejaba a
+    // planResolver.js sin forma de reconocer 'ENTERPRISE' acá adentro
+    // hasta que se normaliza en la lectura -- se acepta cualquier casing
+    // de entrada para no romper al frontend viejo que todavía manda
+    // minúscula.
+    const plan = String(req.body.plan || '').toUpperCase();
+    const VALID_PLANS = ['FREE', 'STARTER', 'PRO', 'ENTERPRISE'];
+    const PLAN_LIMITS = { FREE: 0, STARTER: 1500, PRO: 15000, ENTERPRISE: 40000 };
 
     if (!tenantId || !VALID_PLANS.includes(plan)) {
         return res.status(400).json({ error: 'tenantId y plan válido requeridos' });
@@ -618,9 +626,9 @@ router.post('/set-plan', async (req, res) => {
     try {
         const { error } = await db.from('users').update({
             plan,
-            subscription_status:   plan === 'free' ? 'expired' : 'active',
+            subscription_status:   plan === 'FREE' ? 'expired' : 'active',
             monthly_message_limit: PLAN_LIMITS[plan] || 0,
-            subscription_ends_at:  plan === 'free' ? null : endsAt.toISOString(),
+            subscription_ends_at:  plan === 'FREE' ? null : endsAt.toISOString(),
             updated_at:            new Date().toISOString()
         }).eq('id', tenantId);
 
@@ -629,6 +637,36 @@ router.post('/set-plan', async (req, res) => {
         console.log(`🔧 [SUPERADMIN] Plan ${plan} set for tenant ${tenantId} by ${req.tenant.email}`);
         await logAdminAction(req, 'set_plan', tenantId, { plan, months });
         res.json({ success: true, message: `Plan ${plan} activado para tenant ${tenantId}` });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ── POST /api/superadmin/set-addon ────────────────────────────
+// Prende/apaga un addon pago aparte (seguimiento, campañas) para un
+// tenant puntual. No hay billing de addons automatizado todavía (13
+// julio 2026, ver CLAUDE.md sección 11/26) -- este es el único lugar
+// donde hoy se puede activar cualquiera de los dos sin tocar Supabase a
+// mano. Enterprise ya los tiene incluidos automáticamente (ver
+// server/services/addonAccess.js) y no necesita pasar por acá.
+const VALID_ADDONS = ['followup_agent_purchased', 'campaigns_purchased'];
+router.post('/set-addon', async (req, res) => {
+    const { tenantId, addon, enabled } = req.body;
+
+    if (!tenantId || !VALID_ADDONS.includes(addon) || typeof enabled !== 'boolean') {
+        return res.status(400).json({ error: `tenantId, addon (${VALID_ADDONS.join(' | ')}) y enabled (boolean) requeridos` });
+    }
+
+    try {
+        const { error } = await db
+            .from('business_settings')
+            .upsert({ tenant_id: tenantId, [addon]: enabled }, { onConflict: 'tenant_id' });
+
+        if (error) throw error;
+
+        console.log(`🔧 [SUPERADMIN] Addon ${addon}=${enabled} set for tenant ${tenantId} by ${req.tenant.email}`);
+        await logAdminAction(req, 'set_addon', tenantId, { addon, enabled });
+        res.json({ success: true, addon, enabled });
     } catch (e) {
         res.status(500).json({ error: e.message });
     }
@@ -806,7 +844,7 @@ router.post('/apply-promo', async (req, res) => {
         const updates = { updated_at: new Date().toISOString() };
         if (type === 'webchat_free')   updates.webchat_enabled = true;
         if (type === 'extra_credits')  updates.campaign_credits_balance = db.rpc ? 0 : undefined; // use RPC below
-        if (type === 'discount_100')   { updates.plan = 'pro'; updates.subscription_status = 'active'; updates.subscription_ends_at = expiresAt.toISOString(); updates.monthly_message_limit = 15000; }
+        if (type === 'discount_100')   { updates.plan = 'PRO'; updates.subscription_status = 'active'; updates.subscription_ends_at = expiresAt.toISOString(); updates.monthly_message_limit = 15000; }
         if (type === 'extra_messages') { /* handled via message limit bump */ }
 
         if (Object.keys(updates).length > 1) {

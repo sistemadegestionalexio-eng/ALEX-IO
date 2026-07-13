@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../services/supabaseClient');
 const { isConfiguredAdminEmail } = require('../utils/adminConfig');
+const { resolveTenantPlan } = require('../utils/planResolver');
 
 const getJwtSecret = () => {
     const secret = process.env.JWT_SECRET;
@@ -184,9 +185,13 @@ const authenticateTenant = async (req, res, next) => {
             }
 
             const isAdmin = isConfiguredAdminEmail(user.email);
+            // Plan real desde public.users, no desde user_metadata (que
+            // SuperAdmin nunca actualiza -- ver server/utils/planResolver.js
+            // para el hallazgo completo del 13 julio 2026).
+            const realPlan = await resolveTenantPlan(supabaseAdmin || supabase, user.id, isAdmin);
             await setAuthContext({
                 id: isAdmin ? 'tenant_superadmin' : user.id,
-                plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
+                plan: realPlan,
                 email: user.email,
                 role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER')
             });
@@ -241,9 +246,17 @@ const requirePlan = (minPlan) => {
     const plans = { 'FREE': 0, 'STARTER': 1, 'PRO': 2, 'ENTERPRISE': 3 };
 
     return (req, res, next) => {
-        const currentPlan = req.tenant?.plan || 'FREE';
+        // .toUpperCase() + `?? -1`: un plan desconocido o en otro casing
+        // (ej. filas viejas en minúscula, ver planResolver.js) no debe
+        // colar silenciosamente -- `plans[currentPlan] < plans[minPlan]`
+        // con un valor undefined da SIEMPRE `false` en JS (NaN compara
+        // falso), lo que dejaba pasar a cualquiera con un plan no
+        // reconocido en vez de bloquearlo. Sin uso real en el código hoy
+        // (nadie llama requirePlan()), corregido preventivamente.
+        const currentPlan = (req.tenant?.plan || 'FREE').toUpperCase();
+        const currentLevel = plans[currentPlan] ?? -1;
 
-        if (plans[currentPlan] < plans[minPlan]) {
+        if (currentLevel < plans[minPlan]) {
             return res.status(403).json({
                 error: `Esta función requiere un plan ${minPlan} o superior.`,
                 code: 'INSUFFICIENT_PLAN'

@@ -623,11 +623,19 @@ const buildToken = async (user) => {
         }
     }
 
+    // Plan real desde public.users, no desde user_metadata -- ver
+    // server/utils/planResolver.js para el hallazgo completo del 13 julio
+    // 2026 (SuperAdmin actualiza public.users.plan vía /set-plan y
+    // /apply-promo, pero eso nunca llegaba acá porque este JWT leía de
+    // user_metadata, que nadie sincroniza).
+    const { resolveTenantPlan } = require('./utils/planResolver');
+    const realPlan = await resolveTenantPlan(supabase, user.id, isAdmin);
+
     return {
         token: jwt.sign({
             tenantId,
             email,
-            plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO'),
+            plan: realPlan,
             role: finalRole,
             isWhiteLabelUser,
             managedByPartner
@@ -757,10 +765,14 @@ app.post('/api/auth/register', sensitiveLimiter, async (req, res) => {
             console.error('[WhiteLabel] Pre-creation lookup error:', wlErr.message);
         }
 
-        const userMetadata = { 
-            role: role || 'OWNER', 
-            plan: 'PRO', 
-            referral_code: referralCode 
+        // FREE por default: 200 mensajes de prueba, sin reset, hasta que
+        // pague un plan real. Antes esto era 'PRO' hardcodeado -- todo el
+        // que se registraba recibía un plan pago gratis, sin intervención
+        // del SuperAdmin ni pago real (bug encontrado el 13 julio 2026).
+        const userMetadata = {
+            role: role || 'OWNER',
+            plan: 'FREE',
+            referral_code: referralCode
         };
         
         if (partner) {

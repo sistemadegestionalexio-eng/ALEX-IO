@@ -3570,6 +3570,120 @@ seguimientos reales.
 
 ---
 
+## 27. BUG CRÍTICO — registro nuevo recibía plan PRO gratis + campañas sin gating + plan desincronizado del SuperAdmin (13 julio 2026)
+
+Encadenado a partir de un solo comentario del dueño ("por qué cada vez que
+alguien se registra tiene el plan premium") que destapó cuatro problemas
+reales, todos verificados contra la base de producción real, no asumidos.
+
+### 1. `/api/auth/register` regalaba plan PRO
+`server/index.js`, `userMetadata.plan` estaba hardcodeado a `'PRO'` —
+cualquiera que se registrara recibía el plan de $147/mes gratis, sin pago
+ni intervención del SuperAdmin. **Decisión de negocio (13 julio 2026):**
+plan real al registrarse es **FREE, con tope de 200 mensajes ÚNICO (no se
+resetea todos los meses)** — una vez consumidos, el bot deja de responder
+hasta que el cliente pague un plan real.
+
+- Corregido `userMetadata.plan` → `'FREE'`.
+- Corregido el trigger real de Supabase `handle_new_user()` (creado en
+  `SYNC_AUTH_TO_PUBLIC_USERS.sql`), que le daba a TODO usuario nuevo
+  `monthly_message_limit = 1000` sin importar el plan —
+  `server/sql/17_FIX_NEW_USER_FREE_DEFAULTS.sql` (ejecutada por el dueño,
+  verificada con un **registro de prueba real**: `plan=FREE,
+  monthly_message_limit=200, monthly_messages_used=0`).
+- `cron-billing.js` → `runMonthlyResetJob()` ahora excluye `plan='FREE'`
+  del reseteo mensual (su tope es único, no mensual).
+- Mensaje de "límite alcanzado" (`middleware/messageLimit.js`) reescrito
+  de "límite mensual" a "límite de tu plan actual" — "mensual" era
+  incorrecto para el tope único de FREE.
+
+### 2. Campañas de Growth sin ningún gating
+`POST /api/saas/broadcast` no tenía `requirePlan` ni chequeo de addon —
+cualquier tenant, incluido uno FREE recién registrado, podía mandar
+broadcast masivo gratis. **Decisión (13 julio 2026):** addon pago aparte,
+mismo patrón que el agente de seguimiento (sección 26): Enterprise
+incluido automático, resto necesita el flag prendido a mano.
+
+- `server/sql/18_CAMPAIGNS_ADDON_FLAG.sql`:
+  `business_settings.campaigns_purchased BOOLEAN DEFAULT false`.
+- Extraída la lógica compartida "¿tiene el addon?" a
+  `server/services/addonAccess.js` (`hasAddon(req, column)`) — antes
+  vivía duplicada dentro de `followupDashboard.js`, ahora la usan tanto
+  seguimiento como campañas.
+- `leadsAndBroadcast.js`: nuevo `GET /api/saas/campaigns/status`, y
+  `POST /broadcast` rechaza con 403 si no está comprado.
+- `client/src/components/BroadcastCampaign.jsx`: candado 🔒 "Bloqueado"
+  igual que en el panel de seguimiento si no está comprado.
+
+### 3. Hallazgo más grave: el plan real vive en dos lugares desincronizados
+Investigando cómo el SuperAdmin sube de plan a un tenant, se encontró que
+**`POST /api/superadmin/set-plan` actualiza `public.users.plan`, pero eso
+NUNCA llegaba a `req.tenant.plan`** (lo que de verdad usan `hasAddon()`,
+`requirePlan()`, etc.) — porque `req.tenant.plan` se armaba leyendo
+`user_metadata.plan` de Supabase Auth (vía `buildToken()` en `index.js` y
+el branch de Supabase en `middleware/auth.js`), que el SuperAdmin nunca
+toca. Resultado: **subir de plan a un tenant desde el panel no le
+desbloqueaba nada gateado por plan** — solo le cambiaba el límite de
+mensajes (que sí lee `public.users` vía la RPC
+`increment_messages_used`).
+
+Encontrada además una **tercera instancia** del mismo bug de "PRO por
+default" ya corregido dos veces hoy: `buildToken()` en `index.js` (línea
+~630) también caía en `'PRO'` si `user_metadata.plan` faltaba — corregido
+a `'FREE'`.
+
+**Fix (no solo un parche, se resolvió la causa raíz):**
+`public.users.plan` pasa a ser la única fuente real. Nuevo
+`server/utils/planResolver.js` → `resolveTenantPlan(db, userId, isAdmin)`:
+lee `public.users.plan`, normaliza a MAYÚSCULA en el punto de lectura (no
+hace falta backfill — datos viejos en minúscula se normalizan solos al
+leerse), fallback a `'FREE'` si no hay fila, `'ENTERPRISE'` si es admin
+configurado. Usado ahora en:
+- `middleware/auth.js` (branch de Supabase Auth).
+- `index.js` → `buildToken()` (lo que arma el JWT real de
+  `/api/auth/session-exchange`).
+
+También se normalizó `/set-plan` y `/apply-promo` (`superadmin.js`) para
+escribir en MAYÚSCULA de ahora en más (antes escribían `'pro'`,
+`'enterprise'` en minúscula — inconsistente con todo el resto del
+sistema), y se corrigió el frontend `BillingAdmin.tsx` (filtros, colores
+de badge, botones de "Cambiar Plan") para comparar sin importar el
+casing, ya que pueden quedar filas viejas en minúscula mezcladas con las
+nuevas en mayúscula.
+
+**Nuevo: `POST /api/superadmin/set-addon`** — antes no existía NINGUNA
+forma de prender `followup_agent_purchased` / `campaigns_purchased` para
+un tenant salvo editar Supabase a mano. Ahora el SuperAdmin puede hacerlo
+desde este endpoint (`{tenantId, addon, enabled}`).
+
+**De paso, corregido (P3, sin uso real hoy):** `requirePlan()` en
+`middleware/auth.js` tenía un bug de comparación —
+`plans[currentPlan] < plans[minPlan]` con un plan no reconocido (ej. en
+otro casing) da `undefined < N`, que en JS siempre es `false`, así que
+dejaba pasar en vez de bloquear. Confirmado con `grep` que `requirePlan()`
+no se usa en ningún lado del código actual, así que no tenía impacto real
+— corregido preventivamente para cuando alguien lo empiece a usar.
+
+### Verificado (evidencia real, no mocks)
+- `node -c` en los 6 archivos de backend tocados/nuevos.
+- Build completo del cliente (`vite build`) sin errores, dos veces
+  (campañas + BillingAdmin).
+- Test suite completo: 20/20 reales en cada ronda (el fallo #21 sigue
+  siendo el mismo script preexistente sin relación).
+- Script descartable contra la base **real** de producción — 7/7 checks
+  para `resolveTenantPlan` (lee FREE real, recoge un cambio a ENTERPRISE,
+  normaliza `'pro'` minúscula legacy a `'PRO'`, bypass de admin, fallback
+  a FREE si no existe la fila) + 7/7 checks para el nuevo
+  `set-addon`/`hasAddon()` (dos addons independientes por tenant, se
+  pueden prender y apagar por separado). Todos los registros de prueba
+  borrados al terminar.
+- Un primer intento de verificación dio 4/7 falsos negativos por un bug
+  del script de prueba (usar un string no-UUID como `id` en una tabla con
+  `id UUID`, no un bug del fix) — identificado, corregido el script, y
+  re-verificado limpio antes de confiar en el resultado.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo

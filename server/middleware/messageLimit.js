@@ -17,9 +17,16 @@ const supabase     = (supabaseUrl && supabaseKey)
     ? createClient(supabaseUrl, supabaseKey)
     : null;
 
-// ── Plan config (mirrors PLAN_CONFIG used in billing routes) ──────────────────
+// ── Plan config ─────────────────────────────────────────────────────────────
+// NO es la fuente de verdad real -- nunca se lee en este archivo. El
+// límite que de verdad se aplica es `users.monthly_message_limit`,
+// asignado por el trigger `handle_new_user()` en Supabase (ver
+// server/sql/17_FIX_NEW_USER_FREE_DEFAULTS.sql: FREE = 200, resto = 1000
+// al registrarse) y leído por la RPC `increment_messages_used`. Se deja
+// este mapa solo como referencia de diseño, no lo toques pensando que
+// cambia el límite real de nadie.
 const PLAN_CONFIG = {
-    free:       { limit: 500    },
+    free:       { limit: 200    },
     starter:    { limit: 5000   },
     pro:        { limit: 25000  },
     enterprise: { limit: 100000 },
@@ -30,12 +37,16 @@ const _cache   = new Map();
 const CACHE_TTL_MS = 60_000; // 60 seconds
 
 // ── Upgrade messages per language ─────────────────────────────────────────────
+// Redacción genérica a propósito ("de tu plan", no "mensual"): para
+// planes pagos es un cupo que se resetea cada mes, pero para FREE es un
+// tope único de 200 mensajes que nunca se resetea (ver
+// cron-billing.js/runMonthlyResetJob) -- "mensual" sería incorrecto ahí.
 const UPGRADE_MESSAGES = {
-    es: '⚠️ Has alcanzado tu límite mensual de mensajes. Para continuar, actualizá tu plan en alexio.online 🚀',
-    en: '⚠️ You have reached your monthly message limit. To continue, upgrade your plan at alexio.online 🚀',
-    pt: '⚠️ Você atingiu seu limite mensal de mensagens. Para continuar, atualize seu plano em alexio.online 🚀',
-    fr: '⚠️ Vous avez atteint votre limite mensuelle de messages. Pour continuer, mettez à niveau votre plan sur alexio.online 🚀',
-    de: '⚠️ Sie haben Ihr monatliches Nachrichtenlimit erreicht. Um fortzufahren, upgraden Sie Ihren Plan auf alexio.online 🚀',
+    es: '⚠️ Has alcanzado el límite de mensajes de tu plan actual. Para continuar, actualizá tu plan en alexio.online 🚀',
+    en: '⚠️ You have reached the message limit of your current plan. To continue, upgrade your plan at alexio.online 🚀',
+    pt: '⚠️ Você atingiu o limite de mensagens do seu plano atual. Para continuar, atualize seu plano em alexio.online 🚀',
+    fr: '⚠️ Vous avez atteint la limite de messages de votre forfait actuel. Pour continuer, mettez à niveau votre plan sur alexio.online 🚀',
+    de: '⚠️ Sie haben das Nachrichtenlimit Ihres aktuellen Plans erreicht. Um fortzufahren, upgraden Sie Ihren Plan auf alexio.online 🚀',
 };
 
 /**

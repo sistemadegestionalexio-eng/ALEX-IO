@@ -3,11 +3,13 @@ import { DollarSign, TrendingUp, AlertCircle, CheckCircle, Clock, RefreshCw, Che
 import api from '../../api';
 import { safeLocaleNumber } from '../../utils/format';
 
+// Mayúscula -- ver server/utils/planResolver.js (13 julio 2026): el plan
+// real de un tenant siempre se normaliza a mayúscula al leerlo.
 const PLAN_COLORS = {
-    pro:        'text-indigo-400 bg-indigo-900/30',
-    enterprise: 'text-amber-400 bg-amber-900/30',
-    starter:    'text-blue-400 bg-blue-900/30',
-    free:       'text-slate-400 bg-slate-800'
+    PRO:        'text-indigo-400 bg-indigo-900/30',
+    ENTERPRISE: 'text-amber-400 bg-amber-900/30',
+    STARTER:    'text-blue-400 bg-blue-900/30',
+    FREE:       'text-slate-400 bg-slate-800'
 };
 
 const STATUS_COLORS = {
@@ -86,10 +88,15 @@ export default function BillingAdmin() {
     const stats   = data?.stats   || {};
 
     const filtered = tenants.filter((t: any) => {
+        // .toUpperCase() porque public.users.plan puede tener filas viejas
+        // en minúscula (de antes del fix del 13 julio 2026) mezcladas con
+        // las nuevas en mayúscula -- comparar sin normalizar dejaría
+        // tenants viejos afuera de estos filtros.
+        const planUpper = (t?.plan || 'FREE').toUpperCase();
         const matchFilter = filter === 'all' ? true
-            : filter === 'paid'    ? ['pro', 'enterprise'].includes(t.plan)
+            : filter === 'paid'    ? ['PRO', 'ENTERPRISE'].includes(planUpper)
             : filter === 'at_risk' ? ['grace_period', 'expired'].includes(t?.subscription_status)
-            : filter === 'free'    ? ['free', 'starter'].includes(t?.plan || 'free')
+            : filter === 'free'    ? ['FREE', 'STARTER'].includes(planUpper)
             : true;
         const matchSearch = !search ||
             (t.email || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -168,8 +175,8 @@ export default function BillingAdmin() {
                                         <div className="text-[10px] text-slate-500 truncate max-w-[160px]">{t.email}</div>
                                     </td>
                                     <td className="px-4 py-3">
-                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${PLAN_COLORS[t.plan] || PLAN_COLORS.free}`}>
-                                            {t.plan || 'free'}
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${PLAN_COLORS[(t.plan || 'FREE').toUpperCase()] || PLAN_COLORS.FREE}`}>
+                                            {(t.plan || 'FREE').toUpperCase()}
                                         </span>
                                     </td>
                                     <td className="px-4 py-3">
@@ -226,14 +233,14 @@ export default function BillingAdmin() {
                                                 <div>
                                                     <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3">Cambiar Plan</h4>
                                                     <div className="flex flex-wrap gap-2">
-                                                        {['free', 'starter', 'pro', 'enterprise'].map(p => (
+                                                        {['FREE', 'STARTER', 'PRO', 'ENTERPRISE'].map(p => (
                                                             <button key={p}
                                                                 onClick={() => setPlan(t.id, p)}
                                                                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all
-                                                                    ${t.plan === p
+                                                                    ${(t.plan || 'FREE').toUpperCase() === p
                                                                         ? 'bg-amber-500 text-black'
                                                                         : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
-                                                                {p.charAt(0).toUpperCase() + p.slice(1)}
+                                                                {p.charAt(0) + p.slice(1).toLowerCase()}
                                                             </button>
                                                         ))}
                                                     </div>

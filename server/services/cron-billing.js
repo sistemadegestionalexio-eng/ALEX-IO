@@ -62,10 +62,14 @@ async function runExpirationJob() {
         }
 
         // Step 2: grace_period tenants whose grace_period_ends_at has passed → free/expired
+        // 'FREE' en mayúscula a propósito -- todo el resto del sistema
+        // (requirePlan, hasPurchasedAddon, el filtro de este mismo archivo
+        // en runMonthlyResetJob) compara contra 'FREE' en mayúscula. Un
+        // 'free' en minúscula acá escaparía silenciosamente de esos checks.
         const { data: expiredGrace, error: e2 } = await supabase
             .from('users')
             .update({
-                plan:                  'free',
+                plan:                  'FREE',
                 subscription_status:   'expired',
                 monthly_message_limit: 0,  // fix: was 500, expired users get 0
                 updated_at:            now,
@@ -96,6 +100,11 @@ async function runMonthlyResetJob() {
     let resetCount = 0;
 
     try {
+        // FREE queda afuera a propósito: sus 200 mensajes son un tope
+        // ÚNICO para probar el producto, no un cupo mensual -- si se
+        // resetearan todos los meses, nunca se vería forzado a pagar
+        // (bug de negocio encontrado el 13 julio 2026, ver
+        // 17_FIX_NEW_USER_FREE_DEFAULTS.sql).
         const { data: reset, error } = await supabase
             .from('users')
             .update({
@@ -103,6 +112,7 @@ async function runMonthlyResetJob() {
                 updated_at: new Date().toISOString(),
             })
             .eq('subscription_status', 'active')
+            .neq('plan', 'FREE')
             .select('id');
 
         if (error) {

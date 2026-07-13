@@ -7,21 +7,34 @@
  * sin ninguna pantalla. Montada en /api/saas/followup dentro del CRM
  * (CrmProTab.jsx), que es donde el dueño pidió verlo: "vamos hacer... dentro
  * del CRM... ahí se ven todos los canales".
+ *
+ * Gateado como el upsell pago que ya se decidió que es (CLAUDE.md sección
+ * 11: Starter +$19/mes, Pro +$39/mes, Enterprise incluido gratis) -- ver
+ * `hasPurchasedAddon()`. `followup_agent_enabled` (¿está prendido ahora?)
+ * y `followup_agent_purchased` (¿tiene derecho a usarlo?) son columnas
+ * separadas a propósito: comprar el addon no lo prende solo, y perder el
+ * addon no debería borrar la preferencia de encendido silenciosamente.
  */
 
 const express = require('express');
 const router = express.Router();
 const { supabase, supabaseAdmin } = require('../services/supabaseClient');
 const { resolveApprovalById } = require('../services/followUpAgentService');
+const { hasAddon } = require('../services/addonAccess');
 
 const db = () => supabaseAdmin || supabase;
 const isProd = process.env.NODE_ENV === 'production';
 const safeMsg = (e, fallback = 'Error interno') => isProd ? fallback : (e.message || fallback);
 
+const LOCKED_MESSAGE = 'El Agente de Seguimiento es un addon pago. Contactá a soporte para activarlo en tu plan.';
+const hasPurchasedAddon = (req) => hasAddon(req, 'followup_agent_purchased');
+
 // GET /api/saas/followup/status
 router.get('/status', async (req, res) => {
     try {
         const tenantId = req.tenant.id;
+        const purchased = await hasPurchasedAddon(req);
+
         const { data, error } = await db()
             .from('business_settings')
             .select('followup_agent_enabled')
@@ -29,7 +42,7 @@ router.get('/status', async (req, res) => {
             .maybeSingle();
 
         if (error) throw error;
-        res.json({ enabled: data?.followup_agent_enabled || false });
+        res.json({ purchased, enabled: purchased && (data?.followup_agent_enabled || false) });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e) });
     }
@@ -38,6 +51,10 @@ router.get('/status', async (req, res) => {
 // POST /api/saas/followup/toggle  { enabled: boolean }
 router.post('/toggle', async (req, res) => {
     try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
         const tenantId = req.tenant.id;
         const enabled = !!req.body?.enabled;
 
@@ -55,6 +72,10 @@ router.post('/toggle', async (req, res) => {
 // GET /api/saas/followup/queue?status=pending
 router.get('/queue', async (req, res) => {
     try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
         const tenantId = req.tenant.id;
         const status = req.query.status || 'pending';
 
@@ -85,6 +106,10 @@ router.post('/queue/:id/reject', async (req, res) => {
 
 async function resolveFromDashboard(req, res, action) {
     try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
         const result = await resolveApprovalById(req.params.id, action, { expectedTenantId: req.tenant.id });
 
         if (result.code === 'not_found') return res.status(404).json({ error: 'Pedido no encontrado' });

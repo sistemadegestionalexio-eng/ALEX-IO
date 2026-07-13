@@ -1,0 +1,38 @@
+/**
+ * server/services/addonAccess.js
+ *
+ * Chequeo compartido de "¿este tenant tiene derecho a usar tal addon
+ * pago?" -- mismo patrón para todos los addons (seguimiento, campañas,
+ * los que vengan después): Enterprise lo tiene incluido siempre
+ * (diferenciador de venta del tier más caro, CLAUDE.md sección 11), el
+ * resto necesita el flag de compra específico en `business_settings`,
+ * prendido a mano por el SuperAdmin hasta que exista billing de addons
+ * automatizado.
+ *
+ * Antes esta misma lógica estaba duplicada en followupDashboard.js; se
+ * extrajo acá al agregar el segundo addon (campañas, 13 julio 2026) para
+ * no repetirla una tercera vez.
+ */
+
+const { supabase, supabaseAdmin } = require('./supabaseClient');
+
+const db = () => supabaseAdmin || supabase;
+
+/**
+ * @param {Object} req - request autenticado (req.tenant.id / req.tenant.plan)
+ * @param {string} column - nombre de la columna booleana en business_settings
+ *                           (ej. 'followup_agent_purchased', 'campaigns_purchased')
+ */
+async function hasAddon(req, column) {
+    if (req.tenant?.plan === 'ENTERPRISE') return true;
+
+    const { data } = await db()
+        .from('business_settings')
+        .select(column)
+        .eq('tenant_id', req.tenant.id)
+        .maybeSingle();
+
+    return !!data?.[column];
+}
+
+module.exports = { hasAddon };

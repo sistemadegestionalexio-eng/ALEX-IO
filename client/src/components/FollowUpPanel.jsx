@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail } from 'lucide-react';
+import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail, Lock } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 
 const ITEM_TYPE_LABELS = {
@@ -8,6 +8,7 @@ const ITEM_TYPE_LABELS = {
 };
 
 export default function FollowUpPanel() {
+    const [purchased, setPurchased] = useState(null); // null = todavía no se sabe
     const [enabled, setEnabled] = useState(false);
     const [loadingStatus, setLoadingStatus] = useState(true);
     const [togglingStatus, setTogglingStatus] = useState(false);
@@ -19,7 +20,10 @@ export default function FollowUpPanel() {
         setLoadingStatus(true);
         try {
             const { response, data } = await fetchJsonWithApiFallback('/api/saas/followup/status');
-            if (response.ok) setEnabled(!!data.enabled);
+            if (response.ok) {
+                setPurchased(!!data.purchased);
+                setEnabled(!!data.enabled);
+            }
         } catch (e) {
             console.error('[FollowUpPanel] Error loading status:', e);
         } finally {
@@ -41,8 +45,14 @@ export default function FollowUpPanel() {
 
     useEffect(() => {
         loadStatus();
-        loadQueue();
     }, []);
+
+    // Solo se pide la cola una vez que sabemos que el tenant tiene el addon
+    // -- si no lo tiene, /queue devuelve 403 y no hay nada que mostrar.
+    useEffect(() => {
+        if (purchased) loadQueue();
+        else setLoadingQueue(false);
+    }, [purchased]);
 
     const handleToggle = async () => {
         const next = !enabled;
@@ -79,21 +89,48 @@ export default function FollowUpPanel() {
         }
     };
 
+    if (loadingStatus) {
+        return (
+            <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl p-10 text-center">
+                <RefreshCw className="animate-spin text-indigo-500 mx-auto" size={24} />
+            </div>
+        );
+    }
+
+    if (!purchased) {
+        return (
+            <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl overflow-hidden opacity-80">
+                <div className="p-6 flex items-center gap-4">
+                    <div className="p-3 rounded-2xl bg-white/5 text-slate-500">
+                        <Lock size={20} />
+                    </div>
+                    <div>
+                        <div className="flex items-center gap-2">
+                            <h2 className="text-xs font-black text-slate-400 uppercase tracking-[0.2em]">Agente de Seguimiento</h2>
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-white/5 text-slate-500 border border-white/10">Bloqueado</span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1">
+                            Addon pago. Disponible según tu plan o contactá a soporte para activación.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl overflow-hidden">
             <div className="p-6 border-b border-white/5 bg-white/5 flex flex-col md:flex-row justify-between gap-4">
                 <div className="flex items-center gap-3">
                     <h2 className="text-xs font-black text-slate-400 uppercase tracking-[0.2em]">Agente de Seguimiento</h2>
-                    {!loadingStatus && (
-                        <button
-                            onClick={handleToggle}
-                            disabled={togglingStatus}
-                            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-50 ${enabled ? 'bg-emerald-900/40 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-500 border border-slate-700'}`}
-                        >
-                            {enabled ? <Zap size={14} /> : <ZapOff size={14} />}
-                            {enabled ? 'Activado' : 'Desactivado'}
-                        </button>
-                    )}
+                    <button
+                        onClick={handleToggle}
+                        disabled={togglingStatus}
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-50 ${enabled ? 'bg-emerald-900/40 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-500 border border-slate-700'}`}
+                    >
+                        {enabled ? <Zap size={14} /> : <ZapOff size={14} />}
+                        {enabled ? 'Activado' : 'Desactivado'}
+                    </button>
                 </div>
                 <button
                     onClick={() => { loadQueue(); }}

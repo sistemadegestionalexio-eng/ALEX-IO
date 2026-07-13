@@ -85,13 +85,36 @@ const RULES = {
 async function getEnabledTenantIds() {
     const { data, error } = await db()
         .from('business_settings')
-        .select('tenant_id')
+        .select('tenant_id, followup_agent_purchased')
         .eq('followup_agent_enabled', true);
     if (error) {
         console.error('[FollowUpAgent] Error leyendo tenants habilitados:', error.message);
         return [];
     }
-    return (data || []).map(r => r.tenant_id);
+    if (!data || data.length === 0) return [];
+
+    // Defensa en profundidad: el toggle del dashboard (routes/followupDashboard.js)
+    // ya bloquea prender esto sin haber comprado el addon, pero acá se
+    // vuelve a chequear por si el addon se revoca DESPUÉS de que un
+    // tenant lo prendió -- `followup_agent_enabled` se deja como
+    // preferencia (no se borra silenciosamente), pero el cron no debe
+    // seguir generando seguimientos para quien perdió el addon.
+    const purchasedIds = data.filter(r => r.followup_agent_purchased).map(r => r.tenant_id);
+    const needsPlanCheck = data.filter(r => !r.followup_agent_purchased).map(r => r.tenant_id);
+
+    if (needsPlanCheck.length === 0) return purchasedIds;
+
+    const { data: enterpriseUsers, error: usersErr } = await db()
+        .from('users')
+        .select('id')
+        .in('id', needsPlanCheck)
+        .eq('plan', 'ENTERPRISE');
+    if (usersErr) {
+        console.error('[FollowUpAgent] Error leyendo plan de tenants:', usersErr.message);
+        return purchasedIds;
+    }
+
+    return [...purchasedIds, ...(enterpriseUsers || []).map(u => u.id)];
 }
 
 async function draftFollowUpMessage({ reason, leadName, companyName, context }) {

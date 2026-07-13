@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Send, Filter, Users, Calendar, Tag, Thermometer, CheckCircle2, AlertTriangle, Loader, Zap, Plus, X, Image as ImageIcon, Video, FileText, Music } from 'lucide-react';
+import { Send, Filter, Users, Calendar, Tag, Thermometer, CheckCircle2, AlertTriangle, Loader, Zap, Plus, X, Image as ImageIcon, Video, FileText, Music, Lock } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 
 // --- Constantes Estéticas ---
@@ -68,13 +68,30 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
   const campaignIdRef                   = useRef(null);
   const fileInputRef                    = useRef(null);
 
+  // Addon pago aparte (13 julio 2026) -- null mientras se resuelve, para
+  // no mostrar el candado ni el builder por un instante antes de saber.
+  const [purchased, setPurchased] = useState(null);
+
+  useEffect(() => {
+    const loadPurchaseStatus = async () => {
+        try {
+            const { data } = await fetchJsonWithApiFallback("/api/saas/campaigns/status", { headers: getAuthHeaders() });
+            setPurchased(!!data.purchased);
+        } catch (e) {
+            console.error("Error loading campaigns addon status", e);
+            setPurchased(false);
+        }
+    };
+    loadPurchaseStatus();
+  }, []);
+
   // --- Cargar datos iniciales ---
   useEffect(() => {
     const loadInit = async () => {
         try {
             const { data: botsData } = await fetchJsonWithApiFallback("/api/saas/bots", { headers: getAuthHeaders() });
             setBots(botsData.bots || []);
-            
+
             const { data: tagsData } = await fetchJsonWithApiFallback("/api/saas/leads/tags", { headers: getAuthHeaders() });
             setTags(tagsData.tags || []);
         } catch (e) { console.error("Error loading broadcast data", e); }
@@ -289,6 +306,35 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
 
   const countByTemp = (t) => leads.filter(l => l.temp === t).length;
   const pct = progress ? progress.progress : 0;
+
+  if (purchased === null) {
+    return (
+      <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl p-10 text-center">
+        <Loader className="animate-spin text-indigo-500 mx-auto" size={24} />
+      </div>
+    );
+  }
+
+  if (!purchased) {
+    return (
+      <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl overflow-hidden opacity-80">
+        <div className="p-6 flex items-center gap-4">
+          <div className="p-3 rounded-2xl bg-white/5 text-slate-500">
+            <Lock size={20} />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs font-black text-slate-400 uppercase tracking-[0.2em]">Campañas de Growth</h2>
+              <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-white/5 text-slate-500 border border-white/10">Bloqueado</span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Addon pago. Disponible según tu plan o contactá a soporte para activación.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">

@@ -7,6 +7,9 @@ const campaignQueueService = require('../services/campaignQueueService');
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
+const { hasAddon } = require('../services/addonAccess');
+
+const hasCampaignsAddon = (req) => hasAddon(req, 'campaigns_purchased');
 
 // --- HELPER: Resolve Instance Config ---
 async function getInstanceConfig(instanceId, tenantId) {
@@ -531,9 +534,27 @@ async function saveCampaignState(campaignId, fields) {
     }
 }
 
+// --- GET /api/saas/campaigns/status ---
+// Addon pago aparte (13 julio 2026) -- el frontend lo consulta antes de
+// mostrar el builder de campañas o un candado.
+router.get('/campaigns/status', async (req, res) => {
+    try {
+        res.json({ purchased: await hasCampaignsAddon(req) });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 // --- POST /api/saas/broadcast ---
 router.post('/broadcast', async (req, res) => {
     try {
+        if (!(await hasCampaignsAddon(req))) {
+            return res.status(403).json({
+                error: 'Campañas de Growth es un addon pago. Contactá a soporte para activarlo en tu plan.',
+                code: 'ADDON_NOT_PURCHASED'
+            });
+        }
+
         const tenantId = req.tenant.id;
         const { instanceId, recipients, message, mediaUrl, mediaType, isTemplate } = req.body;
 
