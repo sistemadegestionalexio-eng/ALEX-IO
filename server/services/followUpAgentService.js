@@ -889,6 +889,76 @@ async function enqueueApproval({ tenantId, itemType, leadId, appointmentId, inst
     return { queued: true, notified: true };
 }
 
+/**
+ * Resuelve un ítem de la cola de aprobación (approve/reject). Compartida
+ * entre el flujo público por email (routes/followupApproval.js, sin
+ * sesión, seguridad vía token HMAC) y el flujo autenticado del dashboard
+ * (routes/followupDashboard.js, con JWT) para no duplicar la lógica de
+ * expiración/opt-out/envío en dos lugares.
+ *
+ * `expectedTenantId` es opcional: el flujo del dashboard lo pasa para
+ * confirmar que el ítem pertenece al tenant logueado antes de tocarlo; el
+ * flujo por token no lo necesita porque el token YA prueba autorización
+ * (está firmado con el queueId específico).
+ */
+async function resolveApprovalById(queueId, action, { expectedTenantId } = {}) {
+    const { data: item, error } = await db()
+        .from('followup_approval_queue')
+        .select('*')
+        .eq('id', queueId)
+        .maybeSingle();
+
+    if (error || !item) {
+        return { ok: false, code: 'not_found' };
+    }
+
+    if (expectedTenantId && item.tenant_id !== expectedTenantId) {
+        return { ok: false, code: 'not_found' }; // no revelar que existe en otro tenant
+    }
+
+    if (item.status !== 'pending') {
+        return { ok: true, code: 'already_resolved', status: item.status };
+    }
+
+    if (new Date(item.expires_at) < new Date()) {
+        await db().from('followup_approval_queue').update({ status: 'expired', resolved_at: new Date().toISOString() }).eq('id', item.id);
+        return { ok: false, code: 'expired' };
+    }
+
+    if (action === 'reject') {
+        await db().from('followup_approval_queue').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', item.id);
+        return { ok: true, code: 'rejected' };
+    }
+
+    // Aprobar: mandar de verdad, respetando opt-out (puede haber cambiado
+    // entre que se encoló y que se aprueba) y la ventana de 24hs/template
+    // real (puede haber pasado tiempo desde que se encoló) -- se reusa
+    // sendFollowUp() en vez de reimplementar el envío.
+    const optedOut = await optOutService.isOptedOut(item.tenant_id, 'whatsapp', item.phone);
+    if (optedOut) {
+        await db().from('followup_approval_queue').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', item.id);
+        return { ok: false, code: 'opted_out' };
+    }
+
+    const result = await sendFollowUp({
+        tenantId: item.tenant_id,
+        instanceId: item.instance_id,
+        phone: item.phone,
+        message: item.draft_message,
+        lastMessageAt: item.last_message_at,
+        templateName: item.template_name,
+        templateParams: item.template_params || undefined,
+        templateLanguage: 'es'
+    });
+
+    if (!result.sent) {
+        return { ok: false, code: 'send_failed', reason: result.reason };
+    }
+
+    await db().from('followup_approval_queue').update({ status: 'sent', resolved_at: new Date().toISOString() }).eq('id', item.id);
+    return { ok: true, code: 'sent' };
+}
+
 async function checkPostConsultCheckIn(tenantIds, sessionCache) {
     const delayDeadline = new Date(Date.now() - RULES.POST_CONSULT_CHECKIN_DELAY_HOURS * 3600000).toISOString();
 
@@ -992,6 +1062,9 @@ module.exports = {
     // aprobar -- así respeta la misma lógica de ventana de 24hs/template
     // en vez de reimplementar el envío.
     sendFollowUp,
+    // Compartida entre el flujo público por email (followupApproval.js) y
+    // el flujo autenticado del dashboard (followupDashboard.js).
+    resolveApprovalById,
     // Exportado para testing con mocks, no para uso externo normal
     _internal: {
         checkLeadEngagement, checkAppointmentFollowUp, checkStaleEscalation, checkDailySummary,

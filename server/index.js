@@ -968,6 +968,12 @@ app.use('/api/telegram/webhook', telegramWebhookRouter);
 const followupApprovalRouter = require('./routes/followupApproval');
 app.use('/api/followup-approval', followupApprovalRouter);
 
+// Panel del agente de seguimiento dentro del CRM (autenticado, JWT) --
+// activar/desactivar por tenant y aprobar/rechazar desde el dashboard en
+// vez de únicamente por email.
+const followupDashboardRouter = require('./routes/followupDashboard');
+app.use('/api/saas/followup', authenticateTenant, followupDashboardRouter);
+
 const telnyxWebhookRouter = require('./routes/telnyxWebhook');
 app.use('/api/telnyx/webhook', telnyxWebhookRouter);
 

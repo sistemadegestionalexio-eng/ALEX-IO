@@ -29,7 +29,7 @@ function safeError(e, fallback = 'Error interno') {
 async function getLeads(tenantId, { stage, search, limit = 50, offset = 0 } = {}) {
     let query = supabase
         .from('leads')
-        .select('id, tenant_id, instance_id, remote_jid, name, email, phone, temperature, score, stage, summary, tags, assigned_to, created_at, updated_at', { count: 'exact' })
+        .select('id, tenant_id, instance_id, remote_jid, name, email, phone, temperature, score, stage, summary, tags, assigned_to, created_at, updated_at, last_followup_at, followup_count', { count: 'exact' })
         .eq('tenant_id', tenantId)
         .order('score', { ascending: false })
         .range(offset, offset + limit - 1);

@@ -5,6 +5,7 @@ import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calend
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 import { supabase } from '../supabaseClient';
 import ConversationInsights from './ConversationInsights';
+import FollowUpPanel from './FollowUpPanel';
 
 const STAGES = [
   { id: 'new', label: 'Nuevos', color: 'bg-blue-500' },
@@ -198,6 +199,9 @@ export default function CrmProTab() {
         )}
       </AnimatePresence>
 
+      {/* Agente de Seguimiento -- activar/desactivar y aprobar/rechazar mensajes sensibles */}
+      <FollowUpPanel />
+
       {/* Main Pipeline Area */}
       <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl overflow-hidden">
         <div className="p-6 border-b border-white/5 bg-white/5 flex flex-col md:flex-row justify-between gap-4">
@@ -265,6 +269,11 @@ export default function CrmProTab() {
                       <div>
                         <div className="text-sm font-bold text-white">{lead.name || 'Lead Anónimo'}</div>
                         <div className="text-[10px] text-slate-500 font-mono">+{lead.phone}</div>
+                        {lead.last_followup_at && (
+                          <div className="text-[9px] text-indigo-400 mt-0.5" title={new Date(lead.last_followup_at).toLocaleString()}>
+                            📨 Seguimiento x{lead.followup_count || 1}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </td>

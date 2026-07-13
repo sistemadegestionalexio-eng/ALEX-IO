@@ -3494,6 +3494,82 @@ deberían estar pero no están".
 
 ---
 
+## 26. PANEL DEL AGENTE DE SEGUIMIENTO EN EL DASHBOARD, DENTRO DEL CRM (13 julio 2026)
+
+El dueño notó que el agente de seguimiento (sección 22) no se veía en
+ningún lado del dashboard — correcto: se había construido solo como
+automatización de backend (cron cada 6hs + aprobación por email), sin
+ninguna pantalla. Pidió agregarlo **dentro del CRM PRO Pipeline**, no
+como sección nueva del menú, porque ahí es donde ya se ven los leads de
+todos los canales.
+
+### Precondición: la migración nunca se había corrido
+Antes de construir nada, se verificó contra la Supabase real (no se
+asumió) si el schema de la sección 22
+(`server/sql/14_FOLLOWUP_AGENT_SCHEMA.sql`) ya estaba aplicado —
+**no lo estaba**. Ninguna columna ni tabla nueva existía en producción,
+lo que significa que `startFollowUpProcessor()` (corriendo cada 6hs desde
+que se agregó a `index.js`) venía fallando en silencio en cada consulta
+desde el día que se deployó. El dueño corrió la migración manualmente en
+el SQL Editor de Supabase; se confirmó después contra la base real que
+las 7 tablas/columnas nuevas quedaron creadas correctamente.
+
+### Qué se construyó
+- **`server/services/followUpAgentService.js`**: nueva función exportada
+  `resolveApprovalById(queueId, action, {expectedTenantId})` — extrae la
+  lógica de aprobar/rechazar (antes solo vivía dentro de
+  `followupApproval.js`) para que la compartan el flujo público por email
+  (token HMAC) y el nuevo flujo autenticado del dashboard (JWT), sin
+  duplicar la lógica de expiración/opt-out/envío en dos lugares.
+  `expectedTenantId` es la única diferencia real: el dashboard lo pasa
+  para confirmar que el ítem pertenece al tenant logueado antes de
+  tocarlo (si no coincide, devuelve `not_found` — no revela que el ítem
+  existe en otro tenant).
+- **`server/routes/followupApproval.js`**: refactorizado para llamar a
+  `resolveApprovalById` en vez de reimplementar la lógica — mismo
+  comportamiento externo, sin duplicación.
+- **`server/routes/followupDashboard.js`** (nuevo, montado en
+  `/api/saas/followup` con `authenticateTenant`): `GET /status` (¿está
+  prendido el agente para este tenant?), `POST /toggle` (prender/apagar,
+  upsert en `business_settings.followup_agent_enabled`), `GET /queue`
+  (pendientes de aprobación del tenant, con `leads(name)` embebido vía la
+  FK existente), `POST /queue/:id/approve` y `POST /queue/:id/reject`
+  (llaman a `resolveApprovalById` con `expectedTenantId`).
+- **`server/services/crmProService.js`**: `getLeads()` ahora también trae
+  `last_followup_at, followup_count` — reusa el endpoint existente de
+  `/api/crm/leads` en vez de crear uno nuevo solo para esto.
+- **`client/src/components/FollowUpPanel.jsx`** (nuevo): toggle de
+  activar/desactivar + lista de pendientes de aprobación con botones
+  Aprobar/Rechazar. Se importa y renderiza dentro de
+  **`client/src/components/CrmProTab.jsx`**, arriba de la tabla de
+  leads — no es una sección nueva del menú lateral, vive dentro del CRM
+  como pidió el dueño. También se agregó un indicador chico
+  ("📨 Seguimiento x2") en la celda de contacto de cada lead cuando
+  `last_followup_at` existe.
+
+### Verificado (evidencia real)
+- `node -c` en los 5 archivos de backend tocados/nuevos.
+- Build completo del cliente (`vite build`) sin errores.
+- Test suite completo: 20/20 reales (el fallo #21 sigue siendo el mismo
+  script standalone preexistente sin relación).
+- Script descartable contra la base de datos **real** de producción — 7/7
+  checks: el upsert de `business_settings.followup_agent_enabled`
+  funciona y se puede releer; insertar y listar un ítem de la cola con el
+  embed `leads(name)` funciona; `resolveApprovalById` rechaza
+  correctamente un `expectedTenantId` que no coincide (devuelve
+  `not_found`, no filtra que el ítem existe); resolver con el tenant
+  correcto marca `rejected`; volver a resolver el mismo ítem devuelve
+  `already_resolved` en vez de procesarlo dos veces. Fila y tenant de
+  prueba borrados al terminar.
+
+### Pendiente
+Ningún tenant tiene todavía `followup_agent_enabled = true` (el default
+es `false`) — hay que prenderlo manualmente por tenant desde este nuevo
+panel, o directo en la base, para que el cron empiece a generar
+seguimientos reales.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
