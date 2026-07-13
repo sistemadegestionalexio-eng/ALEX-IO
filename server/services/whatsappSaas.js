@@ -513,22 +513,19 @@ async function handleQRMessage(sock, msg, instanceId) {
             return; // Exit early, message is already saved in DB for reading.
         }
 
-        // --- Conversational Booking Flow (turnos/citas) ---
-        // Antes de hoy (13 julio 2026) este chequeo solo existía en
-        // messageRouter.js (webchat, 360dialog, Meta Cloud, Discord, etc.)
-        // -- Baileys (WhatsApp por QR, el canal más usado) nunca lo
-        // llamaba, así que para esos tenants el agendamiento de turnos
-        // era pura charla de la IA sin ningún turno real creado. Mismo
-        // patrón que messageRouter.js: si hay una sesión de booking activa
-        // o el mensaje matchea una palabra clave de agendar/cancelar/
-        // reprogramar, la máquina de estados de conversationalBookingService.js
-        // toma la conversación entera y la IA (con el system prompt del
-        // tenant) queda afuera hasta que termine ese flujo.
+        // --- Conversational Booking Flow (turnos/citas) — SOLO continuidad ---
+        // Desde el 13 julio 2026 el agendamiento nuevo lo maneja
+        // alexBrain.generateResponse() con function calling real, siguiendo
+        // el prompt del tenant (ver runBookingAgentLoop en alexBrain.js).
+        // Esta máquina de menús numéricos vieja ya NO se dispara por
+        // palabra clave -- solo sigue atendiendo a alguien que ya estaba
+        // a mitad de un flujo viejo (bookingSession existente) para no
+        // dejarlo colgado; cualquier intento nuevo de agendar cae en la IA.
         try {
             const bookingService = require('./conversationalBookingService');
             const bookingSession = await bookingService.getBookingSession(tenantId, instanceId, remoteJid);
 
-            if (bookingSession || bookingService.isBookingIntent(processedText)) {
+            if (bookingSession) {
                 const bookingReply = await bookingService.handleBookingMessage(
                     tenantId, instanceId, remoteJid, processedText, processedText, bookingSession
                 );

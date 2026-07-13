@@ -3821,6 +3821,112 @@ primero el gap de Baileys y dejar esa reescritura para después.
 
 ---
 
+## 30. AGENDAMIENTO REAL VÍA FUNCTION CALLING — reemplaza el menú numérico (13 julio 2026)
+
+Continuación directa de la sección 29. El dueño pidió explícitamente
+"construir el flujo completo" para que la IA agende turnos siguiendo su
+propio prompt (tono, preguntas, orden) en vez de la máquina de menús
+numéricos, recolectando **Nombre Completo, Mail y WhatsApp** (no DNI).
+
+### Qué se construyó
+- **`server/services/bookingTools.js`** (nuevo): define las tools reales
+  de OpenAI function calling —
+  `list_services_and_providers`, `check_availability`,
+  `create_appointment`, `cancel_my_appointment` — y las ejecuta de
+  verdad reusando `availabilityService.js`/`appointmentService.js` (no
+  se reimplementó la lógica de disponibilidad/creación, solo se le dio a
+  la IA una forma de invocarla por nombre de servicio/profesional en vez
+  de UUID). También expone `tenantHasScheduling(tenantId)` — true solo
+  si el tenant tiene al menos 1 servicio y 1 profesional cargados, mismo
+  criterio que ya usaba el sistema viejo.
+- **`server/services/alexBrain.js`**: nueva función interna
+  `runBookingAgentLoop()` — corre un loop de hasta 4 idas y vueltas con
+  `gpt-4o-mini` (ya había un cliente OpenAI SDK instanciado en este
+  archivo, antes solo usado para TTS) pasándole las tools; si el modelo
+  pide una tool, se ejecuta de verdad y el resultado real vuelve al
+  modelo para la respuesta final. Insertado en `generateResponse()`
+  ANTES del Smart Router (Gemini/MiniMax/DeepSeek/OpenAI): si
+  `tenantHasScheduling(tenantId)` es true y OpenAI está disponible
+  (circuit breaker), este loop reemplaza al Cascade normal para ese
+  turno completo, usando el **system prompt real del tenant** (mismo
+  `hasCustomPrompt`/`systemCore` que ya arma el resto de la función) — no
+  uno nuevo. Si el tenant no tiene servicios/profesionales configurados,
+  o si OpenAI falla, el comportamiento es exactamente el de antes (cero
+  cambio para el resto de los tenants).
+- **`server/services/whatsappSaas.js`** y **`server/services/messageRouter.js`**:
+  el chequeo de `conversationalBookingService.js` (la máquina de menús
+  vieja) ya **no se dispara por palabra clave** — solo sigue atendiendo
+  una sesión que ya estaba a mitad de camino en el sistema viejo (para no
+  dejar a nadie colgado en un flujo que empezó antes de este cambio).
+  Cualquier intento nuevo de agendar cae directo en `alexBrain.generateResponse()`,
+  que decide orgánicamente vía tools si corresponde agendar.
+
+### Por qué este diseño (y no tocar los 4 proveedores del Cascade)
+Gemini/MiniMax/DeepSeek se llaman con `axios.post()` crudo contra cada
+API REST, sin soporte de tools armado hoy. Reescribir function calling
+para los 4 proveedores era un esfuerzo mucho mayor y más riesgoso que lo
+pedido. Se eligió `gpt-4o-mini` porque: (1) ya existía un cliente SDK de
+OpenAI instanciado en el archivo, (2) su API de tool calling es la más
+madura/documentada, (3) ya era un modelo válido dentro del propio
+Cascade (fallback universal de todos los demás). El resto de las
+conversaciones (sin agendamiento) siguen usando el Cascade normal sin
+ningún cambio.
+
+### 🔴 Bug encontrado y corregido durante la verificación (no en el código pedido, en el propio fix)
+`check_availability` parseaba la fecha con `new Date('2026-07-20')`, que
+JS interpreta como **medianoche UTC** — en cualquier huso horario
+negativo (ej. Argentina, GMT-3) esa marca de tiempo cae en el día
+anterior en hora local, y `getAvailability()` calculaba mal el día de la
+semana (devolvía 0 turnos disponibles para el día correcto). Corregido
+parseando año/mes/día por separado y construyendo la fecha en hora local
+(`new Date(y, m-1, d)`), mismo patrón que ya usa
+`conversationalBookingService.js` → `parseDateInput()` para el mismo
+problema. Encontrado por la propia verificación end-to-end, no
+reportado por el dueño.
+
+### Verificado (evidencia real — nada de esto es simulado)
+- `node -c` en los 4 archivos tocados/nuevos.
+- **Prueba real contra la API de OpenAI real** (no mockeada) con un
+  tenant/servicio ("Cardiología")/profesional ("Dr. Pérez") de prueba y
+  el prompt de clínica real que escribió el dueño: el mensaje "hola
+  queria consultar por un turno de cardiologia" (NO una palabra clave
+  exacta) activó el agente nuevo (`trace.model === 'gpt-4o-mini-tools'`),
+  la respuesta ofreció horarios REALES calculados por
+  `getAvailability()` en tono natural (no "Respondé con el número"), y
+  un segundo turno preguntando por un día sin disponibilidad respondió
+  correctamente que no había turnos ese día — dato real, no inventado.
+- Segunda prueba, directa sobre las tools (sin pasar por el modelo, para
+  aislar la lógica de ejecución): 13/13 checks — `tenantHasScheduling`
+  correcto en ambos sentidos, `list_services_and_providers` devuelve
+  datos reales, `check_availability` devuelve horarios reales (ya con el
+  fix de huso horario), `create_appointment` crea la fila real en
+  `appointments` con nombre/mail/teléfono correctos, sincroniza un lead
+  real en el CRM, y `cancel_my_appointment` cancela el turno real.
+  Primer intento de esta prueba dio 3 fallos por el bug de huso horario
+  de arriba — identificado, corregido, y re-verificado limpio.
+- Test suite completo: 20/20 reales en cada ronda (el fallo #21 sigue
+  siendo el mismo script preexistente sin relación).
+- Todos los datos de prueba (tenants, servicios, profesionales, turnos,
+  leads) borrados al terminar cada verificación.
+
+### Pendiente / limitaciones conocidas
+- Solo `gpt-4o-mini` tiene las tools -- si OpenAI cae y el circuit
+  breaker lo marca no disponible, el sistema cae al menú numérico viejo
+  (no se pierde el agendamiento, pero sí el tono conversacional del
+  prompt para ese momento puntual).
+- No se migró `cancel`/`reschedule` conversacional más allá de un
+  `cancel_my_appointment` básico (cancela el turno futuro más próximo del
+  teléfono) -- reprogramar sigue sin tener tool dedicada; si hace falta,
+  es una extensión chica sobre el mismo patrón.
+- 🟡 Hallazgo tangencial, NO corregido (fuera de alcance de esta tarea):
+  se vio de pasada en `alexBrain.js` (compliance gate) una referencia a
+  `claude-3-haiku-20240307` -- modelo de Claude probablemente retirado,
+  mismo tipo de bug ya encontrado y corregido dos veces antes en esta
+  sesión (sección 22/26) en otros archivos. Queda anotado para revisar
+  aparte, no se tocó porque no era parte de lo pedido acá.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo

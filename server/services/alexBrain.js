@@ -26,6 +26,7 @@ const { scoreLead, detectFrustration } = (() => { try { return require('./scorin
 const { sendAlert } = (() => { try { return require('./alertService'); } catch(e) { return { sendAlert: async () => {} }; } })();
 const { salesAgent, optimizerAgent, expansionAgent } = (() => { try { return require('./agentService'); } catch(e) { return { salesAgent: null, optimizerAgent: null, expansionAgent: null }; } })();
 const { triggerAutomation } = (() => { try { return require('./automationService'); } catch(e) { return { triggerAutomation: async () => {} }; } })();
+const { getBookingToolDefinitions, executeBookingTool, tenantHasScheduling } = (() => { try { return require('./bookingTools'); } catch(e) { return { getBookingToolDefinitions: () => [], executeBookingTool: async () => ({ error: 'not_available' }), tenantHasScheduling: async () => false }; } })();
 
 // --- CORE CONSTANTS (Moved to top to prevent ReferenceErrors) ---
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
@@ -305,6 +306,54 @@ console.log(`   - Gemini: ${configured(GEMINI_KEY)}`);
 console.log(`   - OpenAI: ${configured(OPENAI_KEY)} (CRÍTICO PARA VOZ Y FALLBACK)`);
 console.log(`   - DeepSeek: ${configured(DEEPSEEK_KEY)}`);
 console.log(`   - Anthropic/Claude: ${configured(ANTHROPIC_KEY)} (AUDITORÍA DE COMPLIANCE)`);
+
+/**
+ * Agente de agendamiento real (13 julio 2026): en vez de la máquina de
+ * menús numéricos de conversationalBookingService.js, esto le da a la
+ * IA -- usando el system prompt real del tenant, con su tono y flujo --
+ * herramientas reales (function calling de OpenAI) para consultar
+ * disponibilidad y crear turnos de verdad. Solo corre para tenants con
+ * al menos 1 servicio y 1 profesional configurados (tenantHasScheduling),
+ * y solo si OpenAI está disponible -- la máquina de menús sigue existiendo
+ * como fallback si no.
+ *
+ * Tope de 4 idas y vueltas con el modelo para no colgarse indefinidamente
+ * si la IA insiste en llamar tools sin nunca responder texto final.
+ */
+async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, tenantId, instanceId, defaultPhone }) {
+    const tools = getBookingToolDefinitions();
+    const messages = [
+        { role: 'system', content: systemPrompt },
+        ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text || '' })),
+        { role: 'user', content: normalizedUserMsg }
+    ];
+
+    let totalTokens = 0;
+    for (let i = 0; i < 4; i++) {
+        const completion = await openai.chat.completions.create({
+            model: 'gpt-4o-mini',
+            messages,
+            tools,
+            tool_choice: 'auto'
+        });
+        totalTokens += completion.usage?.total_tokens || 0;
+        const assistantMsg = completion.choices[0].message;
+        messages.push(assistantMsg);
+
+        if (!assistantMsg.tool_calls || assistantMsg.tool_calls.length === 0) {
+            return { text: assistantMsg.content || '', tokens: totalTokens };
+        }
+
+        for (const toolCall of assistantMsg.tool_calls) {
+            let args = {};
+            try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch (_) { /* leave args empty */ }
+            const result = await executeBookingTool(toolCall.function.name, args, { tenantId, instanceId, defaultPhone });
+            messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
+        }
+    }
+
+    return { text: 'Dejame confirmar ese detalle y te aviso enseguida.', tokens: totalTokens };
+}
 
 /**
  * ARCHITECTURE: Smart Router (V6 Hardened)
@@ -653,6 +702,38 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
               trace: { model: 'radar-antifugas', tokens: 0, timestamp: new Date().toISOString() }
           };
       }
+
+    // --- AGENDAMIENTO REAL VÍA FUNCTION CALLING (13 julio 2026) ---
+    // Reemplaza la máquina de menús numéricos por el flujo conversacional
+    // real del prompt del tenant cuando hay servicios/profesionales
+    // configurados y OpenAI está disponible. Si no, se sigue usando la
+    // máquina de menús (conversationalBookingService.js) como fallback --
+    // ver whatsappSaas.js / messageRouter.js.
+    if (openai && circuitBreaker.isAvailable('OPENAI') && await tenantHasScheduling(tenantId)) {
+        try {
+            const defaultPhone = String(botConfig.remoteJid || botConfig.customerId || '').split('@')[0] || null;
+            const agentResult = await withTrace('brain.bookingAgent', { tenantId }, () => runBookingAgentLoop({
+                systemPrompt,
+                history,
+                normalizedUserMsg,
+                tenantId,
+                instanceId: botConfig.instanceId,
+                defaultPhone
+            }));
+            circuitBreaker.recordSuccess('OPENAI');
+            trackAIUsage({ tenantId: botConfig.tenantId, instanceId: botConfig.instanceId, provider: 'openai', model: 'gpt-4o-mini-tools', tokensIn: agentResult.tokens, tokensOut: 0 });
+            return {
+                text: agentResult.text,
+                trace: { model: 'gpt-4o-mini-tools', tokens: agentResult.tokens, timestamp: new Date().toISOString() },
+                botPaused: false
+            };
+        } catch (err) {
+            console.error(`⚠️ [${botName}] Booking agent falló, sigue el flujo normal:`, err.message);
+            circuitBreaker.recordFailure('OPENAI', err.message);
+            // No relanzar -- si el agente de agendamiento falla, cae al
+            // Smart Router normal en vez de dejar al cliente sin respuesta.
+        }
+    }
 
     // --- SMART ROUTER DECISION ---
     const { complexity, hasPII, hasRAG, estimatedTokens } = await withTrace('brain.classify', { 'message.len': normalizedUserMsg.length }, () => classifyMessage(normalizedUserMsg, history));

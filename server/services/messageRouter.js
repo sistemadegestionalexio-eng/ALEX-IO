@@ -140,13 +140,17 @@ const processMessageWithAI = async (msg) => {
             return null;
         }
 
-        // --- Conversational Booking Flow check ---
+        // --- Conversational Booking Flow check — SOLO continuidad ---
+        // Desde el 13 julio 2026 el agendamiento nuevo lo maneja
+        // alexBrain.generateResponse() con function calling real (ver
+        // runBookingAgentLoop). Esta máquina de menús ya no se dispara por
+        // palabra clave, solo sigue atendiendo sesiones viejas ya en curso.
         try {
             const bookingService = require('./conversationalBookingService');
             const bookingSession = await bookingService.getBookingSession(tenantId, instanceId, msg.senderId);
 
-            if (bookingSession || bookingService.isBookingIntent(cleanText)) {
-                logInfo(`[MessageRouter] Conversational booking session found or booking intent detected for user ${msg.senderId}. Routing to booking service.`);
+            if (bookingSession) {
+                logInfo(`[MessageRouter] Continuing existing booking session for user ${msg.senderId}.`);
                 const bookingReply = await bookingService.handleBookingMessage(tenantId, instanceId, msg.senderId, cleanText, msg.text, bookingSession);
                 logToDB('OUTBOUND', bookingReply);
                 return bookingReply;
