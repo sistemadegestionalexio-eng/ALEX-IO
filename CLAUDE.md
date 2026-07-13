@@ -3424,6 +3424,76 @@ No se decide ni se ejecuta sin instrucción explícita del dueño.
 
 ---
 
+## 25. BUG CRÍTICO — TODO mensaje entrante de WhatsApp Baileys se perdía en silencio (13 julio 2026)
+
+El dueño reportó, probando por WhatsApp real (Baileys), tres síntomas que
+parecían tres bugs distintos: (1) el bot repetía el mismo mensaje de
+apertura/venta 3 veces en menos de un minuto, (2) el Live Chat del
+dashboard no mostraba nunca los mensajes del cliente, (3) el cliente dijo
+que quería comprar y no se creó ningún lead en el CRM — además, sin ver
+el mensaje real del cliente, se pierde la traducción instantánea y la
+detección de accesibilidad (sordera, dificultad del habla, etc.), ambas
+dependientes de que el agente humano vea el mensaje real.
+
+### Causa raíz (una sola, confirmada contra la base real)
+`server/services/whatsappSaas.js` → `handleQRMessage()` insertaba cada
+mensaje INBOUND con un campo `intent: classifyInboundIntent(processedText)`.
+La tabla `messages` real en producción **no tiene columna `intent`**
+— confirmado con una consulta de solo lectura contra la Supabase real
+(`select('*').limit(1)` mostró las columnas reales; un `select` explícito
+de `intent` devolvió `column messages.intent does not exist`). El insert
+es fire-and-forget (`.then(({error}) => console.warn(...))`), así que
+esto fallaba en **el 100% de los mensajes entrantes de Baileys**, de
+forma completamente silenciosa (solo un warning perdido en los logs del
+servidor).
+
+Un solo insert roto explica los 3 síntomas:
+1. El mensaje del cliente nunca se guarda → el dashboard Live Chat (que
+   lee directo de `messages`) nunca lo muestra.
+2. En cada turno siguiente, `handleQRMessage` reconstruye `history` desde
+   la DB para dársela a la IA — como nunca se guardó ningún turno previo
+   del cliente, la IA no tiene memoria real de la conversación y repite
+   su apertura guionada (el "loop").
+3. Nada río abajo (extracción de lead, traducción visible en vivo,
+   detección de accesibilidad) tenía conversación real persistida de la
+   cual partir.
+
+### Fix
+Se sacó el campo `intent` del insert INBOUND. Confirmado que nada más en
+el código lee `messages.intent` como columna almacenada — el único otro
+lugar que calcula intención (el endpoint de analíticas, más abajo en el
+mismo archivo) ya lo hace al vuelo desde `msg.content`, no desde una
+columna guardada, así que guardarlo ahí no solo estaba roto sino que
+además era redundante.
+
+### Verificado (evidencia real)
+- `node -c` en el archivo tocado.
+- Test suite completo: 20/20 reales (el fallo #21 es
+  `server/scratch/cross_tenant_test.js`, script standalone preexistente
+  que necesita credenciales reales de Supabase no disponibles acá, sin
+  relación con este cambio).
+- **Verificación más fuerte de la sesión hasta ahora**: se corrió un
+  INSERT real contra la tabla `messages` de producción con la forma
+  exacta del payload ya corregido — tuvo éxito (se confirmó que la forma
+  vieja, con `intent`, falla con `column messages.intent does not
+  exist`). La fila de prueba se borró inmediatamente después.
+- El smoke-test de arranque local del servidor no se pudo completar esta
+  vez (el entorno de desarrollo quedó en un estado colgado después de una
+  serie de comandos en segundo plano de larga duración) — no se lo trató
+  como bloqueante dado que la verificación contra la base de datos real
+  es evidencia más fuerte que un log de arranque local.
+
+### Nota para el futuro
+Este tipo de bug (una columna referenciada en el código que no existe en
+la base real) es fácil de introducir sin darse cuenta porque Supabase-js
+no lanza una excepción real en un insert fire-and-forget — solo devuelve
+`{error}` en el objeto resuelto. Cualquier insert a `messages` (o
+cualquier tabla) que sea fire-and-forget con un `.then()` que solo hace
+`console.warn` merece sospecha si aparecen síntomas de "datos que
+deberían estar pero no están".
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
