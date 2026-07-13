@@ -731,7 +731,38 @@ router.post('/360dialog', d360Limiter, async (req, res) => {
     try {
         const body = req.body;
 
-        // 360Dialog forwards standard WhatsApp Cloud API payloads
+        // 360Dialog forwards standard WhatsApp Cloud API payloads.
+        //
+        // ⚠️ WhatsApp Calling: respuesta del usuario al pedido de permiso
+        // de llamada. NO se pudo confirmar la forma exacta de este evento
+        // contra documentación real de 360dialog/Meta (los fetches a las
+        // páginas específicas de Calling devolvieron 404) -- se modeló
+        // por analogía con el array `messages` de acá abajo (que sí está
+        // confirmado), asumiendo un array `calls` paralelo con un campo
+        // de estado. Verificar contra un webhook real antes de depender
+        // de esto en producción (CLAUDE.md sección 22 lo documenta).
+        if (body?.calls && Array.isArray(body.calls)) {
+            const { handleCallPermissionResponse } = require('../services/whatsappCallingService');
+            const { supabase: db360 } = require('../services/supabaseClient');
+            for (const call of body.calls) {
+                const status = (call.event || call.status || '').toLowerCase();
+                if (status !== 'call_permission_granted' && status !== 'call_permission_denied') continue;
+
+                const phoneId = body.metadata?.phone_number_id;
+                const resolvedInstanceId = phoneId ? await resolveInstanceId('360dialog', phoneId) : null;
+                if (!resolvedInstanceId) continue;
+
+                const { data: botRow } = await db360.from('bots').select('tenant_id').eq('id', resolvedInstanceId).maybeSingle();
+                if (!botRow?.tenant_id) continue;
+
+                await handleCallPermissionResponse({
+                    tenantId: botRow.tenant_id,
+                    phone: call.from || call.wa_id,
+                    granted: status === 'call_permission_granted'
+                });
+            }
+        }
+
         if (!body?.messages || !Array.isArray(body.messages)) {
             // Could be a status update — ack silently
             return;

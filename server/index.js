@@ -971,6 +971,10 @@ app.use('/api/followup-approval', followupApprovalRouter);
 const telnyxWebhookRouter = require('./routes/telnyxWebhook');
 app.use('/api/telnyx/webhook', telnyxWebhookRouter);
 
+// WhatsApp Business Calling (upsell nuevo, separado del de SMS arriba)
+const telnyxCallWebhookRouter = require('./routes/telnyxCallWebhook');
+app.use('/api/telnyx/call-webhook', telnyxCallWebhookRouter);
+
 const lineWebhookRouter = require('./routes/lineWebhook');
 app.use('/api/line/webhook', express.raw({ type: 'application/json' }));
 app.use('/api/line/webhook', lineWebhookRouter);

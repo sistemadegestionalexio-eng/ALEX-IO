@@ -3217,6 +3217,126 @@ Fuentes: [Pricing on the WhatsApp Business Platform](https://developers.facebook
 
 ---
 
+## 23. WHATSAPP BUSINESS CALLING — llamadas de voz reales por WhatsApp (11 julio 2026)
+
+Upsell nuevo, **separado** del agente de seguimiento por mensajes de la
+sección 22 — el dueño lo pidió después de preguntar por Telnyx Voice/SIP
+tradicional; la idea real era otra: en vez de mandar un mensaje, **llamar
+al lead por WhatsApp** (voz nativa de WhatsApp, no un teléfono
+tradicional). Mencionó que respond.io tiene esto. Decisión explícita del
+dueño: "construyela igual la vamos a usar distinto otro upsell ya
+pensaremos bien el negocio" — se construyó la capacidad técnica, el
+modelo de negocio (precio, para qué exactamente) queda para después.
+
+### Arquitectura (verificada contra documentación real antes de escribir código)
+Dos partes, dos proveedores distintos:
+1. **El PERMISO de llamada** pasa por la API oficial de WhatsApp
+   (360dialog/Meta Cloud) — un Message Template normal con un componente
+   `CALL_PERMISSION_REQUEST`. Confirmado contra `docs.360dialog.com` vía
+   su interfaz de consulta (`?ask=`, la única forma que funcionó — las
+   páginas de documentación directas devolvieron 404 varias veces).
+2. **El AUDIO real** (SDP/WebRTC: ICE, DTLS-SRTP, códec OPUS) lo maneja
+   **Telnyx**, no un servidor de media propio. Hallazgo clave que cambió
+   el plan original: Telnyx tiene soporte **nativo** de WhatsApp Business
+   Calling sobre el mismo número que ya usa `telnyxAdapter.js` para SMS
+   — no hace falta correr Asterisk/FreeSWITCH/mediasoup ni negociar SDP a
+   mano. Se marca como destino
+   `<telefono>@whatsapp-<numero_telnyx>.sip.telnyx.com` en la Call
+   Control API de Telnyx (`POST /v2/calls`).
+
+**Por qué no alcanza con un POST simple (lo que se pensó al principio):**
+Meta exige `session.sdp` (una oferta WebRTC real) si se llama directo
+contra su API — de ahí la necesidad de Telnyx como intermediario, que
+absorbe esa complejidad.
+
+### 🔴 Honesto sobre lo NO verificado (importante, no glosado)
+- **El payload exacto del webhook de 360dialog/Meta cuando el usuario
+  responde al pedido de permiso** (otorgado/denegado) no se pudo
+  confirmar contra documentación real — los fetches a las páginas
+  específicas de Calling de 360dialog devolvieron 404 o contenido
+  genérico repetidamente. Se modeló en `routes/webhooks-multi.js` por
+  analogía con el array `messages` que sí está confirmado (un array
+  `calls` paralelo con un campo de estado) — **hay que confirmar esta
+  forma contra un webhook real la primera vez que llegue uno**, antes de
+  depender de esto en producción.
+- Los campos exactos del Dial API de Telyx (`connection_id`, `to`,
+  `from`, `webhook_url`) se confirmaron por múltiples resultados de
+  búsqueda cruzados (patrón estable y bien documentado de Call Control
+  API), pero no se pudo traer la página de referencia completa
+  (`developers.telnyx.com/api/call-control/dial-call` devolvió 404 al
+  intentar leerla directamente, probablemente por ser una SPA que
+  WebFetch no puede renderizar) — confirmar contra la primera llamada
+  real.
+- Los 3 eventos de webhook de Telnyx que sí maneja el código
+  (`call.initiated`, `call.answered`, `call.hangup`) están confirmados
+  con más confianza (aparecieron consistentes en varios resultados de
+  búsqueda independientes).
+
+### Archivos nuevos
+- `server/sql/15_WHATSAPP_CALLING_SCHEMA.sql` (no corrido en Supabase
+  todavía): `business_settings.telnyx_whatsapp_calling_connection_id` +
+  `whatsapp_call_permission_template_name` (ambos manuales, sin forma de
+  autoconfigurarlos por API), tabla `whatsapp_call_permissions`
+  (tracking del pedido/otorgado/denegado, con el cooldown de 24hs y la
+  ventana de 72hs que exige Meta), tabla `whatsapp_calls` (registro de
+  llamadas reales).
+- `server/services/whatsappCallingService.js`: `sendCallPermissionRequest()`,
+  `handleCallPermissionResponse()`, `initiateCall()` (chequea permiso
+  vigente antes de llamar a Telnyx, rechaza si no hay permiso o si venció
+  la ventana de 72hs), `handleTelnyxCallEvent()`.
+- `server/routes/telnyxCallWebhook.js` (nuevo, montado en
+  `/api/telnyx/call-webhook`) — mismo patrón de verificación de firma
+  ed25519 que ya usa `telnyxWebhook.js` para SMS, no se inventó un
+  esquema nuevo. Separado del webhook de SMS a propósito: son dos
+  productos distintos de Telnyx (Voice vs Messaging) aunque compartan
+  cuenta.
+- `server/routes/webhooks-multi.js`: extendido el handler de `/360dialog`
+  para detectar el (probable) evento de respuesta al permiso.
+
+### Verificado (evidencia real)
+- `node -c` en los 4 archivos nuevos/tocados.
+- Script descartable: **14/14 checks** — pedir permiso manda el template
+  correcto y trackea el pedido; sin template configurado no manda nada;
+  el webhook de "otorgado" marca la fila y calcula la ventana de 72hs;
+  iniciar llamada con permiso vigente le pega a Telnyx con el SIP URI
+  exacto (`<telefono>@whatsapp-<numero>.sip.telnyx.com`) y el
+  `connection_id` del tenant correcto, y trackea la llamada; sin permiso
+  o con permiso vencido, rechaza sin llamar a Telnyx; los 3 webhooks de
+  estado de Telnyx marcan `ringing`/`answered`/`completed` con duración
+  calculada correctamente. Script borrado después de correr.
+- Servidor real levantado (`node index.js`), confirmado corriendo con
+  `/health` → 200 y sin errores nuevos en stderr (una corrida con 45s de
+  espera falló el health-check por timing de arranque en frío, ya
+  documentado antes en la sesión; con 55s funcionó limpio — variación de
+  timing, no un bug).
+- Test suite completo 20/20.
+
+### Para activarlo (todo manual, ninguno automatizable por API)
+1. Correr `15_WHATSAPP_CALLING_SCHEMA.sql` en Supabase.
+2. Por tenant: activar "WhatsApp Calling" sobre su número en Telnyx
+   Mission Control (esto genera el `connection_id` automáticamente) y
+   cargarlo en `business_settings.telnyx_whatsapp_calling_connection_id`.
+3. Dar de alta y aprobar en Meta un Message Template con un componente
+   `CALL_PERMISSION_REQUEST`, cargar su nombre en
+   `business_settings.whatsapp_call_permission_template_name`.
+4. `TELNYX_API_KEY` configurada (ya debería estarlo, la usa
+   `telnyxAdapter.js` para SMS).
+5. **No disponible en:** EEUU, Canadá, Egipto, Vietnam, Nigeria (Turquía
+   según la doc de 360dialog) — sin problema conocido para mercados de
+   LatAm.
+6. Requisito de Meta para llamadas iniciadas por el negocio: el número
+   necesita un límite de mensajería de al menos **2000 conversaciones
+   iniciadas por el negocio en 24hs** — probablemente ningún tenant chico
+   de ALEX IO llega a ese piso hoy. No es algo que el código pueda
+   resolver, es un requisito de cuenta de Meta.
+
+### Pendiente (negocio, no técnico)
+Sin definir: precio del upsell, para qué casos de uso exactos se ofrece
+(el dueño explícitamente lo dejó para después), y si algún tenant real
+hoy cumple el piso de 2000 conversaciones/24hs de Meta.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
