@@ -4025,6 +4025,86 @@ agendamiento real de punta a punta.
 
 ---
 
+## 32. #2, #3, #4 del dueño — resueltos (13 julio 2026)
+
+Migración 20 confirmada corrida por el dueño (verificado: las 16
+columnas existen). Continuación investigando los otros 3 problemas
+reportados, con el conversation_id real de la prueba (`68401733042238@lid`,
+tenant `2f7d50b2-f4f0-4641-bde6-d909e7f58b7b`, instance
+`v5_2c0ad323-cf8f-4def-979b-8e637294ab1e`, bot "Los Arcos").
+
+### Hallazgo extra (no reportado por el dueño, encontrado investigando #1)
+`instanceLoader.js` nunca usa `whatsapp_sessions.custom_prompt` como
+fuente -- solo mira `bot_configs`/`bots`. El bot "Los Arcos" que probó el
+dueño **sí tenía** su prompt real guardado en
+`whatsapp_sessions.custom_prompt` (el insert de esa tabla nunca había
+fallado, a diferencia de `bot_configs`) pero igual mostraba el prompt de
+demo porque `instanceLoader.js` ni miraba esa columna. Ya no hace falta
+tocar esto para bots NUEVOS (con la migración 20, `bot_configs` ya se
+llena bien), pero para revisar si algún bot viejo sigue afectado
+convendría agregar `sessionData.custom_prompt` como tercera opción de
+fallback en `instanceLoader.js` -- **no se hizo todavía, queda anotado**.
+
+### #2 — CRM vacío: causa raíz real encontrada
+**La `GEMINI_API_KEY` configurada es inválida** -- confirmado con una
+llamada real y directa a la API de Google (`API key not valid. Please
+pass a valid API key.`, código `API_KEY_INVALID`). `extractLeadInfo()`
+en `alexBrain.js` chequeaba `geminiOk` (key presente + circuit breaker
+no la había tumbado) y si eso daba true, SIEMPRE intentaba Gemini -- si
+esa llamada fallaba en runtime (como acá), la función entera abortaba al
+catch más externo y devolvía `null` **sin probar OpenAI**, aunque OpenAI
+esté configurado y disponible. Ningún lead se creaba nunca, para nadie,
+mientras la key de Gemini esté rota -- sin importar cuán claro fuera el
+mensaje del cliente ("Quiero una cita para odontología" ya debería haber
+alcanzado).
+
+**Fix:** el path de Gemini ahora está en su propio try/catch interno; si
+falla, se marca el circuit breaker (`recordFailure('GEMINI', ...)`) y
+cae de verdad a OpenAI en vez de devolver `null`. Mismo patrón de
+resiliencia que ya usa el Smart Router de `generateResponse()`, que acá
+faltaba.
+
+**Pendiente del lado del dueño (no es código):** conseguir una
+`GEMINI_API_KEY` válida (Google AI Studio / Google Cloud Console) y
+actualizarla en Render -- el fix de código evita que esto rompa el CRM,
+pero mientras la key siga inválida, cada extracción de lead paga el
+costo de un intento fallido a Gemini antes de caer a OpenAI (más lento,
+no gratis tampoco).
+
+### #3 — Chat de soporte del dashboard: creada la configuración real
+Se insertó una fila real en `whatsapp_sessions` y `bot_configs` para
+`instance_id='bot_soporte_dashboard'` (`tenant_id='tenant_superadmin'`)
+con un prompt de soporte de verdad (no de ventas) -- antes no existía
+ninguna fila, por eso caía siempre en el prompt de demo/ventas global.
+**El prompt insertado es un borrador razonable, no una decisión de
+marca del dueño** -- conviene que lo revise y ajuste el tono/alcance
+exacto desde el wizard o directo en Supabase.
+
+### #4 — Predictivo sin datos
+Dependía enteramente de #2 (CRM vacío porque `extractLeadInfo` fallaba
+siempre) -- con el fix de fallback a OpenAI, debería empezar a recibir
+datos reales apenas se generen nuevos leads.
+
+### Verificado (evidencia real)
+- Migración 20: 16/16 columnas confirmadas existentes contra la base
+  real.
+- Prueba de punta a punta contra la base YA migrada: 6/6 checks --
+  insert del wizard (whatsapp_sessions + bot_configs + bots) funciona
+  ahora, y `loadInstanceConfig()` devuelve el prompt real de la clínica
+  de prueba, no `null` ni el de demo.
+- Llamada real y directa a la API de Gemini con la key configurada:
+  confirmado `400 API_KEY_INVALID`, no es un problema de red.
+- `extractLeadInfo()` con el historial REAL de la conversación de prueba
+  ("Los Arcos"): antes del fix devolvía `null`; después del fix cae a
+  OpenAI y devuelve `{isLead: true, temperature: "HOT", summary: "El
+  usuario quiere agendar una cita para odontología..."}` -- correcto.
+- Config de soporte verificada releyendo con el `loadInstanceConfig()`
+  real: ya no devuelve `null`.
+- `node -c` en `alexBrain.js`. Test suite completo: 20/20 reales (el
+  fallo #21 sigue siendo el mismo script preexistente sin relación).
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo

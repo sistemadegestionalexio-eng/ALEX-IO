@@ -1111,38 +1111,59 @@ Extrae la información del usuario en un objeto JSON estricto con esta estructur
 }
 `;
 
+    // Extraído a función interna para poder llamarlo como fallback real de
+    // Gemini (13 julio 2026): antes, si `geminiOk` daba true (la key existe
+    // y el circuit breaker no la había tumbado todavía) pero la llamada
+    // fallaba en runtime -- ej. la GEMINI_API_KEY configurada es inválida,
+    // confirmado contra la API real de Google -- la función entera
+    // abortaba al catch de más abajo y devolvía null SIEMPRE, sin
+    // intentar OpenAI aunque estuviera disponible y configurado. Ningún
+    // lead se creaba nunca, para nadie, mientras la key de Gemini esté
+    // rota, sin importar cuán claro fuera el mensaje del cliente.
+    const callOpenAiForExtraction = async () => {
+        const messages = [
+            { role: 'system', content: 'Eres un analizador de leads. Responde SOLO con JSON válido, sin markdown.' },
+            ...history.slice(-15).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text || "" })),
+            { role: 'user', content: analysisPrompt }
+        ];
+        const res = await axios.post('https://api.openai.com/v1/chat/completions', {
+            model: 'gpt-4o-mini',
+            messages,
+            temperature: 0
+        }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 8000 });
+        const rawText = res.data.choices?.[0]?.message?.content?.replace(/^```(json)?\n/, '').replace(/\n```$/, '').trim();
+        if (!rawText) return null;
+        return JSON.parse(rawText);
+    };
+
     try {
         console.log(`🤖 [LeadExtractor] Analizando conversación de ${history.length} mensajes...`);
         let parsed;
 
         if (geminiOk) {
-            // --- Gemini path ---
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`;
-            const contents = [];
-            history.slice(-15).forEach(h => {
-                contents.push({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content || h.text || "" }] });
-            });
-            contents.push({ role: 'user', parts: [{ text: analysisPrompt }] });
-            const payload = { contents, generationConfig: { temperature: 0.1, responseMimeType: "application/json" } };
-            const res = await axios.post(url, payload, { timeout: 8000 });
-            if (!res.data.candidates?.[0]?.content?.parts?.[0]?.text) return null;
-            parsed = JSON.parse(res.data.candidates[0].content.parts[0].text);
-            circuitBreaker.recordSuccess('GEMINI');
+            // --- Gemini path (con fallback real a OpenAI si falla) ---
+            try {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`;
+                const contents = [];
+                history.slice(-15).forEach(h => {
+                    contents.push({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content || h.text || "" }] });
+                });
+                contents.push({ role: 'user', parts: [{ text: analysisPrompt }] });
+                const payload = { contents, generationConfig: { temperature: 0.1, responseMimeType: "application/json" } };
+                const res = await axios.post(url, payload, { timeout: 8000 });
+                if (!res.data.candidates?.[0]?.content?.parts?.[0]?.text) throw new Error('GEMINI_EMPTY_RESPONSE');
+                parsed = JSON.parse(res.data.candidates[0].content.parts[0].text);
+                circuitBreaker.recordSuccess('GEMINI');
+            } catch (geminiErr) {
+                console.warn(`⚠️ [LeadExtractor] Gemini falló (${geminiErr.response?.data?.error?.message || geminiErr.message}), probando OpenAI...`);
+                circuitBreaker.recordFailure('GEMINI', geminiErr.response?.data?.error?.message || geminiErr.message);
+                if (!openaiOk) return null;
+                parsed = await callOpenAiForExtraction();
+                if (!parsed) return null;
+            }
         } else {
-            // --- OpenAI fallback path ---
-            const messages = [
-                { role: 'system', content: 'Eres un analizador de leads. Responde SOLO con JSON válido, sin markdown.' },
-                ...history.slice(-15).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text || "" })),
-                { role: 'user', content: analysisPrompt }
-            ];
-            const res = await axios.post('https://api.openai.com/v1/chat/completions', {
-                model: 'gpt-4o-mini',
-                messages,
-                temperature: 0
-            }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 8000 });
-            const rawText = res.data.choices?.[0]?.message?.content?.replace(/^```(json)?\n/, '').replace(/\n```$/, '').trim();
-            if (!rawText) return null;
-            parsed = JSON.parse(rawText);
+            parsed = await callOpenAiForExtraction();
+            if (!parsed) return null;
         }
 
         // LEAD SCHEMA GUARD (GPT-4o-mini)
