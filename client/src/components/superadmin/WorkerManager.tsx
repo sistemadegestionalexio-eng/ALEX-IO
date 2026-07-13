@@ -9,7 +9,7 @@ const WorkerManager = ({ workers, fetchWorkers }) => {
         e.preventDefault();
         setLoading(true);
         try {
-            await api.post('/admin/workers', newWorker);
+            await api.post('/api/admin/workers', newWorker);
             await fetchWorkers();
             setNewWorker({ id: '', name: '', url: '', max_bots: 20 });
             alert('Worker añadido correctamente');
@@ -22,7 +22,7 @@ const WorkerManager = ({ workers, fetchWorkers }) => {
 
     const handleStatusChange = async (id, status) => {
         try {
-            await api.patch(`/admin/workers/${id}`, { status });
+            await api.patch(`/api/admin/workers/${id}`, { status });
             await fetchWorkers();
         } catch (err) {
             alert('Error al cambiar estado');
