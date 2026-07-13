@@ -3684,6 +3684,69 @@ no se usa en ningún lado del código actual, así que no tenía impacto real
 
 ---
 
+## 28. WORKERS — panel roto, tabla incompleta, y segundo worker agregado (13 julio 2026)
+
+El dueño preguntó si los workers se crean desde el dashboard y pidió
+sumar uno nuevo en Render. Investigando esto salieron dos bugs reales y
+se terminó agregando el segundo worker de producción.
+
+### Hallazgo 1: dos paneles de Workers duplicados, uno roto
+- **Control Center → Workers** (`client/src/components/superadmin/ControlCenter.tsx`,
+  `WorkersTab` interno): pega a `/api/superadmin/workers` — funciona.
+- **Pestaña "Workers" standalone** (`client/src/components/superadmin/WorkerManager.tsx`):
+  pegaba a `/admin/workers` **sin el prefijo `/api`** — la ruta real está
+  montada en `/api/admin/workers` (`index.js`). Todo intento de agregar o
+  actualizar un worker desde esta pestaña tiraba 404 siempre. Corregido.
+
+Ninguno de los dos paneles "crea" infraestructura real en Render — ambos
+son solo un registro (INSERT en la tabla `workers`) de un Web Service que
+el dueño ya creó manualmente en el dashboard de Render. No hay token de
+API de Render configurado en el proyecto, así que no se puede provisionar
+infraestructura nueva por API — confirmado explícitamente en el propio
+texto de ayuda de `WorkerManager.tsx` ("Paso a paso para nuevo Render:
+1. Crear Web Service... 2. Configurar ENV vars... 3. Pegar la URL aquí").
+
+### Hallazgo 2: tabla `workers` en producción con columnas faltantes
+Al intentar registrar el worker nuevo, el insert falló con
+`column workers.current_bots does not exist`. Confirmado contra la base
+real: faltaban `current_bots`, `region`, `updated_at` — las tres definidas
+en `control_center_schema.sql`, pero ese `CREATE TABLE IF NOT EXISTS` no
+agrega columnas a una tabla que ya existía con forma vieja. Esto también
+rompía el botón oficial "Agregar Worker" de Control Center (su insert
+manda esas mismas columnas) y probablemente `move-tenant` (sus RPCs
+`increment_worker_bots`/`decrement_worker_bots` dependen de
+`current_bots`).
+
+`server/sql/19_FIX_WORKERS_TABLE_COLUMNS.sql` (corrida por el dueño,
+verificada contra la base real: las 3 columnas existen ahora con sus
+defaults en ambos workers).
+
+### Worker nuevo agregado (registrado directamente, no vía panel)
+El dueño creó `https://saas-alex-io-v5.onrender.com` en Render, configuró
+las mismas env vars que `worker-01` (mismo `JWT_SECRET` y `REDIS_URL` a
+propósito -- ver nota abajo), y `/health` respondió 200 antes de
+registrarlo. Insertado en `workers`:
+```
+id: worker-02, name: alex-io-worker-02,
+url: https://saas-alex-io-v5.onrender.com, max_bots: 20, status: active
+```
+
+**Nota importante para el futuro:** todo worker nuevo debe compartir
+`JWT_SECRET` y `REDIS_URL` con el resto -- son la misma app, misma base,
+mismos tokens de sesión. Un `JWT_SECRET` distinto invalida sesiones entre
+servidores; un `REDIS_URL` distinto rompe los locks distribuidos que
+evitan que dos servidores procesen el mismo cron/mensaje dos veces.
+
+### Verificado (evidencia real)
+- Build del cliente (`vite build`) sin errores tras el fix de
+  `WorkerManager.tsx`.
+- `/health` del worker nuevo → 200 antes de registrarlo.
+- Consulta directa a la tabla `workers` en producción, antes y después de
+  la migración 19 y del insert -- confirmando columnas faltantes primero,
+  luego confirmando ambos workers con las 7 columnas completas.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
