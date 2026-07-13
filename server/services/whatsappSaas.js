@@ -513,6 +513,47 @@ async function handleQRMessage(sock, msg, instanceId) {
             return; // Exit early, message is already saved in DB for reading.
         }
 
+        // --- Conversational Booking Flow (turnos/citas) ---
+        // Antes de hoy (13 julio 2026) este chequeo solo existía en
+        // messageRouter.js (webchat, 360dialog, Meta Cloud, Discord, etc.)
+        // -- Baileys (WhatsApp por QR, el canal más usado) nunca lo
+        // llamaba, así que para esos tenants el agendamiento de turnos
+        // era pura charla de la IA sin ningún turno real creado. Mismo
+        // patrón que messageRouter.js: si hay una sesión de booking activa
+        // o el mensaje matchea una palabra clave de agendar/cancelar/
+        // reprogramar, la máquina de estados de conversationalBookingService.js
+        // toma la conversación entera y la IA (con el system prompt del
+        // tenant) queda afuera hasta que termine ese flujo.
+        try {
+            const bookingService = require('./conversationalBookingService');
+            const bookingSession = await bookingService.getBookingSession(tenantId, instanceId, remoteJid);
+
+            if (bookingSession || bookingService.isBookingIntent(processedText)) {
+                const bookingReply = await bookingService.handleBookingMessage(
+                    tenantId, instanceId, remoteJid, processedText, processedText, bookingSession
+                );
+                await sock.sendMessage(remoteJid, { text: bookingReply });
+
+                if (tenantId && isSupabaseEnabled) {
+                    supabase.from('messages').insert({
+                        instance_id: instanceId,
+                        tenant_id: tenantId,
+                        remote_jid: remoteJid,
+                        direction: 'OUTBOUND',
+                        message_type: 'text',
+                        content: bookingReply
+                    }).then(({ error }) => {
+                        if (error) console.warn(`⚠️ [${instanceId}] Error logging booking reply:`, error.message);
+                    });
+                }
+                return;
+            }
+        } catch (bookingErr) {
+            console.error(`⚠️ [${instanceId}] Error en flujo de booking:`, bookingErr.message);
+            // No relanzar -- si el booking service falla, seguimos a la IA
+            // normal en vez de dejar al cliente sin respuesta.
+        }
+
         // --- ALEX Inclusive: Accessibility Detection ---
         const inclusiveService = require('./inclusiveProfileService');
 

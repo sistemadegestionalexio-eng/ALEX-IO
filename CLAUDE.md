@@ -3747,6 +3747,80 @@ evitan que dos servidores procesen el mismo cron/mensaje dos veces.
 
 ---
 
+## 29. BUG GRAVE — el agendamiento de turnos nunca corría en WhatsApp/Baileys (13 julio 2026)
+
+El dueño escribió un prompt de clínica (system prompt con flujo de saludo
+→ especialidad → obra social → horarios → datos del paciente →
+confirmación) y probó cómo Alex agendaba un turno — la respuesta fue
+mala. La causa no fue el prompt: es un problema de arquitectura real,
+verificado leyendo el código, no asumido.
+
+### Cómo funciona (funcionaba) el agendamiento real
+`server/services/conversationalBookingService.js` es una **máquina de
+estados por palabras clave**, completamente separada de la IA:
+- `isBookingIntent()` detecta intención solo con frases exactas
+  ("agendar turno", "pedir turno", "quiero cita", etc.) o el mensaje
+  siendo exactamente "turno"/"cita". Algo como "necesito un turno con
+  cardiología" **no matchea nada**.
+- Si detecta intención (o ya hay una sesión activa en
+  `appointment_booking_states`), **secuestra la conversación entera** con
+  menús numerados rígidos ("Respondé con el número del servicio: 1...
+  2...") — el system prompt del tenant (tono, preguntas de obra social,
+  pedir DNI, resumen antes de confirmar) queda **completamente
+  ignorado** mientras dura este flujo, en cualquier canal.
+
+### El bug real: en Baileys (WhatsApp por QR) ni siquiera esto corría
+`server/services/whatsappSaas.js` → `handleQRMessage()` (el handler real
+de mensajes de WhatsApp por QR, el canal que usa la mayoría de los
+tenants) **nunca llamaba a `conversationalBookingService.js`** — llama
+directo a `alexBrain.generateResponse()`. Confirmado con `grep`: cero
+referencias a `isBookingIntent`/`conversationalBookingService` en todo
+`whatsappSaas.js`.
+
+Ese chequeo solo existía en `server/services/messageRouter.js` (usado por
+webchat, 360dialog, Meta Cloud, Discord, Telegram, LINE, etc. — ver
+`routes/webhooks-multi.js`, que sí llama a `messageRouterModule.handleIncomingMessage`).
+
+**Resultado real para cualquier tenant conectado por Baileys (el default,
+sin configurar 360dialog/Meta):** la IA solo charlaba usando el prompt,
+sin ninguna herramienta real de calendario — cualquier "turno confirmado"
+que dijera era **inventado**, nunca se escribía nada en la tabla
+`appointments`. Esto explica exactamente el síntoma reportado.
+
+### Fix aplicado (elegido por el dueño: "conectar YA a Baileys", no la
+reescritura completa)
+Se agregó en `handleQRMessage()` el mismo chequeo que ya existía en
+`messageRouter.js` — antes de llamar a la IA, se consulta
+`getBookingSession()`/`isBookingIntent()`, y si aplica, se delega en
+`handleBookingMessage()` y se responde directo por el socket de Baileys
+(sin pasar por `alexBrain`). La respuesta se loguea en `messages` como
+cualquier otra, para que el live chat la muestre.
+
+### 🟡 Lo que sigue sin resolver (decisión pendiente del dueño)
+El menú numérico rígido sigue **ignorando el tono/flujo del prompt
+personalizado** en TODOS los canales, no solo Baileys — eso requiere una
+reescritura más grande (conectar la IA con function calling real para que
+el flujo conversacional del prompt sea el que efectivamente agenda, en
+vez de la máquina de menús). El dueño explícitamente pidió resolver
+primero el gap de Baileys y dejar esa reescritura para después.
+
+### Verificado (evidencia real)
+- `node -c` en `whatsappSaas.js`.
+- No se pudo invocar `handleQRMessage()` directamente en un test (no está
+  exportado, y no se modificaron los exports solo para testear). En su
+  lugar se verificó el flujo completo llamando **las mismas funciones
+  exactas** que el código nuevo invoca (`getBookingSession`,
+  `isBookingIntent`, `handleBookingMessage`) contra un tenant/servicio/
+  profesional real creados para la prueba — 8/8 checks: sin sesión previa
+  se detecta la intención, primera respuesta lista los servicios reales y
+  crea la fila de estado, elegir servicio avanza a
+  `SELECTING_PROVIDER` con el profesional real, elegir profesional avanza
+  a `SELECTING_DATE`. Datos de prueba borrados al terminar.
+- Test suite completo: 20/20 reales (el fallo #21 sigue siendo el mismo
+  script preexistente sin relación).
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
