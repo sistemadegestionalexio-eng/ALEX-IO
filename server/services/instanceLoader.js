@@ -79,8 +79,14 @@ const loadInstanceConfig = async (instanceId, tenantIdHint = null) => {
         }
 
         // Cross-prompting fix: customPrompt at TOP LEVEL config for easy access
-        // Priority: bot_configs.system_prompt > bots.prompt > null (no fallback to ALEX IO)
-        config.customPrompt = botData?.system_prompt || botRecord?.prompt || null;
+        // Priority: bot_configs.custom_prompt > bots.prompt > null (no fallback to ALEX IO)
+        // BUG REAL encontrado el 13 julio 2026: acá decía `botData?.system_prompt`,
+        // pero absolutamente todos los inserts/updates a bot_configs (wizard,
+        // leadsAndBroadcast.js, metaOAuth.js, etc.) escriben la columna
+        // `custom_prompt` -- `system_prompt` nunca tuvo el dato. Resultado:
+        // TODO bot creado por el wizard caía siempre en el modo demo de ALEX IO,
+        // sin importar qué prompt real hubiera generado el dueño.
+        config.customPrompt = botData?.custom_prompt || botRecord?.prompt || null;
         config.prompt       = config.customPrompt;
 
         if (botData) {

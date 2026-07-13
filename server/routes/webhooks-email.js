@@ -62,10 +62,16 @@ router.post('/email', async (req, res) => {
         }
 
         // 2.5 Obtener configuración del bot (para sacar el nombre real "LORENA")
+        // BUG encontrado el 13 julio 2026 (mismo que instanceLoader.js): acá
+        // se pedían `company_name` y `system_prompt` de bot_configs, ninguna
+        // de las dos existe en esa tabla (`company_name` vive en
+        // whatsapp_sessions, el prompt real es `custom_prompt`) -- Postgrest
+        // rechaza el select entero si una columna pedida no existe, así que
+        // esto fallaba siempre y caía en los fallbacks silenciosamente.
         const { supabaseAdmin } = require('../services/supabaseClient');
         const { data: botConfigData } = await supabaseAdmin
             .from('bot_configs')
-            .select('bot_name, company_name, system_prompt')
+            .select('bot_name, custom_prompt')
             .eq('tenant_id', tenant.id)
             .maybeSingle();
 
@@ -76,8 +82,8 @@ router.post('/email', async (req, res) => {
             .maybeSingle();
 
         const finalBotName = botConfigData?.bot_name || botRecord?.name || 'ALEX';
-        const finalCompanyName = botConfigData?.company_name || tenant.company_name || 'tu empresa';
-        const finalPrompt = botConfigData?.system_prompt || botRecord?.prompt || session.custom_prompt || '';
+        const finalCompanyName = tenant.company_name || 'tu empresa';
+        const finalPrompt = botConfigData?.custom_prompt || botRecord?.prompt || session.custom_prompt || '';
 
         // 3. Guardar email entrante en messages
         await saveEmailMessage({

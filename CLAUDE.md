@@ -3927,6 +3927,104 @@ reportado por el dueño.
 
 ---
 
+## 31. BUG GRAVE — el wizard nunca guardaba el prompt personalizado (13 julio 2026)
+
+El dueño probó un bot de clínica recién creado por el wizard y encontró
+4 problemas. Investigando el primero ("saluda como ALEX IO en vez de con
+el prompt de la clínica") se encontró la causa raíz real, mucho más
+profunda que un simple typo.
+
+### Causa raíz: `bot_configs` en producción tiene solo 5 columnas
+Verificado contra la base real (no asumido): la tabla `bot_configs` solo
+tenía `id, instance_id, voice_enabled, hot_lead_criteria, created_at`.
+Le faltaban **todas** las columnas que el wizard necesita
+(`server/routes/leadsAndBroadcast.js`, `POST /bots`): `tenant_id`,
+`name`, `custom_prompt`, `provider`, etc. Postgrest rechaza el INSERT
+**completo** si cualquier columna pedida no existe -- ese insert está
+envuelto en un try/catch que solo hace `console.warn` (línea 146), así
+que fallaba siempre, en silencio, para **todo bot creado por el wizard,
+desde siempre**.
+
+Encima, `server/services/instanceLoader.js` (línea 83) leía
+`botData?.system_prompt` -- una columna que ni siquiera es la que usa el
+resto del código (`custom_prompt`, confirmado con `grep` en 8+ archivos
+distintos: `leadsAndBroadcast.js`, `metaOAuth.js`, `manychat-bridge.js`,
+`emailChannel.js`, `whatsappSaas.js`, `index.js`). Doble fallo
+encadenado: aunque `bot_configs` hubiera tenido la fila, se estaba
+leyendo la columna equivocada.
+
+Con `botData` (la fila de `bot_configs`) siempre null y `botRecord` (la
+tabla `bots`) también siempre sin match real -- el insert a `bots` no
+liga `id` con el `instanceId` real, así que el lookup por
+`.eq('id', instanceId)` nunca encuentra nada -- `instanceLoader.js`
+siempre caía en "no bot config found" y usaba el prompt de demo/ventas
+global de ALEX IO, sin importar qué escribiera el dueño en el wizard.
+
+### El PUT /bots/:id (editar) ya tenía un parche que ocultaba el problema
+El endpoint de actualizar un bot existente (`leadsAndBroadcast.js` ~línea
+309) ya tenía un loop de reintento que detecta "column does not exist" y
+borra ese campo específico del payload antes de reintentar -- por eso
+editar un bot YA CREADO no fallaba tan ruidosamente, solo perdía en
+silencio los campos sin columna real. El `POST /bots` (crear) no tenía
+ese mismo parche defensivo.
+
+### Fix
+- `server/sql/20_FIX_BOT_CONFIGS_MISSING_COLUMNS.sql` (nueva, pendiente
+  de correr): agrega `tenant_id, name, bot_name, custom_prompt,
+  constitution, conversation_structure, conversion_goal, cta_link,
+  demo_mode, provider, voice_provider, discord_token, tiktok_token,
+  tiktok_seller_id, manychat_token, updated_at` a `bot_configs`.
+- `server/services/instanceLoader.js`: `botData?.system_prompt` →
+  `botData?.custom_prompt`.
+- `server/routes/webhooks-email.js`: mismo bug, mismo archivo de
+  columnas -- pedía `bot_configs.company_name` y `bot_configs.system_prompt`,
+  ninguna existe (`company_name` vive en `whatsapp_sessions`, no en
+  `bot_configs`). Corregido a `custom_prompt`, y `company_name` se saca
+  del `select` (ya tenía fallback a `tenant.company_name`).
+
+### Problema #3 del dueño ("el chat de Atención al Cliente sigue
+contestando como ALEX IO") -- diagnosticado como HALLAZGO DISTINTO, no bug
+Verificado contra la base real: ni `bot_soporte_dashboard` (el widget de
+soporte dentro del dashboard, `client/src/App.jsx` línea 64) ni
+`bot_ventas_landing` (el widget de la landing, línea 59) tienen **ninguna
+fila** en `whatsapp_sessions` ni `bot_configs`. No es un bug -- nunca se
+les creó un prompt propio, así que desde siempre corrieron con el prompt
+de ventas global de ALEX IO (el mismo "Closer de ventas... agendar demo"
+que se ve en el screenshot). Para que el soporte del dashboard se
+comporte como soporte real, hay que crear esa fila con un prompt
+dedicado -- no es algo que el código deba arreglar solo.
+
+### Problemas #2 y #4 del dueño (CRM vacío / predictivo sin datos) -- sin diagnosticar aún
+No se investigó a fondo en esta ronda -- puede estar relacionado a que la
+conversación de prueba no disparó `shouldExtract()` en
+`whatsappSaas.js` (requiere términos de venta específicos, o cada 4to
+turno del usuario), o puede resolverse solo una vez que un agendamiento
+real se complete (crea un lead automáticamente vía
+`appointmentService.js`, ya verificado en la sección 30). Pendiente de
+retest después de correr la migración 20 y probar un agendamiento
+completo de punta a punta.
+
+### Verificado (evidencia real)
+- `node -c` en `instanceLoader.js` y `webhooks-email.js`.
+- Consulta directa contra la base real: confirmadas las 5 columnas reales
+  de `bot_configs` (probando 22 nombres candidatos uno por uno), y
+  confirmado que `bot_soporte_dashboard`/`bot_ventas_landing` no tienen
+  ninguna fila de configuración.
+- Verificación de la lógica del fix con datos mockeados (simulando el
+  schema post-migración, ya que la migración 20 todavía no se corrió) --
+  2/2 checks: `loadInstanceConfig` devuelve el prompt real de
+  `bot_configs.custom_prompt` en vez de `null`.
+- Test suite completo: 20/20 reales (el fallo #21 sigue siendo el mismo
+  script preexistente sin relación).
+
+### Pendiente
+Correr `20_FIX_BOT_CONFIGS_MISSING_COLUMNS.sql` en Supabase, después
+volver a probar creando un bot nuevo desde el wizard para confirmar que
+el prompt real se usa (no el de demo). Investigar #2/#4 con un
+agendamiento real de punta a punta.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
