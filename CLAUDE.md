@@ -3180,6 +3180,41 @@ por ahora, Fase 2 reusa esos mismos 2 templates como mejor esfuerzo), (4)
 `whatsapp_sessions` para que la Fase 3 (churn + aprobación) tenga a
 quién avisar.
 
+### 🔴 Hallazgo crítico (11 julio 2026, mismo día): cambio de precios de Meta el 1 de octubre 2026 afecta el costo real del agente
+El dueño preguntó si convenía construir seguimiento por llamadas de voz
+porque "el 1 de octubre Meta empieza a cobrar los mensajes, se termina
+la ventana de seguimiento". Se verificó con búsqueda web real (no
+memoria) — confirmado, con más detalle del que sugiere esa frase:
+
+- **Hoy (hasta el 30/09/2026):** los mensajes de texto libre dentro de la
+  ventana de 24hs son gratis — exactamente lo que aprovecha
+  `sendFollowUp()` en el agente construido hoy.
+- **Desde el 01/10/2026:** esos mismos mensajes dentro de la ventana de
+  24hs **dejan de ser gratis** — Meta los cobra al mismo precio que un
+  template, **sin descuento por volumen**. Meta todavía no publicó las
+  tarifas exactas (se comprometió a hacerlo antes del 01/09/2026).
+- **Solo afecta a 360dialog y Meta Cloud API** — Baileys no pasa por la
+  facturación de Meta, sigue gratis (con el riesgo de ban ya
+  documentado, sin cambios ahí).
+- **Impacto real en el agente de seguimiento:** para tenants en
+  360dialog/Meta Cloud, después de octubre **todo mensaje que mande el
+  agente va a costar dinero real de WhatsApp**, encima del costo de
+  Claude ya calculado arriba (~$1.60-16/mes) — ese cálculo de precio del
+  upsell (sección 11) **no incluye tarifas de WhatsApp**, porque cuando
+  se hizo esas tarifas eran gratis dentro de la ventana. Hay que
+  revisarlo cuando Meta publique los números.
+- **Sobre construir Voice/VoIP como alternativa (pregunta del dueño):**
+  válido en teoría (Telnyx sí tiene Voice API real, ver hallazgo de la
+  misma conversación — el conector actual no la usa, es SMS/MMS
+  únicamente). Se decidió **esperar a que Meta publique tarifas
+  (01/09/2026)** antes de comprometer tiempo de desarrollo — sin el
+  número real no se puede comparar "seguir por WhatsApp" vs "construir
+  Voice", y queda margen de sobra (1 mes) para construirlo antes de que
+  entre en vigencia el 01/10/2026 si conviene. No construido todavía,
+  decisión pendiente del dueño una vez haya tarifas reales.
+
+Fuentes: [Pricing on the WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing), [WhatsApp Service Message Pricing Update (Oct 2026)](https://chakrahq.com/article/whatsapp-api-pricing-update-service-messages-october-2026/).
+
 ---
 
 ## Cómo usar este documento
