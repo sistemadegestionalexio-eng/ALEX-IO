@@ -428,7 +428,7 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                 </div>
 
                 {/* MODO DIOS: SRE Hardening Status */}
-                <div className="bg-slate-900/60 border-2 border-indigo-500/20 rounded-[2.5rem] p-8 backdrop-blur-xl relative overflow-hidden group">
+                <div className="bg-slate-900 border-2 border-indigo-500/20 rounded-[2.5rem] p-8 relative overflow-hidden group">
                   <div className="absolute top-0 right-0 p-6 opacity-10 group-hover:scale-110 transition-transform">
                       <Shield size={120} className="text-indigo-400" />
                   </div>
@@ -440,7 +440,7 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                             { label: 'Multi-Engine', status: 'Synced', icon: RefreshCw, color: 'text-blue-400' },
                             { label: 'Memory Grid', status: 'Secure', icon: Bot, color: 'text-purple-400' }
                         ].map((item, i) => (
-                            <div key={i} className="p-3 rounded-2xl bg-black/40 border border-white/5 backdrop-blur-md">
+                            <div key={i} className="p-3 rounded-2xl bg-slate-950 border border-white/5">
                                 <div className="flex items-center gap-2 mb-1.5">
                                     <item.icon size={12} className={item.color} />
                                     <span className="text-[8px] font-bold text-slate-500 uppercase tracking-wider">{item.label}</span>

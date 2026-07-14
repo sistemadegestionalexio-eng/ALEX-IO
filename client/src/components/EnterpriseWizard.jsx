@@ -796,7 +796,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
 
         return (
           <div className="space-y-4">
-            <div className="bg-black/40 rounded-xl border border-white/10 overflow-hidden backdrop-blur-md">
+            <div className="bg-slate-950 rounded-xl border border-white/10 overflow-hidden">
               <div className="bg-white/5 px-4 py-2 border-b border-white/5 flex justify-between items-center">
                 <span className="text-[10px] font-mono text-slate-500 uppercase tracking-widest">Enterprise_Manifest_v5.0</span>
                 <div className="flex gap-2">

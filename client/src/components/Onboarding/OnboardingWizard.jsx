@@ -221,7 +221,7 @@ export default function OnboardingWizard({ session, onComplete }) {
                     initial={{ opacity: 0, x: 20 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -20 }}
-                    className="bg-slate-900/80 backdrop-blur-xl border border-slate-800 p-8 rounded-3xl shadow-2xl"
+                    className="bg-slate-900 border border-slate-800 p-8 rounded-3xl shadow-2xl"
                 >
                     <CurrentStepComponent
                         value={formData[steps[step].field]}

@@ -296,7 +296,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
             </div>
 
             {/* Navigation Tabs */}
-            <div className="flex justify-start mb-10 bg-slate-900/40 backdrop-blur-md p-1 rounded-2xl max-w-sm border border-white/5 shadow-inner">
+            <div className="flex justify-start mb-10 bg-slate-900 p-1 rounded-2xl max-w-sm border border-white/5 shadow-inner">
                 {[
                     { id: 'QR', icon: QrCode, label: 'WhatsApp Web' },
                     { id: 'CLOUD', icon: Cloud, label: 'Cloud API' },
@@ -310,7 +310,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                         }}
                         className={`flex-1 py-2.5 px-4 rounded-xl font-bold text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-2 ${
                             mode === tab.id 
-                            ? 'bg-blue-600/90 text-white shadow-[0_0_20px_rgba(37,99,235,0.4)] backdrop-blur-sm' 
+                            ? 'bg-blue-600 text-white shadow-[0_0_20px_rgba(37,99,235,0.4)]'
                             : 'text-slate-500 hover:text-slate-300'
                         }`}
                     >
@@ -325,7 +325,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                     <motion.div 
                         initial={{ scale: 0.95, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
-                        className="bg-slate-900/40 backdrop-blur-xl p-10 rounded-[2.5rem] border border-white/10 flex flex-col items-center justify-center text-center shadow-2xl relative overflow-hidden group"
+                        className="bg-slate-900 p-10 rounded-[2.5rem] border border-white/10 flex flex-col items-center justify-center text-center shadow-2xl relative overflow-hidden group"
                     >
                         {/* Shimmer Effect */}
                         <div className="absolute inset-0 bg-gradient-to-tr from-blue-500/5 via-transparent to-emerald-500/5 opacity-0 group-hover:opacity-100 transition-opacity duration-1000" />
@@ -492,7 +492,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                 {/* Sidebar Info */}
                 <div className="lg:col-span-5 flex flex-col gap-6">
                     {/* Activity Log */}
-                    <div className="bg-slate-900/40 backdrop-blur-xl p-8 rounded-[2.5rem] border border-white/10 flex flex-col h-full shadow-xl">
+                    <div className="bg-slate-900 p-8 rounded-[2.5rem] border border-white/10 flex flex-col h-full shadow-xl">
                         <div className="flex items-center justify-between mb-6">
                             <h3 className="text-xs font-black text-slate-500 uppercase tracking-[0.2em]">Neural Stream</h3>
                             <div className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
