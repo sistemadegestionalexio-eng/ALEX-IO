@@ -36,7 +36,6 @@
     "node-cache": "^5.1.2",
     "node-cron": "^4.2.1",
     "openai": "^4.24.1",
-    "opossum": "^9.0.0",
     "pdf-parse": "^2.4.5",
     "pdfkit": "^0.19.1",
     "pino": "^8.17.2",

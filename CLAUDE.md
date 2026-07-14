@@ -4428,8 +4428,29 @@ servidor, nunca vienen del cliente -- no necesitaban Zod.
 - Auditoría de accesibilidad de botones solo-ícono sin `aria-label` --
   no ejecutada (el grep del informe tiene muchos falsos positivos, requiere
   revisión visual componente por componente).
-- `knip`/`depcheck` para confirmar dependencias no usadas (`opossum`,
-  paquetes raíz de OpenTelemetry) -- no ejecutado.
+
+### 35.1 — Dependencia no usada removida: `opossum` (14 julio 2026)
+
+Retomando los pendientes de la sección 35, del más fácil al más difícil.
+`depcheck` no se pudo instalar (sin DNS para `npm` específicamente, aunque
+`curl` sí llega al registro -- rareza puntual de este sandbox). Chequeo
+manual con grep en vez de la herramienta:
+
+- `opossum` (circuit breaker de terceros): cero `require('opossum')` en
+  todo `server/` -- el circuit breaker real del proyecto es
+  `server/services/circuitBreaker.js`, una implementación propia, no usa
+  esta librería. Confirmado no usado, se corrió `npm uninstall opossum`
+  (con un `npm install` posterior para terminar de sincronizar
+  `package-lock.json`, el `uninstall` solo había tocado `package.json`).
+- `@opentelemetry/api`: SÍ se usa (`server/services/observability.js`
+  importa `trace`, `context`, `SpanStatusCode`). No es el paquete
+  huérfano que sugería el informe original -- los paquetes raíz de
+  auto-instrumentation/exporter/sdk que el informe mencionaba no están
+  siquiera en `package.json`, ese hallazgo no aplicaba a este repo.
+
+Verificado: `opossum` ya no aparece en `package.json`, `package-lock.json`
+ni `node_modules/`. Test suite 19/19 y boot real del servidor local, ambos
+limpios después del cambio.
 
 ---
 
