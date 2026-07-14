@@ -4454,6 +4454,62 @@ limpios después del cambio.
 
 ---
 
+## 36. BUG GRAVE — crear un segundo bot borraba el primero PERMANENTEMENTE (14 julio 2026)
+
+El dueño reportó que no podía tener 2 bots para un mismo cliente (ej. una
+cadena con varias clínicas/productos, cada una con su propio bot). Preguntó
+si esto debía ser multi-bot real o solo evitar pisadas accidentales;
+confirmó multi-bot real, aclarando que **el plan limita mensajes/conversaciones,
+no cantidad de bots**.
+
+### Causa real (mucho peor de lo esperado)
+
+En `POST /connect` (`server/services/whatsappSaas.js`, ~línea 1123) había un
+bloque de "limpieza de duplicados" que, cada vez que se conectaba un bot
+nuevo, buscaba TODAS las demás instancias del mismo tenant (en memoria y en
+`whatsapp_sessions`) y las pasaba por `stopAndCleanupInstance()` -- que no
+solo desconecta, sino que **borra permanentemente** la sesión de la DB
+(`safeDeletePersistentSession` + `purgeBotData`) y las credenciales del
+disco. Es decir: conectar un segundo bot borraba el primero sin aviso,
+sin soft-delete, sin forma de recuperarlo.
+
+### Por qué el fix fue chico
+
+El resto del stack YA estaba armado para multi-bot real, sin tocar nada:
+- `GET /api/saas/bots` (`leadsAndBroadcast.js`) ya devuelve TODAS las
+  sesiones del tenant (`.eq('tenant_id', ...)`, sin `.limit(1)`/`.single()`).
+- `SaasDashboard.jsx` ya tiene `bots` (array), `selectedBotId`, selector de
+  bots, tarjetas por bot y `handleDeleteBot` -- toda la UI para manejar
+  varios bots por tenant ya existía.
+- El schema (`instance_id` como PK, `tenant_id` como columna) nunca impidió
+  tener N filas por tenant.
+
+El único bloqueo real era el bloque de "deduplicación" de `/connect`. Se
+sacó por completo (queda un comentario explicando por qué, y qué hacer si
+en el futuro hace falta evitar 2 conexiones Baileys para el MISMO número
+de WhatsApp -- eso debería ser un chequeo específico por proveedor/número,
+no "matar cualquier otro bot del tenant").
+
+### Verificado (evidencia real, servidor local + JWT real, tenant de prueba dedicado)
+- `POST /connect` con `instanceId=multibot_test_clinica_a` (provider tiktok,
+  no dispara conexión real de WhatsApp) → 200.
+- `POST /connect` con `instanceId=multibot_test_clinica_b`, mismo tenant →
+  200, **sin borrar el anterior**.
+- `GET /api/saas/bots` → devolvió los 2 bots simultáneamente.
+- Limpieza: `DELETE /api/saas/bots/{a,b}` → ambos borrados, lista vacía
+  confirmada después.
+- Test suite completo: 19/19 reales.
+- `node -c services/whatsappSaas.js` limpio.
+
+### Pendiente
+No se implementó ningún chequeo de "no duplicar el mismo número de
+WhatsApp/proveedor" -- si dos bots del mismo tenant intentan usar
+EXACTAMENTE las mismas credenciales de Meta/360dialog/etc, podría haber
+un conflicto real a nivel del proveedor externo (no a nivel de este código).
+Quedó fuera de alcance porque no fue lo reportado.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo

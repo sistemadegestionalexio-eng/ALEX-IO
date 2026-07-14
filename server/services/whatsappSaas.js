@@ -1120,36 +1120,17 @@ router.post('/connect', async (req, res) => {
     const instanceId = safeRequestedId || `alex_${Date.now()}`;
     const effectiveTenantId = req.tenant?.id;
 
-    // Clean up any other active session in memory or DB for the same tenant to prevent conflicts
-    if (effectiveTenantId) {
-        try {
-            const duplicateInstanceIds = [];
-            for (const [id, cfg] of clientConfigs.entries()) {
-                if (cfg?.tenantId === effectiveTenantId && id !== instanceId) {
-                    duplicateInstanceIds.push(id);
-                }
-            }
-            if (isSupabaseEnabled && supabase) {
-                const { data: siblingSessions } = await supabase
-                    .from(sessionsTable)
-                    .select('instance_id')
-                    .eq('tenant_id', effectiveTenantId)
-                    .neq('instance_id', instanceId);
-                for (const sib of siblingSessions || []) {
-                    if (sib.instance_id && !duplicateInstanceIds.includes(sib.instance_id)) {
-                        duplicateInstanceIds.push(sib.instance_id);
-                    }
-                }
-            }
-
-            for (const dupId of duplicateInstanceIds) {
-                console.log(`🧹 [DEDUPLICATION] Matando instancia duplicada en conflicto para el inquilino ${effectiveTenantId}: ${dupId}`);
-                await stopAndCleanupInstance(dupId);
-            }
-        } catch (e) {
-            console.warn('⚠️ [DEDUPLICATION] Error cleaning up sibling instances:', e.message);
-        }
-    }
+    // 14 julio 2026: se sacó la "limpieza de duplicados" que corría acá --
+    // borraba PERMANENTEMENTE (DB + disco) cualquier otro bot del mismo
+    // tenant con un instanceId distinto al que se estaba por crear. Eso
+    // hacía imposible tener 2 bots para un mismo cliente (ej. varias
+    // clínicas/productos): el primero se borraba solo al conectar el
+    // segundo. El dueño confirmó que el plan limita mensajes/conversaciones,
+    // no cantidad de bots -- y el resto del stack (GET /api/saas/bots,
+    // selector de bots en SaasDashboard.jsx) ya soporta múltiples bots por
+    // tenant sin cambios. Si en el futuro hace falta evitar 2 conexiones
+    // Baileys para el MISMO número de WhatsApp, ese chequeo debería ser
+    // específico por número/proveedor, no "matar cualquier otro bot".
 
     // 1. Prepare credentials object for encryption
     const credentials = {
