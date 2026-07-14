@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { getPreferredApiBase } from '../api';
+import { getPreferredApiBase, getAuthHeaders } from '../api';
 import { Turnstile } from '@marsidev/react-turnstile';
 
 const G = '#6366F1';
@@ -21,7 +21,7 @@ Ayudo a empresas a responder clientes, automatizar conversaciones y recuperar ve
 
 Contame un poco, ¿a qué se dedica tu negocio y cuál es tu mayor desafío hoy con las conversaciones?`;
 
-const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQUI_VA_EL_INSTANCE_ID' }) => {
+const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQUI_VA_EL_INSTANCE_ID', useAuthenticatedApi = false }) => {
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState([
         { id: 1, text: INITIAL_MESSAGE, sender: 'bot' }
@@ -79,11 +79,38 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
 
     const sendMessageToBackend = async (text, currentMessages) => {
         const baseUrl = getApiBase();
-        const targetUrl = `${baseUrl.replace(/\/$/, '')}/api/webhooks/webchat`;
-
         const userMsg = { id: Date.now(), text, sender: 'user' };
         const chatHistory = buildHistory(currentMessages, userMsg);
 
+        // Soporte del dashboard (usuario ya logueado, con JWT propio) usa
+        // /api/saas/support-chat -- autenticado, sin captcha, y con el
+        // prompt de soporte real ("Alex Support"), en vez del webhook
+        // público que estaba pensado para visitantes anónimos de la
+        // landing (13 julio 2026: este endpoint existía pero nada del
+        // frontend lo llamaba).
+        if (useAuthenticatedApi) {
+            const targetUrl = `${baseUrl.replace(/\/$/, '')}/api/saas/support-chat`;
+            const response = await fetch(targetUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                body: JSON.stringify({ message: userMsg.text, history: chatHistory })
+            });
+
+            const contentType = response.headers.get('content-type');
+            if (!contentType || !contentType.includes('application/json')) {
+                const textDump = await response.text();
+                throw new Error(`Error del Servidor: Esperaba JSON pero recibí: ${textDump.substring(0, 100)}...`);
+            }
+
+            const data = await response.json();
+            if (!response.ok || !data?.success) {
+                throw new Error(data?.error || 'Respuesta inválida del servidor');
+            }
+            // Normalizado a la misma forma que espera handleSendMessage (data.reply)
+            return { reply: data.text };
+        }
+
+        const targetUrl = `${baseUrl.replace(/\/$/, '')}/api/webhooks/webchat`;
         const response = await fetch(targetUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -112,7 +139,7 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
     const handleSendMessage = async (e) => {
         e.preventDefault();
         if (!inputText.trim()) return;
-        if (!captchaToken) {
+        if (!useAuthenticatedApi && !captchaToken) {
             alert("Por favor, verifica que eres humano con el Captcha antes de enviar mensajes.");
             return;
         }
@@ -410,7 +437,7 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
                         flexDirection: 'column',
                         gap: '10px'
                     }}>
-                        {!captchaToken && (
+                        {!useAuthenticatedApi && !captchaToken && (
                             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '10px' }}>
                                 <Turnstile 
                                     siteKey={turnstileSiteKey} 

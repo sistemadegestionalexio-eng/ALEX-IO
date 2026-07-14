@@ -283,13 +283,23 @@ function selectModel(complexity, estimatedTokens) {
 }
 
 function getFallback(model) {
-    const fallbacks = {
-        'gemini-2.0-flash': 'gpt-4o-mini',
-        'minimax-abab6.5s-chat': 'gpt-4o-mini',
-        'deepseek-chat': 'gpt-4o-mini',
-        'gpt-4o-mini': 'safeguard'
+    // 14 julio 2026: antes gpt-4o-mini (el modelo que en la práctica termina
+    // siendo PRIMARIO para toda conversación cuando MiniMax no está
+    // configurado -- ver selectModel) caía directo a 'safeguard' si fallaba,
+    // sin intentar ningún otro proveedor real. Reproducido en vivo: un solo
+    // timeout de OpenAI dejaba al usuario con el texto hardcodeado de
+    // "se me cortó la señal". Ahora se elige dinámicamente el primer
+    // proveedor real disponible (circuit breaker + key configurada) distinto
+    // del que ya falló, en vez de un mapeo fijo.
+    const availability = {
+        'gpt-4o-mini': OPENAI_KEY && circuitBreaker.isAvailable('OPENAI'),
+        'gemini-2.0-flash': GEMINI_KEY && circuitBreaker.isAvailable('GEMINI'),
+        'deepseek-chat': DEEPSEEK_KEY && circuitBreaker.isAvailable('DEEPSEEK'),
+        'minimax-abab6.5s-chat': MINIMAX_KEY && circuitBreaker.isAvailable('MINIMAX')
     };
-    return fallbacks[model] || 'safeguard';
+    const priority = ['deepseek-chat', 'gemini-2.0-flash', 'gpt-4o-mini', 'minimax-abab6.5s-chat'];
+    const next = priority.find(m => m !== model && availability[m]);
+    return next || 'safeguard';
 }
 
 // --- UTILS ---
@@ -578,12 +588,28 @@ LEAD CAPTURE (extraer naturalmente durante la charla):
     }
 
     // Combine all layers
-    let systemPrompt = `${systemCore}${salesEngine}${demoLogic}${botConfigSection}`;
+    // 14 julio 2026: salesEngine/demoLogic (guion SPIN+CLOSER "agendá una demo")
+    // se armaban SIEMPRE, incluso con hasCustomPrompt=true -- se filtraba en
+    // CUALQUIER bot de tenant (soporte interno, clínicas, etc.), empujando a
+    // agendar una demo de ALEX IO en medio de una conversación de otro rubro.
+    // Reproducido en vivo contra /support-chat. Layers 2 y 3 son exclusivos
+    // del bot comercial global de ALEX IO -- igual que botConfigSection ya
+    // hacía con la constitución, ahora solo se agregan sin custom prompt.
+    let systemPrompt = hasCustomPrompt
+        ? `${systemCore}${botConfigSection}`
+        : `${systemCore}${salesEngine}${demoLogic}${botConfigSection}`;
 
     // Módulo Premium: Generador Dinámico de Cotizaciones en PDF
-    systemPrompt += `\n[INSTRUCCIÓN ESPECIAL - COTIZACIÓN PDF]: Si el cliente pide explícitamente una cotización, presupuesto o precios detallados, AL FINAL de tu respuesta, debes incluir EXACTAMENTE la siguiente etiqueta mágica (y nada después de ella):
+    // 14 julio 2026: excluido para bots internos (botConfig.internalTool,
+    // ej. /support-chat) -- reproducido en vivo emitiendo la etiqueta mágica
+    // con datos de relleno ("Servicio X", $100) en una conversación de
+    // soporte que no tiene nada que cotizar. Para bots de tenant reales
+    // (clínicas, etc.) sigue activo, ahí sí es una cotización real del rubro.
+    if (!botConfig.internalTool) {
+        systemPrompt += `\n[INSTRUCCIÓN ESPECIAL - COTIZACIÓN PDF]: Si el cliente pide explícitamente una cotización, presupuesto o precios detallados, AL FINAL de tu respuesta, debes incluir EXACTAMENTE la siguiente etiqueta mágica (y nada después de ella):
 [GENERATE_QUOTE_PDF: {"items":[{"description":"Servicio X","amount":100}], "totalAmount":100, "currency":"USD"}]
 Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema interceptará esta etiqueta y le enviará un PDF formal por WhatsApp.`;
+    }
 
     // --- LAYER 5: RAG (Knowledge Injection) ---
     if (botConfig.tenantId && botConfig.instanceId) {

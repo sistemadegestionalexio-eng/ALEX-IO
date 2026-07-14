@@ -59,9 +59,13 @@ const BotManager = () => {
     return <WebChatWidget tenantId="tenant_superadmin" instanceId="bot_ventas_landing" />;
   }
   
-  // Dashboard y rutas internas: Bot de atención al cliente
+  // Dashboard y rutas internas: Bot de atención al cliente -- autenticado
+  // (usa el JWT del usuario logueado, sin captcha) y conectado a
+  // /api/saas/support-chat en vez del webhook público (13 julio 2026: ese
+  // endpoint tenía un prompt de soporte real ya escrito, pero nada del
+  // frontend lo llamaba).
   if (location.pathname.startsWith('/dashboard') || location.pathname.startsWith('/settings') || location.pathname.startsWith('/onboarding')) {
-    return <WebChatWidget tenantId="tenant_superadmin" instanceId="bot_soporte_dashboard" />;
+    return <WebChatWidget tenantId="tenant_superadmin" instanceId="bot_soporte_dashboard" useAuthenticatedApi={true} />;
   }
 
   // No mostrar bot en login, registro, etc.

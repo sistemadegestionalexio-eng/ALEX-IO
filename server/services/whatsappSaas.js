@@ -1519,7 +1519,8 @@ router.post('/support-chat', async (req, res) => {
             history: safeHistory,
             botConfig: {
                 customPrompt: systemPrompt,
-                bot_name: 'Alex Support'
+                bot_name: 'Alex Support',
+                internalTool: true
             }
         });
 

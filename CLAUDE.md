@@ -4180,6 +4180,104 @@ contra la key real de producción si hay oportunidad.
 
 ---
 
+## 34. `/support-chat` CONECTADO AL FRONTEND + 2 bugs graves encontrados al probarlo en vivo (13-14 julio 2026)
+
+El dueño pidió conectar el endpoint `/support-chat` (mencionado como
+huérfano en la sección 33) al widget de chat del dashboard, para que el
+equipo de QA pudiera probarlo al día siguiente.
+
+### Wiring (lo pedido)
+- `WebChatWidget.jsx`: nuevo prop `useAuthenticatedApi` (default `false`).
+  Cuando es `true`: pega a `POST /api/saas/support-chat` con el JWT del
+  usuario (`getAuthHeaders()`) en vez del webhook público, normaliza
+  `{success, text}` a `{reply}`, y **no** exige Captcha (no tiene sentido
+  para un usuario ya autenticado).
+- `App.jsx`: el `WebChatWidget` que se muestra en `/dashboard`,
+  `/settings` y `/onboarding` ahora usa `useAuthenticatedApi={true}` e
+  `instanceId="bot_soporte_dashboard"`. El de la landing (`/`) queda
+  igual (público, con Captcha).
+- Grabación de voz del widget: sigue pegándole al endpoint público de
+  voz sin importar `useAuthenticatedApi` -- no se tocó, fuera de lo
+  pedido.
+
+### 2 bugs graves encontrados probando el endpoint real en vivo (no reportados por el dueño)
+
+Antes de dar esto por listo, se probó `/api/saas/support-chat` de punta
+a punta contra un server local real (JWT firmado con el `JWT_SECRET`
+real, request HTTP real). Aparecieron 2 problemas que habrían hecho
+quedar mal al equipo de QA:
+
+**1. `getFallback('gpt-4o-mini')` caía directo a `'safeguard'` -- sin
+ningún otro proveedor real de por medio.** En `alexBrain.js`, cuando
+MiniMax no está configurado (como en este entorno), `selectModel()` usa
+`gpt-4o-mini` como PRIMARIO para prácticamente toda conversación
+(`conversational` y `complex`). Si ese único intento fallaba (probado
+en vivo: `timeout of 6000ms exceeded`), `getFallback()` no intentaba
+Gemini ni DeepSeek -- iba directo al texto hardcodeado "se me cortó la
+señal de internet". Es decir: el pedido explícito del dueño en la
+sección 33 ("si falla la clave de un LLM tiene que seguir otra") seguía
+sin cumplirse en el camino más transitado del router. Corregido:
+`getFallback()` ahora elige dinámicamente el primer proveedor
+realmente disponible (key configurada + circuit breaker sano) distinto
+del que falló, en vez de un mapeo fijo que terminaba en `safeguard`.
+
+**2. El guion de ventas SPIN+CLOSER ("agendá una demo") y la etiqueta
+mágica de cotización PDF se armaban SIEMPRE, incluso con
+`hasCustomPrompt=true`.** El comentario propio del archivo
+("CROSS-PROMPTING FIX", sección ~425) dice que el prompt global de
+ventas de ALEX IO debía ser *solo* un fallback cuando el bot no tiene
+prompt propio -- pero eso solo se aplicó al Layer 1 (`systemCore`) y al
+Layer 4 (`botConfigSection`). Los Layers 2 y 3 (`salesEngine`,
+`demoLogic`) se concatenaban igual sin condición. Reproducido en vivo:
+`/support-chat` (que SÍ tiene su propio prompt de soporte) terminaba
+respondiendo "¿Te gustaría agendar una demo?" en medio de una consulta
+de configuración -- el mismo tipo de contaminación cruzada que
+probablemente explica, al menos en parte, la queja original del dueño
+sobre el bot de la clínica contestando mal. Corregido: `systemPrompt`
+ahora arma `systemCore + botConfigSection` solamente cuando
+`hasCustomPrompt` es `true`; `salesEngine`/`demoLogic` quedan
+exclusivos del modo demo/ventas global.
+
+Además, la etiqueta de cotización PDF (Layer premium, siempre
+concatenada) también se filtraba: ante "¿cuánto cuesta el plan
+Enterprise?", el bot de soporte devolvía texto normal seguido de
+`[GENERATE_QUOTE_PDF: {"items":[{"description":"Servicio X","amount":100}]...}]`
+con datos 100% de relleno, visible tal cual en el chat. Corregido con
+un flag nuevo, específico y acotado: `botConfig.internalTool = true`
+(seteado solo en `/support-chat`) desactiva esa instrucción. Los bots de
+tenants reales (ej. clínicas) la siguen teniendo intacta -- no se tocó
+esa lógica para no romper una feature que sí tiene sentido para ellos.
+
+### Verificado (evidencia real, servidor local + JWT real)
+- Build de `client` (`npx vite build`): compiló limpio, sin errores.
+- `POST /api/saas/support-chat` sin token → 401. Sin `message` → 400.
+  Con token y mensaje válido → 200 + `{success:true, text:"..."}` con
+  tono de soporte real (no el genérico de ventas de ALEX IO).
+- Antes del fix de `getFallback`: reproducido en vivo un
+  `timeout of 6000ms exceeded` de OpenAI seguido del texto hardcodeado
+  de safeguard. Después del fix: mismo tipo de request ya no depende de
+  un único proveedor (aunque en la corrida post-fix OpenAI respondió a
+  tiempo, el código ya no tiene ese camino sin salida).
+- Antes del fix de `salesEngine`/`demoLogic`: reproducido en vivo "¿Te
+  gustaría agendar una demo?" en una respuesta de `/support-chat` con
+  historial. Después del fix: 3 turnos distintos (simple, con historial,
+  pregunta de precio) sin ninguna mención a demo/venta.
+- Antes del fix de `internalTool`: reproducida en vivo la etiqueta
+  `[GENERATE_QUOTE_PDF: ...]` con datos de relleno en una respuesta de
+  `/support-chat`. Después del fix: la misma pregunta de precio ya no
+  la incluye.
+- Test suite completo tras los 3 fixes: 19/19 reales, 0 fallos.
+
+### Pendiente
+- El dueño todavía necesita configurar una `GEMINI_API_KEY` válida real
+  en Render (la actual falla con `400 API_KEY_INVALID` -- ver sección 33).
+- No se auditó si `salesEngine`/`demoLogic`/la cotización PDF tenían
+  algún otro punto de entrada además de `generateResponse()` que
+  también debiera respetar `hasCustomPrompt`/`internalTool` -- se
+  corrigió el único punto de armado encontrado.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
