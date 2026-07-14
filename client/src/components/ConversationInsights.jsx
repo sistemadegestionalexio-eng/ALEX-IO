@@ -120,11 +120,13 @@ export default function ConversationInsights({ lead, onClose, onRefreshLead }) {
             disabled={loading}
             className="p-2 rounded-xl bg-white/5 border border-white/10 text-slate-400 hover:text-white transition-all disabled:opacity-50"
             title="Recalcular análisis"
+            aria-label="Recalcular análisis"
           >
             <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
           </button>
-          <button 
+          <button
             onClick={onClose}
+            aria-label="Cerrar"
             className="p-2 rounded-xl bg-white/5 border border-white/10 text-slate-400 hover:text-white transition-all"
           >
             <X size={16} />

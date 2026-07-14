@@ -52,7 +52,7 @@ const FeedbackModal = ({ isOpen, onClose, userId }) => {
                             <MessageSquare className="w-5 h-5 text-indigo-400" />
                             Feedback
                         </h3>
-                        <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
+                        <button onClick={onClose} aria-label="Cerrar" className="text-slate-400 hover:text-white transition-colors">
                             <X className="w-5 h-5" />
                         </button>
                     </div>

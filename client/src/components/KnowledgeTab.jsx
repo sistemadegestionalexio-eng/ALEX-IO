@@ -46,7 +46,7 @@ export default function KnowledgeTab() {
                                 <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-full border ${source.status === 'indexed' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-amber-500/10 border-amber-500/30 text-amber-400'}`}>
                                     {source.status}
                                 </span>
-                                <button className="p-2 text-slate-600 hover:text-white transition-colors"><Search size={16} /></button>
+                                <button aria-label="Buscar" className="p-2 text-slate-600 hover:text-white transition-colors"><Search size={16} /></button>
                             </div>
                         </div>
                     ))}

@@ -218,7 +218,7 @@ const SettingsTab = () => {
       <Section title="Bot Pool Status" icon={Server}>
         <div className="flex items-center justify-between mb-2">
           <p className="text-xs text-slate-500">{poolStatus.length} bot(s) registrados</p>
-          <button onClick={fetchPoolStatus} className="p-1.5 bg-white/5 rounded-lg text-slate-400 hover:text-white transition-colors">
+          <button onClick={fetchPoolStatus} aria-label="Actualizar" className="p-1.5 bg-white/5 rounded-lg text-slate-400 hover:text-white transition-colors">
             <RefreshCw size={14} />
           </button>
         </div>

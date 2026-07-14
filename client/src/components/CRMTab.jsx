@@ -98,7 +98,7 @@ export default function CRMTab() {
                 onKeyDown={handleSearch}
                 className="pl-10 pr-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500 transition-all w-48" />
             </div>
-            <button onClick={fetchLeads}
+            <button onClick={fetchLeads} aria-label="Actualizar"
               className="p-2.5 rounded-xl bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             </button>
@@ -172,10 +172,10 @@ export default function CRMTab() {
                   </td>
                   <td className="px-6 py-5">
                     <div className="flex items-center gap-2">
-                      <button className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
+                      <button aria-label="Enviar mensaje" className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
                         <MessageSquare size={16} />
                       </button>
-                      <button className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
+                      <button aria-label="Más opciones" className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
                         <MoreVertical size={16} />
                       </button>
                     </div>

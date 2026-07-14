@@ -85,10 +85,11 @@ export default function AppointmentManager({ providerId }) {
                         onChange={(e) => setSelectedDate(e.target.value)}
                         className="bg-black/50 border border-white/10 text-white text-sm rounded-lg px-4 py-2 focus:outline-none focus:border-[#00B900] transition-colors"
                     />
-                    <button 
+                    <button
                         onClick={fetchAppointments}
                         className="p-2 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-white transition-colors"
                         title="Actualizar"
+                        aria-label="Actualizar"
                     >
                         <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
                     </button>

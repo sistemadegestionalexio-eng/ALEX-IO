@@ -94,6 +94,7 @@ const PricingModal = ({ isOpen, onClose }) => {
                     {/* Close Button */}
                     <button
                         onClick={onClose}
+                        aria-label="Cerrar"
                         className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white bg-slate-800/50 hover:bg-slate-800 rounded-full transition-colors z-10"
                     >
                         <X className="w-5 h-5" />

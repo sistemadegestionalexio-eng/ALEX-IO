@@ -70,7 +70,7 @@ export default function SystemHealth() {
                         <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} className="rounded bg-slate-800 border-slate-700 text-amber-500 focus:ring-amber-500" />
                         Auto-refresh (30s)
                     </label>
-                    <button onClick={loadData} className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition-colors" title="Refrescar">
+                    <button onClick={loadData} className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition-colors" title="Refrescar" aria-label="Refrescar">
                         <RefreshCw size={18} />
                     </button>
                 </div>

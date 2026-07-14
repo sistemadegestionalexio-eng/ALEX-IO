@@ -148,7 +148,7 @@ export default function BillingAdmin() {
                     onChange={e => setSearch(e.target.value)}
                     className="ml-auto px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500 w-48"
                 />
-                <button onClick={fetchData} className="p-1.5 bg-slate-800 rounded-lg text-slate-400 hover:text-white">
+                <button onClick={fetchData} aria-label="Actualizar" className="p-1.5 bg-slate-800 rounded-lg text-slate-400 hover:text-white">
                     <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
                 </button>
             </div>

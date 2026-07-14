@@ -232,6 +232,7 @@ export default function OnboardingWizard({ session, onComplete }) {
                         <button
                             onClick={handleBack}
                             disabled={step === 0}
+                            aria-label="Volver"
                             className={`p-3 rounded-full hover:bg-white/10 transition-colors ${step === 0 ? 'invisible' : 'text-slate-400'}`}
                         >
                             <ArrowLeft size={24} />

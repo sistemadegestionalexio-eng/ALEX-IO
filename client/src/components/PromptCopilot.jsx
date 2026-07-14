@@ -130,7 +130,7 @@ export default function PromptCopilot({ onClose, currentPrompt, onPromptImproved
                                 {history.length} versiones
                             </button>
                         )}
-                        <button onClick={onClose} className="text-indigo-300 hover:text-white transition-colors p-1">
+                        <button onClick={onClose} aria-label="Cerrar" className="text-indigo-300 hover:text-white transition-colors p-1">
                             <X size={20} />
                         </button>
                     </div>

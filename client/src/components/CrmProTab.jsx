@@ -316,6 +316,7 @@ export default function CrmProTab() {
                       <button
                         onClick={() => toggleMedicalFlag(lead)}
                         title="Marcar que este paciente necesita el modo accesible de ALEX IO (texto siempre, sin notas de voz)"
+                        aria-label="Marcar que este paciente necesita el modo accesible de ALEX IO (texto siempre, sin notas de voz)"
                         className="transition-colors"
                       >
                         {(lead.tags || []).includes(MEDICAL_TAG)
@@ -326,7 +327,7 @@ export default function CrmProTab() {
                   )}
                   <td className="px-6 py-5">
                     <div className="flex items-center gap-2">
-                        <button className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
+                        <button aria-label="Enviar mensaje" className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
                             <MessageSquare size={16} />
                         </button>
                         <button 
