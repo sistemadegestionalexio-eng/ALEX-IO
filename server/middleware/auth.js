@@ -195,12 +195,19 @@ const authenticateTenant = async (req, res, next) => {
                 email: user.email,
                 role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER')
             });
-            console.log(`[Auth] ✅ Supabase auth OK: tenant=${req.auth.tenantId}, role=${req.auth.role}, wl=${req.auth.isWhiteLabelUser}`);
+            // 14 julio 2026 (auditoría Codex): logs de diagnóstico por-request
+            // solo en no-producción, igual que el resto de este archivo --
+            // en producción no aportan nada y son ruido/volumen en cada request.
+            if (process.env.NODE_ENV !== 'production') {
+                console.log(`[Auth] ✅ Supabase auth OK: tenant=${req.auth.tenantId}, role=${req.auth.role}, wl=${req.auth.isWhiteLabelUser}`);
+            }
             return next();
         }
 
         // 3. Fallback to Local JWT
-        console.log('[Auth] Validando JWT local...');
+        if (process.env.NODE_ENV !== 'production') {
+            console.log('[Auth] Validando JWT local...');
+        }
         const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
 
         await setAuthContext({
@@ -210,7 +217,9 @@ const authenticateTenant = async (req, res, next) => {
             role: decoded.role || 'USER'
         });
 
-        console.log(`[Auth] ✅ Local JWT OK: tenant=${req.auth.tenantId}, role=${req.auth.role}, wl=${req.auth.isWhiteLabelUser}`);
+        if (process.env.NODE_ENV !== 'production') {
+            console.log(`[Auth] ✅ Local JWT OK: tenant=${req.auth.tenantId}, role=${req.auth.role}, wl=${req.auth.isWhiteLabelUser}`);
+        }
         next();
     } catch (error) {
         const authError = buildAuthError(error);

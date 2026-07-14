@@ -710,6 +710,14 @@ const d360Limiter = require('express-rate-limit')({ windowMs: 60_000, max: 200, 
 router.post('/360dialog', d360Limiter, async (req, res) => {
     // ── Security: Validate webhook secret ────────────────────────────────────
     const webhookSecret = process.env.DIALOG360_WEBHOOK_SECRET;
+    // 14 julio 2026 (auditoría Codex): si el canal está activo (hay API key
+    // de 360dialog) pero no se configuró el secreto de webhook en
+    // producción, antes se aceptaba tráfico sin ninguna validación --
+    // fail-open. Ahora se rechaza (fail-closed) en ese caso.
+    if (!webhookSecret && process.env.NODE_ENV === 'production' && process.env.DIALOG360_API_KEY) {
+        logError('[360Dialog] ❌ DIALOG360_WEBHOOK_SECRET no configurado en producción con canal activo — rechazando webhook');
+        return res.status(401).send('Unauthorized');
+    }
     if (webhookSecret) {
         const incomingToken = req.query.token || req.headers['x-360dialog-token'] || '';
         

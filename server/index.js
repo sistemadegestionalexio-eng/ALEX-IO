@@ -725,7 +725,11 @@ app.get('/api/auth/me', authenticateTenant, (req, res) => {
 
 // POST /api/auth/register
 // Backend registration with auto-confirm to bypass Supabase email limits
-app.post('/api/auth/register', sensitiveLimiter, async (req, res) => {
+// 14 julio 2026 (auditoría Codex): validators.js existía pero no se
+// importaba en ningún lado -- el endpoint de creación de cuenta más
+// sensible del sistema no validaba formato de email ni largo de password.
+const { validate, registerSchema } = require('./middleware/validators');
+app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async (req, res) => {
     const { email, password, role, referralCode } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email y contraseña requeridos' });
 
@@ -1011,8 +1015,11 @@ app.use('/api/discord/webhook', discordWebhookRouter);
 //       so Stripe signature verification works without special route ordering.
 app.use('/api/payments', billingWebhookRouter);
 app.use('/api/webhooks/stripe', require('./routes/stripeWebhook'));
+// 14 julio 2026: se sacó el mount duplicado sin auth en '/api' (auditoría
+// Codex, hallazgo BLOQUEANTE). Su único consumidor real, Wizard.jsx, no se
+// importa desde ningún componente activo (EnterpriseWizard.jsx/PromptWizard.jsx
+// ya usan la ruta autenticada /api/saas/generate-prompt).
 app.use('/api/saas', authenticateTenant, require('./routes/api_generate'));
-app.use('/api', require('./routes/api_generate'));
 
 // ── BILLING PORTAL (authenticated) ───────────────────────────────────────────
 app.use('/api/billing', authenticateTenant, billingPortalRouter);

@@ -2,6 +2,10 @@ const express = require('express');
 const router = express.Router();
 const { supabase } = require('../services/supabaseClient');
 const { redis } = require('../services/redisService');
+// 14 julio 2026 (auditoría Codex): el health check no verificaba las colas
+// Bull -- si Redis/Bull se cae, /health/ready seguía respondiendo "ok"
+// mientras las campañas de broadcast quedaban trabadas en silencio.
+const { campaignQueue } = (() => { try { return require('../services/campaignQueueService'); } catch (e) { return { campaignQueue: null }; } })();
 
 // GET /health — liveness (liviano, Render lo llama cada 30s)
 router.get('/', (req, res) => {
@@ -45,6 +49,23 @@ router.get(['/ready', '/detailed'], async (req, res) => {
         }
     } catch (e) {
         checks.redis = { status: 'error', error: e.message };
+        status = 'degraded';
+    }
+
+    // Bull queue de campañas
+    try {
+        if (campaignQueue) {
+            const t = Date.now();
+            await Promise.race([
+                campaignQueue.isReady(),
+                new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 2000))
+            ]);
+            checks.campaignQueue = { status: 'ok', latency_ms: Date.now() - t };
+        } else {
+            checks.campaignQueue = { status: 'disabled' };
+        }
+    } catch (e) {
+        checks.campaignQueue = { status: 'error', error: e.message };
         status = 'degraded';
     }
 

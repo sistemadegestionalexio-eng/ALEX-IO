@@ -9,6 +9,19 @@ const connectSchema = z.object({
 });
 
 /**
+ * 14 julio 2026 (auditoría Codex): /api/auth/register solo chequeaba
+ * `!email || !password` -- sin formato de email, largo mínimo de password
+ * ni tipos. Endpoint de creación de cuenta, el más sensible sin validar.
+ */
+const registerSchema = z.object({
+    email: z.string().trim().email("Email inválido").max(255),
+    password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres").max(200),
+    role: z.enum(['OWNER', 'PARTNER']).optional(),
+    referralCode: z.string().max(100).optional(),
+    referred_by_slug: z.string().max(100).optional()
+});
+
+/**
  * Middleware genérico para validar el body de un request contra un esquema Zod.
  */
 const validate = (schema) => (req, res, next) => {
@@ -28,5 +41,6 @@ const validate = (schema) => (req, res, next) => {
 
 module.exports = {
     validate,
-    connectSchema
+    connectSchema,
+    registerSchema
 };

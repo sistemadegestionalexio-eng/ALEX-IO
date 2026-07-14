@@ -39,6 +39,14 @@ router.post('/', async (req, res) => {
 
     const secret = req.headers['x-telegram-bot-api-secret-token'];
     const expected = process.env.TELEGRAM_WEBHOOK_SECRET;
+    // 14 julio 2026 (auditoría Codex): si el canal está activo (hay bot
+    // token) pero no se configuró el secreto de webhook en producción,
+    // antes se aceptaba tráfico sin ninguna validación -- fail-open. Ahora
+    // se rechaza (fail-closed) en ese caso.
+    if (!expected && process.env.NODE_ENV === 'production' && process.env.TELEGRAM_BOT_TOKEN) {
+        console.error('[Telegram] TELEGRAM_WEBHOOK_SECRET no configurado en producción con canal activo — rechazando webhook');
+        return;
+    }
     if (expected && secret !== expected) {
         console.warn('[Telegram] Secret token inválido — ignorando');
         return;

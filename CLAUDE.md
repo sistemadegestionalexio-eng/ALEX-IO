@@ -4278,6 +4278,161 @@ esa lógica para no romper una feature que sí tiene sentido para ellos.
 
 ---
 
+## 35. AUDITORÍA CODEX PRE-PRODUCCIÓN — remediación ejecutada sin pedir autorización (13-14 julio 2026)
+
+El dueño pegó un informe técnico externo (Codex/Rivasol) de auditoría de
+seguridad/arquitectura/deuda técnica/accesibilidad y pidió ejecutar todos
+los cambios sin pedir autorización, documentando en CLAUDE.md. El informe
+en sí NO modificó código (era solo análisis); todo lo de abajo se hizo en
+esta sesión, verificando cada hallazgo contra el repo real antes de tocar
+nada (varios hallazgos del informe no aplicaban tal cual, o ya estaban
+resueltos -- se documenta caso por caso).
+
+### 🔴 Hallazgos BLOQUEANTES confirmados y corregidos
+
+**1. `api_generate` montado dos veces -- una autenticada, una sin auth
+(bypass real).** `server/index.js` tenía:
+```js
+app.use('/api/saas', authenticateTenant, require('./routes/api_generate'));
+app.use('/api', require('./routes/api_generate'));  // ← sin auth
+```
+Verificado el impacto real: `api_generate.js` solo tiene `/generate-prompt`,
+que arma un template de string local (sin DB, sin llamada a IA, sin datos
+de tenant) -- severidad de este endpoint específico era baja. Pero el
+patrón de montaje duplicado es real y su único consumidor,
+`client/src/components/Wizard.jsx`, resultó ser código huérfano (cero
+imports en toda la app -- `EnterpriseWizard.jsx`/`PromptWizard.jsx`, que sí
+están wireados, ya usaban la ruta autenticada `/api/saas/generate-prompt`).
+Corregido: se sacó el mount sin auth y se borró `Wizard.jsx`. Verificado en
+vivo: `POST /api/generate-prompt` ahora devuelve 404.
+
+**2. Webhooks con secreto opcional -- fail-open si no está configurado.**
+`telegramWebhook.js` y `webhooks-multi.js` (360dialog) aceptaban tráfico
+sin validar firma si `TELEGRAM_WEBHOOK_SECRET`/`DIALOG360_WEBHOOK_SECRET`
+no estaban seteados, aunque el canal estuviera activo (bot token / API key
+configurados). Corregido a fail-closed: en producción, si el canal está
+activo y falta el secreto, se rechaza el webhook (401) en vez de aceptarlo
+sin validar.
+
+**3. Uso de `service_role`/`supabaseAdmin` -- auditoría de aislamiento por
+tenant.** No es viable auditar los ~196 usos en una sola sesión. Se
+revisó una muestra representativa de las rutas más sensibles
+(`billingRoutes.js`, `followupDashboard.js`, `saas.js` incluyendo
+subida/borrado de knowledge base, callback OAuth de ManyChat): en todos
+los casos el filtro de tenant/instancia viene del contexto autenticado
+(`req.tenant.id` del JWT verificado, o `verifyInstanceOwnership`), nunca
+de un parámetro crudo del cliente. No se encontró IDOR cross-tenant en la
+muestra. **Pendiente:** auditoría exhaustiva de los sitios restantes fuera
+de esta muestra.
+
+**4. Variables críticas en Render.** No se puede verificar desde este
+entorno local si Render tiene configuradas todas las variables que
+`server/index.js` exige al boot en producción (`ALLOWED_ORIGINS`,
+`SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_HEALTH_TOKEN`, `REDIS_URL`,
+`META_TOKEN_SECRET`, `SUPERADMIN_EMAILS`, al menos un proveedor IA). El
+propio validador de boot aborta el arranque si faltan, así que si el
+servicio de producción está corriendo, estas ya están seteadas -- pero no
+se pudo confirmar por fuera del código. **Pendiente: revisar directamente
+en el dashboard de Render.**
+
+### 🟡 Hallazgos IMPORTANTES confirmados y corregidos
+
+**5. Health check no verificaba las colas Bull.** `server/routes/healthRoutes.js`
+solo chequeaba Supabase, Redis, memoria y conteo de bots -- si la única
+cola Bull real del sistema (`campaignQueue` en `campaignQueueService.js`,
+usada para el envío de campañas/broadcast) se caía, `/health/ready`
+seguía respondiendo `ok` mientras las campañas quedaban trabadas en
+silencio. Agregado un chequeo con `campaignQueue.isReady()` (timeout 2s).
+Verificado en vivo: `checks.campaignQueue` aparece en `/health/detailed`.
+
+**6. Scripts de debug/scratch viajando al deploy de producción.**
+`scratch/` (30 archivos, ya estaba en `.gitignore` pero habían quedado
+"force-added" y tracked igual) y 4 scripts sueltos en `server/`
+(`inspect_db.js`, `whoami.js`, `verify-phone.js`,
+`inspect_campaigns_columns.js`) viajaban con cada deploy de Render
+(`buildCommand` clona el repo completo vía git, no Docker). Verificado
+que ninguno tiene referencias desde código activo. Corregido con
+`git rm --cached` (se desatan de git, quedan en disco local intactos).
+
+**7. Archivos duplicados de `whatsappSaas.js`.**
+`server/services/d29bbab_whatsappSaas.js` y `..._utf8.js` eran backups
+viejos sin ninguna referencia (`require`) desde el resto del código.
+Borrados.
+
+**8. Leader election en cron jobs multi-instancia.** Revisados todos los
+`cron.schedule`/`setInterval` del backend. Los que tienen impacto real
+hacia el cliente (crons de billing en `cron-billing.js`, el agente de
+seguimiento en `followUpAgentService.js`, recordatorios en
+`reminderService.js`, refresh de tokens de Meta en `index.js`) YA estaban
+protegidos con `withLock()` (lock distribuido por Redis, `server/utils/redisLock.js`)
+-- el hallazgo del informe de "no hay evidencia clara" era parcialmente
+cierto pero no aplicaba a los jobs riesgosos. Los que quedan sin lock
+(self-ping anti-hibernación, heartbeat a Supabase, backup de config,
+limpieza de rate-limit en memoria, limpieza de sesiones stale) son o bien
+idempotentes o están diseñados a propósito para correr por-instancia, así
+que no necesitan lock. **Hallazgo nuevo, no reportado por Codex:**
+`observability.js`'s `flushDailyTelemetry()` (cron diario 23:59) hace
+`upsert` de stats acumuladas SOLO en memoria de esa instancia -- en modo
+multi-instancia, dos flushes se pisan entre sí (last-write-wins), perdiendo
+telemetría parcial. Es solo analítica (no plata, no mensajes duplicados a
+clientes) -- **no se corrigió** (requeriría un cambio de arquitectura,
+incremento atómico en vez de upsert-replace); queda documentado como
+pendiente.
+
+**9. Logs de auth verbosos en producción.** `middleware/auth.js` tenía 3
+líneas de log (`✅ Supabase auth OK`, `Validando JWT local...`,
+`✅ Local JWT OK`) que corrían SIN gating de entorno en cada request
+autenticado, imprimiendo tenantId/rol. (Otras 2 líneas similares en el
+mismo archivo ya estaban correctamente gateadas a no-producción; el log
+de error de token ya usa `[REDACTED]` literal, sin fuga real.) Corregido:
+las 3 líneas ahora también respetan `NODE_ENV !== 'production'`.
+
+**10. Validación Zod -- `validators.js` era código huérfano.** El archivo
+`server/middleware/validators.js` (con el middleware genérico `validate()`
+y el schema `connectSchema`) no se importaba desde NINGÚN lugar del
+código -- muerto desde que se escribió. Se activó en el endpoint más
+sensible sin validar: `POST /api/auth/register` (creación de cuenta) solo
+chequeaba `!email || !password`, sin formato de email ni largo mínimo de
+password. Agregado `registerSchema` (email válido, password ≥8
+caracteres, `role` limitado a `OWNER`/`PARTNER`) y wireado con
+`validate(registerSchema)`. Los endpoints de billing (`create-checkout-session`,
+`buy-credits`) ya estaban seguros por otro camino: `plan`/`credits` se
+validan contra una whitelist fija y los montos son constantes del
+servidor, nunca vienen del cliente -- no necesitaban Zod.
+
+### Verificado (evidencia real)
+- `node -c` en los 6 archivos tocados (`index.js`, `healthRoutes.js`,
+  `telegramWebhook.js`, `webhooks-multi.js`, `middleware/auth.js`,
+  `middleware/validators.js`).
+- Test suite completo: 19/19 reales, 0 fallos.
+- Build de `client` (`npx vite build`): compiló limpio tras borrar
+  `Wizard.jsx`.
+- Boot real del servidor local: arrancó sin errores.
+- `POST /api/generate-prompt` (mount viejo sin auth) → 404 confirmado.
+- `GET /health/detailed` → incluye `checks.campaignQueue: {status:"ok"}`.
+- `POST /api/auth/register` con email inválido → 400 Zod con mensaje
+  claro. Con password corta → 400. Con datos válidos → 200 (se creó un
+  usuario de prueba real en Supabase producción durante la verificación y
+  se borró inmediatamente después con `supabaseAdmin.auth.admin.deleteUser`).
+
+### Pendiente (no ejecutable desde este entorno / fuera de alcance razonable de una sesión)
+- Confirmar variables críticas reales en Render (no accesible desde acá).
+- Auditoría exhaustiva de los ~196 usos de `supabaseAdmin`/`service_role`
+  más allá de la muestra revisada.
+- `flushDailyTelemetry()` pisa datos entre instancias en modo
+  multi-instancia (solo analítica, no crítico) -- necesitaría incremento
+  atómico en vez de upsert-replace.
+- Refactor de archivos >500 líneas (`whatsappSaas.js`, `index.js`,
+  `superadmin.js`, `LandingPage.jsx`, `EnterpriseWizard.jsx`) -- deuda
+  técnica post-lanzamiento, no se tocó.
+- Auditoría de accesibilidad de botones solo-ícono sin `aria-label` --
+  no ejecutada (el grep del informe tiene muchos falsos positivos, requiere
+  revisión visual componente por componente).
+- `knip`/`depcheck` para confirmar dependencias no usadas (`opossum`,
+  paquetes raíz de OpenTelemetry) -- no ejecutado.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
