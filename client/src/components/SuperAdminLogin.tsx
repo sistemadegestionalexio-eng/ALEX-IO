@@ -66,7 +66,7 @@ const SuperAdminLogin = () => {
 
     return (
         <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6 font-sans">
-            <div className="w-full max-w-md bg-slate-900/50 border border-slate-800 rounded-3xl p-8 shadow-2xl backdrop-blur-xl">
+            <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl">
                 <div className="flex flex-col items-center mb-8">
                     <div className="w-16 h-16 bg-blue-600/10 rounded-2xl flex items-center justify-center text-blue-500 mb-4 border border-blue-500/20 shadow-[0_0_20px_rgba(59,130,246,0.15)]">
                         <ShieldAlert size={32} />

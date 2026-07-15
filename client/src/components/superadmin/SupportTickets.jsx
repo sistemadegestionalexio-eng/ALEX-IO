@@ -54,7 +54,7 @@ export default function SupportTickets({ tickets: initialTickets, onRefresh, sho
     };
 
     return (
-        <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-[2.5rem] p-6 md:p-8 shadow-2xl backdrop-blur-xl animate-in fade-in duration-500">
+        <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-[2.5rem] p-6 md:p-8 shadow-2xl animate-in fade-in duration-500">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
                 <div>
                     <h3 className="text-xl font-black text-white tracking-tight flex items-center gap-3">

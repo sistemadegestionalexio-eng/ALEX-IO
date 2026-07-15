@@ -359,7 +359,7 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
       </div>
 
       {/* Panel de Filtros y Leads */}
-      <div className="bg-slate-900/50 border border-slate-800 rounded-2xl overflow-hidden backdrop-blur-xl">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
         <div className="p-4 border-b border-slate-800 bg-slate-900/30 flex items-center justify-between">
             <div className="flex items-center gap-2">
                 <Filter size={16} className="text-fuchsia-400" />

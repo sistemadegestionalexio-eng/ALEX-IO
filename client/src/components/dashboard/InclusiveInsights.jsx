@@ -42,7 +42,7 @@ export default function InclusiveInsights() {
     <motion.div 
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="bg-slate-900/50 border border-white/5 p-8 rounded-[3rem] backdrop-blur-md flex flex-col justify-between relative overflow-hidden group hover:border-indigo-500/20 transition-all duration-500"
+      className="bg-slate-900 border border-white/5 p-8 rounded-[3rem] flex flex-col justify-between relative overflow-hidden group hover:border-indigo-500/20 transition-all duration-500"
     >
       {/* Decorative gradient overlay */}
       <div className="absolute -right-16 -top-16 w-36 h-36 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none group-hover:bg-indigo-500/20 transition-all duration-500" />

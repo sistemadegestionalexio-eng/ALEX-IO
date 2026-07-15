@@ -216,7 +216,7 @@ const BillingTab = () => {
 
       {/* ── SECTION 1: CURRENT SUBSCRIPTION ── */}
       {status && (
-        <div className="bg-slate-950/40 border border-white/5 p-6 rounded-3xl backdrop-blur-xl relative overflow-hidden">
+        <div className="bg-slate-950 border border-white/5 p-6 rounded-3xl relative overflow-hidden">
           <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 rounded-full filter blur-3xl pointer-events-none" />
           
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 pb-6 border-bottom border-white/5">
@@ -343,7 +343,7 @@ const BillingTab = () => {
 
       {/* ── SECTION 3: CHECKOUT DETAIL PANEL ── */}
       {activePlanCfg && (
-        <div className="max-w-3xl mx-auto bg-slate-950/20 border border-white/5 rounded-3xl p-6 md:p-8 backdrop-blur-xl">
+        <div className="max-w-3xl mx-auto bg-slate-950 border border-white/5 rounded-3xl p-6 md:p-8">
           <h3 className="text-lg font-bold text-white mb-6 border-b border-white/5 pb-4">
             Resumen de Facturación y Pago
           </h3>

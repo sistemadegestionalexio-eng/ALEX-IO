@@ -115,7 +115,7 @@ export default function BookingWidget({ instanceId }) {
     return (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* Widget Embed Code */}
-            <div className="space-y-6 bg-slate-900/40 border border-white/5 p-8 rounded-3xl backdrop-blur-sm flex flex-col justify-between">
+            <div className="space-y-6 bg-slate-900 border border-white/5 p-8 rounded-3xl flex flex-col justify-between">
                 <div>
                     <h3 className="text-xl font-bold text-white flex items-center gap-2">
                         <Code className="text-blue-500" />

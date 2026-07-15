@@ -136,7 +136,7 @@ export default function SystemHealth() {
                     </div>
                     <div className="p-0 overflow-y-auto max-h-[400px]">
                         <table className="w-full text-left text-sm text-slate-400">
-                            <thead className="bg-slate-800/30 text-slate-500 sticky top-0 backdrop-blur-sm">
+                            <thead className="bg-slate-800 text-slate-500 sticky top-0">
                                 <tr>
                                     <th className="px-4 py-2 font-bold">Tenant</th>
                                     <th className="px-4 py-2 font-bold">Estado</th>
@@ -173,7 +173,7 @@ export default function SystemHealth() {
                     </div>
                     <div className="p-0 overflow-y-auto max-h-[400px]">
                         <table className="w-full text-left text-sm text-slate-400">
-                            <thead className="bg-slate-800/30 text-slate-500 sticky top-0 backdrop-blur-sm">
+                            <thead className="bg-slate-800 text-slate-500 sticky top-0">
                                 <tr>
                                     <th className="px-4 py-2 font-bold">Hora</th>
                                     <th className="px-4 py-2 font-bold">Error</th>

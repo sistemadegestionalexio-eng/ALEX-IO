@@ -130,7 +130,7 @@ const AdminDashboard = () => {
             <div className="flex-1 flex flex-col overflow-hidden">
                 {selectedConfig ? (
                     <>
-                        <header className="h-16 border-b border-slate-800 flex items-center justify-between px-6 bg-slate-900/50 backdrop-blur">
+                        <header className="h-16 border-b border-slate-800 flex items-center justify-between px-6 bg-slate-900">
                             <div className="flex items-center gap-4">
                                 <h2 className="font-semibold text-lg">{selectedConfig.whatsapp_accounts?.account_name}</h2>
                                 <span className="bg-blue-500/10 text-blue-400 text-xs px-2 py-1 rounded border border-blue-500/20 uppercase tracking-widest font-bold">SaaS Active</span>

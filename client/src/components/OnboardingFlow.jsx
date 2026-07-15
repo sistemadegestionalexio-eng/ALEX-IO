@@ -109,7 +109,7 @@ const OnboardingFlow = ({ onComplete }) => {
         </div>
       </div>
 
-      <div className="p-10 border-t border-white/5 bg-slate-900/50 backdrop-blur-xl">
+      <div className="p-10 border-t border-white/5 bg-slate-900">
         <div className="max-w-md mx-auto flex items-center justify-between gap-6">
           <button 
             onClick={() => setStep(s => Math.max(1, s - 1))}

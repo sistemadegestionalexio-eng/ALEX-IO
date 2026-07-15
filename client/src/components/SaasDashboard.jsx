@@ -399,7 +399,7 @@ const SaasDashboard = () => {
                     { label: 'Leads', value: '428', icon: Target, color: 'text-rose-400', sub: 'Intent' },
                     { label: 'Uptime', value: '100%', icon: Shield, color: 'text-emerald-400', sub: 'SRE' }
                 ].map((stat, i) => (
-                    <div key={i} className="p-5 rounded-[2rem] bg-[var(--bg-card)] border border-[var(--border)] backdrop-blur-xl hover:border-indigo-500/30 transition-all">
+                    <div key={i} className="p-5 rounded-[2rem] bg-[var(--bg-card)] border border-[var(--border)] hover:border-indigo-500/30 transition-all">
                         <div className="flex items-center gap-3 mb-3">
                             <div className={`p-2 rounded-xl bg-white/5 ${stat.color}`}>
                                 <stat.icon size={18} />

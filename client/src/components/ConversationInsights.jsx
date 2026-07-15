@@ -96,10 +96,10 @@ export default function ConversationInsights({ lead, onClose, onRefreshLead }) {
       initial={{ opacity: 0, x: 100 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 100 }}
-      className="fixed top-0 right-0 h-screen w-full max-w-xl bg-slate-950/95 border-l border-white/10 shadow-2xl z-50 overflow-y-auto backdrop-blur-xl flex flex-col"
+      className="fixed top-0 right-0 h-screen w-full max-w-xl bg-slate-950 border-l border-white/10 shadow-2xl z-50 overflow-y-auto flex flex-col"
     >
       {/* Header */}
-      <div className="p-6 border-b border-white/5 bg-white/5 flex items-center justify-between sticky top-0 backdrop-blur-md z-10">
+      <div className="p-6 border-b border-white/5 bg-white/5 flex items-center justify-between sticky top-0 z-10">
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2 py-0.5 bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 rounded text-[9px] font-black uppercase tracking-widest flex items-center gap-1">

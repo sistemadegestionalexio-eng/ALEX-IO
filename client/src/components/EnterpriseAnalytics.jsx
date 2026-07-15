@@ -115,7 +115,7 @@ const EnterpriseAnalytics = ({ tenantId }) => {
           { label: 'Avg Latency (30d)', value: `${avgLatency}ms`, icon: Zap, color: 'text-amber-400' },
           { label: 'AI Cost (30d)', value: safeCurrency(totalCost), icon: DollarSign, color: 'text-rose-400' },
         ].map((stat, i) => (
-          <div key={i} className="bg-slate-900/50 border border-white/5 p-6 rounded-2xl backdrop-blur-sm hover:border-blue-500/30 transition-all group">
+          <div key={i} className="bg-slate-900 border border-white/5 p-6 rounded-2xl hover:border-blue-500/30 transition-all group">
             <div className="flex justify-between items-start">
               <div className={`p-2 rounded-lg bg-slate-800 ${stat.color} group-hover:scale-110 transition-transform`}>
                 <stat.icon size={20} />
@@ -235,7 +235,7 @@ const EnterpriseAnalytics = ({ tenantId }) => {
 
       {/* Módulo Predictivo: Reporte Semanal */}
       {report && report.total > 0 && (
-        <div className="bg-slate-900/50 border border-white/5 p-6 rounded-2xl space-y-6 backdrop-blur-sm">
+        <div className="bg-slate-900 border border-white/5 p-6 rounded-2xl space-y-6">
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2">
               <Sparkles className="text-amber-400 animate-pulse" size={20} />

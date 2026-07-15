@@ -40,7 +40,7 @@ const FeedbackModal = ({ isOpen, onClose, userId }) => {
 
     return (
         <AnimatePresence>
-            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
                 <motion.div
                     initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}

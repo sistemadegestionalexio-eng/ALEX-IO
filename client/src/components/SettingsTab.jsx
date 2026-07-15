@@ -73,7 +73,7 @@ const SettingsTab = () => {
   };
 
   const Section = ({ title, icon: Icon, children }) => (
-    <div className="bg-slate-900/40 border border-white/5 rounded-3xl p-6 backdrop-blur-sm">
+    <div className="bg-slate-900 border border-white/5 rounded-3xl p-6">
       <div className="flex items-center gap-3 mb-6">
         <div className="p-2 bg-white/5 rounded-xl">
           <Icon size={18} className="text-blue-400" />

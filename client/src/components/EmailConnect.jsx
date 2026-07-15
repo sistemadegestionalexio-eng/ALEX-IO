@@ -31,7 +31,7 @@ export default function EmailConnect({ companyName }) {
         <motion.div 
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="w-full max-w-md mx-auto mt-8 bg-slate-900/50 backdrop-blur-xl border border-indigo-500/20 rounded-2xl p-6 shadow-2xl relative overflow-hidden group"
+            className="w-full max-w-md mx-auto mt-8 bg-slate-900 border border-indigo-500/20 rounded-2xl p-6 shadow-2xl relative overflow-hidden group"
         >
             <div className="absolute inset-0 bg-gradient-to-tr from-indigo-600/10 via-transparent to-purple-500/10 opacity-50 group-hover:opacity-100 transition-opacity duration-1000" />
             

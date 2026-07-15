@@ -163,7 +163,7 @@ export default function AppointmentsTab({ instanceId }) {
                             </button>
                         </div>
 
-                        <div className="bg-slate-900/40 border border-white/5 rounded-3xl overflow-hidden backdrop-blur-sm">
+                        <div className="bg-slate-900 border border-white/5 rounded-3xl overflow-hidden">
                             {loading ? (
                                 <div className="text-center py-16 text-slate-500 animate-pulse">Cargando agenda de citas...</div>
                             ) : (
@@ -258,7 +258,7 @@ export default function AppointmentsTab({ instanceId }) {
 
                 {/* 5. SETTINGS FORM */}
                 {activeSubTab === 'settings' && (
-                    <form onSubmit={handleSaveSettings} className="bg-slate-900/40 border border-white/5 p-8 rounded-3xl backdrop-blur-sm max-w-xl space-y-6">
+                    <form onSubmit={handleSaveSettings} className="bg-slate-900 border border-white/5 p-8 rounded-3xl max-w-xl space-y-6">
                         <div>
                             <h3 className="text-xl font-bold text-white">Configuración del Negocio</h3>
                             <p className="text-slate-400 text-sm mt-1">Ajusta los husos horarios y las reglas del disparador de recordatorios por WhatsApp.</p>

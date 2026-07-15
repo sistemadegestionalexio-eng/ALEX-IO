@@ -248,7 +248,7 @@ export default function ProvidersTab() {
             {/* Listado de Especialistas */}
             <div className="space-y-4">
                 {providers.map(prov => (
-                    <div key={prov.id} className="bg-slate-900/40 border border-white/5 p-6 rounded-3xl backdrop-blur-sm">
+                    <div key={prov.id} className="bg-slate-900 border border-white/5 p-6 rounded-3xl">
                         {editingId === prov.id ? (
                             <form onSubmit={handleUpdate} className="space-y-6">
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

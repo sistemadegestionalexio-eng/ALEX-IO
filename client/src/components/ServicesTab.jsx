@@ -177,7 +177,7 @@ export default function ServicesTab() {
             {/* Listado de Servicios */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {services.map(svc => (
-                    <div key={svc.id} className="bg-slate-900/40 border border-white/5 p-6 rounded-3xl relative overflow-hidden backdrop-blur-sm">
+                    <div key={svc.id} className="bg-slate-900 border border-white/5 p-6 rounded-3xl relative overflow-hidden">
                         {editingId === svc.id ? (
                             <form onSubmit={handleUpdate} className="space-y-4">
                                 <div>

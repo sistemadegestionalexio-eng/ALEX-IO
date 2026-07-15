@@ -159,7 +159,7 @@ export default function CrmProTab() {
       {/* Stats Header */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {stats.map((stat, i) => (
-          <div key={i} className="p-6 rounded-2xl bg-slate-900/50 border border-white/5 shadow-xl relative overflow-hidden group backdrop-blur-md">
+          <div key={i} className="p-6 rounded-2xl bg-slate-900 border border-white/5 shadow-xl relative overflow-hidden group">
             <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:scale-110 transition-all">
                 <stat.icon size={80} />
             </div>
