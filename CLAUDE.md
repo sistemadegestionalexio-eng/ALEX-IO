@@ -4520,3 +4520,71 @@ Quedó fuera de alcance porque no fue lo reportado.
   resultado) que lo confirme.
 - No repitas el error de Antigravity: no marques nada como "hecho" sin mostrar
   el comando de verificación y su output.
+
+---
+
+## 37. BUG DEL QR + `/my-connectors` SIEMPRE ROTO (14 julio 2026)
+
+El dueño mandó captura de un alert "Error al iniciar: Error fatal 440" al
+tocar "Vincular Canal", con la consola mostrando 500 en `/my-connectors` y
+404 en `/diagnostics/ai`.
+
+### 1. QR: el backend ya avisaba bien, el frontend no lo escuchaba
+
+`440` es el `DisconnectReason.connectionReplaced` de Baileys -- un cierre
+fatal real de WhatsApp. En `whatsappSaas.js`, cuando el cierre es fatal
+pero no es un logout (código 440/403/405/406/409/410), el backend
+correctamente limpia las credenciales y responde `503` con
+`require_new_qr: true` para que el cliente vuelva a pedir un QR limpio.
+El problema estaba en `WhatsAppConnect.jsx`: el reintento automático solo
+se disparaba si `status === 401` -- ignoraba `require_new_qr` cuando venía
+con 503 (que es exactamente el caso de un error fatal no-logout). El
+usuario quedaba con el alert y tenía que reconectar a mano. Corregido en
+los 2 lugares (`init()` y `handleConnect()`): ahora el reintento se basa
+solo en `require_new_qr`, sin importar el status code.
+
+### 2. `/my-connectors` tiraba 500 SIEMPRE, sin excepción
+
+Causa completamente aparte, encontrada investigando la misma captura:
+`server/routes/saas.js` encadenaba `.catch(() => ({data:[]}))` directo
+sobre el query builder de supabase-js (`supabase.from(...).select(...).eq(...)`).
+Ese builder no es una Promise real hasta que se resuelve -- no tiene
+método `.catch()` propio. Confirmado en vivo: `TypeError:
+supabase.from(...).select(...).eq(...).catch is not a function`. Es decir,
+esta ruta rompía en la primera línea, siempre, para cualquier tenant.
+
+Además, incluso arreglando eso, la consulta seleccionaba `bots.provider` y
+`bots.updated_at`, columnas que no existen en `bots` (confirmado contra la
+tabla real). Y aunque existieran, el bot de WhatsApp guarda su proveedor
+real como `'baileys'` en `whatsapp_sessions`, no `'whatsapp'` -- el
+matching `bot.provider === ch.id` nunca iba a encontrar un WhatsApp
+conectado.
+
+Corregido: la ruta ahora lee de `whatsapp_sessions` (fuente real de
+provider/status, ya usada en el resto del código) en vez de `bots`, sin
+`.catch()` encadenado (se revisa `result.error` directo), y con un mapeo
+`PROVIDER_TO_CHANNEL = { baileys: 'whatsapp' }` para que un bot de
+WhatsApp Web conectado de verdad se vea como `connected`.
+
+### Verificado (evidencia real, servidor local + JWT real de un tenant con bot online)
+- Antes del fix: `supabase.from('bots').select(...).eq(...).catch(...)`
+  reproducido en una consola Node aislada → `TypeError: ...catch is not a
+  function`.
+- `GET /api/saas/my-connectors` antes: 500. Después: 200.
+- Canal `whatsapp` antes: `status: "not_configured"` con un bot realmente
+  online. Después: `status: "connected", bot_name: "Alex Bot"`.
+- Test suite completo: 19/19 reales. Build de client limpio.
+
+### Pendiente
+- `/api/diagnostics/ai` (404 en la captura): no existe esa ruta en el
+  backend. `fetchDiagnostics()` en `WhatsAppConnect.jsx` le pega a esa URL
+  igual; falla en silencio (tiene su propio catch), no bloquea nada, pero
+  es una llamada muerta. No se tocó por no ser parte de lo reportado.
+- El mapeo `provider → channel` solo cubre `baileys → whatsapp`. Otros
+  providers (`meta`, `whatsapp_cloud`, `tiktok`, `discord`, `reddit`)
+  podrían necesitar el mismo tratamiento si en algún momento se conectan
+  y el dueño ve que tampoco figuran como "connected" -- no se investigó
+  cada uno a fondo por no tener evidencia de que fallen hoy.
+- Los errores `net::ERR_NAME_NOT_RESOLVED` / `ERR_NETWORK_CHANGED` de la
+  captura parecen blips de red del lado del navegador del dueño, no del
+  backend -- no se investigaron más.

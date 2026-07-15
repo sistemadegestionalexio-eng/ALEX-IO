@@ -495,23 +495,31 @@ router.get('/inclusive-stats', async (req, res) => {
 router.get('/my-connectors', async (req, res) => {
     const tenantId = req.tenant.id;
     try {
-        const { data: bots } = await supabase
-            .from('bots')
-            .select('provider, status, name, updated_at')
-            .eq('tenant_id', tenantId)
-            .catch(() => ({ data: [] }));
+        // 14 julio 2026 (bug real de producción): esta ruta SIEMPRE tiraba
+        // 500 -- `.catch()` encadenado directo sobre el query builder de
+        // supabase-js no existe como método (no es una Promise real hasta
+        // que se resuelve), así que cada `await ... .catch(...)` de acá
+        // abajo lanzaba `TypeError: ...catch is not a function` de entrada.
+        // Además, `bots` no tiene columnas `provider` ni `updated_at` --
+        // la fuente real de proveedor/estado por instancia es
+        // `whatsapp_sessions` (igual que en el resto del código).
+        const botsResult = await supabase
+            .from('whatsapp_sessions')
+            .select('instance_id, provider, status, company_name, updated_at')
+            .eq('tenant_id', tenantId);
+        const bots = botsResult.error ? [] : botsResult.data;
 
-        const { data: connectors } = await supabase
+        const connectorsResult = await supabase
             .from('connector_status')
             .select('*')
-            .eq('tenant_id', tenantId)
-            .catch(() => ({ data: [] }));
+            .eq('tenant_id', tenantId);
+        const connectors = connectorsResult.error ? [] : connectorsResult.data;
 
-        const { data: permissions } = await supabase
+        const permissionsResult = await supabase
             .from('tenant_channel_permissions')
             .select('*')
-            .eq('tenant_id', tenantId)
-            .catch(() => ({ data: [] }));
+            .eq('tenant_id', tenantId);
+        const permissions = permissionsResult.error ? [] : permissionsResult.data;
 
         const CHANNELS = [
             { id: 'whatsapp',   name: 'WhatsApp',    icon: '💬', docs: true  },
@@ -530,8 +538,13 @@ router.get('/my-connectors', async (req, res) => {
 
         const alwaysEnabled = ['whatsapp', 'webbot', 'meta', 'manychat', '360dialog'];
 
+        // 'baileys' (WhatsApp Web/QR) es el provider real que se guarda en
+        // whatsapp_sessions para el canal 'whatsapp' -- sin este mapeo, un
+        // bot de WhatsApp conectado de verdad seguía figurando como
+        // "no configurado" en esta lista.
+        const PROVIDER_TO_CHANNEL = { baileys: 'whatsapp' };
         const result = CHANNELS.map(ch => {
-            const bot  = (bots || []).find(b => b.provider === ch.id);
+            const bot = (bots || []).find(b => (PROVIDER_TO_CHANNEL[b.provider] || b.provider) === ch.id);
             const conn = (connectors || []).find(c => c.channel === ch.id);
             const perm = (permissions || []).find(p => p.channel === ch.id);
             
@@ -547,7 +560,7 @@ router.get('/my-connectors', async (req, res) => {
                 ...ch,
                 status,
                 is_enabled,
-                bot_name:      bot?.name || null,
+                bot_name:      bot?.company_name || null,
                 last_activity: conn?.last_activity || bot?.updated_at || null,
                 messages_today: conn?.messages_today || 0,
                 error:         conn?.error_message || null,

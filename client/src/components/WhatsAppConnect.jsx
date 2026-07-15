@@ -123,7 +123,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                         setStatus('CONNECTING');
                         startPolling(instanceId);
                     } catch (err) {
-                        if (err.response?.status === 401 && err.response?.data?.require_new_qr) {
+                        if (err.response?.data?.require_new_qr) {
                             addLog('Sistema', 'Limpiando sesión huérfana. Solicitando nuevo QR...');
                             try {
                                 await api.post('/api/saas/connect', { instanceId, companyName: initialCompanyName || 'Alex Bot' });
@@ -216,7 +216,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
             addLog("Sistema", "Iniciando aprovisionamiento de instancia...");
             startPolling(instanceId);
         } catch (e) {
-            if (e.response?.status === 401 && e.response?.data?.require_new_qr) {
+            if (e.response?.data?.require_new_qr) {
                 addLog("Sistema", "Sesión anterior limpiada. Generando nuevo QR...");
                 try {
                     await api.post('/api/saas/connect', { 
