@@ -4588,3 +4588,91 @@ WhatsApp Web conectado de verdad se vea como `connected`.
 - Los errores `net::ERR_NAME_NOT_RESOLVED` / `ERR_NETWORK_CHANGED` de la
   captura parecen blips de red del lado del navegador del dueño, no del
   backend -- no se investigaron más.
+
+---
+
+## 38. GLASS SACADO DE TODA LA APP (14 julio 2026)
+
+A pedido explícito ("solo saca el traslucido" primero, "SACA EL GLASS
+COMPLETAMENTE" después), se sacó el efecto vidrio (fondos translúcidos +
+`backdrop-blur`/`backdrop-filter`) de todo el frontend, en 2 pasadas:
+
+1. Primera pasada (acotada al flujo de generación/conexión de bot):
+   `WhatsAppConnect.jsx` (4 paneles), `EnterpriseWizard.jsx` (preview del
+   prompt), `OnboardingWizard.jsx` (card del wizard), `ConfigTab.jsx`
+   (panel SRE) -- 8 instancias en 4 archivos.
+2. Segunda pasada (barrido completo, a pedido): otras 21 instancias en 17
+   componentes más (dashboard, CRM, billing, citas, analíticas,
+   superadmin, modales), más el overlay del modal del wizard en
+   `SaasDashboard.jsx` que se había escapado de la primera pasada.
+
+Además, `index.css` tenía clases compartidas `.glass`/`.glass-card`/
+`.glass-input`/`.glass-btn`/`.glass-btn-ghost`/`.glass-sidebar`/
+`.glass-badge` usadas directamente en `Login.jsx` y `PartnerDashboard.jsx`.
+Hallazgo de yapa: `.glass`/`.glass-card` dependían de variables CSS
+(`--glass-bg`, `--glass-blur`, `--glass-border`, `--glass-shadow`, etc.)
+que **nunca estaban definidas en ningún lado** del proyecto -- esas dos
+clases corrían con fondo/borde/sombra inválidos (se resuelven a su valor
+inicial, básicamente invisibles) desde que se escribieron. Se reescribieron
+las 7 clases usando los tokens de tema reales que sí existen
+(`--bg-surface`, `--bg-elevated`, `--border`, `--accent`, etc.), sin
+`backdrop-filter`.
+
+Fuera de alcance a propósito: el `backdrop-filter: blur()` del navbar de
+`LandingPage.jsx` (efecto scroll-to-stick de la landing pública) -- es
+una superficie de marketing, no de producto, y no fue parte de lo pedido.
+
+### Verificado
+- Build de client limpio después de cada pasada.
+- `grep -rn "backdrop-blur\|backdrop-filter" client/src` → solo quedan
+  los 2 matches de `LandingPage.jsx` (dejados a propósito) y el comentario
+  de este mismo cambio en `index.css`.
+
+---
+
+## 39. BUG — mención literal de "ALEX IO" en las instrucciones ocultas de bots de tenant (14-15 julio 2026)
+
+El dueño reportó que el Prompt Wizard "siempre da con ALEX IO" -- tanto al
+generar el prompt de un negocio nuevo como, según reporte de otra
+herramienta externa, en el chat en vivo de bots ya configurados. Esa
+herramienta diagnosticó "Falla de Restricción Negativa": el propio
+`alexBrain.js` (línea 458, modo `hasCustomPrompt=true`) inyectaba
+`- NUNCA menciones que eres ALEX IO ni que pertenecés a otra empresa.
+Eres ${botName} exclusivamente.` en las instrucciones ocultas de
+CUALQUIER bot de tenant -- nombrar la marca ahí, aunque sea en negativo,
+no tiene ningún propósito real (el modelo no tiene motivo para decir que
+es ALEX IO si nunca se lo menciona) y es un patrón conocido de LLMs donde
+negar un token le da más peso, no menos.
+
+No se aceptó el diagnóstico externo a ciegas: se verificó primero que la
+línea existiera tal cual (sí), y se probó en vivo contra `gpt-4o-mini`
+real (generación de prompt para una clínica dental ficticia + pregunta de
+identidad "¿quién sos?" a un bot con customPrompt real) -- en ninguno de
+los intentos apareció "ALEX IO" en la salida, incluso ANTES del fix. Esto
+no descarta el problema: `GEMINI_API_KEY` está confirmada inválida en
+producción (sección 33), así que no se pudo probar el proveedor que la
+herramienta externa señala como más propenso al fallo. De cualquier
+manera, la línea no cumple ningún propósito necesario y el fix
+(reemplazarla por una regla puramente positiva sin nombrar ninguna marca)
+no tiene downside, así que se aplicó igual.
+
+Se revisó el resto de `alexBrain.js` para confirmar que ninguna otra
+mención de "ALEX IO" se filtra al modo de bot de tenant -- todas las
+demás (líneas 468-547) están dentro de la rama `else` (modo demo/ventas
+global de ALEX IO), donde son correctas y esperadas.
+
+### Verificado
+- `grep -n "ALEX IO" server/services/alexBrain.js` → solo 1 mención fuera
+  de la rama de modo demo, la que se corrigió.
+- Prueba real (antes y después del fix) contra `gpt-4o-mini`: generación
+  de prompt para clínica dental ficticia y respuesta a "¿quién sos?" para
+  un bot con customPrompt real -- sin mención de ALEX IO en ningún caso.
+- Test suite completo: 19/19 reales. `node -c services/alexBrain.js`
+  limpio.
+
+### Pendiente
+No se pudo verificar el comportamiento específico con Gemini (la key de
+producción está rota) ni medir la tasa de aparición real del bug en
+producción antes del fix -- si el dueño lo sigue viendo después de este
+cambio, hay que investigar con evidencia real de producción (logs, no
+solo teoría).

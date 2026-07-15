@@ -455,8 +455,16 @@ ${customPrompt}
 REGLAS DE COMPORTAMIENTO:
 - Responde SIEMPRE en el idioma del usuario.
 - Sé conciso: máximo 3 líneas por mensaje salvo que se pida más detalle.
-- NUNCA menciones que eres ALEX IO ni que pertenecés a otra empresa. Eres ${botName} exclusivamente.
+- Eres exclusivamente el asistente virtual de ${botName}. No asumas identidades externas.
 - Si no sabés algo, decilo honestamente y ofrecé derivar a un humano.`;
+        // 15 julio 2026: la regla anterior decía literalmente
+        // "NUNCA menciones que eres ALEX IO" -- mencionar la marca por
+        // nombre, aunque sea en negativo, dentro de las instrucciones
+        // ocultas de un bot de tenant no aporta nada (el modelo nunca
+        // tiene motivo real para decir que es ALEX IO si no se lo
+        // mencionás) y es justamente el patrón que hace que un LLM le
+        // preste más atención al token prohibido. Reemplazada por una
+        // regla puramente positiva que no nombra ninguna marca.
 
         // Append constitution if separate from systemPrompt
         if (botConfig.personality?.constitution && botConfig.customPrompt !== botConfig.personality?.constitution) {
