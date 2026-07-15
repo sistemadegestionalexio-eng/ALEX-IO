@@ -28,7 +28,10 @@ export default function CRMTab() {
       if (filter !== 'all') params.append('stage', filter);
       if (search) params.append('search', search);
 
-      const res = await fetchJsonWithApiFallback(`/api/crm/leads?${params}`, {
+      // 15 julio 2026: fetchJsonWithApiFallback devuelve { response, data },
+      // no el body parseado directo -- acá leía res.leads/res.stats sobre el
+      // wrapper entero, que nunca los tiene (siempre quedaba vacío).
+      const { data: res } = await fetchJsonWithApiFallback(`/api/crm/leads?${params}`, {
         headers: getAuthHeaders()
       });
       setLeads(res.leads || []);

@@ -17,7 +17,11 @@ export default function ConversationInsights({ lead, onClose, onRefreshLead }) {
     setError(null);
     try {
       if (forceAnalyze) {
-        const res = await fetchJsonWithApiFallback('/api/saas/analyze-conversation', {
+        // 15 julio 2026: fetchJsonWithApiFallback devuelve { response, data },
+        // no el body parseado directo -- acá se leía res.success/res.analysis
+        // sobre el wrapper entero, que nunca los tiene, así que SIEMPRE caía
+        // al error genérico aunque el análisis se generara bien.
+        const { data: res } = await fetchJsonWithApiFallback('/api/saas/analyze-conversation', {
           method: 'POST',
           headers: getAuthHeaders(),
           body: JSON.stringify({ remoteJid: lead.remote_jid })
@@ -26,11 +30,11 @@ export default function ConversationInsights({ lead, onClose, onRefreshLead }) {
           setAnalysis(res.analysis);
           if (onRefreshLead) onRefreshLead();
         } else {
-          throw new Error('No se pudo generar el análisis.');
+          throw new Error(res.error || 'No se pudo generar el análisis.');
         }
       } else {
         // Try fetching existing analysis first
-        const res = await fetchJsonWithApiFallback('/api/saas/conversation-analyses', {
+        const { data: res } = await fetchJsonWithApiFallback('/api/saas/conversation-analyses', {
           headers: getAuthHeaders()
         });
         const existing = (res.analyses || []).find(a => a.remote_jid === lead.remote_jid);

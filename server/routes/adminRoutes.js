@@ -23,6 +23,36 @@ router.use((req, res, next) => {
 
 
 // ==========================================
+// DIAGNÓSTICO DE PROVEEDORES DE IA (solo SUPERADMIN)
+// ==========================================
+// 15 julio 2026: para confirmar en vivo si una API key de IA configurada
+// en Render (ej. GEMINI_API_KEY tras rotarla) es realmente válida, sin
+// que el valor de la key salga nunca del entorno de producción -- se
+// prueba server-side y solo se devuelve ok/error, nunca la key.
+router.get('/test-ai-providers', async (req, res) => {
+    const results = {};
+
+    const geminiKey = (process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '').trim();
+    if (!geminiKey) {
+        results.gemini = { ok: false, error: 'GEMINI_API_KEY no configurada' };
+    } else {
+        try {
+            const r = await axios.post(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`,
+                { contents: [{ role: 'user', parts: [{ text: 'di ok' }] }] },
+                { timeout: 8000 }
+            );
+            const text = r.data.candidates?.[0]?.content?.parts?.[0]?.text;
+            results.gemini = { ok: !!text, sample: text || null };
+        } catch (err) {
+            results.gemini = { ok: false, error: err.response?.data?.error?.message || err.message };
+        }
+    }
+
+    res.json({ success: true, results });
+});
+
+// ==========================================
 // WORKERS (RENDER SERVERS)
 // ==========================================
 

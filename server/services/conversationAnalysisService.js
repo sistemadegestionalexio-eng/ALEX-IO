@@ -78,9 +78,15 @@ CONVERSACIÓN A ANALIZAR:
  * Analiza una conversación específica por su remote_jid y tenant_id
  */
 async function analyzeConversation(remoteJid, tenantId) {
+    // 15 julio 2026: esta función devolvía `null` en cada falla (sin
+    // Supabase, error de query, conversación corta, ambos proveedores de IA
+    // caídos, JSON inválido) -- la ruta que la llama nunca chequeaba eso y
+    // respondía igual `success:true`, así que el dueño solo veía "No se pudo
+    // generar el análisis" sin ninguna pista real de la causa. Ahora tira un
+    // Error con el motivo real; analyzePeriod() ya tenía try/catch alrededor
+    // del llamado, así que no rompe ese caller.
     if (!supabase) {
-        console.warn('[Analysis] Supabase client is disabled');
-        return null;
+        throw new Error('Supabase no está disponible');
     }
 
     // 1. Obtener mensajes de la conversación
@@ -92,13 +98,11 @@ async function analyzeConversation(remoteJid, tenantId) {
         .order('created_at', { ascending: true });
 
     if (error) {
-        console.error('[Analysis] Error fetching messages:', error.message);
-        return null;
+        throw new Error(`Error consultando mensajes: ${error.message}`);
     }
 
     if (!messages || messages.length < 2) {
-        console.log('[Analysis] Conversation too short to analyze:', remoteJid);
-        return null;
+        throw new Error('La conversación es demasiado corta para analizar (se necesitan al menos 2 mensajes).');
     }
 
     // Formatear la conversación
@@ -154,12 +158,10 @@ async function analyzeConversation(remoteJid, tenantId) {
                 usedProvider = 'openai';
                 usedModel = 'gpt-4o-mini';
             } catch (openAiErr) {
-                console.error('[Analysis] Both Gemini and OpenAI failed:', openAiErr.message);
-                return null;
+                throw new Error(`Gemini y OpenAI fallaron: ${openAiErr.response?.data?.error?.message || openAiErr.message}`);
             }
         } else {
-            console.error('[Analysis] No valid AI API keys (Gemini/OpenAI) available for analysis');
-            return null;
+            throw new Error('No hay ninguna API key de IA configurada (Gemini/OpenAI)');
         }
     }
 
@@ -170,7 +172,7 @@ async function analyzeConversation(remoteJid, tenantId) {
         analysis = JSON.parse(clean);
     } catch (parseErr) {
         console.warn('[Analysis] Could not parse JSON response. Raw output:', rawText);
-        return null;
+        throw new Error('La IA devolvió una respuesta que no se pudo interpretar como JSON.');
     }
 
     // 4. Guardar en Supabase

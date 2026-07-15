@@ -11,7 +11,11 @@ export default function InclusiveInsights() {
     const fetchStats = async () => {
       try {
         setLoading(true);
-        const res = await fetchJsonWithApiFallback('/api/saas/inclusive-stats', {
+        // 15 julio 2026: fetchJsonWithApiFallback devuelve { response, data },
+        // no el body parseado directo -- "res" (el wrapper) siempre era
+        // truthy, así que esto guardaba el wrapper entero como stats en vez
+        // de los datos reales.
+        const { data: res } = await fetchJsonWithApiFallback('/api/saas/inclusive-stats', {
           headers: getAuthHeaders()
         });
         if (res) {

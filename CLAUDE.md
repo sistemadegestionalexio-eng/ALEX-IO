@@ -4676,3 +4676,80 @@ producción está rota) ni medir la tasa de aparición real del bug en
 producción antes del fix -- si el dueño lo sigue viendo después de este
 cambio, hay que investigar con evidencia real de producción (logs, no
 solo teoría).
+
+---
+
+## 40. ENDPOINT DE DIAGNÓSTICO DE GEMINI + BUG REAL EN "IA PREDICTIVA" DEL CRM (15 julio 2026)
+
+El dueño avisó que regeneró/roto `GEMINI_API_KEY` en Render (no en local,
+y con razón no quiso pegarla en el chat). Como no hay forma de probar una
+key de producción sin verla, se agregó un endpoint de diagnóstico que la
+prueba **del lado del servidor**, sin exponerla nunca:
+
+**`GET /api/admin/test-ai-providers`** (`server/routes/adminRoutes.js`,
+protegido por el mismo gate `authenticateTenant + requireRole('SUPERADMIN')`
+que ya protege todo `/api/admin`). Hace un `generateContent` real contra
+Gemini con la key de `process.env`, devuelve solo `{ok, sample|error}` --
+nunca la key. Verificado localmente con la key vieja rota (`ok:false` +
+mensaje real de Google, sin la key en la respuesta).
+
+Mientras se investigaba esto, el dueño mostró una captura del "Insights
+del Lead" (IA Predictiva, dentro de CRM PRO Pipeline) fallando con
+"Error en el análisis: No se pudo generar el análisis" para un lead real
+(Gabriel Nanni, `5491160103049@s.whatsapp.net`). Se investigó con
+evidencia real (no se asumió nada):
+
+**Causa #1 (real, pero no la que se veía en la captura)**: corriendo
+`analyzeConversation()` en vivo contra los datos reales de ese lead, el
+análisis se generó bien vía fallback a OpenAI y quedó guardado en
+`conversation_analyses` -- el fallo original fue puntual/transitorio.
+
+**Causa #2 (el bug de fondo, sí confirmado)**: `fetchJsonWithApiFallback()`
+(`client/src/api.js`) devuelve `{ response, data }`, NO el body parseado
+directo. `ConversationInsights.jsx` hacía `const res = await
+fetchJsonWithApiFallback(...)` y después leía `res.success`/`res.analysis`
+sobre el wrapper entero -- que nunca los tiene. Resultado: el panel de
+Insights mostraba "No se pudo generar el análisis" **siempre**, incluso
+cuando el backend respondía perfecto, porque el frontend nunca miraba el
+lugar correcto.
+
+Se encontró el mismo patrón de bug (buscado a propósito una vez
+confirmado el primero) en:
+- `dashboard/InclusiveInsights.jsx` -- peor todavía: `if (res) setStats(res)`
+  siempre es verdadero (el wrapper nunca es falsy), así que guardaba el
+  wrapper `{response, data}` completo como si fueran las estadísticas.
+- `CRMTab.jsx` -- mismo patrón, pero es código huérfano (no lo importa
+  nadie; `CrmProTab.jsx` es el que está en uso real). Se corrigió igual
+  por consistencia, sin impacto real.
+
+Corregidos los 2 archivos en uso real desestructurando `{ data: res } =
+await fetchJsonWithApiFallback(...)` en vez de tratar el wrapper como el
+body.
+
+**Mejora de yapa**: `conversationAnalysisService.js`'s `analyzeConversation()`
+devolvía `null` en CADA falla (sin Supabase, error de query, conversación
+corta, ambos proveedores de IA caídos, JSON inválido) sin distinguir el
+motivo, y la ruta nunca chequeaba ese `null` -- siempre respondía
+`success:true`. Ahora tira un `Error` con el motivo real en cada caso;
+`analyzePeriod()` (el único otro caller) ya tenía try/catch alrededor del
+llamado, así que sigue funcionando igual.
+
+### Verificado (evidencia real)
+- `GET /api/admin/test-ai-providers` probado local con la key rota →
+  `{"gemini":{"ok":false,"error":"API key not valid..."}}`, nunca la key.
+- `analyzeConversation()` corrido contra el lead real de la captura →
+  análisis generado y confirmado guardado en `conversation_analyses` vía
+  query directa a Supabase.
+- `analyzeConversation()` forzado con un remote_jid sin mensajes → antes
+  hubiera devuelto `null` en silencio; ahora tira
+  `"La conversación es demasiado corta para analizar..."` -- motivo real,
+  no genérico.
+- Test suite completo: 19/19 reales. Build de client limpio.
+
+### Pendiente
+- Confirmar con el dueño si la key nueva de Gemini en Render ya pasa
+  `GET /api/admin/test-ai-providers` en producción (no se pudo probar
+  desde acá, requiere pegar la URL real + un JWT de superadmin real).
+- No se auditaron otros usos de `fetchJsonWithApiFallback` fuera de los
+  encontrados acá -- si aparece otro panel que "nunca carga nada" o
+  "siempre falla", sospechar del mismo patrón primero.
