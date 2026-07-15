@@ -1019,7 +1019,7 @@ app.use('/api/webhooks/stripe', require('./routes/stripeWebhook'));
 // Codex, hallazgo BLOQUEANTE). Su único consumidor real, Wizard.jsx, no se
 // importa desde ningún componente activo (EnterpriseWizard.jsx/PromptWizard.jsx
 // ya usan la ruta autenticada /api/saas/generate-prompt).
-app.use('/api/saas', authenticateTenant, require('./routes/api_generate'));
+// [Eliminado: La ruta legacy api_generate interceptaba el endpoint real en whatsappSaas.js]
 
 // ── BILLING PORTAL (authenticated) ───────────────────────────────────────────
 app.use('/api/billing', authenticateTenant, billingPortalRouter);
