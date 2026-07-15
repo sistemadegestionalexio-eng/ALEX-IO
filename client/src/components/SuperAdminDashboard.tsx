@@ -90,6 +90,8 @@ import SystemHealth from './superadmin/SystemHealth';
 import PartnerManager from './superadmin/PartnerManager';
 import ConnectorManager from './superadmin/ConnectorManager';
 import GlobalConnectorConfig from './superadmin/GlobalConnectorConfig';
+import WhiteLabelManager from './superadmin/WhiteLabelManager';
+
 export default function SuperAdminDashboard() {
   const [activeTab, setActiveTab] = useState('metrics');
   const [loading, setLoading] = useState(true);
