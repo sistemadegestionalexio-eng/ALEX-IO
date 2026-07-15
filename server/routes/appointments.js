@@ -116,4 +116,147 @@ router.post('/cancel/:appointmentId', authenticateTenant, async (req, res) => {
     }
 });
 
+// --- ENDPOINTS PARA DASHBOARD (CRUD) ---
+
+// Obtener todas las citas para el dashboard
+router.get('/', authenticateTenant, async (req, res) => {
+    try {
+        const { data, error } = await supabase
+            .from('appointments')
+            .select('*, services(name), providers(name)')
+            .eq('tenant_id', req.tenant.id)
+            .order('appointment_date', { ascending: true })
+            .order('appointment_time', { ascending: true }); 
+        
+        if (error) throw error;
+        res.json({ appointments: data || [] });
+    } catch (err) {
+        console.error('[Appointments Route] Error fetching all appointments:', err);
+        res.status(500).json({ error: 'Error al obtener la agenda' });
+    }
+});
+
+// --- SERVICES CRUD ---
+router.get('/services', authenticateTenant, async (req, res) => {
+    try {
+        const { data, error } = await supabase.from('services').select('*').eq('tenant_id', req.tenant.id);
+        if (error) throw error;
+        res.json({ services: data || [] });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.post('/services', authenticateTenant, async (req, res) => {
+    try {
+        const { name, duration_minutes, price, color, description } = req.body;
+        const { data, error } = await supabase.from('services').insert({
+            tenant_id: req.tenant.id, name, duration_minutes, price, color, description
+        }).select().single();
+        if (error) throw error;
+        res.json({ success: true, service: data });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.put('/services/:id', authenticateTenant, async (req, res) => {
+    try {
+        const { name, duration_minutes, price, color, description } = req.body;
+        const { data, error } = await supabase.from('services').update({
+            name, duration_minutes, price, color, description, updated_at: new Date().toISOString()
+        }).eq('id', req.params.id).eq('tenant_id', req.tenant.id).select().single();
+        if (error) throw error;
+        res.json({ success: true, service: data });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.delete('/services/:id', authenticateTenant, async (req, res) => {
+    try {
+        const { error } = await supabase.from('services').delete().eq('id', req.params.id).eq('tenant_id', req.tenant.id);
+        if (error) throw error;
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// --- PROVIDERS CRUD ---
+router.get('/providers', authenticateTenant, async (req, res) => {
+    try {
+        const { data, error } = await supabase.from('providers').select('*').eq('tenant_id', req.tenant.id);
+        if (error) throw error;
+        res.json({ providers: data || [] });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.post('/providers', authenticateTenant, async (req, res) => {
+    try {
+        const { name, email, phone, working_hours } = req.body;
+        const { data, error } = await supabase.from('providers').insert({
+            tenant_id: req.tenant.id, name, email, phone, working_hours
+        }).select().single();
+        if (error) throw error;
+        res.json({ success: true, provider: data });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.put('/providers/:id', authenticateTenant, async (req, res) => {
+    try {
+        const { name, email, phone, working_hours } = req.body;
+        const { data, error } = await supabase.from('providers').update({
+            name, email, phone, working_hours, updated_at: new Date().toISOString()
+        }).eq('id', req.params.id).eq('tenant_id', req.tenant.id).select().single();
+        if (error) throw error;
+        res.json({ success: true, provider: data });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.delete('/providers/:id', authenticateTenant, async (req, res) => {
+    try {
+        const { error } = await supabase.from('providers').delete().eq('id', req.params.id).eq('tenant_id', req.tenant.id);
+        if (error) throw error;
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// --- SETTINGS CRUD ---
+router.get('/settings', authenticateTenant, async (req, res) => {
+    try {
+        const { data, error } = await supabase.from('tenant_settings').select('*').eq('tenant_id', req.tenant.id).single();
+        if (error && error.code !== 'PGRST116') throw error; 
+        res.json({ settings: data || {} });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.post('/settings', authenticateTenant, async (req, res) => {
+    try {
+        const { timezone, reminders, cancellation_policy } = req.body;
+        const payload = { timezone, reminders, cancellation_policy, updated_at: new Date().toISOString() };
+        
+        const { data: exist } = await supabase.from('tenant_settings').select('id').eq('tenant_id', req.tenant.id).single();
+        let query;
+        if (exist) {
+            query = supabase.from('tenant_settings').update(payload).eq('tenant_id', req.tenant.id);
+        } else {
+            query = supabase.from('tenant_settings').insert({ tenant_id: req.tenant.id, ...payload });
+        }
+        
+        const { data, error } = await query.select().single();
+        if (error) throw error;
+        res.json({ success: true, settings: data });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// --- APPOINTMENTS PUT ACTIONS ---
+router.put('/:id/confirm', authenticateTenant, async (req, res) => {
+    try {
+        const { error } = await supabase.from('appointments').update({ status: 'confirmed', updated_at: new Date().toISOString() }).eq('id', req.params.id).eq('tenant_id', req.tenant.id);
+        if (error) throw error;
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+router.put('/:id/cancel', authenticateTenant, async (req, res) => {
+    try {
+        const { error } = await supabase.from('appointments').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', req.params.id).eq('tenant_id', req.tenant.id);
+        if (error) throw error;
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 module.exports = router;
