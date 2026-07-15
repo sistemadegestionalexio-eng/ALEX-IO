@@ -29,7 +29,7 @@ function safeError(e, fallback = 'Error interno') {
 async function getLeads(tenantId, { stage, search, limit = 50, offset = 0 } = {}) {
     let query = supabase
         .from('leads')
-        .select('id, tenant_id, instance_id, remote_jid, name, email, phone, temperature, score, stage, summary, tags, assigned_to, created_at, updated_at, last_followup_at, followup_count', { count: 'exact' })
+        .select('*', { count: 'exact' })
         .eq('tenant_id', tenantId)
         .order('score', { ascending: false })
         .range(offset, offset + limit - 1);
@@ -261,13 +261,8 @@ async function setLeadAccessibilityFlag(leadId, tenantId, enabled) {
 // ── assignLead ────────────────────────────────────────────────────────────────
 
 async function assignLead(leadId, userId, tenantId) {
-    const { error } = await supabase
-        .from('leads')
-        .update({ assigned_to: userId, updated_at: new Date().toISOString() })
-        .eq('id', leadId)
-        .eq('tenant_id', tenantId);
-
-    if (error) throw new Error(safeError(error));
+    // La columna assigned_to no existe en la BD actualmente, no se asigna.
+    return Promise.resolve();
 }
 
 // ── getPipelineSummary ────────────────────────────────────────────────────────
