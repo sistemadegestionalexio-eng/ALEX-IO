@@ -99,7 +99,7 @@ export default function AppointmentsTab({ instanceId }) {
     const subTabs = [
         { id: 'appointments', label: 'Citas Reservadas', icon: Calendar },
         { id: 'services',     label: 'Servicios',        icon: BookOpen },
-        { id: 'providers',    label: 'Especialistas',    icon: Users },
+        { id: 'providers',    label: 'Recursos / Especialistas',    icon: Users },
         { id: 'widget',       label: 'Widget de Web',    icon: Code },
         { id: 'settings',     label: 'Configuración',    icon: Settings }
     ];
@@ -149,7 +149,7 @@ export default function AppointmentsTab({ instanceId }) {
                                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
                                 <input
                                     type="text"
-                                    placeholder="Buscar por cliente, especialista o servicio..."
+                                    placeholder="Buscar por cliente, recurso o servicio..."
                                     value={search}
                                     onChange={e => setSearch(e.target.value)}
                                     className="w-full bg-slate-950 border border-white/5 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
@@ -174,7 +174,7 @@ export default function AppointmentsTab({ instanceId }) {
                                                 <th className="px-6 py-4">Fecha & Hora</th>
                                                 <th className="px-6 py-4">Cliente</th>
                                                 <th className="px-6 py-4">Servicio</th>
-                                                <th className="px-6 py-4">Especialista</th>
+                                                <th className="px-6 py-4">Recurso / Especialista</th>
                                                 <th className="px-6 py-4 text-center">Estado</th>
                                                 <th className="px-6 py-4 text-right">Acciones</th>
                                             </tr>

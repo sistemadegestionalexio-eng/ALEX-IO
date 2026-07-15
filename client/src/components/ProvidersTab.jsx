@@ -135,7 +135,7 @@ export default function ProvidersTab() {
                 <div>
                     <h3 className="text-xl font-bold text-white flex items-center gap-2">
                         <Users className="text-blue-500" />
-                        Especialistas / Proveedores
+                        Recursos / Especialistas
                     </h3>
                     <p className="text-slate-400 text-sm mt-1">Administra tu personal y define sus calendarios y horas laborales.</p>
                 </div>
@@ -144,7 +144,7 @@ export default function ProvidersTab() {
                         onClick={() => setShowNewForm(true)}
                         className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl flex items-center gap-2 font-bold transition-all"
                     >
-                        <Plus size={16} /> Agregar Especialista
+                        <Save size={16} /> Guardar Recurso / Especialista
                     </button>
                 )}
             </div>
@@ -153,7 +153,7 @@ export default function ProvidersTab() {
             {showNewForm && (
                 <form onSubmit={handleCreate} className="bg-slate-900/60 border border-white/10 p-6 rounded-3xl space-y-6 animate-in slide-in-from-top duration-300">
                     <div className="flex justify-between items-center">
-                        <h4 className="font-bold text-white">Dar de Alta Especialista</h4>
+                        <h4 className="font-bold text-white">Dar de Alta Recurso / Especialista</h4>
                         <button type="button" onClick={() => setShowNewForm(false)} className="text-slate-400 hover:text-white"><X size={18} /></button>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -240,7 +240,7 @@ export default function ProvidersTab() {
                     </div>
 
                     <button type="submit" className="px-5 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold transition-colors">
-                        Agregar Especialista
+                        Agregar Recurso / Especialista
                     </button>
                 </form>
             )}
