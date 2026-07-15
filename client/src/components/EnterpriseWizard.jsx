@@ -105,7 +105,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
 
   const [step, setStep] = useState(0);
   const [data, setData] = useState({
-    botName: config?.botName || config?.companyName || 'ALEX IO',
+    botName: config?.botName || config?.companyName || '',
     systemPrompt: config?.systemPrompt || config?.customPrompt || '',
     voiceEnabled: config?.voiceEnabled || false,
     voice: config?.voice || 'onyx',
