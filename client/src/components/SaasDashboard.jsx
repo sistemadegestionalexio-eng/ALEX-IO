@@ -401,7 +401,7 @@ const SaasDashboard = () => {
                 ].map((stat, i) => (
                     <div key={i} className="p-5 rounded-[2rem] bg-[var(--bg-card)] border border-[var(--border)] hover:border-indigo-500/30 transition-all">
                         <div className="flex items-center gap-3 mb-3">
-                            <div className={`p-2 rounded-xl bg-white/5 ${stat.color}`}>
+                            <div className={`p-2 rounded-xl bg-slate-800 ${stat.color}`}>
                                 <stat.icon size={18} />
                             </div>
                             <span className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest">{stat.label}</span>
@@ -571,13 +571,13 @@ const SaasDashboard = () => {
 
       {/* Wizard Modal */}
       {showWizard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/70">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-950">
           <div className="absolute inset-0" onClick={() => setShowWizard(false)} />
           <div className="relative w-full max-w-4xl bg-[var(--bg-primary)] border border-[var(--border)] rounded-[3rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-500">
             <div className="absolute top-8 right-8 z-20">
               <button 
                 onClick={() => setShowWizard(false)}
-                className="p-3 bg-white/5 hover:bg-white/10 rounded-full text-slate-500 transition-colors border border-[var(--border)]"
+                className="p-3 bg-slate-800 hover:bg-slate-700 rounded-full text-slate-500 transition-colors border border-[var(--border)]"
               >
                 <Plus size={24} className="rotate-45" />
               </button>

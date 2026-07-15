@@ -224,7 +224,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     <button
                       key={key}
                       onClick={() => applyTemplate(key)}
-                      className="p-3 rounded-xl border border-white/10 bg-white/5 hover:bg-indigo-500/10 hover:border-indigo-500/30 text-left transition-all"
+                      className="p-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-indigo-950 hover:border-indigo-500/30 text-left transition-all"
                     >
                       <div className="text-xs font-bold text-white">{tpl.label}</div>
                     </button>
@@ -233,7 +233,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
               </div>
             )}
             {selectedTemplate && (
-              <div className="flex items-center justify-between p-3 bg-emerald-500/10 rounded-xl border border-emerald-500/20">
+              <div className="flex items-center justify-between p-3 bg-emerald-950 rounded-xl border border-emerald-900">
                 <span className="text-xs text-emerald-400 font-bold">✅ Plantilla "{INDUSTRY_TEMPLATES[selectedTemplate]?.label}" aplicada</span>
                 <button onClick={() => { setSelectedTemplate(null); }} className="text-[10px] text-slate-400 hover:text-white underline">Cambiar</button>
               </div>
@@ -245,7 +245,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                   type="text"
                   value={data.botName || ''}
                   onChange={(e) => handleChange('botName', e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all"
                   placeholder="Ej: Fitness Pro Max"
                 />
               </div>
@@ -255,7 +255,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                   type="text"
                   value={data.industry || ''}
                   onChange={(e) => handleChange('industry', e.target.value)}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all"
                   placeholder="Ej: Bienes Raíces, Coaching..."
                 />
               </div>
@@ -267,7 +267,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 value={data.targetCustomer || ''}
                 onChange={(e) => handleChange('targetCustomer', e.target.value)}
                 rows={2}
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all resize-none"
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all resize-none"
                 placeholder="Ej: Dueños de negocios de 30-50 años que buscan..."
               />
             </div>
@@ -278,7 +278,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 value={data.products || ''}
                 onChange={(e) => handleChange('products', e.target.value)}
                 rows={3}
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all resize-none"
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all resize-none"
                 placeholder="Lista tus 3 productos principales y sus precios o beneficios..."
               />
             </div>
@@ -289,7 +289,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 <select
                   value={data.salesStyle || 'consultivo'}
                   onChange={(e) => handleChange('salesStyle', e.target.value)}
-                  className="w-full border border-white/10 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
+                  className="w-full border border-slate-700 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
                   style={{ backgroundColor: '#1e293b', color: '#e2e8f0' }}
                 >
                   <option value="consultivo">Consultivo (Escucha y ayuda)</option>
@@ -305,7 +305,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 <select
                   value={data.tone || 'profesional'}
                   onChange={(e) => handleChange('tone', e.target.value)}
-                  className="w-full border border-white/10 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
+                  className="w-full border border-slate-700 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
                   style={{ backgroundColor: '#1e293b', color: '#e2e8f0' }}
                 >
                   <option value="profesional">Profesional y Serio</option>
@@ -321,7 +321,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 <select
                   value={data.targetLanguage || 'es'}
                   onChange={(e) => handleChange('targetLanguage', e.target.value)}
-                  className="w-full border border-white/10 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
+                  className="w-full border border-slate-700 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
                   style={{ backgroundColor: '#1e293b', color: '#e2e8f0' }}
                 >
                   <option value="es">Español (Latino / España)</option>
@@ -395,7 +395,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 </div>
             </div>
 
-            <div className="pt-4 border-t border-white/5">
+            <div className="pt-4 border-t border-slate-800">
               <div className="flex justify-between mb-3">
                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Límite de Palabras por Respuesta</label>
                 <span className="text-xs font-mono font-bold text-indigo-400">{data.maxWords} palabras</span>
@@ -420,7 +420,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 value={data.systemPrompt || ''}
                 onChange={(e) => handleChange('systemPrompt', e.target.value)}
                 rows={10}
-                className="w-full bg-black/40 border border-white/10 rounded-2xl px-4 py-4 text-white text-xs font-mono focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all resize-none leading-relaxed"
+                className="w-full bg-black/40 border border-slate-700 rounded-2xl px-4 py-4 text-white text-xs font-mono focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all resize-none leading-relaxed"
                 placeholder="Aquí aparecerán las instrucciones detalladas de tu bot..."
               />
               <p className="text-[9px] text-slate-600 mt-2 italic">Puedes editar este texto manualmente o generarlo automáticamente con el botón superior.</p>
@@ -437,7 +437,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                       value={copilotInstruction}
                       onChange={(e) => setCopilotInstruction(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleCopilot()}
-                      className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-xs focus:ring-2 focus:ring-amber-500/50 outline-none"
+                      className="flex-1 bg-black/40 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-xs focus:ring-2 focus:ring-amber-500/50 outline-none"
                       placeholder='Ej: "Hazlo más persuasivo" o "Agrega manejo de objeciones de precio"'
                     />
                     <button
@@ -469,7 +469,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <button 
                         onClick={() => handleChange('provider', 'baileys')}
-                        className={`p-4 rounded-xl border text-left transition-all ${data.provider === 'baileys' ? 'bg-indigo-500/10 border-indigo-500/50' : 'bg-white/5 border-white/10 opacity-60'}`}
+                        className={`p-4 rounded-xl border text-left transition-all ${data.provider === 'baileys' ? 'bg-indigo-950 border-indigo-500/50' : 'bg-slate-800 border-slate-700 opacity-60'}`}
                     >
                         <div className="flex items-center justify-between mb-2">
                             <Smartphone size={16} className={data.provider === 'baileys' ? 'text-indigo-400' : 'text-slate-500'} />
@@ -480,7 +480,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     </button>
                     <button 
                         onClick={() => handleChange('provider', 'meta')}
-                        className={`p-4 rounded-xl border text-left transition-all ${data.provider === 'meta' ? 'bg-blue-500/10 border-blue-500/50' : 'bg-white/5 border-white/10 opacity-60'}`}
+                        className={`p-4 rounded-xl border text-left transition-all ${data.provider === 'meta' ? 'bg-blue-500/10 border-blue-500/50' : 'bg-slate-800 border-slate-700 opacity-60'}`}
                     >
                         <div className="flex items-center justify-between mb-2">
                             <Cloud size={16} className={data.provider === 'meta' ? 'text-blue-400' : 'text-slate-500'} />
@@ -491,7 +491,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     </button>
                     <button 
                         onClick={() => handleChange('provider', '360dialog')}
-                        className={`p-4 rounded-xl border text-left transition-all ${data.provider === '360dialog' ? 'bg-emerald-500/10 border-emerald-500/50' : 'bg-white/5 border-white/10 opacity-60'}`}
+                        className={`p-4 rounded-xl border text-left transition-all ${data.provider === '360dialog' ? 'bg-emerald-950 border-emerald-500/50' : 'bg-slate-800 border-slate-700 opacity-60'}`}
                     >
                         <div className="flex items-center justify-between mb-2">
                             <GlobeIcon size={16} className={data.provider === '360dialog' ? 'text-emerald-400' : 'text-slate-500'} />
@@ -508,14 +508,14 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                             type="text"
                             value={data.metaPhoneNumberId}
                             onChange={(e) => handleChange('metaPhoneNumberId', e.target.value)}
-                            className="w-full bg-white/5 border border-blue-500/30 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all text-xs"
+                            className="w-full bg-slate-800 border border-blue-500/30 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all text-xs"
                             placeholder="Meta Phone Number ID"
                         />
                          <input
                             type="password"
                             value={data.accessToken}
                             onChange={(e) => handleChange('accessToken', e.target.value)}
-                            className="w-full bg-white/5 border border-blue-500/30 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all text-xs font-mono"
+                            className="w-full bg-slate-800 border border-blue-500/30 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all text-xs font-mono"
                             placeholder="Meta Access Token (System User)"
                         />
                     </motion.div>
@@ -527,20 +527,20 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                             type="password"
                             value={data.d360ApiKey}
                             onChange={(e) => handleChange('d360ApiKey', e.target.value)}
-                            className="w-full bg-white/5 border border-emerald-500/30 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all text-xs font-mono"
+                            className="w-full bg-slate-800 border border-emerald-500/30 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all text-xs font-mono"
                             placeholder="360Dialog API Key"
                         />
                     </motion.div>
                 )}
             </div>
 
-            <div className="space-y-4 pt-4 border-t border-white/5">
+            <div className="space-y-4 pt-4 border-t border-slate-800">
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">Centro Omnicanal Visual</label>
                 
                 <div className="grid grid-cols-1 gap-3">
                     {/* Meta / Facebook / Instagram */}
-                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
-                        <button onClick={() => toggleCard('meta')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                    <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('meta')} className="w-full flex items-center justify-between p-4 hover:bg-slate-800 transition-colors text-left">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 rounded-lg bg-black/20 text-[#1877F2]"><Smartphone size={18} /></div>
                                 <div>
@@ -559,7 +559,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                         </button>
                         <AnimatePresence>
                             {expandedCard === 'meta' && (
-                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-slate-800 overflow-hidden">
                                     <div className="p-4 bg-black/20"><MetaConnect instanceId={config?.instance_id || config?.id} companyName={data.botName} /></div>
                                 </motion.div>
                             )}
@@ -567,8 +567,8 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     </div>
 
                     {/* TikTok */}
-                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
-                        <button onClick={() => toggleCard('tiktok')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                    <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('tiktok')} className="w-full flex items-center justify-between p-4 hover:bg-slate-800 transition-colors text-left">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 rounded-lg bg-black/20 text-pink-500"><Music size={18} /></div>
                                 <div>
@@ -589,16 +589,16 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                         </button>
                         <AnimatePresence>
                             {expandedCard === 'tiktok' && (
-                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-slate-800 overflow-hidden">
                                     <div className="p-4 bg-black/20 space-y-3">
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                             <div>
                                                 <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Seller ID</label>
-                                                <input type="text" value={data.tiktokSellerId} onChange={(e) => handleChange('tiktokSellerId', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs" placeholder="Tu Seller ID..." />
+                                                <input type="text" value={data.tiktokSellerId} onChange={(e) => handleChange('tiktokSellerId', e.target.value)} className="w-full bg-black/40 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs" placeholder="Tu Seller ID..." />
                                             </div>
                                             <div>
                                                 <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Access Token</label>
-                                                <input type="password" value={data.tiktokAccessToken} onChange={(e) => handleChange('tiktokAccessToken', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs font-mono" placeholder="Tu Access Token..." />
+                                                <input type="password" value={data.tiktokAccessToken} onChange={(e) => handleChange('tiktokAccessToken', e.target.value)} className="w-full bg-black/40 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs font-mono" placeholder="Tu Access Token..." />
                                             </div>
                                         </div>
                                         <button onClick={() => handleValidate('tiktok')} disabled={validating === 'tiktok'} className="px-4 py-2 bg-pink-600 hover:bg-pink-500 text-white text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all flex items-center gap-2">
@@ -612,8 +612,8 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     </div>
 
                     {/* Discord */}
-                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
-                        <button onClick={() => toggleCard('discord')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                    <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('discord')} className="w-full flex items-center justify-between p-4 hover:bg-slate-800 transition-colors text-left">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 rounded-lg bg-black/20 text-[#5865F2]"><GlobeIcon size={18} /></div>
                                 <div>
@@ -634,11 +634,11 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                         </button>
                         <AnimatePresence>
                             {expandedCard === 'discord' && (
-                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-slate-800 overflow-hidden">
                                     <div className="p-4 bg-black/20 space-y-3">
                                         <div>
                                             <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Bot Token</label>
-                                            <input type="password" value={data.discordToken} onChange={(e) => handleChange('discordToken', e.target.value)} className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-[#5865F2]/50 transition-all text-xs font-mono" placeholder="Tu Discord Bot Token..." />
+                                            <input type="password" value={data.discordToken} onChange={(e) => handleChange('discordToken', e.target.value)} className="w-full bg-black/40 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-[#5865F2]/50 transition-all text-xs font-mono" placeholder="Tu Discord Bot Token..." />
                                         </div>
                                         <button onClick={() => handleValidate('discord')} disabled={validating === 'discord'} className="px-4 py-2 bg-[#5865F2] hover:bg-[#4752C4] text-white text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all flex items-center gap-2">
                                             {validating === 'discord' ? <Loader className="animate-spin" size={14} /> : <CheckCircle2 size={14} />}
@@ -651,8 +651,8 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     </div>
 
                     {/* ManyChat */}
-                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
-                        <button onClick={() => toggleCard('manychat')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                    <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('manychat')} className="w-full flex items-center justify-between p-4 hover:bg-slate-800 transition-colors text-left">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 rounded-lg bg-black/20 text-[#FF6B35]"><Zap size={18} /></div>
                                 <div>
@@ -671,7 +671,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                         </button>
                         <AnimatePresence>
                             {expandedCard === 'manychat' && (
-                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-slate-800 overflow-hidden">
                                         <div className="p-4 bg-black/20">
                                             <ManychatConnect />
                                         </div>
@@ -681,8 +681,8 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     </div>
 
                     {/* WebChat (Bot en tu Web) */}
-                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
-                        <button onClick={() => toggleCard('webbot')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                    <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('webbot')} className="w-full flex items-center justify-between p-4 hover:bg-slate-800 transition-colors text-left">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 rounded-lg bg-indigo-500/20 text-indigo-400"><GlobeIcon size={18} /></div>
                                 <div>
@@ -701,7 +701,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                         </button>
                         <AnimatePresence>
                             {expandedCard === 'webbot' && (
-                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-slate-800 overflow-hidden">
                                     <div className="p-4 bg-black/20"><WebBotConnect instanceId={config?.instance_id || config?.id} botName={data.botName} /></div>
                                 </motion.div>
                             )}
@@ -709,8 +709,8 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     </div>
 
                     {/* Email Inteligente */}
-                    <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden transition-all">
-                        <button onClick={() => toggleCard('email')} className="w-full flex items-center justify-between p-4 hover:bg-white/5 transition-colors text-left">
+                    <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">
+                        <button onClick={() => toggleCard('email')} className="w-full flex items-center justify-between p-4 hover:bg-slate-800 transition-colors text-left">
                             <div className="flex items-center gap-3">
                                 <div className="p-2 rounded-lg bg-black/20 text-[#6366F1]"><Mail size={18} /></div>
                                 <div>
@@ -729,7 +729,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                         </button>
                         <AnimatePresence>
                             {expandedCard === 'email' && (
-                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-white/5 overflow-hidden">
+                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-slate-800 overflow-hidden">
                                     <div className="p-4 bg-black/20"><EmailConnect companyName={data.botName} /></div>
                                 </motion.div>
                             )}
@@ -742,7 +742,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
       case 'voice':
         return (
           <div className="space-y-6">
-            <div className="flex items-center justify-between p-4 bg-white/5 rounded-xl border border-white/10">
+            <div className="flex items-center justify-between p-4 bg-slate-800 rounded-xl border border-slate-700">
               <div>
                 <div className="font-semibold text-white">Activar Respuestas de Voz</div>
                 <div className="text-xs text-slate-400">El bot responderá con audio a mensajes de texto</div>
@@ -762,7 +762,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     key={v.id}
                     onClick={() => handleChange('voice', v.id)}
                     className={`p-3 rounded-xl border text-left transition-all relative group/voice ${
-                      data.voice === v.id ? 'bg-pink-500/20 border-pink-500/50 text-white' : 'bg-white/5 border-white/10 text-slate-400'
+                      data.voice === v.id ? 'bg-pink-500/20 border-pink-500/50 text-white' : 'bg-slate-800 border-slate-700 text-slate-400'
                     }`}
                   >
                     <div className="flex justify-between items-start">
@@ -780,7 +780,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                             if (data.audioUrl) new Audio(data.audioUrl).play();
                           }).catch(err => console.error('Preview error', err));
                         }}
-                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 opacity-0 group-hover/voice:opacity-100 transition-opacity"
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 opacity-0 group-hover/voice:opacity-100 transition-opacity"
                       >
                         <Play size={10} className="text-pink-400" />
                       </button>
@@ -796,16 +796,16 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
 
         return (
           <div className="space-y-4">
-            <div className="bg-slate-950 rounded-xl border border-white/10 overflow-hidden">
-              <div className="bg-white/5 px-4 py-2 border-b border-white/5 flex justify-between items-center">
+            <div className="bg-slate-950 rounded-xl border border-slate-700 overflow-hidden">
+              <div className="bg-slate-800 px-4 py-2 border-b border-slate-800 flex justify-between items-center">
                 <span className="text-[10px] font-mono text-slate-500 uppercase tracking-widest">Enterprise_Manifest_v5.0</span>
                 <div className="flex gap-2">
-                    <span className="text-[9px] font-mono text-emerald-500/70 border border-emerald-500/20 px-2 rounded">PROMPT_GENERATED</span>
+                    <span className="text-[9px] font-mono text-emerald-500/70 border border-emerald-900 px-2 rounded">PROMPT_GENERATED</span>
                     <span className="text-[9px] font-mono text-blue-500/70 border border-blue-500/20 px-2 rounded">LEAD_SCORING_ON</span>
                 </div>
               </div>
               <div className="p-4 space-y-3">
-                <div className="p-3 bg-white/5 rounded-lg border border-white/5">
+                <div className="p-3 bg-slate-800 rounded-lg border border-slate-800">
                     <p className="text-[10px] font-mono text-slate-400 leading-relaxed italic line-clamp-4">
                         {generatedPrompt}
                     </p>
@@ -816,14 +816,14 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                   { label: 'Voz IA', value: data.voiceEnabled ? data.voice.toUpperCase() : 'Desactivado' },
                   { label: 'Estrategia', value: `${data.salesStyle} / ${data.tone}` }
                 ].map((item, idx) => (
-                  <div key={idx} className="flex justify-between text-[10px] border-b border-white/5 pb-2">
+                  <div key={idx} className="flex justify-between text-[10px] border-b border-slate-800 pb-2">
                     <span className="text-slate-500 font-bold uppercase">{item.label}</span>
                     <span className="text-white font-mono">{item.value || 'N/A'}</span>
                   </div>
                 ))}
               </div>
             </div>
-            <div className="p-4 bg-emerald-500/10 rounded-xl border border-emerald-500/20 flex items-start gap-3">
+            <div className="p-4 bg-emerald-950 rounded-xl border border-emerald-900 flex items-start gap-3">
               <CheckCircle2 size={18} className="text-emerald-400 shrink-0" />
               <p className="text-[11px] text-slate-400 leading-tight">
                 Cerebro optimizado. El sistema ha generado un Prompt de Ingeniería Nivel 5 basado en tus respuestas.
@@ -841,7 +841,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
       {/* Header */}
       <div className="bg-[var(--bg-secondary)] px-6 py-4 border-b border-[var(--border)] flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-[var(--accent)]/20 flex items-center justify-center border border-[var(--accent)]/30">
+          <div className="w-8 h-8 rounded-lg bg-[var(--accent)] flex items-center justify-center border border-[var(--accent)]/30">
             <Bot size={18} className="text-[var(--accent)]" />
           </div>
           <div>
@@ -882,7 +882,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
       </div>
 
       {/* Footer */}
-      <div className="bg-slate-900/80 px-8 py-5 border-t border-white/5 flex justify-between items-center">
+      <div className="bg-slate-900 px-8 py-5 border-t border-slate-800 flex justify-between items-center">
         <button
           onClick={step === 0 ? onCancel : prev}
           className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors text-sm font-medium"
