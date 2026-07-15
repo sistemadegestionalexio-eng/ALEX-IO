@@ -571,7 +571,7 @@ const SaasDashboard = () => {
 
       {/* Wizard Modal */}
       {showWizard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 backdrop-blur-md bg-black/40">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/70">
           <div className="absolute inset-0" onClick={() => setShowWizard(false)} />
           <div className="relative w-full max-w-4xl bg-[var(--bg-primary)] border border-[var(--border)] rounded-[3rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-500">
             <div className="absolute top-8 right-8 z-20">
