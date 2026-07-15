@@ -125,8 +125,7 @@ router.get('/', authenticateTenant, async (req, res) => {
             .from('appointments')
             .select('*, services(name), providers(name)')
             .eq('tenant_id', req.tenant.id)
-            .order('appointment_date', { ascending: true })
-            .order('appointment_time', { ascending: true }); 
+            .order('start_time', { ascending: true }); 
         
         if (error) throw error;
         res.json({ appointments: data || [] });
