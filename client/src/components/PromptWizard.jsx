@@ -4,9 +4,9 @@ import { fetchJsonWithApiFallback } from '../api';
 import { safeDateTime } from '../utils/format';
 
 const BRAIN_MODES = [
-    { id: 'messaging', icon: <MessageSquare size={20} />, title: 'Messaging', subtitle: 'Ventas, chat, soporte al cliente', color: 'from-blue-600 to-cyan-600', border: 'border-blue-500', bg: 'bg-blue-600/20', text: 'text-blue-300' },
-    { id: 'productivity', icon: <BarChart3 size={20} />, title: 'Productivity', subtitle: 'Operaciones, automatización, tareas', color: 'from-amber-600 to-orange-600', border: 'border-amber-500', bg: 'bg-amber-600/20', text: 'text-amber-300' },
-    { id: 'research', icon: <Search size={20} />, title: 'Research', subtitle: 'Análisis de mercado, insights, datos', color: 'from-purple-600 to-pink-600', border: 'border-purple-500', bg: 'bg-purple-600/20', text: 'text-purple-300' },
+    { id: 'messaging', icon: <MessageSquare size={20} />, title: 'Messaging', subtitle: 'Ventas, chat, soporte al cliente', color: 'from-blue-600 to-cyan-600', border: 'border-blue-500', bg: 'bg-blue-900', text: 'text-blue-300' },
+    { id: 'productivity', icon: <BarChart3 size={20} />, title: 'Productivity', subtitle: 'Operaciones, automatización, tareas', color: 'from-amber-600 to-orange-600', border: 'border-amber-500', bg: 'bg-amber-900', text: 'text-amber-300' },
+    { id: 'research', icon: <Search size={20} />, title: 'Research', subtitle: 'Análisis de mercado, insights, datos', color: 'from-purple-600 to-pink-600', border: 'border-purple-500', bg: 'bg-purple-900', text: 'text-purple-300' },
 ];
 
 const STEPS = [
@@ -263,7 +263,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
     };
 
     return (
-        <div className="fixed inset-0 bg-black/90 flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-slate-950 flex items-center justify-center z-50 p-4">
             <div className="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col shadow-2xl">
                 {/* Header */}
                 <div className="bg-gradient-to-r from-blue-600 to-purple-600 p-5 flex items-center justify-between">
@@ -271,10 +271,10 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                         <Wand2 size={24} className="text-white" />
                         <div>
                             <h2 className="text-lg font-bold text-white">Asistente de Implementación IA</h2>
-                            <p className="text-white/70 text-xs">Configurá tu bot en 7 minutos</p>
+                            <p className="text-blue-100 text-xs">Configurá tu bot en 7 minutos</p>
                         </div>
                     </div>
-                    <button onClick={onClose} aria-label="Cerrar" className="text-white/60 hover:text-white text-sm">✕</button>
+                    <button onClick={onClose} aria-label="Cerrar" className="text-blue-100 hover:text-white text-sm">✕</button>
                 </div>
 
                 {/* Brain Mode Selector */}
@@ -339,12 +339,12 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                                 </button>
                             </div>
                             {qaResult && (
-                                <div className="bg-slate-900 border border-indigo-500/50 rounded-lg p-4 mt-2 text-sm animate-in fade-in slide-in-from-top-2">
+                                <div className="bg-slate-900 border border-indigo-500 rounded-lg p-4 mt-2 text-sm animate-in fade-in slide-in-from-top-2">
                                     <div className="flex justify-between items-center mb-2">
                                         <span className="font-bold text-indigo-400 flex items-center gap-2">Puntaje IA: <span className="text-xl text-white">{qaResult.score}/10</span></span>
-                                        {qaResult.is_safe ? <span className="bg-emerald-900/40 text-emerald-400 px-2 py-1 rounded text-xs font-bold border border-emerald-500/30">✅ Seguro PII</span> : <span className="bg-red-900/40 text-red-400 px-2 py-1 rounded text-xs font-bold border border-red-500/30">⚠️ Riesgoso PII</span>}
+                                        {qaResult.is_safe ? <span className="bg-emerald-900 text-emerald-400 px-2 py-1 rounded text-xs font-bold border border-emerald-500">✅ Seguro PII</span> : <span className="bg-red-900 text-red-400 px-2 py-1 rounded text-xs font-bold border border-red-500">⚠️ Riesgoso PII</span>}
                                     </div>
-                                    <div className="bg-indigo-950/30 p-3 rounded border border-indigo-900/50">
+                                    <div className="bg-indigo-950 p-3 rounded border border-indigo-900">
                                         <p className="text-indigo-200 italic font-medium leading-relaxed">"{qaResult.feedback}"</p>
                                     </div>
                                 </div>
@@ -396,10 +396,10 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                                             onClick={() => handleOptionSelect(opt)}
                                             className={`text-left p-3 rounded-lg border text-sm transition-all ${currentStep.multiSelect
                                                 ? answers[currentStep.field]?.includes(opt)
-                                                    ? 'bg-blue-600/20 border-blue-500 text-blue-200'
+                                                    ? 'bg-blue-900 border-blue-500 text-blue-200'
                                                     : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
                                                 : answers[currentStep.field] === opt
-                                                    ? 'bg-blue-600/20 border-blue-500 text-blue-200'
+                                                    ? 'bg-blue-900 border-blue-500 text-blue-200'
                                                     : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
                                                 }`}
                                         >
@@ -430,7 +430,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                                                     key={opt}
                                                     onClick={() => setAnswer(extra.field, opt)}
                                                     className={`px-3 py-1.5 rounded-lg border text-xs transition-all ${answers[extra.field] === opt
-                                                        ? 'bg-purple-600/20 border-purple-500 text-purple-200'
+                                                        ? 'bg-purple-900 border-purple-500 text-purple-200'
                                                         : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500'
                                                         }`}
                                                 >
