@@ -37,12 +37,41 @@ router.get('/status', async (req, res) => {
 
         const { data, error } = await db()
             .from('business_settings')
-            .select('followup_agent_enabled')
+            .select('followup_agent_enabled, followup_agent_prompt')
             .eq('tenant_id', tenantId)
             .maybeSingle();
 
         if (error) throw error;
-        res.json({ purchased, enabled: purchased && (data?.followup_agent_enabled || false) });
+        res.json({
+            purchased,
+            enabled: purchased && (data?.followup_agent_enabled || false),
+            prompt: data?.followup_agent_prompt || ''
+        });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e) });
+    }
+});
+
+// POST /api/saas/followup/settings  { prompt: string }
+// 15 julio 2026: instrucciones de tono/estilo personalizables para los
+// mensajes que redacta el agente (ver draftFollowUpMessage en
+// followUpAgentService.js) -- se agregan ENCIMA de las reglas de formato
+// fijas (largo máximo, no inventar datos), nunca las reemplazan.
+router.post('/settings', async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const tenantId = req.tenant.id;
+        const prompt = String(req.body?.prompt || '').slice(0, 2000);
+
+        const { error } = await db()
+            .from('business_settings')
+            .upsert({ tenant_id: tenantId, followup_agent_prompt: prompt || null }, { onConflict: 'tenant_id' });
+
+        if (error) throw error;
+        res.json({ success: true, prompt });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e) });
     }

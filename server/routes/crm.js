@@ -109,6 +109,18 @@ router.patch('/leads/:id/accessibility', async (req, res) => {
   }
 });
 
+// PATCH /api/crm/leads/:id/opt_out — Silenciar/reactivar el Agente de
+// Seguimiento para este lead puntual (ej. ya compró, no molestar más)
+router.patch('/leads/:id/opt_out', async (req, res) => {
+  try {
+    const { opted_out } = req.body;
+    const lead = await crm.setFollowupOptOut(req.params.id, req.tenant.id, !!opted_out);
+    res.json({ success: true, lead });
+  } catch (e) {
+    res.status(400).json({ error: safeMsg(e, 'Lead no encontrado') });
+  }
+});
+
 // POST /api/crm/leads/:id/assign — Assign to team member
 router.post('/leads/:id/assign', async (req, res) => {
   try {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail, Lock } from 'lucide-react';
+import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail, Lock, Brain, Save } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 
 const ITEM_TYPE_LABELS = {
@@ -15,6 +15,9 @@ export default function FollowUpPanel() {
     const [queue, setQueue] = useState([]);
     const [loadingQueue, setLoadingQueue] = useState(true);
     const [resolvingId, setResolvingId] = useState(null);
+    const [prompt, setPrompt] = useState('');
+    const [savedPrompt, setSavedPrompt] = useState('');
+    const [savingPrompt, setSavingPrompt] = useState(false);
 
     const loadStatus = async () => {
         setLoadingStatus(true);
@@ -23,11 +26,30 @@ export default function FollowUpPanel() {
             if (response.ok) {
                 setPurchased(!!data.purchased);
                 setEnabled(!!data.enabled);
+                setPrompt(data.prompt || '');
+                setSavedPrompt(data.prompt || '');
             }
         } catch (e) {
             console.error('[FollowUpPanel] Error loading status:', e);
         } finally {
             setLoadingStatus(false);
+        }
+    };
+
+    const handleSavePrompt = async () => {
+        setSavingPrompt(true);
+        try {
+            const { response, data } = await fetchJsonWithApiFallback('/api/saas/followup/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                body: JSON.stringify({ prompt })
+            });
+            if (!response.ok) throw new Error(data?.error || 'No se pudo guardar');
+            setSavedPrompt(prompt);
+        } catch (e) {
+            alert(e.message || 'No se pudo guardar el prompt del agente');
+        } finally {
+            setSavingPrompt(false);
         }
     };
 
@@ -138,6 +160,34 @@ export default function FollowUpPanel() {
                 >
                     <RefreshCw size={12} className={loadingQueue ? 'animate-spin' : ''} /> Actualizar
                 </button>
+            </div>
+
+            <div className="p-6 border-b border-white/5">
+                <div className="flex items-center gap-2 mb-3">
+                    <Brain size={14} className="text-indigo-400" />
+                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">El Cerebro (tono y reglas del agente)</h3>
+                </div>
+                <p className="text-[10px] text-slate-500 mb-3">
+                    Instrucciones adicionales de tono y estilo para los mensajes que redacta el agente. Se suman a las reglas fijas de formato (largo máximo, no inventar datos) -- no las reemplazan.
+                </p>
+                <textarea
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    rows={4}
+                    maxLength={2000}
+                    placeholder="Ej: Usá un tono cercano y familiar, tuteá siempre, evitá emojis de dinero..."
+                    className="w-full bg-black/20 border border-white/10 rounded-2xl px-4 py-3 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 transition-all resize-none"
+                />
+                <div className="flex justify-end mt-2">
+                    <button
+                        onClick={handleSavePrompt}
+                        disabled={savingPrompt || prompt === savedPrompt}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-40"
+                    >
+                        <Save size={12} className={savingPrompt ? 'animate-pulse' : ''} />
+                        {savingPrompt ? 'Guardando...' : 'Guardar'}
+                    </button>
+                </div>
             </div>
 
             <div className="p-6">

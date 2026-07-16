@@ -122,16 +122,21 @@ async function getEnabledTenantIds() {
     return [...purchasedIds, ...(enterpriseUsers || []).map(u => u.id)];
 }
 
-async function draftFollowUpMessage({ reason, leadName, companyName, context }) {
+async function draftFollowUpMessage({ reason, leadName, companyName, context, customPrompt }) {
     if (!ANTHROPIC_KEY && !OPENAI_KEY) {
         console.warn('[FollowUpAgent] Ni ANTHROPIC_API_KEY ni OPENAI_API_KEY configuradas, no se puede redactar. Saltando.');
         return null;
     }
 
+    // 15 julio 2026: customPrompt (business_settings.followup_agent_prompt,
+    // configurable desde el dashboard) se agrega como instrucciones de
+    // tono/estilo ENCIMA de las reglas de formato fijas -- no las reemplaza,
+    // para que un prompt de tenant no pueda saltarse el límite de caracteres
+    // ni el "no inventes datos" (eso es seguridad, no personalidad).
     const systemPrompt = `Sos un asistente de re-enganche de clientes por WhatsApp para el negocio "${companyName || 'este negocio'}".
 Redactá UN solo mensaje corto (máximo 300 caracteres), en español neutro, tono cordial y directo, sin markdown, con máximo 1 emoji.
 No inventes datos que no te dieron (precios, fechas, promociones específicas) -- si no tenés ese dato, no lo menciones.
-Respondé ÚNICAMENTE con el texto del mensaje final, sin comillas ni explicación.`;
+Respondé ÚNICAMENTE con el texto del mensaje final, sin comillas ni explicación.${customPrompt ? `\n\nINSTRUCCIONES ADICIONALES DE TONO/ESTILO DEL NEGOCIO:\n${customPrompt}` : ''}`;
 
     const userPayload = `Motivo del seguimiento: ${reason}
 Nombre del cliente: ${leadName || 'sin nombre registrado (no lo inventes, saludá genérico)'}
@@ -213,16 +218,49 @@ async function getTemplateConfig(tenantId, cache) {
     if (cache.has(tenantId)) return cache.get(tenantId);
     const { data } = await db()
         .from('business_settings')
-        .select('whatsapp_template_appointment_name, whatsapp_template_reengagement_name, whatsapp_template_language')
+        .select('whatsapp_template_appointment_name, whatsapp_template_reengagement_name, whatsapp_template_language, followup_agent_prompt')
         .eq('tenant_id', tenantId)
         .maybeSingle();
     const info = {
         appointmentTemplate: data?.whatsapp_template_appointment_name || null,
         reengagementTemplate: data?.whatsapp_template_reengagement_name || null,
-        language: data?.whatsapp_template_language || 'es'
+        language: data?.whatsapp_template_language || 'es',
+        // 15 julio 2026: prompt de tono/estilo personalizable por tenant para
+        // draftFollowUpMessage() -- se cachea acá mismo (misma fila de
+        // business_settings, mismo Map por tenantId) para no agregar una
+        // query extra por cada lead procesado.
+        customPrompt: data?.followup_agent_prompt || null
     };
     cache.set(tenantId, info);
     return info;
+}
+
+// 15 julio 2026: opt-out individual por lead ("Silenciar Lead" en el CRM).
+// Se chequea acá, DENTRO de sendFollowUp() -- el único punto por el que
+// pasan las 10 funciones de seguimiento para mandar un mensaje -- en vez de
+// agregar el filtro en cada query de leads/appointments/conversation_states
+// por separado (la mayoría de esas tablas ni siquiera tienen la columna).
+// Matchea por remote_jid reconstruido o por leads.phone, lo que exista.
+async function isLeadFollowUpOptedOut(tenantId, phone) {
+    if (!phone) return false;
+    try {
+        const remoteJidGuess = `${phone}@s.whatsapp.net`;
+        const { data, error } = await db()
+            .from('leads')
+            .select('followup_opt_out')
+            .eq('tenant_id', tenantId)
+            .or(`phone.eq.${phone},remote_jid.eq.${remoteJidGuess}`)
+            .limit(1)
+            .maybeSingle();
+        if (error) {
+            console.warn('[FollowUpAgent] Error chequeando opt-out de seguimiento:', error.message);
+            return false; // fail-open: un error de query no debe trabar todo el envío
+        }
+        return !!data?.followup_opt_out;
+    } catch (e) {
+        console.warn('[FollowUpAgent] Excepción chequeando opt-out de seguimiento:', e.message);
+        return false;
+    }
 }
 
 function buildTemplateComponents(params) {
@@ -250,6 +288,8 @@ async function sendFollowUp({ tenantId, instanceId, phone, message, lastMessageA
 
     const optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', phone);
     if (optedOut) return { sent: false, reason: 'opted_out' };
+
+    if (await isLeadFollowUpOptedOut(tenantId, phone)) return { sent: false, reason: 'lead_followup_silenced' };
 
     const config = await loadInstanceConfig(instanceId);
     if (!config) return { sent: false, reason: 'no_instance_config' };
@@ -362,8 +402,8 @@ async function checkLeadEngagement(tenantIds, sessionCache, templateCache) {
         if (!phone) continue;
 
         const { companyName } = await getCompanyName(lead.instance_id, sessionCache);
-        const message = await draftFollowUpMessage({ reason, leadName: lead.name, companyName });
-        const { reengagementTemplate, language } = await getTemplateConfig(lead.tenant_id, templateCache);
+        const { reengagementTemplate, language, customPrompt } = await getTemplateConfig(lead.tenant_id, templateCache);
+        const message = await draftFollowUpMessage({ reason, leadName: lead.name, companyName, customPrompt });
 
         const result = await sendFollowUp({
             tenantId: lead.tenant_id,
@@ -420,8 +460,8 @@ async function checkAppointmentFollowUp(tenantIds, sessionCache, templateCache) 
         if (!phone) continue;
 
         const { companyName } = await getCompanyName(apt.instance_id, sessionCache);
-        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
-        const { appointmentTemplate, language } = await getTemplateConfig(apt.tenant_id, templateCache);
+        const { appointmentTemplate, language, customPrompt } = await getTemplateConfig(apt.tenant_id, templateCache);
+        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName, customPrompt });
 
         const result = await sendFollowUp({
             tenantId: apt.tenant_id,
@@ -556,8 +596,8 @@ async function checkSpecialDates(tenantIds, sessionCache, templateCache) {
 
         const { companyName } = await getCompanyName(lead.instance_id, sessionCache);
         const reason = 'Hoy es el cumpleaños del cliente, saludarlo con calidez de parte del negocio';
-        const message = await draftFollowUpMessage({ reason, leadName: lead.name, companyName });
-        const { reengagementTemplate, language } = await getTemplateConfig(lead.tenant_id, templateCache);
+        const { reengagementTemplate, language, customPrompt } = await getTemplateConfig(lead.tenant_id, templateCache);
+        const message = await draftFollowUpMessage({ reason, leadName: lead.name, companyName, customPrompt });
 
         // No hay template de cumpleaños aprobado todavía (ver CLAUDE.md
         // sección 22) -- se reusa el de re-enganche solo como último
@@ -619,8 +659,8 @@ async function checkPeriodicControls(tenantIds, sessionCache, templateCache) {
 
         const { companyName } = await getCompanyName(apt.instance_id, sessionCache);
         const reason = `Le toca un control de ${apt.services.name} hace ${Math.floor(daysSince)} días, recordarle sin apurar`;
-        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
-        const { appointmentTemplate, language } = await getTemplateConfig(apt.tenant_id, templateCache);
+        const { appointmentTemplate, language, customPrompt } = await getTemplateConfig(apt.tenant_id, templateCache);
+        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName, customPrompt });
 
         const result = await sendFollowUp({
             tenantId: apt.tenant_id,
@@ -686,8 +726,8 @@ async function checkCrossSell(tenantIds, sessionCache, templateCache) {
 
         const { companyName } = await getCompanyName(apt.instance_id, sessionCache);
         const reason = `Ya completó ${apt.services.name}, ofrecerle ${suggestedService.name} como el siguiente paso natural, sin presionar`;
-        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
-        const { reengagementTemplate, language } = await getTemplateConfig(apt.tenant_id, templateCache);
+        const { reengagementTemplate, language, customPrompt } = await getTemplateConfig(apt.tenant_id, templateCache);
+        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName, customPrompt });
 
         const result = await sendFollowUp({
             tenantId: apt.tenant_id,
@@ -730,8 +770,8 @@ async function checkReviewRequest(tenantIds, sessionCache, templateCache) {
 
         const { companyName } = await getCompanyName(apt.instance_id, sessionCache);
         const reason = `Terminó su ${apt.services?.name || 'turno'} hace unas horas, pedirle amablemente una reseña/testimonio, sin insistir si no responde`;
-        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
-        const { reengagementTemplate, language } = await getTemplateConfig(apt.tenant_id, templateCache);
+        const { reengagementTemplate, language, customPrompt } = await getTemplateConfig(apt.tenant_id, templateCache);
+        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName, customPrompt });
 
         const result = await sendFollowUp({
             tenantId: apt.tenant_id,
@@ -778,8 +818,8 @@ async function checkRenewalAlert(tenantIds, sessionCache, templateCache) {
         const { companyName } = await getCompanyName(lead.instance_id, sessionCache);
         const daysLeft = Math.ceil((new Date(sub.renews_at).getTime() - Date.now()) / 86400000);
         const reason = `Su ${sub.services?.name || 'suscripción/membresía'} vence en ${daysLeft} día(s), recordarle que renueve sin sonar a cobro agresivo`;
-        const message = await draftFollowUpMessage({ reason, leadName: lead.name, companyName });
-        const { reengagementTemplate, language } = await getTemplateConfig(sub.tenant_id, templateCache);
+        const { reengagementTemplate, language, customPrompt } = await getTemplateConfig(sub.tenant_id, templateCache);
+        const message = await draftFollowUpMessage({ reason, leadName: lead.name, companyName, customPrompt });
 
         const result = await sendFollowUp({
             tenantId: sub.tenant_id,
@@ -1032,7 +1072,7 @@ async function resolveApprovalById(queueId, action, { expectedTenantId } = {}) {
     return { ok: true, code: 'sent' };
 }
 
-async function checkPostConsultCheckIn(tenantIds, sessionCache) {
+async function checkPostConsultCheckIn(tenantIds, sessionCache, templateCache) {
     const delayDeadline = new Date(Date.now() - RULES.POST_CONSULT_CHECKIN_DELAY_HOURS * 3600000).toISOString();
 
     const { data: appts, error } = await db()
@@ -1061,7 +1101,8 @@ async function checkPostConsultCheckIn(tenantIds, sessionCache) {
 
         const { companyName, ownerEmail } = await getCompanyName(apt.instance_id, sessionCache);
         const reason = `Preguntarle cómo le fue con su ${apt.services?.name || 'turno'}, tono cálido, y pedirle que califique la experiencia del 1 al 10 en el mismo mensaje`;
-        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName });
+        const { customPrompt } = await getTemplateConfig(apt.tenant_id, templateCache);
+        const message = await draftFollowUpMessage({ reason, leadName: apt.customer_name, companyName, customPrompt });
 
         if (message) {
             await enqueueApproval({
@@ -1105,7 +1146,7 @@ async function processFollowUps() {
 
         // Fase 3 (11 julio 2026)
         await checkChurnIntent(tenantIds, sessionCache);
-        await checkPostConsultCheckIn(tenantIds, sessionCache);
+        await checkPostConsultCheckIn(tenantIds, sessionCache, templateCache);
     });
 }
 

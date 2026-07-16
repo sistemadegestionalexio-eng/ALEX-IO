@@ -1,7 +1,7 @@
 import { safeCurrency } from '../utils/format';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
+import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw, CheckCircle2, Circle, BellOff, Bell } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 import { supabase } from '../supabaseClient';
 import ConversationInsights from './ConversationInsights';
@@ -121,6 +121,22 @@ export default function CrmProTab() {
       supabase.removeChannel(channel);
     };
   }, []);
+
+  const handleToggleFollowUpOptOut = async (lead) => {
+    const nextOptedOut = !lead.followup_opt_out;
+    try {
+      const res = await fetchJsonWithApiFallback(`/api/crm/leads/${lead.id}/opt_out`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ opted_out: nextOptedOut })
+      });
+      if (!res.response.ok) throw new Error(res.data?.error || 'No se pudo actualizar');
+      setLeads(prev => prev.map(l => l.id === lead.id ? { ...l, followup_opt_out: nextOptedOut } : l));
+    } catch (err) {
+      console.error('Error toggling followup opt-out:', err);
+      alert('No se pudo actualizar el silenciado de seguimientos: ' + err.message);
+    }
+  };
 
   const handleStageChange = async (leadId, newStage) => {
     try {
@@ -330,12 +346,20 @@ export default function CrmProTab() {
                         <button aria-label="Enviar mensaje" className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
                             <MessageSquare size={16} />
                         </button>
-                        <button 
+                        <button
                           onClick={() => setSelectedLeadForInsights(lead)}
                           className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all"
                           title="Ver Insights Predictivos"
                         >
                             <Zap size={16} className="text-amber-500" />
+                        </button>
+                        <button
+                          onClick={() => handleToggleFollowUpOptOut(lead)}
+                          className={`p-2 rounded-lg transition-all ${lead.followup_opt_out ? 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20' : 'bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500'}`}
+                          title={lead.followup_opt_out ? 'Reactivar seguimientos automáticos para este lead' : 'Silenciar seguimientos automáticos para este lead'}
+                          aria-label={lead.followup_opt_out ? 'Reactivar seguimientos automáticos para este lead' : 'Silenciar seguimientos automáticos para este lead'}
+                        >
+                            {lead.followup_opt_out ? <BellOff size={16} /> : <Bell size={16} />}
                         </button>
                     </div>
                   </td>

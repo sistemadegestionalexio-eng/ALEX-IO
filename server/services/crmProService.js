@@ -258,6 +258,25 @@ async function setLeadAccessibilityFlag(leadId, tenantId, enabled) {
     );
 }
 
+// ── setFollowupOptOut ────────────────────────────────────────────────────────
+// "🔕 Silenciar Lead" en el CRM: apaga los seguimientos automáticos para ESE
+// lead puntual (ej. ya compró y no necesita más reactivación), sin afectar
+// al resto de sus leads ni al agente en general. Chequeado de verdad en
+// followUpAgentService.js -> sendFollowUp() (el único punto por el que pasan
+// las 10 funciones de seguimiento para mandar un mensaje), no acá.
+async function setFollowupOptOut(leadId, tenantId, optedOut) {
+    const { data, error } = await supabase
+        .from('leads')
+        .update({ followup_opt_out: !!optedOut })
+        .eq('id', leadId)
+        .eq('tenant_id', tenantId)
+        .select('id, followup_opt_out')
+        .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('Lead no encontrado');
+    return data;
+}
+
 // ── assignLead ────────────────────────────────────────────────────────────────
 
 async function assignLead(leadId, userId, tenantId) {
@@ -289,4 +308,4 @@ async function getPipelineSummary(tenantId) {
     return summary;
 }
 
-module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, addNote, addTag, removeTag, setLeadAccessibilityFlag, assignLead, getPipelineSummary };
+module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, addNote, addTag, removeTag, setLeadAccessibilityFlag, setFollowupOptOut, assignLead, getPipelineSummary };
