@@ -122,6 +122,23 @@ export default function CrmProTab() {
     };
   }, []);
 
+  const handleReviewAccessibility = async (lead, action) => {
+    try {
+      const res = await fetchJsonWithApiFallback(`/api/crm/leads/${lead.id}/accessibility-review`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ action })
+      });
+      if (!res.response.ok) throw new Error(res.data?.error || 'No se pudo actualizar');
+      setLeads(prev => prev.map(l => l.id === lead.id
+        ? { ...l, accessibility_manually_set: true, accessibility_profile_type: action === 'reject' ? 'standard' : l.accessibility_profile_type }
+        : l));
+    } catch (err) {
+      console.error('Error reviewing accessibility detection:', err);
+      alert('No se pudo actualizar la detección de accesibilidad: ' + err.message);
+    }
+  };
+
   const handleToggleFollowUpOptOut = async (lead) => {
     const nextOptedOut = !lead.followup_opt_out;
     try {
@@ -288,6 +305,32 @@ export default function CrmProTab() {
                         {lead.last_followup_at && (
                           <div className="text-[9px] text-indigo-400 mt-0.5" title={new Date(lead.last_followup_at).toLocaleString()}>
                             📨 Seguimiento x{lead.followup_count || 1}
+                          </div>
+                        )}
+                        {lead.accessibility_profile_type && lead.accessibility_profile_type !== 'standard' && !lead.accessibility_manually_set && (
+                          <div className="flex items-center gap-1.5 mt-1" title="Alex Inclusive detectó automáticamente por patrones de escritura que este lead podría necesitar el modo accesible">
+                            <span className="text-[9px] text-amber-400">
+                              🔎 Posible accesibilidad ({Math.round((lead.accessibility_confidence || 0) * 100)}%)
+                            </span>
+                            <button
+                              onClick={() => handleReviewAccessibility(lead, 'confirm')}
+                              className="text-[9px] text-emerald-400 hover:text-emerald-300 font-black uppercase"
+                              title="Confirmar: activar el modo accesible para este lead"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              onClick={() => handleReviewAccessibility(lead, 'reject')}
+                              className="text-[9px] text-slate-500 hover:text-slate-300 font-black uppercase"
+                              title="Descartar: este lead no necesita el modo accesible"
+                            >
+                              Descartar
+                            </button>
+                          </div>
+                        )}
+                        {lead.accessibility_profile_type === 'senior_dual' && lead.accessibility_manually_set && (
+                          <div className="text-[9px] text-emerald-500 mt-0.5">
+                            ♿ Accesibilidad confirmada
                           </div>
                         )}
                       </div>

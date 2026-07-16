@@ -4896,3 +4896,63 @@ real. Corregido agregando `\b` alrededor del grupo completo.
   turno?" y NO activó. No se tocó por no ser parte de los 3 hallazgos
   originales; si el dueño lo quiere, es un cambio chico (agregar las
   formas voseo a la lista).
+
+---
+
+## 43. VISIBILIDAD Y CORRECCIÓN DEL AUTO-DETECTADO DE ALEX INCLUSIVE (15 julio 2026)
+
+Pregunta del dueño tras la sección 42: "¿la arquitectura de detección era
+buena o se puede mejorar?" -- se respondió que el diseño base (señales
+ponderadas, umbral de confianza, perfil explícito con prioridad) es sólido,
+pero que el punto débil real es que hoy es una caja negra total: el dueño
+no puede ver qué leads fueron auto-etiquetados `senior_dual` ni corregir
+un falso positivo (sí existía ese control para el perfil *explícito*, no
+para el detectado por IA). El dueño pidió agregar esa visibilidad.
+
+### Backend
+- `crmProService.js` -> `getLeads()`: además de traer los leads, hace UNA
+  query en batch a `user_accessibility_profiles` por los `remote_jid`
+  devueltos (evita N+1) y adjunta `accessibility_profile_type` /
+  `accessibility_confidence` / `accessibility_manually_set` a cada lead.
+- `crmProService.js` -> nueva `reviewDetectedAccessibility(leadId, tenantId, action)`:
+  `action: 'confirm'` fija el perfil detectado (`senior_dual`) como
+  explícito vía `setManualProfile()`; `action: 'reject'` NO reusa
+  `setManualProfile(..., 'standard')` -- esa función pone
+  `manually_set: false` a propósito para 'standard' (pensada para "sacar
+  el tilde médico y dejar que se vuelva a auto-detectar", usado por
+  `toggleMedicalFlag`), que es el comportamiento CONTRARIO al que necesita
+  "rechazar esta detección puntual" (dejarla fija para que no se
+  re-active con los próximos mensajes). Se resolvió con un upsert directo
+  a `user_accessibility_profiles` con `manually_set: true` +
+  `profile_type: 'standard'`. Encontrado y corregido durante la propia
+  verificación de esta sesión (probé "rechazar" y el lead se re-detectaba
+  al toque con mensajes tipo senior -- no fue un hallazgo externo).
+- `inclusiveProfileService.js`: agregado `senior_dual` a
+  `EXPLICIT_PROFILE_CONFIGS` (antes solo tenía `deaf_or_hard_of_hearing`/
+  `speech_difficulty`) -- sin esto, `setManualProfile(..., 'senior_dual')`
+  tiraba "Perfil de accesibilidad desconocido".
+- `crm.js`: nueva `PATCH /leads/:id/accessibility-review` con
+  `{ action: 'confirm' | 'reject' }`.
+
+### Frontend
+`CrmProTab.jsx`: en la tarjeta de cada lead, si Alex Inclusive detectó un
+perfil no-estándar y todavía no fue revisado, aparece
+"🔎 Posible accesibilidad (NN%)" con botones Confirmar/Descartar. Una vez
+revisado (confirmado), muestra "♿ Accesibilidad confirmada" en vez del
+prompt de revisión.
+
+### Verificado (evidencia real, tenant de prueba dedicado)
+- `getLeads()` devuelve `accessibility_profile_type: "senior_dual"`,
+  `accessibility_confidence: 0.78`, `accessibility_manually_set: false`
+  para un lead con un perfil auto-detectado real insertado en la base.
+- `reviewDetectedAccessibility(..., 'confirm')` → `manually_set: true`,
+  `profile_type` se mantiene `senior_dual`.
+- `reviewDetectedAccessibility(..., 'reject')` → `profile_type: "standard"`,
+  `manually_set: true` (tras el fix -- antes daba `manually_set: false`,
+  bug real encontrado en la propia verificación).
+- Confirmado que tras "rechazar", `analyzeAndUpdateProfile()` con
+  mensajes típicos de perfil senior ("ssi", pausas largas, etc.) NO
+  reactiva la detección -- se mantiene `standard` / `manually_set: true`.
+- Test suite completo: 19/19 reales. Build de client limpio. Datos de
+  prueba limpiados de la base real al terminar.
+  formas voseo a la lista).

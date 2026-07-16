@@ -109,6 +109,21 @@ const EXPLICIT_PROFILE_CONFIGS = {
         simplified_language:   true,
         avatar_sign_language:  false,
         audio_first:           false,    // no presionar con TTS que invite a "hablar" de vuelta
+    },
+    // 15 julio 2026: el dueño puede CONFIRMAR desde el CRM un senior_dual
+    // que Alex Inclusive detectó solo por patrones de escritura (ver
+    // buildProfileConfig) -- mismos valores que ese auto-detect, pero fijo
+    // (manually_set) para que ya no se reevalúe con cada mensaje nuevo.
+    senior_dual: {
+        profile_type:          'senior_dual',
+        detection_confidence:  1,
+        font_size_multiplier:  1.6,
+        high_contrast:         true,
+        max_message_length:    180,
+        quick_replies_only:    true,
+        simplified_language:   true,
+        avatar_sign_language:  false,
+        audio_first:           false,
     }
 };
 

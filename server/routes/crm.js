@@ -109,6 +109,19 @@ router.patch('/leads/:id/accessibility', async (req, res) => {
   }
 });
 
+// PATCH /api/crm/leads/:id/accessibility-review — confirmar o rechazar el
+// perfil de accesibilidad que Alex Inclusive detectó automáticamente por
+// patrones de escritura (body: { action: 'confirm' | 'reject' })
+router.patch('/leads/:id/accessibility-review', async (req, res) => {
+  try {
+    const { action } = req.body;
+    const profile = await crm.reviewDetectedAccessibility(req.params.id, req.tenant.id, action);
+    res.json({ success: true, profile });
+  } catch (e) {
+    res.status(400).json({ error: safeMsg(e) });
+  }
+});
+
 // PATCH /api/crm/leads/:id/opt_out — Silenciar/reactivar el Agente de
 // Seguimiento para este lead puntual (ej. ya compró, no molestar más)
 router.patch('/leads/:id/opt_out', async (req, res) => {

@@ -46,11 +46,82 @@ async function getLeads(tenantId, { stage, search, limit = 50, offset = 0 } = {}
     const cold  = data.filter(l => l.temperature === 'COLD').length;
     const convRate = count > 0 ? ((data.filter(l => l.stage === 'converted').length / count) * 100).toFixed(1) : '0.0';
 
+    // 15 julio 2026: Alex Inclusive detecta perfiles de accesibilidad en
+    // silencio (inclusiveProfileService.js), pero antes no había forma de
+    // verlo ni corregirlo desde el CRM -- una sola query en batch por
+    // remote_jid, no una por lead (evita N+1).
+    const remoteJids = (data || []).map(l => l.remote_jid).filter(Boolean);
+    let profilesByJid = {};
+    if (remoteJids.length > 0) {
+        const { data: profiles } = await supabase
+            .from('user_accessibility_profiles')
+            .select('user_identifier, profile_type, detection_confidence, manually_set')
+            .eq('tenant_id', tenantId)
+            .in('user_identifier', remoteJids);
+        profilesByJid = Object.fromEntries((profiles || []).map(p => [p.user_identifier, p]));
+    }
+
+    const leadsWithAccessibility = (data || []).map(l => {
+        const profile = profilesByJid[l.remote_jid];
+        return {
+            ...l,
+            accessibility_profile_type: profile?.profile_type || 'standard',
+            accessibility_confidence: profile?.detection_confidence || 0,
+            accessibility_manually_set: !!profile?.manually_set
+        };
+    });
+
     return {
-        leads: data || [],
+        leads: leadsWithAccessibility,
         total: count || 0,
         stats: { hot, warm, cold, conversionRate: convRate }
     };
+}
+
+// ── reviewDetectedAccessibility ──────────────────────────────────────────────
+// El dueño confirma o rechaza el perfil de accesibilidad que Alex Inclusive
+// detectó automáticamente por patrones de escritura (ver
+// inclusiveProfileService.js). "confirmar" lo deja fijo (manually_set) para
+// que analyzeAndUpdateProfile ya no lo reevalúe con cada mensaje nuevo;
+// "rechazar" lo vuelve a 'standard', también fijo (para que no se vuelva a
+// auto-detectar lo mismo al toque con el próximo mensaje).
+async function reviewDetectedAccessibility(leadId, tenantId, action) {
+    const { data: lead, error: fetchErr } = await supabase
+        .from('leads').select('remote_jid, tenant_id').eq('id', leadId).eq('tenant_id', tenantId).single();
+    if (fetchErr || !lead) throw new Error('Lead no encontrado');
+    if (!lead.remote_jid) throw new Error('El lead no tiene remote_jid asociado');
+
+    const inclusiveService = require('./inclusiveProfileService');
+
+    if (action === 'reject') {
+        // 15 julio 2026: NO se usa setManualProfile(..., 'standard') acá --
+        // esa función pone manually_set:false para 'standard' a propósito,
+        // pensada para "sacar el tilde médico y volver a dejar que se
+        // auto-detecte" (toggleMedicalFlag en CrmProTab.jsx). Para "rechazar
+        // esta detección puntual" el objetivo es el opuesto: dejarlo FIJO
+        // en standard para que Alex Inclusive no lo vuelva a marcar solo
+        // con los próximos mensajes -- upsert directo, no setManualProfile.
+        const { data, error } = await supabase
+            .from('user_accessibility_profiles')
+            .upsert({
+                user_identifier: lead.remote_jid,
+                tenant_id: tenantId,
+                profile_type: 'standard',
+                detection_confidence: 1,
+                manually_set: true,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'user_identifier,tenant_id' })
+            .select()
+            .maybeSingle();
+        if (error) throw new Error(safeError(error));
+        return data;
+    }
+    if (action === 'confirm') {
+        const current = await inclusiveService.getProfile(lead.remote_jid, tenantId);
+        const detectedType = current?.profile_type && current.profile_type !== 'standard' ? current.profile_type : 'senior_dual';
+        return inclusiveService.setManualProfile(lead.remote_jid, tenantId, detectedType);
+    }
+    throw new Error('action debe ser "confirm" o "reject"');
 }
 
 // ── getLeadDetail ─────────────────────────────────────────────────────────────
@@ -308,4 +379,4 @@ async function getPipelineSummary(tenantId) {
     return summary;
 }
 
-module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, addNote, addTag, removeTag, setLeadAccessibilityFlag, setFollowupOptOut, assignLead, getPipelineSummary };
+module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, addNote, addTag, removeTag, setLeadAccessibilityFlag, reviewDetectedAccessibility, setFollowupOptOut, assignLead, getPipelineSummary };
