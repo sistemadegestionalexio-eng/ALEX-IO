@@ -138,7 +138,7 @@ router.patch('/tenants/:tenantId', async (req, res) => {
             if (tErr) throw tErr;
         }
 
-        if (monthly_message_limit !== undefined || campaign_credits_balance !== undefined) {
+        if (monthly_message_limit !== undefined || campaign_credits_balance !== undefined || plan !== undefined) {
             const { error: uErr } = await supabaseAdmin.from('users')
                 .update({ monthly_message_limit, campaign_credits_balance, plan })
                 .eq('tenant_id', tenantId);
