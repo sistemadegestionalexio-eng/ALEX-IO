@@ -13,12 +13,20 @@ const connectSchema = z.object({
  * `!email || !password` -- sin formato de email, largo mínimo de password
  * ni tipos. Endpoint de creación de cuenta, el más sensible sin validar.
  */
+// 16 julio 2026: BUG CRÍTICO -- .optional() en Zod acepta `undefined` pero
+// NO `null`. Login.jsx manda referralCode/referred_by_slug como
+// localStorage.getItem(...) (que devuelve `null`, no `undefined`, cuando
+// la clave no existe -- el caso normal, sin link de referido) y
+// JSON.stringify serializa eso como `null` real en el body. Con
+// .optional() esto rechazaba con 400 CUALQUIER registro nuevo sin
+// referido -- bloqueó el registro público en producción. .nullable()
+// además de .optional() acepta ambos casos.
 const registerSchema = z.object({
     email: z.string().trim().email("Email inválido").max(255),
     password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres").max(200),
-    role: z.enum(['OWNER', 'PARTNER']).optional(),
-    referralCode: z.string().max(100).optional(),
-    referred_by_slug: z.string().max(100).optional()
+    role: z.enum(['OWNER', 'PARTNER']).nullable().optional(),
+    referralCode: z.string().max(100).nullable().optional(),
+    referred_by_slug: z.string().max(100).nullable().optional()
 });
 
 /**
