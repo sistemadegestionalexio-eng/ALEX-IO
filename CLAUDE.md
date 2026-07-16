@@ -4986,3 +4986,74 @@ estaba mal, no la repitas".
 - Activando el tilde en un lead de prueba real → `profile_type: "senior_dual"`,
   `high_contrast: true`, `max_message_length: 180`, `manually_set: true`.
 - `node -c`, 19/19 tests, build de client limpio.
+
+---
+
+## 45. BUG CRÍTICO — registro público bloqueado en producción por la validación Zod (16 julio 2026)
+
+El dueño reportó "no puedo crear un nuevo cliente" en `alexio.online` con
+captura real: el formulario de registro mostraba "Error sending
+confirmation email" y la consola tenía 3 requests fallidos.
+
+### Investigación (varias hipótesis descartadas con evidencia antes de encontrar la real)
+1. Se probó `POST /api/auth/register` directo contra el backend con un
+   email nuevo simple → 200 real, usuario creado. Descartaba "el backend
+   está roto".
+2. Se probó si `alexio.online/api/*` proxea bien al backend → NO (404 en
+   `/api/status`), pero se confirmó que el bundle de producción usa
+   `VITE_API_URL` (la URL real del backend, `whatsapp-fullstack-ylsx.onrender.com`)
+   para las llamadas, no rutas relativas -- esta pista no era la causa.
+3. Se probó CORS con `Origin: https://alexio.online` → preflight correcto,
+   `access-control-allow-origin` bien seteado. Tampoco era la causa.
+4. La causa real apareció al replicar el payload EXACTO que manda
+   `Login.jsx`: `{ email, password, referralCode, referred_by_slug }`,
+   donde `referralCode`/`referred_by_slug` vienen de
+   `localStorage.getItem(...)` -- que devuelve `null` (no `undefined`)
+   cuando la clave no existe, el caso normal para cualquier registro sin
+   link de referido. `JSON.stringify` serializa eso como `null` real.
+
+### La causa real
+`registerSchema` (agregado en la sección 35, auditoría Codex, hace pocas
+horas) usaba `.optional()` en esos 2 campos -- pero `.optional()` en Zod
+acepta `undefined`, NO `null`. Con `null` real en el body, Zod rechazaba
+con 400 CUALQUIER registro público sin referido -- es decir, prácticamente
+todos. El fix de validación de esa misma sección terminó bloqueando el
+registro que debía proteger.
+
+### El segundo error visto en consola (NO se tocó, no hacía falta)
+`Login.jsx` tiene un fallback: si `/api/auth/register` falla,
+`fetchJsonWithApiFallback` no tira excepción por un 4xx (solo devuelve
+`response.ok: false`), así que el código sigue de largo y cae a un
+`supabase.auth.signUp()` directo del lado del cliente. ESE es el que
+mostraba "Error sending confirmation email" (un 500 real de
+`/auth/v1/signup` de Supabase -- probablemente el SMTP de Supabase mal
+configurado, fuera del alcance de este repo). Con el bug de Zod
+arreglado, el camino principal (`/api/auth/register`, que autoconfirma el
+email vía `supabaseAdmin.auth.admin.createUser({email_confirm:true})` y
+nunca manda mail) vuelve a funcionar, así que este fallback ya no debería
+dispararse en el flujo normal. Si en el futuro se ve este mismo error de
+nuevo, hay que revisar la configuración de SMTP en el dashboard de
+Supabase (Auth → Email Templates/SMTP settings).
+
+### Fix
+`server/middleware/validators.js`: `.nullable().optional()` en vez de
+solo `.optional()` para `role`/`referralCode`/`referred_by_slug`.
+
+### Verificado (evidencia real, producción)
+- Local: `registerSchema.safeParse({..., referralCode: null, referred_by_slug: null})`
+  → `success: true` (antes `false`). Email/password inválidos siguen
+  fallando correctamente.
+- 19/19 tests.
+- Pusheado, deploy tardó ~15 min en salir (mismo patrón de lag de deploy
+  visto en sesiones anteriores -- uptime del backend se mantuvo en ~3hs
+  hasta que finalmente reinició).
+- Producción real, con el payload EXACTO del formulario
+  (`referralCode: null, referred_by_slug: null`) → 200, usuario creado y
+  confirmado. Usuario de prueba borrado con
+  `supabaseAdmin.auth.admin.deleteUser`.
+
+### Pendiente
+- Confirmar con el dueño que el registro público ya funciona desde el
+  navegador real (no solo verificado por curl).
+- Si vuelve a aparecer "Error sending confirmation email", revisar el
+  SMTP de Supabase -- no es un bug de este repo.
