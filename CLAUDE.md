@@ -4753,3 +4753,77 @@ llamado, así que sigue funcionando igual.
 - No se auditaron otros usos de `fetchJsonWithApiFallback` fuera de los
   encontrados acá -- si aparece otro panel que "nunca carga nada" o
   "siempre falla", sospechar del mismo patrón primero.
+
+---
+
+## 41. PERSONALIZACIÓN DEL AGENTE DE SEGUIMIENTO + OPT-OUT POR LEAD (15 julio 2026)
+
+Antigravity preparó un plan para (1) que el dueño pueda definir el tono del
+Agente de Seguimiento desde el dashboard, y (2) un botón "🔕 Silenciar" por
+lead en el CRM para desactivar seguimientos automáticos a leads puntuales
+(ej. ya compraron). El dueño pidió revisar el plan antes de aplicarlo.
+
+### 3 gaps encontrados en la revisión, y cómo se corrigieron al implementar
+
+**1. El opt-out solo hubiera cubierto 3 de 10 funciones.** El plan agregaba
+`followup_opt_out` a `leads` y decía filtrar "en `checkLeadEngagement` y
+otros métodos" -- pero de las 10 funciones de seguimiento en
+`followUpAgentService.js`, solo 3 (`checkLeadEngagement`, `checkSpecialDates`,
+`checkChurnIntent`) consultan `leads` directamente. Las otras 7 consultan
+`appointments` (`checkAppointmentFollowUp`, `checkPeriodicControls`,
+`checkCrossSell`, `checkReviewRequest`, `checkPostConsultCheckIn`),
+`conversation_states` (`checkStaleEscalation`) o `customer_subscriptions`
+join `leads` (`checkRenewalAlert`) -- ninguna de esas tablas tendría la
+columna nueva. Un lead "silenciado" hubiera seguido recibiendo recordatorio
+de turno, cross-sell, pedido de reseña, etc.
+
+Corregido centralizando el chequeo DENTRO de `sendFollowUp()` -- el único
+punto real por el que pasan las 10 funciones para efectivamente mandar un
+mensaje, incluyendo el flujo de aprobación humana (Fase 3,
+`resolveApprovalById()` también llama a `sendFollowUp()` al aprobar). Un
+solo chequeo, cubre todo, fail-open si la query de opt-out falla (mejor
+mandar de más que trabar el sistema entero por un error de conexión).
+
+**2. Archivo equivocado.** El plan decía modificar `server/routes/crmPro.js`
+-- no existe, el real es `server/routes/crm.js`.
+
+**3. Faltaba el cableado del `tenantId`/`customPrompt`.** `draftFollowUpMessage()`
+no recibía `tenantId`, y tiene 8 call sites distintos (uno por función que
+redacta mensajes). El plan no explicaba cómo se propagaba el prompt
+personalizado hasta ahí. Resuelto reordenando los 8 call sites para llamar
+a `getTemplateConfig(tenantId, templateCache)` (ya existía, cacheado por
+tenant desde `business_settings`) ANTES de `draftFollowUpMessage()`, y
+extendiendo esa misma función para además devolver `followup_agent_prompt`
+-- cero queries extra, misma fila, mismo cache.
+
+### Diseño del prompt personalizado
+Se agrega como bloque adicional DESPUÉS de las reglas fijas de formato
+(máximo 300 caracteres, no inventar datos, sin markdown) en vez de
+reemplazarlas -- esas reglas son de seguridad/formato de WhatsApp, no de
+personalidad, y un prompt de tenant no debería poder saltárselas.
+
+### Archivos tocados
+- `server/migrations/014_followup_prompt_and_optout.sql` (nueva)
+- `server/services/followUpAgentService.js` (`getTemplateConfig` extendido,
+  `isLeadFollowUpOptedOut()` nueva, `draftFollowUpMessage()` + sus 8 call
+  sites, `checkPostConsultCheckIn` ahora recibe `templateCache`)
+- `server/routes/followupDashboard.js` (`GET /status` devuelve el prompt,
+  nuevo `POST /settings`)
+- `server/services/crmProService.js` + `server/routes/crm.js`
+  (`setFollowupOptOut` / `PATCH /leads/:id/opt_out`)
+- `client/src/components/FollowUpPanel.jsx` (textarea "El Cerebro")
+- `client/src/components/CrmProTab.jsx` (botón silenciar/reactivar por lead)
+
+### Verificado
+- `node -c` en los 4 archivos backend tocados.
+- Test suite completo: 19/19 reales.
+- Build de client limpio.
+
+### Pendiente -- BLOQUEANTE antes de pushear
+La migración (`014_followup_prompt_and_optout.sql`) todavía no corrió en
+producción. `getTemplateConfig()` ya selecciona
+`business_settings.followup_agent_prompt` -- si esa columna no existe,
+Postgrest rechaza la consulta ENTERA (no solo ese campo), rompiendo el
+agente de seguimiento para TODOS los tenants. No pushear este commit hasta
+confirmar que la migración corrió. No se pudo probar el flujo completo
+end-to-end contra datos reales por la misma razón (falta la migración).
