@@ -4827,3 +4827,72 @@ Postgrest rechaza la consulta ENTERA (no solo ese campo), rompiendo el
 agente de seguimiento para TODOS los tenants. No pushear este commit hasta
 confirmar que la migración corrió. No se pudo probar el flujo completo
 end-to-end contra datos reales por la misma razón (falta la migración).
+
+---
+
+## 42. ALEX INCLUSIVE — gap de cobertura + 2 bugs reales (15 julio 2026)
+
+Antigravity le explicó al dueño cómo funciona `inclusiveProfileService.js`
+(detección automática de perfil de accesibilidad + adaptación de
+respuestas). Se le pidió a Claude revisar esa explicación contra el código
+real antes de confiar en ella. Los pesos, regexes de typos y umbrales que
+citó Antigravity coinciden EXACTAMENTE con el código -- esa parte estaba
+bien. Pero se encontraron 3 problemas reales que la explicación no
+mencionaba, y el dueño pidió corregirlos.
+
+### 1. Gap de cobertura -- no funciona en todos los canales
+
+Antigravity dijo "ya está integrado a nivel de arquitectura, no necesitás
+configurar nada". Verificado con grep: el servicio SÍ estaba wireado en
+`whatsappSaas.js` (Baileys), `telegramWebhook.js` y `lineWebhook.js`, pero
+`messageRouter.js` -- que maneja WebChat, 360dialog (API oficial de
+WhatsApp Business), Meta Cloud API y Discord -- nunca lo llamaba. Un
+negocio usando 360dialog/Meta oficial (probablemente el canal más común
+entre clientes pagos reales, no Baileys/QR) no tenía ninguna detección de
+accesibilidad corriendo.
+
+Corregido: agregado el mismo patrón exacto de `whatsappSaas.js` a
+`processMessageWithAI()` en `messageRouter.js` -- detección explícita
+(`detectExplicitAccessibilityIntent`) con corte inmediato de turno,
+`analyzeAndUpdateProfile()` antes de llamar a la IA, y `adaptResponse()`
+sobre la respuesta antes de mandarla.
+
+### 2. Bug real -- "simplificar lenguaje" borraba contenido real
+
+`adaptResponse()` tenía `.replace(/,([^,]{60,}),/g, '.')` -- el regex
+buscaba una coma, 60+ caracteres, otra coma, y reemplazaba TODO (incluido
+el contenido del medio) por un simple punto. Ejemplo real probado:
+`"Además, si querés más información sobre el tratamiento y los horarios
+disponibles, avisame."` quedaba `"Además. avisame."` -- perdiendo
+información real, justo para la población (adultos mayores, baja
+alfabetización) que esta función debería ayudar. Sacada esa línea --
+el párrafo-por-oración (`\. /g` → `.\n\n`) ya cumple el objetivo de
+simplificar sin destruir contenido.
+
+### 3. Bug real -- detección de preguntas sí/no por substring, no por palabra
+
+El regex `/¿?(si|no|quiere|desea|prefiere|necesita)/i` no tenía límites de
+palabra (`\b`), así que activaba quick replies de Sí/No/Repetir ante
+CUALQUIER mensaje que contuviera esas letras como substring -- "sistema",
+"así", "asistencia", "adquiere" activaban el patrón sin ninguna pregunta
+real. Corregido agregando `\b` alrededor del grupo completo.
+
+### Verificado (evidencia real)
+- `grep` confirmando que `messageRouter.js` no llamaba a
+  `analyzeAndUpdateProfile`/`adaptResponse` antes del fix.
+- Prueba real con `adaptResponse()`: la frase de ejemplo con "Además, si
+  querés..." ya NO pierde contenido después del fix.
+- Prueba real: "Nuestro sistema de gestión asiste a todos los pacientes"
+  y "El paciente adquiere el medicamento" ya NO activan quick replies
+  (antes sí, por el substring "si"/"quiere"). "¿Necesita que le confirme
+  el turno de mañana?" SÍ los activa correctamente (caso real positivo).
+- `node -c` en los 2 archivos tocados.
+- Test suite completo: 19/19 reales.
+
+### Pendiente
+- La lista de palabras gatillo (`si|no|quiere|desea|prefiere|necesita`)
+  no cubre conjugaciones voseo ("querés", "necesitás"), muy usadas en el
+  resto del proyecto (Argentina) -- probado con "¿Querés que te agende el
+  turno?" y NO activó. No se tocó por no ser parte de los 3 hallazgos
+  originales; si el dueño lo quiere, es un cambio chico (agregar las
+  formas voseo a la lista).

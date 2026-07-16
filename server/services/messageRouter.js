@@ -159,9 +159,42 @@ const processMessageWithAI = async (msg) => {
             logError('[MessageRouter] Error processing conversational booking flow', bookingErr);
         }
 
+        // --- ALEX Inclusive: Accessibility Detection ---
+        // 15 julio 2026: este servicio ya estaba wireado en whatsappSaas.js
+        // (Baileys), telegramWebhook.js y lineWebhook.js, pero NUNCA acá --
+        // así que WebChat, 360dialog, Meta Cloud API y Discord (todos los
+        // canales que pasan por messageRouter.js) no tenían detección de
+        // accesibilidad, contrario a lo documentado ("ya está integrado a
+        // nivel de arquitectura"). Mismo patrón exacto que whatsappSaas.js.
+        const inclusiveService = require('./inclusiveProfileService');
+        const { detectExplicitAccessibilityIntent, CONFIRMATION_MESSAGES } = require('./accessibilityIntent');
+
+        const explicitProfileType = detectExplicitAccessibilityIntent(msg.text);
+        if (explicitProfileType) {
+            try {
+                await inclusiveService.setManualProfile(msg.senderId, tenantId, explicitProfileType);
+            } catch (err) {
+                logError('[MessageRouter] [Inclusive] No se pudo fijar el perfil manual', err);
+            }
+            const confirmationReply = CONFIRMATION_MESSAGES[explicitProfileType];
+            logToDB('OUTBOUND', confirmationReply);
+            return confirmationReply;
+        }
+
+        const accessProfile = await inclusiveService.analyzeAndUpdateProfile({
+            userIdentifier: msg.senderId,
+            tenantId,
+            message: msg.text,
+            responseTimeSec: 0,
+            previousMessages: history.slice(-5).map(h => h.content || h.text || '')
+        }).catch((err) => {
+            logError('[MessageRouter] [Inclusive] Detection failed, fallback to standard', err);
+            return { profile_type: 'standard' };
+        });
+
         // TIMEOUT GUARD: Render kills requests after 30s. We must respond in under 25s.
         const AI_TIMEOUT_MS = 20000;
-        const timeoutPromise = new Promise((_, reject) => 
+        const timeoutPromise = new Promise((_, reject) =>
             setTimeout(() => reject(new Error('AI_TIMEOUT')), AI_TIMEOUT_MS)
         );
 
@@ -173,9 +206,15 @@ const processMessageWithAI = async (msg) => {
         });
 
         const result = await Promise.race([aiPromise, timeoutPromise]);
-        
-        const answer = result.text || 'No pude procesar tu mensaje.';
-        
+
+        let answer = result.text || 'No pude procesar tu mensaje.';
+
+        // --- ALEX Inclusive: Adapt Response ---
+        const adapted = inclusiveService.adaptResponse(answer, accessProfile);
+        answer = adapted.quickReplies && adapted.quickReplies.length > 0
+            ? adapted.text + '\n\nResponde con:\n' + adapted.quickReplies.map(q => `- ${q}`).join('\n')
+            : adapted.text;
+
         logToDB('OUTBOUND', answer);
         
         const fullHistoryContext = [...history, { role: 'assistant', content: answer }];

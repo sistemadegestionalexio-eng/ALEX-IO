@@ -323,17 +323,25 @@ function adaptResponse(text, profile) {
 
     // 2. Simplificar lenguaje (frases cortas)
     if (profile.simplified_language) {
+        // 15 julio 2026: la línea de "eliminar oraciones largas entre comas"
+        // en realidad BORRABA el contenido real entre las 2 comas (bug real,
+        // ej. "Además, si querés más información sobre el tratamiento, avisame"
+        // quedaba "Además. avisame", perdiendo info justo para la población
+        // que esto debería ayudar). Sacada -- el párrafo-por-oración de abajo
+        // ya cumple el objetivo de simplificar sin destruir contenido.
         adapted = adapted
             .replace(/\. /g, '.\n\n')  // un párrafo por oración
-            .replace(/,([^,]{60,}),/g, '.') // eliminar oraciones largas entre comas
             .trim();
     }
 
     // 3. Generar quick replies si corresponde
     let quickReplies = [];
     if (profile.quick_replies_only || adapted.includes('?')) {
-        // Detectar si la respuesta hace una pregunta y sugerir opciones
-        if (/¿?(si|no|quiere|desea|prefiere|necesita)/i.test(adapted)) {
+        // Detectar si la respuesta hace una pregunta y sugerir opciones.
+        // 15 julio 2026: sin \b esto matcheaba "si"/"no" como substring
+        // dentro de cualquier palabra ("sistema", "así", "asistencia",
+        // "nosotros" activaban quick replies sin ninguna pregunta real).
+        if (/¿?\b(si|no|quiere|desea|prefiere|necesita)\b/i.test(adapted)) {
             quickReplies = ['✅ Sí', '❌ No', '🔄 Repetir'];
         }
     }
