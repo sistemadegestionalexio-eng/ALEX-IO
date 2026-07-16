@@ -4955,4 +4955,34 @@ prompt de revisión.
   reactiva la detección -- se mantiene `standard` / `manually_set: true`.
 - Test suite completo: 19/19 reales. Build de client limpio. Datos de
   prueba limpiados de la base real al terminar.
-  formas voseo a la lista).
+
+---
+
+## 44. TILDE MANUAL GENÉRICO EN VEZ DE ESPECÍFICO A SORDERA (16 julio 2026)
+
+Siguiendo la conversación de la sección 43 sobre si la arquitectura de
+detección se podía mejorar, el dueño preguntó si el cliente (la clínica)
+debería poder agregar el tilde de accesibilidad manualmente cuando el
+sistema no lo detecta solo. Se le avisó que ESO ya existía
+(`toggleMedicalFlag` en `CrmProTab.jsx`, sección 21) -- pero ese tilde
+viejo solo activaba `deaf_or_hard_of_hearing` (bloquea audio, nada más).
+Preguntado si el médico debía poder elegir el tipo específico o alcanzaba
+un tilde genérico, el dueño eligió el genérico (recomendado).
+
+Cambiado: `setLeadAccessibilityFlag()` ahora activa `senior_dual` (modo
+accesible completo: mensajes cortos, alto contraste, botones sí/no) en
+vez de `deaf_or_hard_of_hearing`, sin que el consultorio tenga que
+diagnosticar la causa específica. Actualizados los textos de
+`title`/`aria-label` del botón para reflejar el alcance real.
+
+No se tocó el comportamiento de "desactivar" el tilde (sigue poniendo
+`manually_set: false`, a diferencia del "rechazar" de la sección 43) --
+son intenciones distintas: desactivar este tilde significa "dejá de
+forzarlo, que la auto-detección decida sola de nuevo", mientras que
+"rechazar una detección puntual" significa "esta detección específica
+estaba mal, no la repitas".
+
+### Verificado
+- Activando el tilde en un lead de prueba real → `profile_type: "senior_dual"`,
+  `high_contrast: true`, `max_message_length: 180`, `manually_set: true`.
+- `node -c`, 19/19 tests, build de client limpio.

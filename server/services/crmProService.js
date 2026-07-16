@@ -322,10 +322,15 @@ async function setLeadAccessibilityFlag(leadId, tenantId, enabled) {
     if (!lead.remote_jid) throw new Error('El lead no tiene remote_jid asociado');
 
     const inclusiveService = require('./inclusiveProfileService');
+    // 16 julio 2026: antes activaba 'deaf_or_hard_of_hearing' (solo
+    // bloquea audio, nada más). A pedido del dueño, el tilde ahora es
+    // genérico -- activa el modo accesible completo (senior_dual:
+    // mensajes cortos, alto contraste, botones sí/no) sin que el
+    // consultorio tenga que diagnosticar la causa específica.
     await inclusiveService.setManualProfile(
         lead.remote_jid,
         tenantId,
-        enabled ? 'deaf_or_hard_of_hearing' : 'standard'
+        enabled ? 'senior_dual' : 'standard'
     );
 }
 

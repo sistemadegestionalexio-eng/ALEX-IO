@@ -16,10 +16,14 @@ const STAGES = [
 
 // Tilde manual por lead — solo visible para tenants de rubro médico/clínica
 // (ver PromptWizard.jsx: opción de tipo de negocio 'Clínica/Salud'). Marca
-// que ESE paciente puntual necesita el modo accesible de ALEX IO (texto
-// siempre, nunca notas de voz — ver services/inclusiveProfileService.js),
-// sin tener que preguntarle a todos los que le escriben al bot. Lo activa
-// el consultorio, no el paciente ni el sistema automáticamente.
+// que ESE paciente puntual necesita el modo accesible completo de ALEX IO
+// (mensajes cortos, alto contraste, botones sí/no, texto siempre en vez de
+// notas de voz — ver services/inclusiveProfileService.js), para cuando la
+// auto-detección por patrones de escritura no lo agarra solo. El
+// consultorio no necesita diagnosticar la causa específica (sordera, edad,
+// etc.) -- un solo tilde genérico activa todo. 16 julio 2026: antes solo
+// bloqueaba el audio (perfil 'deaf_or_hard_of_hearing'), ahora activa el
+// modo accesible completo ('senior_dual') a pedido del dueño.
 const MEDICAL_TAG = 'Necesita_Accesibilidad';
 const isMedicalIndustry = (industry = '') =>
   /medic|clinic|salud/i.test(industry || '');
@@ -374,8 +378,8 @@ export default function CrmProTab() {
                     <td className="px-6 py-5">
                       <button
                         onClick={() => toggleMedicalFlag(lead)}
-                        title="Marcar que este paciente necesita el modo accesible de ALEX IO (texto siempre, sin notas de voz)"
-                        aria-label="Marcar que este paciente necesita el modo accesible de ALEX IO (texto siempre, sin notas de voz)"
+                        title="Marcar que este paciente necesita el modo accesible completo de ALEX IO (mensajes cortos, alto contraste, sin notas de voz)"
+                        aria-label="Marcar que este paciente necesita el modo accesible completo de ALEX IO (mensajes cortos, alto contraste, sin notas de voz)"
                         className="transition-colors"
                       >
                         {(lead.tags || []).includes(MEDICAL_TAG)
