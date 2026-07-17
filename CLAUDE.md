@@ -4787,6 +4787,94 @@ tras este fix.
 
 ---
 
+## 48. BUG CRÍTICO — cambio de plan en SuperAdmin nunca se guardaba + cliente `api` mentía sobre errores (17 julio 2026)
+
+El dueño reportó: cambia el plan de un tenant de FREE a ENTERPRISE desde
+el modal "Editar Cliente" (el que tiene "Worker Asignado") en SuperAdmin,
+ve el mensaje de éxito "Cliente actualizado", pero el plan vuelve a
+mostrar FREE. Investigado y confirmado real contra producción con el
+tenant real (`manosdeeuropa@gmail.com`) -- restaurado a su estado
+original (FREE, 200 mensajes) después de verificar el fix.
+
+### Aclaración importante: hay DOS endpoints de "cambiar plan" distintos
+- `POST /api/superadmin/set-plan` (`superadmin.js`, usado por
+  `BillingAdmin.tsx`) -- este SÍ estaba bien (`.eq('id', tenantId)`
+  correcto). Investigado primero, sin encontrar el bug -- fue una pista
+  falsa hasta que el dueño mandó captura del modal REAL que estaba usando.
+- `PATCH /api/admin/tenants/:tenantId` (`adminRoutes.js`, usado por
+  `TenantManager.tsx` -- el modal "Editar Cliente" con Plan +
+  Límite Mensajes + Créditos Difusión + Worker Asignado) -- **este es el
+  que tenía el bug real**, en un archivo de rutas completamente distinto.
+
+### Bug 1 (backend) -- columna inexistente
+`adminRoutes.js`, `PATCH /tenants/:tenantId`: actualizaba `users` con
+`.eq('tenant_id', tenantId)` -- la tabla `users` **no tiene columna
+`tenant_id`**, su PK real es `id` (confirmado con una llamada real:
+`42703: column users.tenant_id does not exist`, siempre, sin excepción).
+`GET /tenants` del mismo archivo tenía el mismo bug -- sin llamadores
+reales en el frontend (confirmado con grep, el listado real de tenants
+usa `GET /api/superadmin/tenants`, archivo distinto) pero corregido igual
+para no dejar una trampa a futuro.
+
+### Bug 2 (frontend) -- el que ocultaba el bug 1, y afecta a 36 componentes
+`client/src/api.js`: el objeto `api` (comentado como "tipo axios", usado
+por **36 componentes distintos**, no solo SuperAdmin -- `BillingTab`,
+`CrmProTab`, `LiveChat`, `WhatsAppConnect`, `KnowledgeBase`, y toda la
+carpeta `superadmin/`) nunca revisaba `response.ok`. `fetch()` no lanza
+excepción por un status 4xx/5xx -- solo por fallo de red real (timeout,
+sin conexión) -- así que un 500 real con `{error: "column ... does not
+exist"}` se devolvía como si fuera una respuesta exitosa. Por eso
+`TenantManager.tsx` mostraba "Cliente actualizado" pese a que el `PATCH`
+había fallado con un error real de base de datos.
+
+**Por qué el bug 2 es el más importante de los dos:** sin arreglarlo,
+CUALQUIER error real de esos 36 componentes se seguiría mostrando como
+éxito, aunque se corrijan los bugs de backend puntuales uno por uno --
+es la causa raíz de fondo, el bug 1 es solo la instancia que lo expuso
+esta vez.
+
+### Fix
+- `adminRoutes.js`: `.eq('tenant_id', tenantId)` → `.eq('id', tenantId)`
+  en el `UPDATE` de `users` (mismo patrón que ya usaba correctamente
+  `set-plan` en `superadmin.js`). Mismo fix en el `GET /tenants` sin uso.
+- `client/src/api.js`: nuevo helper `throwIfError(response, data)`,
+  llamado desde los 4 métodos (`get`/`post`/`patch`/`delete`) -- lanza un
+  error con forma axios (`err.response.status`/`err.response.data`)
+  cuando `!response.ok`, que es exactamente el shape que ya esperaban los
+  `catch` existentes en los 36 archivos (patrón dominante en todo el
+  proyecto: `err.response?.data?.error || err.message`) -- no hizo falta
+  tocar ningún componente individual, el fix vive en el wrapper
+  compartido.
+
+### Verificado (evidencia real, no solo lectura de código)
+- Reproducido el bug exacto: réplica directa de la llamada rota contra
+  Supabase real → `42703: column users.tenant_id does not exist`.
+- Réplica de la llamada corregida contra el tenant real
+  (`manosdeeuropa@gmail.com`) → plan cambia de FREE a ENTERPRISE
+  correctamente, sin error. **Restaurado a FREE/200 inmediatamente
+  después** -- no se dejó un tenant real de producción modificado como
+  efecto secundario de la verificación.
+- `node -c` limpio en `adminRoutes.js`. Build de client limpio. Test
+  suite completo: 19/19 reales.
+- Commit `8ae6adf`, pusheado a `origin/main`.
+
+### Pendiente
+- No se auditaron los otros 34 componentes que usan `client/src/api.js`
+  uno por uno para confirmar que ninguno dependía (a propósito o por
+  accidente) del comportamiento viejo de "nunca tirar" -- el patrón
+  `try/catch` con `err.response?.data?.error` es dominante en todo el
+  proyecto, así que el riesgo real es bajo, pero si aparece un
+  comportamiento nuevo raro en algún panel después de este fix (un error
+  que antes se ignoraba en silencio y ahora se muestra), es la causa más
+  probable -- no un bug nuevo.
+- La tabla `tenants` sigue vacía y sin usar (ya documentado desde la
+  sección 2) -- el primer bloque de `PATCH /tenants/:tenantId` (el
+  `UPDATE` a la tabla `tenants`) sigue sin hacer nada útil, pero tampoco
+  rompe nada (0 filas afectadas, sin error) -- no se tocó por no ser
+  parte de lo reportado.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
