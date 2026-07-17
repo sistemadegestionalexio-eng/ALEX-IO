@@ -5162,6 +5162,93 @@ efectos secundarios.
 
 ---
 
+## 51. BUG CRÍTICO — bots de Baileys podían perder su prompt personalizado en memoria (17 julio 2026)
+
+Con el bug del CRM (sección 49) ya cerrado, el dueño confirmó 2 de 3
+cosas funcionando de punta a punta con capturas reales: el CRM PRO
+Pipeline mostrando el lead de Esteban Nanni, y el panel de IA Predictiva
+("Insights del Lead") con análisis real (70% probabilidad de cierre,
+próxima acción recomendada, sin objeciones detectadas). La tercera
+captura mostró un problema real: el bot de "DR MIGUEL ANGEL LOPEZ" se
+presentaba como "¡Hola! Soy ALEX, el asistente de ALEX IO..." -- el
+guion de demo/ventas global, no la identidad propia configurada por el
+dueño vía el Prompt Wizard.
+
+### Investigación (se descartó primero que fuera un problema de guardado)
+
+Se confirmó contra la base real que el prompt SÍ estaba guardado
+correctamente, **idéntico y completo (830 caracteres) en las 3 tablas**:
+`whatsapp_sessions.custom_prompt`, `bot_configs.custom_prompt` y
+`bots.prompt`. El Prompt Wizard había hecho su trabajo bien -- el
+problema no era de guardado, era de **carga en tiempo de respuesta**.
+
+`server/services/alexBrain.js` decide mostrar el guion global de ALEX IO
+solo cuando `hasCustomPrompt` es `false` (`botConfig.customPrompt ||
+botConfig.prompt || botConfig.personality?.systemPrompt || ...`, línea
+448) -- esa lógica está bien. El problema es de dónde sale `botConfig`
+para los bots de WhatsApp/Baileys: `handleQRMessage()` (el handler real
+de mensajes) lee la config desde `clientConfigs`, un **mapa en memoria**
+que se puebla de forma parcial en distintos puntos:
+- `POST /connect` -- solo con lo que mandó ESE request puntual.
+- `hydrateSessionStatus()` (al reiniciar el servidor) -- ni siquiera
+  incluye `customPrompt`, solo `tenantId`/`companyName`/`provider`
+  (confirmado leyendo esa función, líneas ~236-281).
+
+**Reconectar el bot (rescan QR tras una desconexión fatal, como la que
+tenía este mismo bot minutos antes) o cualquier restart/redeploy del
+backend podía dejar `clientConfigs` sin el prompt personalizado**,
+aunque siguiera perfecto en la base -- exactamente lo que pasó hoy, con
+varios redeploys de por medio mientras se investigaban los otros bugs de
+esta sesión.
+
+`server/services/instanceLoader.js` SÍ tiene la lógica completa y
+correcta de fallback (`bot_configs.custom_prompt > bots.prompt >
+whatsapp_sessions.custom_prompt`, la misma que usa `messageRouter.js`
+para WebChat/360dialog/Meta/Discord) -- pero **nunca se llamaba desde el
+flujo real de Baileys** (confirmado con `grep` de `loadInstanceConfig`
+en todo `services/`+`routes/`: aparece en `messageRouter.js`,
+`adapterFactory.js`, `followUpAgentService.js`, `manychatAPI.js`,
+`webhooks-multi.js` -- nunca en `whatsappSaas.js`).
+
+### Fix
+
+En el punto donde `handleQRMessage()` lee `config` de `clientConfigs`
+(`whatsappSaas.js`, justo después de `const config = clientConfigs.get(instanceId)`):
+si falta `config.customPrompt`, se refresca puntualmente llamando a
+`loadInstanceConfig()` -- no se reemplaza toda la sesión en memoria
+(credenciales, voz, etc. quedan intactas), solo se completa el prompt
+faltante y se vuelve a guardar en `clientConfigs` para las próximas
+respuestas de ese mismo bot.
+
+### Verificado
+
+- `loadInstanceConfig()` probado en vivo contra este bot real
+  (`v5_a415c51e-...`) -- devuelve los 830 caracteres correctos.
+- `node -c` limpio en `whatsappSaas.js`. Test suite completo: 19/19.
+- Commit `eec5b52`, pusheado a `origin/main`.
+- **Pendiente:** confirmar con una conversación real nueva que el bot ya
+  no se presenta como "ALEX IO" una vez que el deploy propague.
+
+### Sobre el Prompt Wizard "genérico" (mismo reporte, cosa distinta -- no es un bug de código)
+
+El dueño también preguntó si el prompt generado (con "horarios no
+definidos, ubicación no definida", "Precio: reforzar valor y opciones",
+"Tu misión es soporte sin sacrificar calidad ni claridad") es realmente
+para un consultorio médico. Rastreado el texto hasta
+`client/src/components/PromptWizard.jsx:223`:
+```js
+conversation_flow: `...datos de negocio (horarios: ${a.hours || 'no definidos'}, ubicación: ${a.location || 'no definida'})...`
+```
+**Esto no es un bug** -- es el wizard reflejando honestamente que los
+campos de horarios/ubicación/tono quedaron vacíos cuando se configuró
+este bot (con un fallback razonable, en vez de inventar datos falsos,
+que sería peor). No se investigó más a fondo si el dueño SÍ había
+cargado esos datos y se perdieron en el camino (sería un bug real de
+transmisión) -- pendiente de confirmar con el dueño cuál de los dos
+casos es.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
