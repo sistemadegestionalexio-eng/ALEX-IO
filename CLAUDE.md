@@ -4873,6 +4873,43 @@ esta vez.
   rompe nada (0 filas afectadas, sin error) -- no se tocó por no ser
   parte de lo reportado.
 
+### Addendum (17 julio 2026, mismo día) — mismo patrón de bug, un nivel más arriba: `hasAddon()` confiaba en el plan del JWT viejo
+
+Con el fix de arriba desplegado, el dueño subió un tenant a plan
+Enterprise ("premium") desde SuperAdmin y probó el panel de
+Seguimiento -- seguía marcado como bloqueado.
+
+**Causa:** `hasAddon()` (`server/services/addonAccess.js`, compartido por
+el gate del Agente de Seguimiento Y el de Campañas de Growth) usaba
+`req.tenant?.plan` -- el plan que quedó grabado en el JWT del tenant al
+momento de iniciar sesión. Si SuperAdmin cambia el plan DESPUÉS de que
+el tenant ya está logueado, el token sigue diciendo el plan viejo hasta
+que expira (24hs) o el tenant hace logout/login de nuevo. Es el mismo
+bug de fondo ya documentado y arreglado para el login inicial (sección
+27, `planResolver.js`) -- ese fix resolvió `req.tenant.plan` en el
+momento de generar el token, pero nunca se aplicó al chequeo de addons,
+que sigue confiando en ese valor ya potencialmente viejo en cada request
+posterior.
+
+**Fix:** `hasAddon()` ahora llama a `resolveTenantPlan()` (la misma
+fuente única de verdad que ya usa el login) para leer el plan REAL de
+`public.users` en cada chequeo, en vez de confiar en el valor cacheado
+del JWT. SuperAdmin sigue con acceso completo por su rol (`req.tenant.role
+=== 'SUPERADMIN'`), sin pasar por esta consulta.
+
+**Verificado (evidencia real):** simulación contra el tenant real
+(`manosdeeuropa@gmail.com`) -- se subió su plan a ENTERPRISE en la base,
+se llamó a `hasAddon()` con un `req.tenant.plan="FREE"` viejo a propósito
+(simulando una sesión ya logueada antes del cambio), y devolvió `true`
+correctamente. Tenant restaurado a FREE después. Test suite completo:
+19/19. Commit `cef160d`, pusheado a `origin/main`.
+
+**Nota para el futuro:** cualquier otro gate que use `req.tenant.plan`
+directamente (en vez de re-resolverlo) tiene el mismo riesgo de quedar
+desactualizado tras un cambio de plan en caliente -- si aparece otro caso
+de "subí el plan pero sigue bloqueado", sospechar de este mismo patrón
+primero.
+
 ---
 
 ## Cómo usar este documento
