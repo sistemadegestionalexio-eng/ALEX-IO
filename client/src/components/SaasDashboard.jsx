@@ -348,13 +348,22 @@ const SaasDashboard = () => {
                     ghlApiKey: saveDraft.ghlApiKey
                 });
 
-                // Clear draft after successful save (use server data)
+                // 17 julio 2026: fetchBots() no se esperaba antes de borrar el draft
+                // local ni de mostrar el alert() -- alert() bloquea el hilo principal
+                // del navegador (incluida la resolución de promesas pendientes), así
+                // que el GET /bots con los datos frescos quedaba en pausa mientras el
+                // usuario veía el mensaje de éxito. Al cerrar el alert, React recién
+                // ahí pintaba el draft ya borrado usando el `bots` VIEJO (sin el token
+                // recién guardado) -- el campo se veía vacío/revertido aunque el guardado
+                // en el servidor sí había funcionado (confirmado con una prueba real
+                // PUT+GET contra producción). Se espera fetchBots() ANTES de borrar el
+                // draft y mostrar el alert, para que `bots` ya tenga el dato fresco.
+                await fetchBots();
                 setConfigDrafts(prev => {
                   const next = { ...prev };
                   delete next[selectedBotId];
                   return next;
                 });
-                fetchBots();
                 alert('Configuración sincronizada exitosamente.');
               } catch (e) {
                 alert('Error al guardar: ' + e.message);
