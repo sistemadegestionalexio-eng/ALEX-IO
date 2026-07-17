@@ -5611,22 +5611,47 @@ fecha a un modelo. Se retira del schema y se fija siempre con
   subir el timeout una vez más o investigar la latencia real de Claude
   para este tipo de request específico (JSON largo).
 
+### ✅ Hallazgo 1 RESUELTO (17 julio 2026, mismo día) — se saca la animación de transición del wizard
+
+Se eliminó `AnimatePresence`/`motion.div` (framer-motion) del contenedor
+que renderiza cada paso de `EnterpriseWizard.jsx` -- reemplazado por un
+`<div key={step}>` simple. Verificado en vivo con un tenant de prueba
+nuevo: el paso "Estrategia" ahora muestra correctamente la tarjeta
+"Ingeniería de Prompt Pro" y el botón "Abrir Asistente de Prompt". Se
+pierde el fade/slide cosmético entre pasos, se gana que el contenido
+correcto se muestre siempre (y de yapa, el bug de "volver atrás con
+Anterior deja el paso en blanco" también queda resuelto, al ser la misma
+causa raíz). Commit `bd252e6`, build de vite limpio, pusheado y
+confirmado en producción real. Datos de prueba (2 tenants descartables)
+borrados al terminar.
+
+### Revisión de UX del wizard completo (17 julio 2026, mismo día)
+
+Hallazgos adicionales de la prueba en vivo, no bloqueantes pero relevantes
+para la próxima pasada de pulido:
+1. El copy fijo "Configurá tu bot en 7 minutos" (header de `PromptWizard`)
+   no se actualiza cuando una industria agrega pasos -- con Clínica/Salud
+   son 11 pasos, no 7. La barra de progreso ("Paso X de 11") sí es
+   correcta; solo el subtítulo fijo quedó desactualizado.
+2. El paso `hot_lead` ("¿Qué es un lead caliente para tu negocio?") sigue
+   con lenguaje 100% de venta ("intención de compra", "listo para
+   comprar") sin adaptarse por industria -- para Clínica/Salud debería
+   hablar de "intención de agendar/consultar" en vez de "comprar". No se
+   tocó en esta ronda (cambio de copy acotado, bajo riesgo, se puede
+   resolver aparte).
+3. El resto del flujo (11 pasos de Clínica/Salud, auto-marcado de límites,
+   precarga de `businessName` desde `instanceName`, pantalla de revisión)
+   funciona correctamente de punta a punta, confirmado en navegador real.
+
 ### Pendiente de esta ronda
-1. **Hallazgo 1** (bug de `EnterpriseWizard.jsx`, paso "Estrategia" no
-   renderiza) -- el más urgente, bloquea el alta de bots nuevos por el
-   flujo principal. Requiere diagnóstico más profundo (React DevTools).
-2. Confirmar en vivo si el timeout de 25s alcanza para que Claude
+1. Confirmar en vivo si el timeout de 25s alcanza para que Claude
    contribuya al consenso real (`trace.mode:"consensus"`) -- no
    verificado todavía.
-3. Continuar la revisión de arquitectura/UX del wizard completo (el paso
-   `hot_lead` sigue usando lenguaje 100% de venta -- "intención de
-   compra", "listo para comprar" -- incluso para industrias no
-   comerciales como Clínica/Salud; no se adaptó por industria).
-4. Diseñar y construir la Fase B (loop de refinamiento con
-   conversaciones reales + cola de aprobación humana) -- todavía no
-   iniciado, pendiente de terminar el punto 1 primero dado que sin poder
-   crear bots nuevos por el flujo principal, Fase B tiene mucho menos
-   valor inmediato.
+2. Ajustar el copy del `hot_lead` step y el subtítulo fijo de pasos por
+   industria (hallazgos 1 y 2 de la revisión de UX arriba) -- pulido
+   menor, no bloqueante.
+3. Diseñar y construir la Fase B (loop de refinamiento con
+   conversaciones reales + cola de aprobación humana).
 
 ---
 
