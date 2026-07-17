@@ -100,17 +100,22 @@ router.patch('/workers/:id', async (req, res) => {
 // TENANTS / CLIENTS
 // ==========================================
 
+// 17 julio 2026: sin llamadores en el frontend (confirmado con grep --
+// el listado real de tenants usa GET /api/superadmin/tenants, distinto
+// archivo). Tenía el mismo bug de columna que el PATCH de abajo
+// (users.tenant_id no existe, users.id es la PK real) -- corregido para
+// no ser una trampa si alguien lo cablea en el futuro, aunque hoy la
+// tabla `tenants` está vacía y este endpoint siempre devolvería [].
 router.get('/tenants', async (req, res) => {
     try {
-        // We need data from tenants and users
         const { data: tenants, error: tErr } = await supabaseAdmin.from('tenants').select('*');
         if (tErr) throw tErr;
 
-        const { data: users, error: uErr } = await supabaseAdmin.from('users').select('tenant_id, monthly_message_limit, campaign_credits_balance');
+        const { data: users, error: uErr } = await supabaseAdmin.from('users').select('id, monthly_message_limit, campaign_credits_balance');
         if (uErr) throw uErr;
 
         const userMap = users.reduce((acc, u) => {
-            acc[u.tenant_id] = u;
+            acc[u.id] = u;
             return acc;
         }, {});
 
@@ -139,9 +144,16 @@ router.patch('/tenants/:tenantId', async (req, res) => {
         }
 
         if (monthly_message_limit !== undefined || campaign_credits_balance !== undefined || plan !== undefined) {
+            // 17 julio 2026: usaba .eq('tenant_id', tenantId) -- users no tiene
+            // columna tenant_id, su PK es `id` (mismo id que tenantId acá). Esto
+            // tiraba 42703 (column does not exist) siempre -- el cambio de plan
+            // desde este modal (Editar Cliente, con Worker Asignado) nunca se
+            // guardaba, aunque el frontend mostraba éxito (bug aparte, ver
+            // client/src/api.js). set-plan (superadmin.js) ya usaba .eq('id', ...)
+            // correctamente -- mismo patrón acá.
             const { error: uErr } = await supabaseAdmin.from('users')
                 .update({ monthly_message_limit, campaign_credits_balance, plan })
-                .eq('tenant_id', tenantId);
+                .eq('id', tenantId);
             if (uErr) throw uErr;
         }
 

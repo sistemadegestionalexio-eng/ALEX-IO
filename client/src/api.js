@@ -135,22 +135,46 @@ export const getAuthHeaders = () => {
   return token ? { 'Authorization': `Bearer ${token}` } : {};
 };
 
+// 17 julio 2026: "tipo axios" pero nunca tiraba en 4xx/5xx -- fetch() no
+// lanza excepción por un status de error, solo por fallo de red real,
+// y estos métodos devolvían igual `{ data }` con lo que sea que mandó el
+// backend (incluido `{error: "..."}` de un 500) como si fuera éxito.
+// Encontrado investigando un caso real: SuperAdmin cambiaba el plan de un
+// tenant, el backend fallaba con un error real de columna inexistente,
+// pero el frontend mostraba "Cliente actualizado" igual porque nunca
+// revisaba `response.ok`. Se arregla acá, en el wrapper compartido, en
+// vez de parchear cada componente -- 36 archivos usan este mismo cliente.
+// El error lanzado lleva `.response.status`/`.response.data` (forma
+// axios) porque todos los catch existentes ya esperan ese shape
+// (`err.response?.data?.error || err.message`).
+const throwIfError = (response, data) => {
+  if (!response.ok) {
+    const err = new Error(data?.error || `HTTP ${response.status}`);
+    err.response = { status: response.status, data };
+    throw err;
+  }
+};
+
 // Objeto de conveniencia (tipo axios)
 const api = {
   get: async (url) => {
-    const { data } = await fetchJsonWithApiFallback(url, { method: 'GET' });
+    const { response, data } = await fetchJsonWithApiFallback(url, { method: 'GET' });
+    throwIfError(response, data);
     return { data };
   },
   post: async (url, body) => {
-    const { data } = await fetchJsonWithApiFallback(url, { method: 'POST', body: JSON.stringify(body) });
+    const { response, data } = await fetchJsonWithApiFallback(url, { method: 'POST', body: JSON.stringify(body) });
+    throwIfError(response, data);
     return { data };
   },
   patch: async (url, body) => {
-    const { data } = await fetchJsonWithApiFallback(url, { method: 'PATCH', body: JSON.stringify(body) });
+    const { response, data } = await fetchJsonWithApiFallback(url, { method: 'PATCH', body: JSON.stringify(body) });
+    throwIfError(response, data);
     return { data };
   },
   delete: async (url) => {
-    const { data } = await fetchJsonWithApiFallback(url, { method: 'DELETE' });
+    const { response, data } = await fetchJsonWithApiFallback(url, { method: 'DELETE' });
+    throwIfError(response, data);
     return { data };
   }
 };
