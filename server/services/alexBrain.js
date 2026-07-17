@@ -235,7 +235,21 @@ async function classifyMessage(message, history) {
     const complexPatterns = [/analiza/, /compara/, /explica por qué/, /genera un informe/, /paso a paso/, /resumen/, /diferencia/];
     const isComplex = complexPatterns.some(p => p.test(lower)) || estimatedTokens > 300;
 
-    const hasPII = /\b\d{7,}\b|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(message);
+    // 17 julio 2026: antes disparaba con CUALQUIER email o número de 7+
+    // dígitos -- eso incluye cualquier teléfono/email/DNI que un cliente
+    // comparta para confirmar un turno, exactamente lo que se le pide en
+    // el flujo normal de reservas (bookingTools.js). El gate de compliance
+    // que dispara esto (línea ~897, "Sync Risk Gate") solo le importa
+    // tarjetas de crédito/SSN/contraseñas -- nunca emails/teléfonos, que
+    // son PII normal y esperable en esta conversación. Reproducido en vivo
+    // (captura real): un cliente confirmando su cita con email+teléfono+
+    // nombre disparaba el gate, que reemplazaba la respuesta real del bot
+    // (confirmar el turno) por "Por razones de seguridad corporativa, tu
+    // solicitud ha sido derivada a un asesor humano" -- rompiendo la
+    // confirmación de turnos, una feature central. Se angosta a lo que sí
+    // importa según las reglas reales del gate: secuencias tipo tarjeta de
+    // crédito (13-19 dígitos seguidos, con o sin separadores).
+    const hasPII = /\b(?:\d[ -]?){13,19}\b/.test(message);
     const hasRAG = (history || []).length > 2;
 
     return {
