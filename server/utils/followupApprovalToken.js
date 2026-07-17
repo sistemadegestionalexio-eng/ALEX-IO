@@ -7,6 +7,14 @@
  * server/utils/channelLinkToken.js -- no se guarda el token en la base,
  * solo se firma el ID de la fila de `followup_approval_queue` y se
  * verifica la firma al click.
+ *
+ * 17 julio 2026 (Fase B, CLAUDE.md sección 52/53): se agrega un campo
+ * `kind` opcional al payload firmado para que la misma lógica HMAC sirva
+ * también a `prompt_refinement_queue` (sugerencias de refinamiento de
+ * prompt), sin duplicar sign()/verify()/timing-safe-compare en un
+ * archivo aparte. Default 'followup' preserva el comportamiento exacto
+ * para los 3 callers existentes (enqueueApproval, followupApproval.js,
+ * followupDashboard.js), que no pasan este argumento.
  */
 
 const crypto = require('crypto');
@@ -35,14 +43,15 @@ function sign(payload) {
 }
 
 /**
- * @param {string} queueId - id de la fila en followup_approval_queue
+ * @param {string} queueId - id de la fila en followup_approval_queue (o prompt_refinement_queue si kind='prompt_refinement')
  * @param {'approve'|'reject'} action
+ * @param {'followup'|'prompt_refinement'} [kind] - a qué cola pertenece el id firmado
  */
-function createApprovalToken(queueId, action) {
+function createApprovalToken(queueId, action, kind = 'followup') {
     if (!queueId) throw new Error('queueId is required');
     if (action !== 'approve' && action !== 'reject') throw new Error('action must be approve or reject');
 
-    const body = JSON.stringify({ id: queueId, a: action, v: 1 });
+    const body = JSON.stringify({ id: queueId, a: action, v: 1, k: kind });
     const encoded = base64url(body);
     const signature = sign(encoded).slice(0, 32);
 
@@ -68,7 +77,7 @@ function verifyApprovalToken(token) {
         if (payload.v !== 1) return null;
         if (!payload.id || (payload.a !== 'approve' && payload.a !== 'reject')) return null;
 
-        return { queueId: payload.id, action: payload.a };
+        return { queueId: payload.id, action: payload.a, kind: payload.k || 'followup' };
     } catch {
         return null;
     }

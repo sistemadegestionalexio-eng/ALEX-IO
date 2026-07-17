@@ -76,8 +76,13 @@ CONVERSACIÓN A ANALIZAR:
 
 /**
  * Analiza una conversación específica por su remote_jid y tenant_id
+ * @param {string} [instanceId] - 17 julio 2026 (Fase B, CLAUDE.md sección
+ *   52/53): opcional, backward-compatible con el único caller existente
+ *   (saas.js POST /analyze-conversation, que no lo pasa). Cuando viene,
+ *   se guarda en conversation_analyses.instance_id para poder atribuir el
+ *   análisis a un bot específico -- un tenant puede tener varios bots.
  */
-async function analyzeConversation(remoteJid, tenantId) {
+async function analyzeConversation(remoteJid, tenantId, instanceId = null) {
     // 15 julio 2026: esta función devolvía `null` en cada falla (sin
     // Supabase, error de query, conversación corta, ambos proveedores de IA
     // caídos, JSON inválido) -- la ruta que la llama nunca chequeaba eso y
@@ -179,6 +184,7 @@ async function analyzeConversation(remoteJid, tenantId) {
     const { error: upsertErr } = await supabase.from('conversation_analyses').upsert({
         remote_jid: remoteJid,
         tenant_id: tenantId,
+        ...(instanceId ? { instance_id: instanceId } : {}),
         analysis,
         lead_temperature: analysis.lead_temperature,
         purchase_intent_score: parseInt(analysis.purchase_intent_score) || null,
@@ -224,20 +230,27 @@ async function analyzeConversation(remoteJid, tenantId) {
 
 /**
  * Realiza un análisis masivo de conversaciones activas/recientes
+ * @param {string} [instanceId] - 17 julio 2026 (Fase B): opcional,
+ *   backward-compatible (sin caller previo -- ver nota en Fase B del
+ *   CLAUDE.md, esta función no tenía ningún caller real hasta ahora).
+ *   Cuando viene, filtra los mensajes por bot y propaga el instanceId a
+ *   cada analyzeConversation() para que quede atribuido correctamente.
  */
-async function analyzePeriod(tenantId, days = 7) {
+async function analyzePeriod(tenantId, days = 7, instanceId = null) {
     if (!supabase) return [];
-    
+
     const since = new Date();
     since.setDate(since.getDate() - days);
 
     // Obtener los ids únicos de conversaciones con actividad reciente
-    const { data: messages, error } = await supabase
+    let query = supabase
         .from('messages')
         .select('remote_jid')
         .eq('tenant_id', tenantId)
         .gte('created_at', since.toISOString())
         .is('remote_jid', 'not.null');
+    if (instanceId) query = query.eq('instance_id', instanceId);
+    const { data: messages, error } = await query;
 
     if (error || !messages) {
         console.error('[Analysis] Error fetching recent messages:', error?.message);
@@ -250,7 +263,7 @@ async function analyzePeriod(tenantId, days = 7) {
     const results = [];
     for (const jid of uniqueJids.slice(0, 30)) { // limitamos a 30 por corrida para evitar rate limit
         try {
-            const analysis = await analyzeConversation(jid, tenantId);
+            const analysis = await analyzeConversation(jid, tenantId, instanceId);
             if (analysis) results.push({ remote_jid: jid, analysis });
             await new Promise(r => setTimeout(r, 600)); // rate limit delay
         } catch (err) {

@@ -5650,8 +5650,123 @@ para la próxima pasada de pulido:
 2. Ajustar el copy del `hot_lead` step y el subtítulo fijo de pasos por
    industria (hallazgos 1 y 2 de la revisión de UX arriba) -- pulido
    menor, no bloqueante.
-3. Diseñar y construir la Fase B (loop de refinamiento con
-   conversaciones reales + cola de aprobación humana).
+
+### ✅ Fase B CONSTRUIDA (17 julio 2026, mismo día) — sugerencias de refinamiento de prompt basadas en conversaciones reales
+
+Plan diseñado con `EnterPlanMode`/agentes Explore+Plan, un fork de negocio
+resuelto con el dueño vía `AskUserQuestion` (**core, ungated, no addon
+pago** -- a diferencia del Agente de Seguimiento), y ejecutado en la misma
+sesión. Ver plan completo en
+`C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md`.
+
+**Flujo:** cron diario (barato, solo lee `bot_configs`) → por cada bot con
+`prompt_refinement_enabled=true` y sin chequeo hace ≥7 días → corre
+`analyzePeriod()` (14 días, filtrado por `instance_id`) → filtro
+determinístico (≥8 conversaciones analizadas, ≥3 con
+`recommendations.script_improvement` no-trivial) → si pasa, síntesis con
+Claude Sonnet 5 (`thinking:disabled`, fallback OpenAI) → si
+`confidence != 'low'`, encola en `prompt_refinement_queue` y manda email
+con prompt actual vs sugerido + rationale + links firmados → el dueño
+aprueba/rechaza (email público o panel en `ConfigTab.jsx`) → al aprobar,
+re-chequea que el prompt no cambió desde el snapshot (si el dueño lo
+editó a mano mientras esperaba, no se aplica -- `status:'stale'`) y
+aplica el mismo triple-write que ya usa `PUT /bots/:id`.
+
+**Hallazgos reales de la investigación previa (no asumidos, verificados
+leyendo código):**
+- `business_settings` no sirve para un toggle per-bot (`UNIQUE(tenant_id)`,
+  una fila por tenant) -- el toggle real vive en
+  `bot_configs.prompt_refinement_enabled` (su clave real es
+  `instance_id`).
+- `conversationAnalysisService.analyzePeriod()` no tenía NINGÚN caller
+  real hasta ahora (confirmado con grep repo-wide) -- el cron de Fase B
+  es su primer uso real, y de paso empieza a poblar el panel "IA
+  Predictiva" para los bots con el toggle prendido (antes vacío salvo
+  clicks manuales).
+- `super_prompt_json` (los 6 bloques) sigue sin persistirse en ningún
+  lado (confirmado otra vez) -- Fase B v1 opera 100% sobre el string
+  plano de `custom_prompt`, decisión explícita para no ampliar el
+  alcance.
+
+**Archivos nuevos:** `server/sql/23_FASE_B_PROMPT_REFINEMENT_SCHEMA.sql`
+(**pendiente de correr en Supabase**, mismo flujo manual que el resto de
+las migraciones del repo), `server/services/promptRefinementService.js`,
+`server/services/botConfigService.js` (triple-write reusable, duplica a
+propósito ~40 líneas de `PUT /bots/:id` en vez de tocar ese endpoint --
+tiene historial de bugs de aislamiento de tenant ya parcheados en capas,
+sección 2sexies), `server/routes/promptRefinementApproval.js` (público,
+mismo patrón que `followupApproval.js`), `server/routes/promptRefinementDashboard.js`
+(autenticado, **sin `hasAddon()`**), `client/src/components/PromptRefinementPanel.jsx`
+(mismo patrón visual que `FollowUpPanel.jsx`, sin el gating de
+"Bloqueado").
+
+**Archivos modificados:** `server/utils/followupApprovalToken.js`
+(agregado `kind` opcional al payload firmado, default `'followup'`,
+backward-compatible -- una sola lógica HMAC sirve a las 2 colas de
+aprobación en vez de duplicar sign()/verify()), `server/services/conversationAnalysisService.js`
+(`instanceId` opcional en `analyzeConversation()`/`analyzePeriod()`,
+backward-compatible con el único caller existente), `server/index.js`
+(mount de las 2 rutas nuevas + `startPromptRefinementProcessor(24h)`),
+`client/src/components/ConfigTab.jsx` (`<PromptRefinementPanel>` en la
+sección Enterprise Tools, junto a "Regenerar Kernel").
+
+**Verificado (evidencia real):**
+- `node -c` limpio en los 7 archivos backend tocados/nuevos.
+- Filtro determinístico (`isNonTrivialNote`): 9/9 checks con script
+  descartable (vacío/null/"ninguno"/"N/A"/corto son triviales, nota real
+  larga no lo es, borde exacto de 15 caracteres confirmado en ambas
+  direcciones).
+- **Llamada real (sin mocks) a `synthesizeRefinement()`** con notas de
+  fricción realistas (precio no informado, obra social no reconocida) --
+  sin `ANTHROPIC_API_KEY` en este entorno local (mismo gap recurrente de
+  siempre), cayó a OpenAI real y devolvió un JSON válido con
+  `has_recommendation:true`, `confidence:"high"`, un `rationale` y un
+  `revised_prompt` coherentes con las notas de entrada, en 3.6s (bien
+  dentro del margen). 5/5 checks.
+- Build de client (`npx vite build`) limpio tras agregar el panel nuevo.
+- Test suite completo del backend: 19/19, antes y después de cada tanda
+  de cambios.
+- Servidor local real levantado: log de arranque muestra
+  `[PromptRefinement] Procesador de refinamiento de prompts iniciado
+  (intervalo: 86400000ms)` sin ningún error antes ni después, junto a los
+  otros procesadores (`ReminderService`, `FollowUpAgent`). `/health` real
+  respondió `200` con el servidor corriendo. Servidor detenido después de
+  confirmar.
+- Scripts descartables borrados al terminar cada verificación.
+
+**No verificado todavía (honesto, no asumido):**
+- Nada de la migración 23 corrió contra Supabase real (no se puede
+  ejecutar DDL desde este entorno) -- **la funcionalidad completa no
+  puede probarse de punta a punta hasta que el dueño la corra**. Sin
+  eso, `bot_configs.prompt_refinement_enabled`/`last_prompt_refinement_check_at`,
+  `conversation_analyses.instance_id` y la tabla `prompt_refinement_queue`
+  no existen, y el cron simplemente no encuentra bots elegibles (falla
+  segura, no rompe nada, pero tampoco hace nada).
+- `resolvePromptRefinementById()` (los 3 casos: aplica limpio, `stale` por
+  edición manual concurrente, `already_resolved`) y el triple-write real
+  de `applyPromptToBotTables()` -- solo verificados por lectura de código
+  contra el patrón ya confirmado de `PUT /bots/:id`, no con una fila real
+  en la base.
+- El flujo completo en navegador (toggle en `ConfigTab.jsx`, sugerencia
+  real generada por el cron, aprobar desde el panel, confirmar el prompt
+  nuevo en las 3 tablas) -- pendiente de la migración primero.
+- El límite de 25s de Claude en `promptRefinementService.js` (mismo que
+  `promptConsensusService.js`) no se probó con Claude real (solo con el
+  fallback de OpenAI, por la misma ausencia de key local) -- el prompt de
+  síntesis acá es más largo que el de consenso de Fase A (pide un prompt
+  completo revisado, no solo 6 bloques cortos), así que vale la pena
+  confirmar en producción que 25s alcanza también para este caso.
+
+**Pendiente para el dueño:**
+1. Correr `server/sql/23_FASE_B_PROMPT_REFINEMENT_SCHEMA.sql` en el SQL
+   Editor de Supabase.
+2. Activar el toggle en al menos un bot de prueba desde `ConfigTab.jsx`
+   una vez que el deploy propague, para que el cron tenga algo que
+   evaluar en su próxima corrida (cada 24hs).
+3. Confirmar que `owner_email` esté cargado en `whatsapp_sessions` para
+   ese bot -- sin eso, una sugerencia se encola pero nadie recibe el
+   email (sigue visible en el panel, mismo comportamiento ya documentado
+   para el Agente de Seguimiento).
 
 ---
 

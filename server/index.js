@@ -990,6 +990,18 @@ app.use('/api/followup-approval', followupApprovalRouter);
 const followupDashboardRouter = require('./routes/followupDashboard');
 app.use('/api/saas/followup', authenticateTenant, followupDashboardRouter);
 
+// Fase B del rediseño del wizard de prompts (CLAUDE.md sección 52/53):
+// links de aprobar/rechazar una sugerencia de refinamiento de prompt que
+// recibe el dueño por email (público, sin JWT -- seguridad vía token HMAC,
+// mismo mecanismo que followup-approval).
+const promptRefinementApprovalRouter = require('./routes/promptRefinementApproval');
+app.use('/api/prompt-refinement-approval', promptRefinementApprovalRouter);
+
+// Panel de Fase B dentro de ConfigTab.jsx (autenticado, JWT) -- per-bot,
+// sin hasAddon (es una feature del core, no un addon pago).
+const promptRefinementDashboardRouter = require('./routes/promptRefinementDashboard');
+app.use('/api/saas/prompt-refinement', authenticateTenant, promptRefinementDashboardRouter);
+
 const telnyxWebhookRouter = require('./routes/telnyxWebhook');
 app.use('/api/telnyx/webhook', telnyxWebhookRouter);
 
@@ -1611,6 +1623,16 @@ async function startServer() {
                 startFollowUpProcessor(6 * 60 * 60 * 1000); // cada 6 horas
             } catch (followUpErr) {
                 console.error('❌ Failed to start follow-up agent processor:', followUpErr.message);
+            }
+
+            // Fase B del rediseño del wizard de prompts (core, sin gating de
+            // plan/compra) -- chequeo diario barato (solo lee bot_configs), la
+            // cadencia real de 7 días la decide last_prompt_refinement_check_at.
+            try {
+                const { startPromptRefinementProcessor } = require('./services/promptRefinementService');
+                startPromptRefinementProcessor(24 * 60 * 60 * 1000); // cada 24 horas
+            } catch (refinementErr) {
+                console.error('❌ Failed to start prompt refinement processor:', refinementErr.message);
             }
         });
     } catch (err) {
