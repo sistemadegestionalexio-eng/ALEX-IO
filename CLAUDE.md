@@ -5425,6 +5425,37 @@ SuperAdmin y tocar "Chequear ahora" una vez que el deploy propague, para
 confirmar el estado real de los 4 proveedores contra las keys reales de
 Render -- no se pudo verificar desde este entorno.
 
+### Addendum 3 (17 julio 2026, mismo día) — resultado real del chequeo + bug del error en blanco
+
+El dueño tocó "Chequear ahora" en producción real y mandó captura. Resultado,
+con causa real y distinta para cada uno:
+
+| Proveedor | Estado | Causa real |
+|---|---|---|
+| OpenAI (ChatGPT) | ✅ Funciona | Respondió de verdad (en indonesio por azar del modelo, sin importancia) |
+| Gemini | ❌ Falla | **Cuota en 0 del tier gratuito** de ese proyecto de Google Cloud (`free_tier_requests, limit: 0`) -- no es la key inválida de antes, ahora es un tema de billing/cuota en Google Cloud Console. Cargar saldo en otro lado no lo arregla. |
+| DeepSeek | ❌ Falla | `DEEPSEEK_API_KEY no configurada` -- la variable directamente no existe en Render, no es un tema de saldo. |
+| Claude | ❌ Falla | **Tarjeta en blanco, sin ningún texto de error** -- bug real encontrado en el propio código de diagnóstico. |
+
+**Bug de Claude (y latente en los otros 3):** cuando una llamada
+respondía HTTP 200 pero sin texto útil en el body (`text` falsy), el
+código armaba `{ ok: false, sample: null }` sin setear nunca el campo
+`error` -- ese campo solo se seteaba en el `catch` de una excepción real.
+El frontend muestra `result.error` cuando `ok` es `false`; si ese campo
+nunca existió, React no renderiza nada (no es la palabra "undefined",
+es directamente vacío) -- de ahí la tarjeta en blanco.
+
+**Fix** (`adminRoutes.js`): los 4 chequeos arman explícitamente un
+`error` de diagnóstico (con el body crudo recortado) para el caso "200
+sin texto útil", además de un helper `extractErrorMessage()`
+centralizado con más niveles de fallback para el caso de excepción real.
+
+**Verificado:** `node -c` limpio, test suite 19/19. Commit `7d87946`,
+pusheado a `origin/main`. **Pendiente:** el dueño tiene que volver a
+tocar "Chequear ahora" una vez que este deploy propague para ver la
+causa real de Claude (no se pudo reproducir la llamada real desde este
+entorno, sin `ANTHROPIC_API_KEY` local).
+
 ---
 
 ## Cómo usar este documento
