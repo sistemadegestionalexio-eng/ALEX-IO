@@ -4739,6 +4739,52 @@ tocó por no ser parte de lo preguntado.
   operativo para cuentas nuevas, o si Copper/GHL necesitan una prueba real
   con un tenant de producción real antes de anunciarse como soportados.
 
+### Addendum (17 julio 2026, mismo día) — bug real en el dashboard: el token "se revertía" tras Deploy
+
+El dueño probó el flujo real en `alexio.online` con captura: ingresó un
+token de HubSpot, tocó "Deploy Final Configuration", vio el alert de
+éxito ("Configuración sincronizada exitosamente"), y al cerrarlo el campo
+volvía a mostrar el placeholder vacío -- como si nunca se hubiera
+guardado.
+
+**Se probó el guardado real contra producción antes de tocar nada** (no
+se asumió dónde estaba el bug): usuario de prueba real registrado, bot
+real creado vía `/connect`, `PUT /api/saas/bots/:id` con un token real,
+`GET /api/saas/bots` inmediatamente después -- el backend **sí** persiste
+y **sí** devuelve el token correctamente:
+```
+5. PUT status: 200 {"success":true}
+6. GET /bots found bot: true
+   hubspotAccessToken returned: pat-na1-TEST12345
+   ghlApiKey returned: ghl-test-key-67890
+```
+Usuario y bot de prueba borrados al terminar. **El bug es 100%
+frontend, no backend** -- confirma que la sección 47 (arriba) diagnosticó
+bien el backend.
+
+**Causa real:** en el `onSave` de `SaasDashboard.jsx`, tras el `PUT`
+exitoso se llamaba a `fetchBots()` **sin esperarlo** (`fetchBots();` sin
+`await`), y a continuación se mostraba un `alert()`. `alert()` bloquea el
+hilo principal del navegador -- **incluida la resolución de promesas
+pendientes** -- así que la respuesta fresca del `GET /bots` (ya en
+vuelo) quedaba en pausa mientras el usuario leía el mensaje de éxito. El
+draft local (con el token recién tipeado) se borraba de inmediato, ANTES
+de que `bots` en memoria tuviera el dato fresco. Al cerrar el alert,
+React recién ahí terminaba de pintar -- el campo caía al valor de `bots`
+en memoria, que en ese momento todavía era el estado viejo (sin el token).
+El campo se veía revertido/vacío aunque el guardado en el servidor sí
+había funcionado.
+
+**Fix:** se espera `fetchBots()` (para que `bots` ya tenga el dato
+fresco) ANTES de borrar el draft local y mostrar el alert.
+
+**Verificado:** la prueba real PUT+GET de arriba confirma que el backend
+nunca fue el problema. Build de client limpio. Commit `992b933`, pusheado
+a `origin/main`.
+
+**Pendiente:** confirmar visualmente con el dueño desde el navegador real
+tras este fix.
+
 ---
 
 ## Cómo usar este documento
