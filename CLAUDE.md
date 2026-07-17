@@ -5056,6 +5056,33 @@ vez corridas las dos, repetir la prueba de punta a punta con una
 conversación real y confirmar que el lead aparece en el CRM PRO
 Pipeline.
 
+### ✅ CERRADO (17 julio 2026, mismo día) — confirmado de punta a punta con la conversación real
+
+El dueño corrió la migración #22. Se confirmó primero que las 2 columnas
+ya existen en la base real, y después se volvió a invocar
+`processLeadAsync()` con el historial REAL exacto de la conversación de
+"DR MIGUEL ANGEL LOPEZ" (Sofi/Gabriel Esteban Nanni) -- esta vez el lead
+se guardó de verdad:
+```json
+{
+  "name": "Gabriel Esteban Nanni",
+  "email": "Genanni2015@gmail.com",
+  "temperature": "WARM",
+  "score": 41,
+  "score_grade": "C",
+  "score_signals": ["temp:WARM", "datos_personales", "engagement_alto"]
+}
+```
+No se borró esta fila -- es un lead real de una conversación real, no un
+dato de prueba. **Las 3 partes de este bug (restricción UNIQUE faltante,
+columnas score_grade/score_signals faltantes, y el falso positivo de
+seguridad de la sección 50) quedan cerradas y confirmadas con evidencia
+real de punta a punta**, no solo con pruebas sintéticas.
+
+Pendiente real, sin urgencia para que el guardado funcione: la política
+RLS permisiva de `leads` para el cliente `anon` (punto 3 de la lista de
+arriba) sigue sin revisarse.
+
 ---
 
 ## 50. BUG CRÍTICO — confirmar un turno con email/teléfono disparaba un falso positivo de seguridad (17 julio 2026)
