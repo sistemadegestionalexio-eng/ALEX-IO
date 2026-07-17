@@ -1,7 +1,7 @@
 import { safeCurrency } from '../utils/format';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw, CheckCircle2, Circle, BellOff, Bell } from 'lucide-react';
+import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw, CheckCircle2, Circle, BellOff, Bell, Sparkles, X } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 import { supabase } from '../supabaseClient';
 import ConversationInsights from './ConversationInsights';
@@ -35,6 +35,31 @@ export default function CrmProTab() {
   const [search, setSearch] = useState('');
   const [selectedLeadForInsights, setSelectedLeadForInsights] = useState(null);
   const [isMedicalTenant, setIsMedicalTenant] = useState(false);
+  // 17 julio 2026: informe general (agregado de TODOS los leads, no uno
+  // por uno como el rayo ⚡ de la fila) -- pedido explícito del dueño tras
+  // ver que el Insights por lead funciona bien. Reusa
+  // GET /api/saas/conversation-analyses/report (ya existía, servido por
+  // conversationAnalysisService.getWeeklyReport() -- ya se usaba en
+  // EnterpriseAnalytics.jsx, solo faltaba un acceso directo desde acá).
+  const [showGeneralReport, setShowGeneralReport] = useState(false);
+  const [generalReport, setGeneralReport] = useState(null);
+  const [loadingReport, setLoadingReport] = useState(false);
+
+  const fetchGeneralReport = async () => {
+    setShowGeneralReport(true);
+    setLoadingReport(true);
+    try {
+      const { data } = await fetchJsonWithApiFallback('/api/saas/conversation-analyses/report', {
+        headers: getAuthHeaders()
+      });
+      setGeneralReport(data.report || null);
+    } catch (e) {
+      console.error('Error cargando informe general:', e.message);
+      setGeneralReport(null);
+    } finally {
+      setLoadingReport(false);
+    }
+  };
 
   const fetchLeads = async () => {
     setLoading(true);
@@ -246,7 +271,7 @@ export default function CrmProTab() {
             <h2 className="text-xs font-black text-slate-400 uppercase tracking-[0.2em]">Listado de Oportunidades</h2>
             <div className="flex gap-2">
               {['all', 'hot', 'warm', 'cold'].map(t => (
-                <button 
+                <button
                   key={t}
                   onClick={() => setFilter(t)}
                   className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${filter === t ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/20' : 'bg-white/5 text-slate-400 hover:bg-white/10'}`}
@@ -255,6 +280,13 @@ export default function CrmProTab() {
                 </button>
               ))}
             </div>
+            <button
+              onClick={fetchGeneralReport}
+              title="Informe general de todos los leads (últimos 7 días)"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-all"
+            >
+              <Sparkles size={12} /> Informe
+            </button>
           </div>
           <div className="relative">
             <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" />
@@ -423,11 +455,102 @@ export default function CrmProTab() {
       </div>
       <AnimatePresence>
         {selectedLeadForInsights && (
-          <ConversationInsights 
-            lead={selectedLeadForInsights} 
-            onClose={() => setSelectedLeadForInsights(null)} 
+          <ConversationInsights
+            lead={selectedLeadForInsights}
+            onClose={() => setSelectedLeadForInsights(null)}
             onRefreshLead={fetchLeads}
           />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showGeneralReport && (
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4"
+            onClick={() => setShowGeneralReport(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}
+              onClick={e => e.stopPropagation()}
+              className="bg-slate-900 border border-white/10 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6 space-y-6"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="text-amber-400" size={20} />
+                  <h3 className="text-sm font-black text-white uppercase tracking-widest">Informe General — Últimos 7 días</h3>
+                </div>
+                <button onClick={() => setShowGeneralReport(false)} className="text-slate-500 hover:text-white transition-colors">
+                  <X size={18} />
+                </button>
+              </div>
+
+              {loadingReport ? (
+                <div className="flex items-center justify-center py-12">
+                  <RefreshCw className="animate-spin text-amber-500" size={28} />
+                </div>
+              ) : !generalReport || generalReport.total === 0 ? (
+                <p className="text-xs text-slate-500 italic text-center py-8">Todavía no hay suficientes conversaciones analizadas en los últimos 7 días.</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+                      <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Chats Analizados</span>
+                      <span className="text-2xl font-black text-white mt-1 block">{generalReport.total}</span>
+                    </div>
+                    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+                      <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Prob. Promedio de Cierre</span>
+                      <span className="text-2xl font-black text-emerald-400 mt-1 block">{generalReport.avgCloseProbability}%</span>
+                    </div>
+                    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
+                      <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Temperatura</span>
+                      <div className="flex gap-3 mt-1.5 text-xs font-bold font-mono">
+                        <span className="text-red-400">🔥 {generalReport.temperatureDistribution?.hot || 0}</span>
+                        <span className="text-amber-400">⚡ {generalReport.temperatureDistribution?.warm || 0}</span>
+                        <span className="text-blue-400">❄️ {generalReport.temperatureDistribution?.cold || 0}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-3">
+                      <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Qué preguntan / objeciones más comunes</h4>
+                      {Object.keys(generalReport.topObjections || {}).length === 0 ? (
+                        <p className="text-xs text-slate-500 italic">No se registraron objeciones en este periodo.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(generalReport.topObjections).map(([type, count], idx) => (
+                            <div key={idx} className="flex justify-between items-center text-xs">
+                              <span className="text-slate-300 font-medium capitalize">{type === 'price' ? 'precio' : type === 'trust' ? 'confianza' : type === 'shipping' ? 'envío' : type === 'timing' ? 'tiempo' : type}</span>
+                              <span className="px-2 py-0.5 bg-slate-800 text-white rounded font-mono font-bold">{count}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-3">
+                      <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Dónde se pierden los clientes</h4>
+                      {Object.keys(generalReport.funnelDropouts || {}).length === 0 ? (
+                        <p className="text-xs text-slate-500 italic">No hay datos de abandono disponibles.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(generalReport.funnelDropouts).map(([stage, count], idx) => (
+                            <div key={idx} className="flex justify-between items-center text-xs">
+                              <span className="text-slate-300 font-medium capitalize">
+                                {stage === 'greeting' ? 'Saludo' : stage === 'price_reveal' ? 'Revelación de Precio' : stage === 'closing' ? 'Cierre de Venta' : stage === 'qualification' ? 'Calificación' : stage === 'product_presentation' ? 'Presentación de Producto' : stage}
+                              </span>
+                              <span className="px-2 py-0.5 bg-red-500/10 text-red-400 rounded font-mono font-bold border border-red-500/20">{count}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </motion.div>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>
