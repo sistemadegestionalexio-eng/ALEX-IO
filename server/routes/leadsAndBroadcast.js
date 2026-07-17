@@ -49,21 +49,30 @@ router.get('/bots', async (req, res) => {
             .order('created_at', { ascending: false });
 
         if (error) throw error;
-        res.json({ bots: (sessions || []).map(s => ({ 
-            id: s.instance_id, 
-            instance_id: s.instance_id,
-            name: s.company_name, 
-            status: s.status, 
-            provider: s.provider,
-            voice_enabled: s.voice_enabled,
-            industry: s.industry,
-            objective: s.objective,
-            total_messages: s.total_messages || 0,
-            company_name: s.company_name,
-            customPrompt: s.custom_prompt,
-            target_language: s.target_language,
-            voice: s.voice
-        })) });
+        const { decrypt } = require('../utils/encryptionHelper');
+        res.json({ bots: (sessions || []).map(s => {
+            let creds = {};
+            if (s.credentials_encrypted) {
+                try { creds = JSON.parse(decrypt(s.credentials_encrypted)); } catch(e) {}
+            }
+            return { 
+                id: s.instance_id, 
+                instance_id: s.instance_id,
+                name: s.company_name, 
+                status: s.status, 
+                provider: s.provider,
+                voice_enabled: s.voice_enabled,
+                industry: s.industry,
+                objective: s.objective,
+                total_messages: s.total_messages || 0,
+                company_name: s.company_name,
+                customPrompt: s.custom_prompt,
+                target_language: s.target_language,
+                voice: s.voice,
+                hubspotAccessToken: creds.hubspotAccessToken,
+                ghlApiKey: creds.ghlApiKey
+            };
+        }) });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
