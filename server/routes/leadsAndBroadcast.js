@@ -69,8 +69,15 @@ router.get('/bots', async (req, res) => {
                 customPrompt: s.custom_prompt,
                 target_language: s.target_language,
                 voice: s.voice,
-                hubspotAccessToken: creds.hubspotAccessToken,
-                ghlApiKey: creds.ghlApiKey
+                // 17 julio 2026: antes se devolvía el token real desencriptado
+                // (hubspotAccessToken/ghlApiKey) para rellenar el input del
+                // dashboard -- exponía el secreto real en cada carga de página
+                // y además generaba confusión real (el input password mostraba
+                // puntitos, indistinguibles de "recién tipeado" vs "guardado de
+                // verdad"). Ahora solo se manda si está conectado o no; el valor
+                // real nunca vuelve a salir del servidor una vez guardado.
+                hubspotConnected: !!creds.hubspotAccessToken,
+                ghlConnected: !!creds.ghlApiKey
             };
         }) });
     } catch (err) {

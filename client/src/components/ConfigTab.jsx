@@ -376,26 +376,50 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                              </p>
                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-indigo-500/5 p-6 rounded-2xl border border-indigo-500/20">
                                 <div>
-                                    <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">HubSpot Access Token</label>
+                                    <label className="flex items-center gap-2 text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">
+                                        HubSpot Access Token
+                                        {configDraft.hubspotConnected && configDraft.hubspotAccessToken === undefined && (
+                                            <span className="text-green-400 normal-case font-black">✓ Conectado</span>
+                                        )}
+                                    </label>
                                     <input
                                         type="password"
-                                        value={configDraft.hubspotAccessToken || ''}
+                                        value={configDraft.hubspotAccessToken ?? ''}
                                         onChange={e => setConfigDraft(p => ({ ...p, hubspotAccessToken: e.target.value }))}
                                         className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-indigo-500 transition-all text-xs font-mono"
-                                        placeholder="pat-na1-xxxx..."
+                                        placeholder={configDraft.hubspotConnected ? '•••••••• (dejalo vacío para no modificarlo)' : 'pat-na1-xxxx...'}
                                     />
-                                    <p className="text-[9px] text-slate-500 mt-1">Sincronización bidireccional automática.</p>
+                                    <div className="flex items-center justify-between mt-1">
+                                        <p className="text-[9px] text-slate-500">Sincronización bidireccional automática. El token nunca se vuelve a mostrar, solo si está conectado.</p>
+                                        {configDraft.hubspotConnected && (
+                                            <button type="button" onClick={() => setConfigDraft(p => ({ ...p, hubspotAccessToken: null }))} className="text-[9px] text-red-400 hover:text-red-300 shrink-0 ml-2">
+                                                {configDraft.hubspotAccessToken === null ? 'Se desconectará al guardar' : 'Desconectar'}
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                                 <div>
-                                    <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">GoHighLevel API Key</label>
+                                    <label className="flex items-center gap-2 text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">
+                                        GoHighLevel API Key
+                                        {configDraft.ghlConnected && configDraft.ghlApiKey === undefined && (
+                                            <span className="text-green-400 normal-case font-black">✓ Conectado</span>
+                                        )}
+                                    </label>
                                     <input
                                         type="password"
-                                        value={configDraft.ghlApiKey || ''}
+                                        value={configDraft.ghlApiKey ?? ''}
                                         onChange={e => setConfigDraft(p => ({ ...p, ghlApiKey: e.target.value }))}
                                         className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-indigo-500 transition-all text-xs font-mono"
-                                        placeholder="GHL API Key (v2)..."
+                                        placeholder={configDraft.ghlConnected ? '•••••••• (dejalo vacío para no modificarlo)' : 'GHL API Key (v2)...'}
                                     />
-                                    <p className="text-[9px] text-slate-500 mt-1">Sincroniza leads y triggers en tiempo real.</p>
+                                    <div className="flex items-center justify-between mt-1">
+                                        <p className="text-[9px] text-slate-500">Sincroniza leads y triggers en tiempo real.</p>
+                                        {configDraft.ghlConnected && (
+                                            <button type="button" onClick={() => setConfigDraft(p => ({ ...p, ghlApiKey: null }))} className="text-[9px] text-red-400 hover:text-red-300 shrink-0 ml-2">
+                                                {configDraft.ghlApiKey === null ? 'Se desconectará al guardar' : 'Desconectar'}
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                              </div>
                         </div>
