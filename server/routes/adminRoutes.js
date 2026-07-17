@@ -117,7 +117,15 @@ router.get('/test-ai-providers', async (req, res) => {
 
     const deepseekKey = (process.env.DEEPSEEK_API_KEY || '').trim();
     if (!deepseekKey) {
-        results.deepseek = { ok: false, error: 'DEEPSEEK_API_KEY no configurada' };
+        // Nunca exponer valores -- solo nombres de variables, para detectar un typo real en Render
+        // sin tener que pedir otra captura de pantalla (ver CLAUDE.md sección 52, addendum 4/5).
+        const similarNames = Object.keys(process.env).filter(k => /deep\s*seek/i.test(k));
+        results.deepseek = {
+            ok: false,
+            error: similarNames.length
+                ? `DEEPSEEK_API_KEY no configurada -- pero sí existe(n) esta(s) variable(s) con nombre parecido: ${similarNames.join(', ')} (revisar mayúsculas/guion bajo exacto en Render)`
+                : 'DEEPSEEK_API_KEY no configurada -- ninguna variable con "deepseek" en el nombre existe en este proceso'
+        };
     } else {
         try {
             const r = await axios.post(
