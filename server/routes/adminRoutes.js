@@ -103,7 +103,7 @@ router.get('/test-ai-providers', async (req, res) => {
         try {
             const r = await axios.post(
                 'https://api.anthropic.com/v1/messages',
-                { model: 'claude-sonnet-5', max_tokens: 20, messages: [{ role: 'user', content: 'di ok' }] },
+                { model: 'claude-sonnet-5', max_tokens: 100, thinking: { type: 'disabled' }, messages: [{ role: 'user', content: 'di ok' }] },
                 { headers: { 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, timeout: 8000 }
             );
             const text = r.data.content?.[0]?.text;

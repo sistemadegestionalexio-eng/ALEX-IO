@@ -5456,6 +5456,40 @@ tocar "Chequear ahora" una vez que este deploy propague para ver la
 causa real de Claude (no se pudo reproducir la llamada real desde este
 entorno, sin `ANTHROPIC_API_KEY` local).
 
+### Addendum 4 (17 julio 2026, mismo día) — captura real: Claude con bug de `max_tokens` real, DeepSeek sigue sin verse pese a un reinicio confirmado
+
+El dueño volvió a tocar "Chequear ahora" en producción real y mandó
+captura nueva. Resultado, con causa real y distinta para cada uno:
+
+| Proveedor | Estado | Causa real |
+|---|---|---|
+| OpenAI (ChatGPT) | ✅ Funciona | Respondió de verdad (esta vez en indonesio, azar del modelo, sin importancia) |
+| Gemini | ❌ Falla | Mismo error que el addendum 3 -- cuota en 0 del tier gratuito de ese proyecto de Google Cloud, sigue sin resolver del lado del dueño |
+| Claude | ❌ Falla, causa nueva y real | `stop_reason: max_tokens` con el `content` siendo únicamente un bloque `thinking` vacío (`"thinking":""`) -- el diagnóstico llamaba con `max_tokens: 20` y **sin desactivar thinking explícitamente**. Con un presupuesto tan chico, el modelo gasta los 20 tokens enteros en el bloque de razonamiento y nunca llega a emitir el bloque de texto real -- el response es un 200 legítimo, no un error de key/cuenta. |
+| DeepSeek | ❌ Sigue igual | `DEEPSEEK_API_KEY no configurada` -- confirmado que NO es un problema de timing de redeploy: `/health/detailed` mostró `uptime_s` bajando de 1861 a 243 entre el primer y el segundo chequeo (hubo un reinicio real del proceso en el medio), y el resultado no cambió. El proceso recién arrancado sigue sin ver la variable. |
+
+**Fix de Claude aplicado:** `adminRoutes.js`, la llamada de diagnóstico
+ahora manda `thinking: { type: 'disabled' }` (mismo patrón ya usado en
+`followUpAgentService.js`/`alexBrain.js` para llamadas cortas de
+Claude, sección 22) y sube `max_tokens` de 20 a 100 -- con thinking
+apagado, 20 ya alcanzaba de sobra para "OK", pero 100 da margen sin
+costo real distinguible. `node -c` limpio.
+
+**DeepSeek -- descartado que sea timing, queda como problema de
+configuración real en Render.** Con un reinicio de proceso confirmado
+de por medio y el mismo resultado, las dos explicaciones que quedan en
+pie son: (a) la variable está guardada en un servicio de Render
+DISTINTO al que sirve `whatsapp-fullstack-ylsx.onrender.com` (el
+proyecto tiene al menos 3 servicios: `whatsapp-fullstack` -- el backend
+real que atienden estas pruebas --, `whatsapp-fullstack-1` -- el
+frontend estático --, y `saas-alex-io-v5`/worker-02 -- ver sección 28);
+o (b) el nombre de la variable en Render tiene un typo/espacio/mayúscula
+distinta a `DEEPSEEK_API_KEY` exacto. **Pendiente: que el dueño confirme,
+adentro del dashboard de Render, que la variable está cargada
+específicamente bajo el servicio `whatsapp-fullstack` (no
+`whatsapp-fullstack-1` ni `saas-alex-io-v5`), con el nombre exacto
+`DEEPSEEK_API_KEY` sin espacios.**
+
 ---
 
 ## Cómo usar este documento
