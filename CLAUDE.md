@@ -4510,6 +4510,95 @@ Quedó fuera de alcance porque no fue lo reportado.
 
 ---
 
+## 46. BUG — login "casi transparente" tras sacar el glass: borde == fondo en dark theme (16 julio 2026)
+
+El dueño reportó que, "desde los últimos 2 parches", el login por mail se
+veía casi transparente y no se llegaba a ver la validación de Cloudflare
+Turnstile, y que además no dejaba registrar usuarios nuevos -- aclarando
+explícitamente que no era un problema de configuración de Google (todavía
+pendiente, aparte) sino del frontend del login rompiéndose.
+
+### Investigación (varias hipótesis descartadas con evidencia antes de la real)
+- El bundle JS/CSS servido en vivo (`index-D1Pisd98.css`,
+  `index-DKI6rwlG.js`) coincidía con el último build -- no era un problema
+  de caché/deploy desactualizado.
+- El CSP de `alexio.online` sí incluye `challenges.cloudflare.com` en
+  `script-src` y `frame-src` -- no bloqueaba el widget de Turnstile.
+- El sitekey de Turnstile compilado en el bundle es el de prueba
+  (`1x00000000000000000000AA`) -- confirma que `VITE_TURNSTILE_SITE_KEY`
+  no está seteada en el build de Render, pero esto no explica
+  "transparencia" (el test key igual renderiza un widget visible).
+- Las clases `.glass-card`/`.glass-input`/`.glass-btn` (arregladas en la
+  sección 38) ya usaban tokens de tema reales, sin `backdrop-filter` --
+  la CSS en sí no tenía ningún valor `rgba()` semi-transparente colgado.
+
+### Causa real
+En `client/src/index.css`, `[data-theme="dark"]` definía
+`--border: #1E293B` -- **exactamente el mismo valor que `--bg-surface`**
+(línea 82 vs línea 80, antes del fix). El borde de cualquier `.glass-card`
+quedaba invisible contra su propio fondo. Antes de la sección 38, el
+`backdrop-filter: blur()` (aunque corría con variables `--glass-*` nunca
+definidas) igual generaba una separación visual real entre el panel y la
+página de fondo -- alcanzaba para que el usuario "viera" que había un
+panel ahí, aunque el fondo/borde en sí estuvieran rotos. Al sacar el blur
+(fix legítimo, sección 38), no quedó nada que distinga la card del fondo
+oscuro de la página (`#050510` hardcodeado en `Login.jsx`) -- la card se
+leía como "casi transparente", justo lo reportado.
+
+Bug secundario encontrado de paso: `--bg-elevated` (usado por
+`.glass-input`) nunca se redefinía dentro de `[data-theme="dark"]` --
+quedaba en el valor de `:root` (`#FFFFFF`), así que los inputs de
+email/contraseña se hubieran visto blancos brillantes en una página
+oscura (lo opuesto a "transparente", pero también un defecto real de
+contraste).
+
+### Fix
+`client/src/index.css`, bloque `[data-theme="dark"]`: escalera de
+contraste real en vez de valores duplicados --
+`--bg-surface: #1E293B` < `--bg-elevated: #2D3B4E` (nueva) <
+`--border: #334155` (antes era el valor de `--border-strong`) <
+`--border-strong: #475569` (nueva, más clara). De paso, se sacó un
+`style={{ '--glass-blur': '30px' }}` inline en `Login.jsx` -- variable
+CSS que ya no usa nada desde que se quitó `backdrop-filter` en la
+sección 38, leftover de esa misma pasada.
+
+### Sobre "no dejo registrar ningún usuario nuevo" -- confirmado como el mismo bug ya resuelto, no uno nuevo
+Se probó `POST /api/auth/register` en producción con el payload EXACTO
+del formulario real (`referralCode: null, referred_by_slug: null`) →
+`200`, usuario creado. Es el mismo bug de la sección 45 (ya corregido y
+desplegado, commit `77ccd3a`) -- el dueño probablemente lo vio mientras
+el deploy de esa sección todavía estaba propagando, o antes de una
+recarga limpia del navegador. Usuario de prueba borrado con
+`supabaseAdmin.auth.admin.deleteUser` después de confirmar.
+
+### Verificado (evidencia real)
+- Build de client (`npx vite build`) limpio.
+- Test suite completo: 19/19 reales.
+- `POST /api/auth/register` en producción con el payload real del
+  formulario → 200 (confirma que la sección 45 sigue funcionando, no es
+  un problema nuevo).
+- Commit `8ace835`, pusheado a `origin/main`.
+
+### Pendiente
+- Confirmar visualmente con el dueño desde un navegador real (no se pudo
+  tomar una captura de pantalla del login en vivo en esta sesión -- las
+  acciones de `computer`/screenshot del Browser tool tiraron timeout de
+  30s repetidas veces, incluso en una pestaña nueva; los chequeos por DOM
+  -- `get_page_text`, `read_page`, `read_network_requests` -- sí
+  funcionaron bien. No se identificó la causa de esos timeouts).
+- `VITE_TURNSTILE_SITE_KEY` real no está configurada en el build de
+  Render (usa el sitekey de prueba de Cloudflare) -- no es la causa de
+  este bug, pero significa que el Turnstile de producción hoy es
+  cosmético/de prueba, no una validación real. Confirmar con el dueño si
+  es intencional.
+- El mismo bug de contraste (`--border` == `--bg-surface`) afectaba en
+  teoría a CUALQUIER `.glass-card`/`.glass-input`/`.glass-badge` en dark
+  theme en toda la app, no solo Login -- el fix es global (a nivel de
+  variable CSS), así que debería corregir todos los paneles a la vez,
+  pero solo se verificó visualmente/explícitamente el caso de Login.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
