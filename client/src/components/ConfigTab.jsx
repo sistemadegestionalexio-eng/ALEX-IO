@@ -30,13 +30,20 @@ const makeTokens = (theme) => ({
 });
 
 // ─── Business Type Cards ───────────────────────────────────────
+// 17 julio 2026: se sacan los 5 prompts hardcodeados (genéricos, sin
+// preguntas reales, uno de los 3 sistemas de industria superpuestos que
+// se detectaron en la investigación de la Fase A del rediseño del
+// wizard). Cada tarjeta ahora abre PromptWizard directo en las preguntas
+// de su industria real (businessTypeLabel matchea las opciones de
+// PromptWizard.jsx) -- se mantiene el "un click" pero yendo al sistema
+// real, no a un prompt fijo sin contexto del negocio.
 const BUSINESS_TYPES = [
-    { id: 'aesthetic', icon: '💎', title: 'Clínica de Estética', desc: 'Pre-calificación de pacientes, dudas de procedimientos, agendamiento', color: '#a855f7', prompt: 'Eres un Concierge Médico Experto de {businessName}. Tu objetivo es pre-calificar al paciente, responder dudas sobre procedimientos estéticos usando nuestra base de conocimiento, generar confianza y agendar una cita de valoración. NO das diagnósticos. Tono: Profesional, empático, clínico y persuasivo.' },
-    { id: 'dental', icon: '🦷', title: 'Odontología Premium', desc: 'Consultas, presupuestos, agendamiento de valoraciones', color: '#06b6d4', prompt: 'Eres el Asistente Dental Virtual de {businessName}. Pre-calificas al paciente, respondes dudas sobre tratamientos (ortodoncia, implantes, blanqueamiento) y agendas citas de valoración. Tono profesional, clínico y empático. No das diagnósticos por chat.' },
-    { id: 'realestate', icon: '🏠', title: 'Agencia Inmobiliaria', desc: 'Pre-calificación de compradores, propiedades, visitas', color: '#f59e0b', prompt: 'Eres un Agente de Pre-Venta Inmobiliario de {businessName}. Calificás al interesado (presupuesto, zona, tipo de propiedad), respondés consultas sobre disponibilidad y agendás visitas con un asesor. Tono profesional y orientado a la conversión.' },
-    { id: 'medconsult', icon: '🩺', title: 'Consultorio Médico', desc: 'Agendamiento, pre-consulta, derivaciones', color: '#22c55e', prompt: 'Eres el Asistente Virtual del consultorio {businessName}. Recibís consultas de pacientes, pre-filtras síntomas para aclarar la urgencia, agendas turnos y enviás recordatorios. Tono empático, profesional y tranquilizador. Derivás a urgencias ante señales de alarma.' },
-    { id: 'professional', icon: '⚖️', title: 'Servicios Profesionales', desc: 'Abogados, contadores, asesores financieros', color: '#6366f1', prompt: 'Eres el Asistente Virtual de {businessName}. Pre-calificás consultas de clientes potenciales, respondés preguntas frecuentes sobre servicios y honorarios, y agendás una reunión de diagnóstico con el profesional a cargo. Tono formal, experto y confiable.' },
-    { id: 'custom', icon: '⚙️', title: 'Personalizado', desc: 'Configura todo desde cero a tu medida', color: '#f59e0b', prompt: '' },
+    { id: 'aesthetic', icon: '💎', title: 'Clínica de Estética', desc: 'Pre-calificación de pacientes, dudas de procedimientos, agendamiento', color: '#a855f7', businessTypeLabel: 'Belleza/Estética' },
+    { id: 'dental', icon: '🦷', title: 'Odontología Premium', desc: 'Consultas, presupuestos, agendamiento de valoraciones', color: '#06b6d4', businessTypeLabel: 'Clínica/Salud' },
+    { id: 'realestate', icon: '🏠', title: 'Agencia Inmobiliaria', desc: 'Pre-calificación de compradores, propiedades, visitas', color: '#f59e0b', businessTypeLabel: 'Inmobiliaria' },
+    { id: 'medconsult', icon: '🩺', title: 'Consultorio Médico', desc: 'Agendamiento, pre-consulta, derivaciones', color: '#22c55e', businessTypeLabel: 'Clínica/Salud' },
+    { id: 'professional', icon: '⚖️', title: 'Servicios Profesionales', desc: 'Abogados, contadores, asesores financieros', color: '#6366f1', businessTypeLabel: 'Servicios Profesionales' },
+    { id: 'custom', icon: '⚙️', title: 'Personalizado', desc: 'Configura todo desde cero a tu medida', color: '#f59e0b', businessTypeLabel: '' },
 ];
 
 export default function ConfigTab({ selected, configDraft, setConfigDraft, onSave, analytics, connectionStatus, theme }) {
@@ -44,6 +51,7 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
     const [phase, setPhase] = useState('select'); // select | wizard | generating | advanced | copilot
     const [showCopilot, setShowCopilot] = useState(false);
     const [showPromptWizard, setShowPromptWizard] = useState(false);
+    const [presetBusinessType, setPresetBusinessType] = useState('');
     const [copiedUrl, setCopiedUrl] = useState(false);
     const [copiedToken, setCopiedToken] = useState(false);
     const [showToken, setShowToken] = useState(false);
@@ -72,14 +80,10 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {BUSINESS_TYPES.map(type => (
-                    <button key={type.id} 
+                    <button key={type.id}
                         onClick={() => {
-                            if (type.id === 'custom') {
-                                setShowPromptWizard(true);
-                            } else {
-                                setConfigDraft(p => ({ ...p, customPrompt: type.prompt }));
-                                setPhase('advanced');
-                            }
+                            setPresetBusinessType(type.businessTypeLabel);
+                            setShowPromptWizard(true);
                         }}
                         className="group relative p-6 rounded-3xl border transition-all hover:scale-[1.02] active:scale-[0.98] text-left overflow-hidden"
                         style={{ background: C.surface, borderColor: C.border }}>
@@ -579,8 +583,9 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
             )}
 
             {showPromptWizard && (
-                <PromptWizard 
+                <PromptWizard
                     instanceName={configDraft.name || selected?.company_name || 'ALEX IO'}
+                    initialBusinessType={presetBusinessType}
                     onClose={() => setShowPromptWizard(false)}
                     onPromptGenerated={(prompt, hotLeadCriteria) => {
                         setConfigDraft(p => ({ ...p, customPrompt: prompt, hotLeadCriteria }));

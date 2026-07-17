@@ -6,6 +6,7 @@ import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
 import ManychatConnect from './ManychatConnect';
 import WebBotConnect from './WebBotConnect';
+import PromptWizard from './PromptWizard';
 
 const STEPS = [
   { id: 'identity', title: 'Identidad', icon: Bot, color: '#6366f1' },
@@ -25,72 +26,6 @@ const VOICE_OPTIONS = [
   { id: 'onyx', name: 'Onyx', desc: 'Robusta y madura' }
 ];
 
-const INDUSTRY_TEMPLATES = {
-  bienes_raices: {
-    label: '🏠 Bienes Raíces',
-    industry: 'Bienes Raíces',
-    salesStyle: 'consultivo',
-    tone: 'profesional',
-    targetCustomer: 'Personas buscando comprar, vender o alquilar propiedades',
-    products: 'Casas, departamentos, terrenos, asesoría inmobiliaria'
-  },
-  ecommerce: {
-    label: '🛒 E-commerce / Tienda Online',
-    industry: 'E-commerce',
-    salesStyle: 'directo',
-    tone: 'amigable',
-    targetCustomer: 'Compradores online que buscan productos con entrega rápida',
-    products: 'Productos físicos, envíos, seguimiento de pedidos'
-  },
-  coaching: {
-    label: '🧠 Coaching / Mentoría',
-    industry: 'Coaching y Desarrollo Personal',
-    salesStyle: 'educativo',
-    tone: 'empatico',
-    targetCustomer: 'Emprendedores y profesionales que quieren crecer',
-    products: 'Sesiones 1:1, programas grupales, cursos online'
-  },
-  restaurante: {
-    label: '🍕 Restaurante / Delivery',
-    industry: 'Gastronomía',
-    salesStyle: 'amigable',
-    tone: 'divertido',
-    targetCustomer: 'Personas que quieren pedir comida a domicilio o reservar mesa',
-    products: 'Menú del día, combos, delivery, reservas'
-  },
-  clinica: {
-    label: '🏥 Clínica / Salud',
-    industry: 'Salud y Bienestar',
-    salesStyle: 'soporte',
-    tone: 'empatico',
-    targetCustomer: 'Pacientes buscando turnos, información o seguimiento médico',
-    products: 'Consultas médicas, turnos, estudios, seguimiento'
-  },
-  fitness: {
-    label: '💪 Gimnasio / Fitness',
-    industry: 'Fitness y Deporte',
-    salesStyle: 'entusiasta',
-    tone: 'entusiasta',
-    targetCustomer: 'Personas que quieren empezar a entrenar o mejorar su físico',
-    products: 'Membresías, clases grupales, personal trainer, planes nutricionales'
-  },
-  agencia: {
-    label: '📱 Agencia de Marketing',
-    industry: 'Marketing Digital',
-    salesStyle: 'consultivo',
-    tone: 'autoridad',
-    targetCustomer: 'Dueños de negocios que necesitan más clientes y visibilidad online',
-    products: 'Gestión de redes, publicidad digital, diseño web, SEO'
-  },
-  custom: {
-    label: '✏️ Personalizado (empezar de cero)',
-    industry: '',
-    salesStyle: 'consultivo',
-    tone: 'profesional',
-    targetCustomer: '',
-    products: ''
-  }
-};
 export default function EnterpriseWizard({ config, onSave, onCancel }) {
   if (typeof onSave !== "function") {
     console.error("Critical: onSave prop is missing or not a function in EnterpriseWizard");
@@ -128,7 +63,12 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
   const [validationStatus, setValidationStatus] = useState({ tiktok: null, discord: null, whatsapp: null });
   const [expandedCard, setExpandedCard] = useState(null);
   const [copilotInstruction, setCopilotInstruction] = useState('');
-  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  // 17 julio 2026: se saca INDUSTRY_TEMPLATES/applyTemplate/selectedTemplate --
+  // esos campos (industry/salesStyle/tone/targetCustomer/products) ahora los
+  // recolecta PromptWizard.jsx con preguntas reales por industria (Fase A del
+  // rediseño del wizard de prompts); acá solo queda la config técnica real
+  // (nombre, idioma, canales, voz).
+  const [showPromptWizard, setShowPromptWizard] = useState(false);
 
   const toggleCard = (cardId) => {
     setExpandedCard(prev => prev === cardId ? null : cardId);
@@ -137,26 +77,12 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
   const canAdvance = () => {
     switch (STEPS[step].id) {
       case 'identity':
-        return data.botName?.trim().length > 0 && data.industry?.trim().length > 0;
+        return data.botName?.trim().length > 0;
       case 'strategy':
         return data.systemPrompt?.trim().length > 10;
       default:
         return true;
     }
-  };
-
-  const applyTemplate = (templateKey) => {
-    const tpl = INDUSTRY_TEMPLATES[templateKey];
-    if (!tpl) return;
-    setSelectedTemplate(templateKey);
-    setData(prev => ({
-      ...prev,
-      industry: tpl.industry || prev.industry,
-      salesStyle: tpl.salesStyle || prev.salesStyle,
-      tone: tpl.tone || prev.tone,
-      targetCustomer: tpl.targetCustomer || prev.targetCustomer,
-      products: tpl.products || prev.products
-    }));
   };
 
   const handleCopilot = async () => {
@@ -213,31 +139,6 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
       case 'identity':
         return (
           <div className="space-y-6">
-            {/* Industry Templates */}
-            {!selectedTemplate && (
-              <div className="space-y-3">
-                <label className="block text-[10px] font-black text-amber-400 mb-1.5 uppercase tracking-wider flex items-center gap-2">
-                  <Zap size={12} /> Elige tu industria para arrancar más rápido
-                </label>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                  {Object.entries(INDUSTRY_TEMPLATES).map(([key, tpl]) => (
-                    <button
-                      key={key}
-                      onClick={() => applyTemplate(key)}
-                      className="p-3 rounded-xl border border-slate-700 bg-slate-800 hover:bg-indigo-950 hover:border-indigo-500/30 text-left transition-all"
-                    >
-                      <div className="text-xs font-bold text-white">{tpl.label}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {selectedTemplate && (
-              <div className="flex items-center justify-between p-3 bg-emerald-950 rounded-xl border border-emerald-900">
-                <span className="text-xs text-emerald-400 font-bold">✅ Plantilla "{INDUSTRY_TEMPLATES[selectedTemplate]?.label}" aplicada</span>
-                <button onClick={() => { setSelectedTemplate(null); }} className="text-[10px] text-slate-400 hover:text-white underline">Cambiar</button>
-              </div>
-            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[10px] font-black text-slate-500 mb-1.5 uppercase tracking-wider">Nombre del Negocio</label>
@@ -248,73 +149,6 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all"
                   placeholder="Ej: Fitness Pro Max"
                 />
-              </div>
-              <div>
-                <label className="block text-[10px] font-black text-slate-500 mb-1.5 uppercase tracking-wider">Industria / Nicho</label>
-                <input
-                  type="text"
-                  value={data.industry || ''}
-                  onChange={(e) => handleChange('industry', e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all"
-                  placeholder="Ej: Bienes Raíces, Coaching..."
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-black text-slate-500 mb-1.5 uppercase tracking-wider">¿Quién es tu Cliente Ideal?</label>
-              <textarea
-                value={data.targetCustomer || ''}
-                onChange={(e) => handleChange('targetCustomer', e.target.value)}
-                rows={2}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all resize-none"
-                placeholder="Ej: Dueños de negocios de 30-50 años que buscan..."
-              />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-black text-slate-500 mb-1.5 uppercase tracking-wider">Tus Productos y Oferta Irresistible</label>
-              <textarea
-                value={data.products || ''}
-                onChange={(e) => handleChange('products', e.target.value)}
-                rows={3}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all resize-none"
-                placeholder="Lista tus 3 productos principales y sus precios o beneficios..."
-              />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-[10px] font-black text-slate-500 mb-1.5 uppercase tracking-wider">Estilo de Venta</label>
-                <select
-                  value={data.salesStyle || 'consultivo'}
-                  onChange={(e) => handleChange('salesStyle', e.target.value)}
-                  className="w-full border border-slate-700 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
-                  style={{ backgroundColor: '#1e293b', color: '#e2e8f0' }}
-                >
-                  <option value="consultivo">Consultivo (Escucha y ayuda)</option>
-                  <option value="agresivo">Cierre Rápido (Escasez y Urgencia)</option>
-                  <option value="amigable">Amigable (Construye confianza)</option>
-                  <option value="educativo">Educativo / Basado en Valor (Aporta valor antes de vender)</option>
-                  <option value="directo">Directo al Grano (Resolución inmediata)</option>
-                  <option value="soporte">Soporte y Post-Venta (Resolución y retención)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] font-black text-slate-500 mb-1.5 uppercase tracking-wider">Tono de Comunicación</label>
-                <select
-                  value={data.tone || 'profesional'}
-                  onChange={(e) => handleChange('tone', e.target.value)}
-                  className="w-full border border-slate-700 rounded-xl px-4 py-3 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none appearance-none"
-                  style={{ backgroundColor: '#1e293b', color: '#e2e8f0' }}
-                >
-                  <option value="profesional">Profesional y Serio</option>
-                  <option value="divertido">Divertido y Cercano</option>
-                  <option value="autoridad">Líder de Opinión / Autoridad</option>
-                  <option value="empatico">Empático y Cálido (Máxima contención)</option>
-                  <option value="entusiasta">Entusiasta y Persuasivo (Alta energía)</option>
-                  <option value="irreverente">Irreverente / Rebelde (Humor y disrupción)</option>
-                </select>
               </div>
               <div>
                 <label className="block text-[10px] font-black text-slate-500 mb-1.5 uppercase tracking-wider">Idioma Nativo del Agente</label>
@@ -338,6 +172,10 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                 </select>
               </div>
             </div>
+            <p className="text-[11px] text-slate-500 italic">
+              La personalidad, industria y estilo del bot se configuran en el siguiente paso,
+              con el Asistente de Prompt (preguntas específicas según tu rubro).
+            </p>
           </div>
         );
       case 'strategy':
@@ -348,52 +186,32 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                     <h4 className="text-white font-bold mb-1 flex items-center gap-2">
                         <Zap size={16} className="text-amber-400" /> Ingeniería de Prompt Pro
                     </h4>
-                    <p className="text-[10px] text-slate-400 mb-4">Genera el cerebro de tu bot basándote en tu identidad de negocio.</p>
-                    
-                    <button 
-                        onClick={async () => {
-                            setValidating('prompt');
-                            try {
-                                const { data: result } = await apiClient.post('/api/saas/generate-prompt', {
-                                    businessName: data.botName,
-                                    businessType: data.industry,
-                                    extra: data.products,
-                                    tone: data.tone,
-                                    objective: data.salesStyle,
-                                    audience: data.targetCustomer,
-                                    language: data.targetLanguage || 'es',
-                                    formality: data.tone,
-                                    emojis: 'moderado',
-                                    faqs: [],
-                                    limits: ['No inventar precios ni datos no proporcionados', 'No dar consejos médicos ni legales'],
-                                    humanHandoff: 'Cuando el cliente pida hablar con un humano o el bot no sepa responder'
-                                });
-                                if (result.prompt) {
-                                    handleChange('systemPrompt', result.prompt);
-                                }
-                            } catch (e) {
-                                console.error("Error generating prompt:", e);
-                                const status = e.response?.status;
-                                const reason = e.response?.data?.reason;
-                                const details = e.response?.data?.details || e.response?.data?.error || e.message;
-                                const isExpired = reason === 'Token expired' || e.response?.data?.code === 'TOKEN_EXPIRED' || String(details).toLowerCase().includes('expired');
-                                if (isExpired) {
-                                  alert('Tu sesión expiró. Volvé a iniciar sesión para generar el prompt.');
-                                } else {
-                                  alert(`Error generando prompt: ${status ? `HTTP ${status} | ` : ''}${details}`);
-                                }
-                            } finally {
-                                setValidating(null);
-                            }
-                        }}
-                        disabled={validating === 'prompt'}
-                        className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-indigo-600/20 flex items-center gap-2 disabled:opacity-50"
+                    <p className="text-[10px] text-slate-400 mb-4">
+                        Generá el cerebro de tu bot con el Asistente de Prompt -- preguntas
+                        específicas según tu rubro (médico, restaurante, e-commerce, inmobiliaria...)
+                        en vez de un formulario genérico de venta.
+                    </p>
+
+                    <button
+                        onClick={() => setShowPromptWizard(true)}
+                        className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-indigo-600/20 flex items-center gap-2"
                     >
-                        {validating === 'prompt' ? <Loader className="animate-spin" size={14} /> : <Zap size={14} />}
-                        Generar Cerebro con IA
+                        <Zap size={14} />
+                        Abrir Asistente de Prompt
                     </button>
                 </div>
             </div>
+
+            {showPromptWizard && (
+                <PromptWizard
+                    instanceName={data.botName}
+                    onClose={() => setShowPromptWizard(false)}
+                    onPromptGenerated={(prompt) => {
+                        handleChange('systemPrompt', prompt);
+                        setShowPromptWizard(false);
+                    }}
+                />
+            )}
 
             <div className="pt-4 border-t border-slate-800">
               <div className="flex justify-between mb-3">
@@ -814,7 +632,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                   { label: 'Identidad', value: data.botName },
                   { label: 'Canal Principal', value: data.provider === 'baileys' ? 'WhatsApp (QR)' : 'WhatsApp (Meta)' },
                   { label: 'Voz IA', value: data.voiceEnabled ? data.voice.toUpperCase() : 'Desactivado' },
-                  { label: 'Estrategia', value: `${data.salesStyle} / ${data.tone}` }
+                  { label: 'Idioma', value: data.targetLanguage?.toUpperCase() }
                 ].map((item, idx) => (
                   <div key={idx} className="flex justify-between text-[10px] border-b border-slate-800 pb-2">
                     <span className="text-slate-500 font-bold uppercase">{item.label}</span>

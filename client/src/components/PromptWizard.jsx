@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Sparkles, ChevronRight, ChevronLeft, Loader, Wand2, Copy, CheckCircle2, Shield, MessageSquare, BarChart3, Search, Zap } from 'lucide-react';
 import { fetchJsonWithApiFallback } from '../api';
 import { safeDateTime } from '../utils/format';
@@ -9,7 +9,7 @@ const BRAIN_MODES = [
     { id: 'research', icon: <Search size={20} />, title: 'Research', subtitle: 'Análisis de mercado, insights, datos', color: 'from-purple-600 to-pink-600', border: 'border-purple-500', bg: 'bg-purple-900', text: 'text-purple-300' },
 ];
 
-const STEPS = [
+const BASE_STEPS = [
     {
         id: 'business_type',
         title: '¿Qué tipo de negocio tenés?',
@@ -68,20 +68,158 @@ const STEPS = [
         subtitle: 'Datos que el bot necesita saber para responder correctamente.',
         type: 'key_info',
         fields: [
-            { label: 'Nombre del negocio', placeholder: 'Ej: Café Roma', field: 'businessName' },
+            { label: 'Nombre del negocio', placeholder: 'Ej: Café Roma', field: 'businessName', required: true },
             { label: 'Horarios', placeholder: 'Ej: Lunes a Viernes 9 a 18hs', field: 'hours' },
             { label: 'Dirección/Ubicación', placeholder: 'Ej: Av. Corrientes 1234, CABA', field: 'location' },
             { label: 'Redes sociales / Web', placeholder: 'Ej: @caferoma en Instagram', field: 'socials' },
+            { label: '¿Quién es tu cliente ideal?', placeholder: 'Ej: Familias del barrio, profesionales de 30-50 años...', field: 'targetCustomer', multiline: true },
             { label: 'Info adicional importante', placeholder: 'Delivery, métodos de pago, políticas...', field: 'extra' }
         ],
         field: 'info'
     }
 ];
 
-export default function PromptWizard({ onClose, onPromptGenerated, instanceName }) {
+// 17 julio 2026: preguntas reales por industria (no solo un preset que
+// precarga los mismos campos genéricos de venta) -- se insertan justo
+// después de elegir el tipo de negocio (business_type), aditivo sobre
+// BASE_STEPS, sin tocar el resto del flujo. Cada pregunta reusa los tipos
+// de step ya soportados por el renderer (options/multiSelect/extras/
+// key_info) -- no hace falta un renderer nuevo, solo 2 chicos agregados
+// (showIf en extras, multiline en key_info, ver más abajo).
+const INDUSTRY_STEPS = {
+    'Clínica/Salud': [
+        {
+            id: 'medical_specialties',
+            title: '¿Qué especialidades o servicios médicos ofrecen?',
+            subtitle: 'Ej: Clínica médica, pediatría, cardiología, odontología...',
+            type: 'key_info',
+            fields: [{ label: 'Especialidades', placeholder: 'Ej: Clínica médica, pediatría, cardiología...', field: 'medicalSpecialties', multiline: true }],
+            field: 'medicalSpecialties'
+        },
+        {
+            id: 'insurance_acceptance',
+            title: '¿Aceptan obras sociales / prepagas?',
+            subtitle: 'El bot necesita saber esto para responder consultas de cobertura.',
+            options: ['Sí, varias obras sociales', 'Solo particular', 'Solo un convenio específico'],
+            extras: [
+                { label: '¿Cuál/es?', type: 'text', placeholder: 'Ej: OSDE, Swiss Medical...', field: 'insuranceDetails', showIf: (a) => a.insuranceAcceptance === 'Solo un convenio específico' }
+            ],
+            field: 'insuranceAcceptance'
+        },
+        {
+            id: 'medical_disclosure_level',
+            title: '¿Qué tan lejos puede llegar el bot con información médica?',
+            subtitle: 'Esto no reemplaza la restricción de "No dar asesoría legal/médica" del paso de Reglas -- define solo qué información operativa puede compartir.',
+            options: [
+                'No, nunca — solo agenda y deriva',
+                'Solo confirmar que un resultado está listo para retirar, sin detalle',
+                'Sí, información básica ya autorizada por el profesional'
+            ],
+            field: 'medicalDisclosureLevel'
+        },
+        {
+            id: 'emergency_protocol',
+            title: '¿Qué debe hacer el bot ante señales de urgencia?',
+            subtitle: 'Ej: "derivar inmediatamente a guardia", "dar el teléfono de emergencias"...',
+            type: 'key_info',
+            fields: [{ label: 'Protocolo de urgencia', placeholder: 'Ej: Derivar a guardia y dar el teléfono de emergencias...', field: 'emergencyProtocol', multiline: true }],
+            field: 'emergencyProtocol'
+        }
+    ],
+    'Restaurante/Gastronomía': [
+        {
+            id: 'service_modes',
+            title: '¿Cómo atienden a los clientes?',
+            subtitle: 'Podés elegir más de una opción.',
+            options: ['Delivery', 'Retiro en el local', 'Reservas de mesa', 'Solo en el local'],
+            multiSelect: true,
+            field: 'serviceModes'
+        },
+        {
+            id: 'menu_highlights',
+            title: '¿Cuáles son tus platos o productos estrella?',
+            subtitle: 'El bot los va a recomendar activamente.',
+            type: 'key_info',
+            fields: [{ label: 'Platos destacados', placeholder: 'Ej: Milanesa napolitana, pizza a la piedra...', field: 'menuHighlights', multiline: true }],
+            field: 'menuHighlights'
+        },
+        {
+            id: 'dietary_options',
+            title: '¿Tenés opciones dietéticas especiales?',
+            options: ['Vegetariano', 'Vegano', 'Sin TACC', 'Ninguna especial'],
+            multiSelect: true,
+            field: 'dietaryOptions'
+        }
+    ],
+    'E-commerce/Tienda Online': [
+        {
+            id: 'catalog_channel',
+            title: '¿Dónde está tu catálogo de productos?',
+            options: ['Tengo un link de catálogo/tienda', 'Solo tengo fotos/lista, no hay link', 'El bot no necesita mostrar catálogo'],
+            extras: [
+                { label: 'Pegá el link', type: 'text', placeholder: 'https://...', field: 'catalogLink', showIf: (a) => a.catalogChannel === 'Tengo un link de catálogo/tienda' }
+            ],
+            field: 'catalogChannel'
+        },
+        {
+            id: 'shipping_policy',
+            title: '¿Cuál es tu política de envíos?',
+            type: 'key_info',
+            fields: [{ label: 'Envíos', placeholder: 'Ej: Envío gratis desde $50.000, entrega en 48-72hs...', field: 'shippingPolicy', multiline: true }],
+            field: 'shippingPolicy'
+        },
+        {
+            id: 'payment_methods',
+            title: '¿Qué medios de pago aceptás?',
+            options: ['Transferencia', 'Efectivo', 'Tarjeta de crédito/débito', 'Mercado Pago', 'Cuotas sin interés'],
+            multiSelect: true,
+            field: 'paymentMethods'
+        },
+        {
+            id: 'return_policy',
+            title: '¿Cuál es tu política de cambios y devoluciones?',
+            type: 'key_info',
+            fields: [{ label: 'Cambios y devoluciones', placeholder: 'Ej: 10 días para cambios con etiqueta...', field: 'returnPolicy', multiline: true }],
+            field: 'returnPolicy'
+        }
+    ],
+    'Inmobiliaria': [
+        {
+            id: 'operation_types',
+            title: '¿Qué tipo de operaciones manejás?',
+            options: ['Venta', 'Alquiler', 'Alquiler temporario', 'Inversión'],
+            multiSelect: true,
+            field: 'operationTypes'
+        },
+        {
+            id: 'zones_covered',
+            title: '¿Qué zonas cubrís?',
+            type: 'key_info',
+            fields: [{ label: 'Zonas', placeholder: 'Ej: CABA zona norte, Zona Oeste GBA...', field: 'zonesCovered' }],
+            field: 'zonesCovered'
+        },
+        {
+            id: 'qualification_criteria',
+            title: '¿Qué necesitás saber de un cliente para calificarlo?',
+            subtitle: 'El bot va a preguntar esto activamente.',
+            options: ['Presupuesto', 'Forma de pago', 'Plazo/urgencia', 'Tipo de propiedad buscada'],
+            multiSelect: true,
+            field: 'qualificationCriteria'
+        }
+    ]
+};
+
+function buildSteps(businessType) {
+    const extra = INDUSTRY_STEPS[businessType];
+    if (!extra) return BASE_STEPS; // el resto de las opciones + "Otro" sin cambios
+    const idx = BASE_STEPS.findIndex(s => s.id === 'business_type');
+    return [...BASE_STEPS.slice(0, idx + 1), ...extra, ...BASE_STEPS.slice(idx + 1)];
+}
+
+export default function PromptWizard({ onClose, onPromptGenerated, instanceName, initialBusinessType }) {
     const [step, setStep] = useState(0);
     const [answers, setAnswers] = useState({
-        businessType: '',
+        businessType: initialBusinessType || '',
         objective: '',
         tone: '',
         formality: 'Tutear (vos/tú)',
@@ -95,7 +233,16 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
         hours: '',
         location: '',
         socials: '',
-        extra: ''
+        extra: '',
+        targetCustomer: '',
+        // Clínica/Salud
+        medicalSpecialties: '', insuranceAcceptance: '', insuranceDetails: '', medicalDisclosureLevel: '', emergencyProtocol: '',
+        // Restaurante/Gastronomía
+        serviceModes: [], menuHighlights: '', dietaryOptions: [],
+        // E-commerce/Tienda Online
+        catalogChannel: '', catalogLink: '', shippingPolicy: '', paymentMethods: [], returnPolicy: '',
+        // Inmobiliaria
+        operationTypes: [], zonesCovered: '', qualificationCriteria: []
     });
     const [generating, setGenerating] = useState(false);
     const [generatedPrompt, setGeneratedPrompt] = useState('');
@@ -106,11 +253,23 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
     const [qaLoading, setQaLoading] = useState(false);
     const [brainMode, setBrainMode] = useState('messaging');
 
-    const currentStep = STEPS[step];
-    const isLastStep = step === STEPS.length - 1;
-    const isReviewStep = step === STEPS.length;
+    const steps = useMemo(() => buildSteps(answers.businessType), [answers.businessType]);
+    const currentStep = steps[step];
+    const isLastStep = step === steps.length - 1;
+    const isReviewStep = step === steps.length;
 
     const setAnswer = (field, value) => setAnswers(prev => ({ ...prev, [field]: value }));
+
+    // Clínica/Salud: pre-marcar la restricción médica en el paso de Reglas
+    // (el usuario puede sacarla igual) para que no quede en blanco por
+    // default en el rubro donde más importa -- ver medicalDisclosureLevel,
+    // que aclara que esto no la reemplaza.
+    useEffect(() => {
+        if (answers.businessType === 'Clínica/Salud' && !answers.limits.includes('No dar asesoría legal/médica')) {
+            setAnswer('limits', [...answers.limits, 'No dar asesoría legal/médica']);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [answers.businessType]);
 
     const handleOptionSelect = (option) => {
         if (currentStep.multiSelect) {
@@ -136,7 +295,17 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
         if (!currentStep) return true;
         if (currentStep.type === 'faq_list') return answers.faqs.some(f => f.question.trim());
         if (currentStep.type === 'hot_lead') return true;
-        if (currentStep.type === 'key_info') return answers.businessName.trim();
+        if (currentStep.type === 'key_info') {
+            // 17 julio 2026: antes exigía siempre answers.businessName -- eso
+            // rompía cualquier step key_info nuevo insertado ANTES del paso
+            // "info" real (ej. las preguntas por industria). Ahora cada step
+            // key_info solo bloquea el avance si tiene campos marcados
+            // required: true (hoy, solo businessName en el paso "info"
+            // original) -- el resto son opcionales, mismo criterio ya usado
+            // para las FAQs ("podés dejarlas en blanco").
+            const requiredFields = currentStep.fields.filter(f => f.required);
+            return requiredFields.length === 0 || requiredFields.every(f => (answers[f.field] || '').trim());
+        }
         if (currentStep.multiSelect) return true;
         return answers[currentStep.field];
     };
@@ -303,11 +472,11 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                 {/* Progress Bar */}
                 <div className="px-5 pt-4">
                     <div className="flex items-center gap-1 mb-1">
-                        {STEPS.map((_, i) => (
+                        {steps.map((_, i) => (
                             <div key={i} className={`flex-1 h-1.5 rounded-full transition-all ${i <= step ? 'bg-blue-500' : 'bg-slate-700'}`} />
                         ))}
                     </div>
-                    <p className="text-xs text-slate-500">Paso {Math.min(step + 1, STEPS.length)} de {STEPS.length}</p>
+                    <p className="text-xs text-slate-500">Paso {Math.min(step + 1, steps.length)} de {steps.length}</p>
                 </div>
 
                 {/* Content */}
@@ -420,7 +589,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                             )}
 
                             {/* Extra sub-questions */}
-                            {currentStep.extras?.map((extra, idx) => (
+                            {currentStep.extras?.filter(extra => !extra.showIf || extra.showIf(answers)).map((extra, idx) => (
                                 <div key={idx} className="mt-3">
                                     <label className="block text-sm text-slate-400 mb-2">{extra.label}</label>
                                     {extra.options ? (
@@ -521,12 +690,21 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName 
                                     {currentStep.fields.map((f) => (
                                         <div key={f.field}>
                                             <label className="block text-xs text-slate-400 mb-1">{f.label}</label>
-                                            <input
-                                                className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-sm"
-                                                placeholder={f.placeholder}
-                                                value={answers[f.field] || ''}
-                                                onChange={(e) => setAnswer(f.field, e.target.value)}
-                                            />
+                                            {f.multiline ? (
+                                                <textarea
+                                                    className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-sm h-20"
+                                                    placeholder={f.placeholder}
+                                                    value={answers[f.field] || ''}
+                                                    onChange={(e) => setAnswer(f.field, e.target.value)}
+                                                />
+                                            ) : (
+                                                <input
+                                                    className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-sm"
+                                                    placeholder={f.placeholder}
+                                                    value={answers[f.field] || ''}
+                                                    onChange={(e) => setAnswer(f.field, e.target.value)}
+                                                />
+                                            )}
                                         </div>
                                     ))}
                                 </div>

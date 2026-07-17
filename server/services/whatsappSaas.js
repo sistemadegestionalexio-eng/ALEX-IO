@@ -2361,6 +2361,23 @@ router.post('/generate-prompt', async (req, res) => {
         privacidad: 'No solicitar contraseñas ni datos bancarios; redirigir a canales seguros.'
     };
 
+    // 17 julio 2026: las preguntas por industria del wizard (PromptWizard.jsx,
+    // Fase A) mandan campos nuevos por rubro (medicalSpecialties,
+    // insuranceAcceptance, serviceModes, etc.) que este handler nunca conoce
+    // por nombre -- en vez de hardcodear cada campo acá (y tener que volver a
+    // tocar este archivo cada vez que se agregue una industria nueva), se
+    // capturan genéricamente todos los campos del body que no sean los ya
+    // destructurados arriba, y se agregan al contexto tal cual.
+    const KNOWN_FIELDS = new Set([
+        'businessType', 'objective', 'tone', 'formality', 'emojis', 'faqs',
+        'limits', 'humanHandoff', 'businessName', 'hours', 'location',
+        'socials', 'extra', 'brainMode', 'hotLeadKeywords', 'hotLeadQuestions'
+    ]);
+    const industryExtras = Object.entries(req.body || {})
+        .filter(([k, v]) => !KNOWN_FIELDS.has(k) && v != null && v !== '' && !(Array.isArray(v) && v.length === 0))
+        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
+        .join('\n');
+
     const dataContext = [
         `Nombre del negocio: ${businessName || 'N/D'}`,
         `Industria: ${businessType || 'N/D'}`,
@@ -2373,8 +2390,9 @@ router.post('/generate-prompt', async (req, res) => {
         `Sociales/Web: ${socials || 'N/D'}`,
         `Límites del bot: ${(limits || []).join(' | ') || 'N/D'}`,
         `Regla de handoff humano: ${humanHandoff || 'N/D'}`,
-        `FAQ: ${validFaqs.map(f => `${f.question} => ${f.answer || '(sin respuesta)'}`).join(' | ') || 'N/D'}`
-    ].join('\n');
+        `FAQ: ${validFaqs.map(f => `${f.question} => ${f.answer || '(sin respuesta)'}`).join(' | ') || 'N/D'}`,
+        industryExtras ? `Datos específicos de la industria (${businessType || 'N/D'}):\n${industryExtras}` : ''
+    ].filter(Boolean).join('\n');
 
     const jsonMetaPrompt = `Diseña un SUPER PROMPT SaaS para WhatsApp y responde SOLO JSON válido (sin markdown) con este schema exacto:
 {
@@ -2407,48 +2425,65 @@ Datos del Wizard:
 ${dataContext}`;
 
     try {
-        const result = await alexBrain.generateResponse({
-            message: jsonMetaPrompt,
-            history: [],
-            botConfig: {
-                bot_name: 'PromptGenerator',
-                customPrompt: 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.'
-            }
-        });
+        // 17 julio 2026 (Fase A, consenso multi-LLM): en vez de un solo modelo
+        // vía alexBrain.generateResponse() (que hace su propia selección y
+        // arrastra compliance/PII gates irrelevantes acá), se llama a hasta 2
+        // proveedores DISTINTOS en paralelo y se combina el mejor bloque de
+        // cada uno (ver promptConsensusService.js para la justificación
+        // completa). Escalera de degradación: >=2 candidatos válidos ->
+        // consenso; exactamente 1 -> se usa entero; 0 -> cae al catch de abajo,
+        // que ya tenía el fallback de plantilla (sin tocar).
+        const promptConsensusService = require('./promptConsensusService');
+        const { parsed, attempted, errors } = await promptConsensusService.generateConsensusPrompt(jsonMetaPrompt);
 
-        let parsed = null;
-        try {
-            parsed = JSON.parse((result.text || '').trim());
-        } catch {
-            parsed = null;
-        }
+        const assemble = (blocks, superPromptBase) => superPromptBase || [
+            `ROL Y PERSONALIDAD:\n${blocks.role_personality || ''}`,
+            `MISIÓN:\n${blocks.mission || ''}`,
+            `FLUJO DE CONVERSACIÓN:\n${blocks.conversation_flow || ''}`,
+            `MANEJO DE OBJECIONES:\n${blocks.objection_handling || ''}`,
+            `REGLAS DE FORMATO:\n${blocks.format_rules || ''}`,
+            `RESTRICCIONES:\n${blocks.restrictions || ''}`
+        ].join('\n\n');
 
-        if (parsed?.blocks) {
-            const superPromptText = parsed.super_prompt_base || [
-                `ROL Y PERSONALIDAD:\n${parsed.blocks.role_personality || ''}`,
-                `MISIÓN:\n${parsed.blocks.mission || ''}`,
-                `FLUJO DE CONVERSACIÓN:\n${parsed.blocks.conversation_flow || ''}`,
-                `MANEJO DE OBJECIONES:\n${parsed.blocks.objection_handling || ''}`,
-                `REGLAS DE FORMATO:\n${parsed.blocks.format_rules || ''}`,
-                `RESTRICCIONES:\n${parsed.blocks.restrictions || ''}`
-            ].join('\n\n');
-
+        if (parsed.length >= 2) {
+            const { blocks, metaSource, providersUsed, winner } = promptConsensusService.mergeBestBlocks(parsed, wizardInput);
+            const superPromptText = assemble(blocks, null);
             return res.json({
                 success: true,
                 prompt: superPromptText,
-                model_used: result.trace?.model || 'unknown',
+                model_used: `consensus(${providersUsed.join('+')})→${winner}`,
                 super_prompt_json: {
-                    version: parsed.version || 'v1',
-                    fecha_creacion: parsed.fecha_creacion || new Date().toISOString(),
+                    version: metaSource.json.version || 'v1',
+                    fecha_creacion: metaSource.json.fecha_creacion || new Date().toISOString(),
                     super_prompt_base: superPromptText,
-                    constitution: parsed.constitution || baseConstitution,
-                    blocks: parsed.blocks,
+                    constitution: metaSource.json.constitution || baseConstitution,
+                    blocks,
                     wizard_input: wizardInput
-                }
+                },
+                trace: { mode: 'consensus', providers_attempted: attempted, providers_succeeded: providersUsed, winner, provider_errors: errors }
             });
         }
 
-        throw new Error('No se pudo parsear JSON válido del modelo');
+        if (parsed.length === 1) {
+            const { provider, json } = parsed[0];
+            const superPromptText = assemble(json.blocks, json.super_prompt_base);
+            return res.json({
+                success: true,
+                prompt: superPromptText,
+                model_used: provider,
+                super_prompt_json: {
+                    version: json.version || 'v1',
+                    fecha_creacion: json.fecha_creacion || new Date().toISOString(),
+                    super_prompt_base: superPromptText,
+                    constitution: json.constitution || baseConstitution,
+                    blocks: json.blocks,
+                    wizard_input: wizardInput
+                },
+                trace: { mode: 'single', providers_attempted: attempted, providers_succeeded: [provider], winner: provider, provider_errors: errors }
+            });
+        }
+
+        throw new Error(`Ningún proveedor devolvió JSON válido (intentados: ${attempted.join(', ') || 'ninguno sano'}; errores: ${errors.join(' | ') || 'n/a'})`);
     } catch (err) {
         console.warn('⚠️ AI prompt generation failed, using structured template:', err.message);
 
@@ -2474,6 +2509,7 @@ ${dataContext}`;
             success: true,
             prompt: superPromptText,
             model_used: 'template-fallback',
+            trace: { mode: 'fallback', providers_attempted: [], providers_succeeded: [], winner: null, provider_errors: [err.message] },
             super_prompt_json: {
                 version: 'v1',
                 fecha_creacion: new Date().toISOString(),
