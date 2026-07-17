@@ -686,17 +686,17 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
           <h3 className="text-xl font-bold text-white">{STEPS[step].title}</h3>
         </div>
 
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={step}
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.2 }}
-          >
-            {renderStep()}
-          </motion.div>
-        </AnimatePresence>
+        {/* 17 julio 2026: AnimatePresence mode="wait" + motion.div key={step}
+            se quedaba trabado -- el título/dots avanzaban de paso, pero el
+            cuerpo del step seguía mostrando el contenido del paso anterior
+            indefinidamente (confirmado reproducible tras reload completo,
+            sin errores de JS). Bloqueaba por completo la creación de bots
+            nuevos. Se saca la animación de transición entre pasos -- pierde
+            el fade/slide cosmético, pero garantiza que el contenido
+            correcto se muestre siempre. */}
+        <div key={step}>
+          {renderStep()}
+        </div>
       </div>
 
       {/* Footer */}
