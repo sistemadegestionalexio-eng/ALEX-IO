@@ -25,13 +25,19 @@ const axios = require('axios');
 const circuitBreaker = require('./circuitBreaker');
 
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
-const GEMINI_KEY = (process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '').trim();
-const DEEPSEEK_KEY = (process.env.DEEPSEEK_API_KEY || '').trim();
+const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 
 const TIMEOUT_MS = 15000; // generación de JSON completo, más lenta que una respuesta de chat corta
 
-// Mismos shapes de request que alexBrain.js (gpt-4o-mini / gemini-2.0-flash / deepseek-chat)
-// -- no reusar generateResponse() directamente, ver nota arriba.
+// 17 julio 2026: a pedido explícito del dueño ("usa chat gpt y claude") --
+// antes el 2do proveedor por defecto era DeepSeek/Gemini (fallaban en la
+// prueba real: DeepSeek con 402 de saldo, Gemini con key inválida ya
+// documentada). Se reemplaza por Claude, llamado directo (mismo patrón ya
+// usado en alexBrain.js para el Sync Risk Gate/Shadow Audit -- axios
+// directo a la API de Anthropic, no hay Cascade para Claude). Se usa
+// claude-sonnet-5 (no Haiku) porque esto genera el prompt real que le
+// habla al cliente final -- mismo criterio de "priorizar calidad" ya
+// aplicado a followUpAgentService.js.
 const PROVIDERS = {
     'gpt-4o-mini': async (prompt) => {
         const res = await axios.post('https://api.openai.com/v1/chat/completions', {
@@ -46,29 +52,19 @@ const PROVIDERS = {
         circuitBreaker.recordSuccess('OPENAI');
         return text;
     },
-    'gemini-2.0-flash': async (prompt) => {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`;
-        const res = await axios.post(url, {
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.7, maxOutputTokens: 2000 },
-            system_instruction: { parts: [{ text: 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.' }] }
-        }, { timeout: TIMEOUT_MS });
-        const text = res.data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!text) throw new Error('GEMINI_EMPTY_RESPONSE');
-        circuitBreaker.recordSuccess('GEMINI');
-        return text;
-    },
-    'deepseek-chat': async (prompt) => {
-        const res = await axios.post('https://api.deepseek.com/v1/chat/completions', {
-            model: 'deepseek-chat',
-            messages: [
-                { role: 'system', content: 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.' },
-                { role: 'user', content: prompt }
-            ]
-        }, { headers: { Authorization: `Bearer ${DEEPSEEK_KEY}` }, timeout: TIMEOUT_MS });
-        const text = res.data.choices?.[0]?.message?.content;
-        if (!text) throw new Error('DEEPSEEK_EMPTY_RESPONSE');
-        circuitBreaker.recordSuccess('DEEPSEEK');
+    'claude-sonnet-5': async (prompt) => {
+        const res = await axios.post('https://api.anthropic.com/v1/messages', {
+            model: 'claude-sonnet-5',
+            max_tokens: 2000,
+            system: 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.',
+            messages: [{ role: 'user', content: prompt }]
+        }, {
+            headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+            timeout: TIMEOUT_MS
+        });
+        const text = res.data.content?.[0]?.text;
+        if (!text) throw new Error('CLAUDE_EMPTY_RESPONSE');
+        circuitBreaker.recordSuccess('CLAUDE');
         return text;
     }
 };
@@ -77,8 +73,7 @@ const PROVIDERS = {
 function healthyProviders(max = 2) {
     const priority = [
         ['gpt-4o-mini', OPENAI_KEY, 'OPENAI'],
-        ['deepseek-chat', DEEPSEEK_KEY, 'DEEPSEEK'],
-        ['gemini-2.0-flash', GEMINI_KEY, 'GEMINI']
+        ['claude-sonnet-5', ANTHROPIC_KEY, 'CLAUDE']
     ];
     return priority
         .filter(([, key, breakerName]) => key && circuitBreaker.isAvailable(breakerName))
@@ -101,7 +96,7 @@ async function generateConsensusPrompt(jsonMetaPrompt) {
             PROVIDERS[name](jsonMetaPrompt)
                 .then(text => ({ provider: name, text }))
                 .catch(err => {
-                    const breakerName = name === 'gpt-4o-mini' ? 'OPENAI' : name === 'gemini-2.0-flash' ? 'GEMINI' : 'DEEPSEEK';
+                    const breakerName = name === 'gpt-4o-mini' ? 'OPENAI' : 'CLAUDE';
                     circuitBreaker.recordFailure(breakerName, err.message);
                     throw err;
                 })
