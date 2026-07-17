@@ -15,16 +15,30 @@
  */
 
 const { supabase, supabaseAdmin } = require('./supabaseClient');
+const { resolveTenantPlan } = require('../utils/planResolver');
 
 const db = () => supabaseAdmin || supabase;
 
 /**
- * @param {Object} req - request autenticado (req.tenant.id / req.tenant.plan)
+ * @param {Object} req - request autenticado (req.tenant.id / req.tenant.role)
  * @param {string} column - nombre de la columna booleana en business_settings
  *                           (ej. 'followup_agent_purchased', 'campaigns_purchased')
  */
 async function hasAddon(req, column) {
-    if (req.tenant?.plan === 'ENTERPRISE') return true;
+    // 17 julio 2026: usaba req.tenant?.plan (el plan cacheado en el JWT al
+    // momento del login) -- si SuperAdmin sube de plan a un tenant DESPUÉS
+    // de que ese tenant ya inició sesión, el token sigue diciendo el plan
+    // viejo hasta que expira (24hs) o el tenant hace logout/login de
+    // nuevo. Mismo bug ya documentado y arreglado para req.tenant.plan en
+    // sí (sección 27, planResolver.js) -- acá faltaba aplicar el mismo
+    // fix: leer el plan REAL de la base en cada chequeo, no confiar en el
+    // JWT. SuperAdmin (role, no plan -- su propio tenantId es el string
+    // especial 'tenant_superadmin', no un UUID real de `users`) sigue
+    // teniendo acceso completo por su rol, sin pasar por esta consulta.
+    if (req.tenant?.role === 'SUPERADMIN') return true;
+
+    const realPlan = await resolveTenantPlan(db(), req.tenant.id, false);
+    if (realPlan === 'ENTERPRISE') return true;
 
     const { data } = await db()
         .from('business_settings')
