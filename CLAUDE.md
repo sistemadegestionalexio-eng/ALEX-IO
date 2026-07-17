@@ -4597,6 +4597,46 @@ recarga limpia del navegador. Usuario de prueba borrado con
   variable CSS), así que debería corregir todos los paneles a la vez,
   pero solo se verificó visualmente/explícitamente el caso de Login.
 
+### Addendum (16 julio 2026, mismo día) — segundo bug real, distinto del primero: Login no forzaba tema oscuro
+
+Con el fix de arriba ya desplegado, el dueño reportó (pudiendo ya
+registrar usuarios) que el login "sigue muy claro, como con un glass
+intenso que antes no lo tenía". Investigado: es un bug DISTINTO al de
+`--border`, expuesto por el mismo fix.
+
+**Causa:** `Login.jsx` nunca lee `useTheme()`/`data-theme` -- tiene un
+diseño fijo "cósmico" oscuro (fondo `#050510` hardcodeado, orbes
+brillantes, Turnstile con `theme:'dark'`, link "Volver" en
+`text-white/30`), pero las clases `.glass-card`/`.glass-input` que usa
+dependen de `--bg-surface`/`--border`, que cambian según el
+`data-theme` GLOBAL que puso `ThemeProvider` (preferencia real del
+usuario/sistema, guardada en `localStorage['alexio-theme']`). Si ese
+tema global resuelve a `light` (`--bg-surface: #FFFFFF`), la card se
+renderiza blanca sólida sobre el fondo cósmico oscuro -- combinación
+que se percibe como una card demasiado clara/brillante, "efecto de
+vidrio intenso", flotando con contraste excesivo contra el fondo.
+
+**Por qué es "nuevo" y no se notaba antes:** antes del fix de arriba
+(este mismo día), `--bg-surface` no resolvía en ningún tema (variable
+`--glass-bg` indefinida = transparente) -- por eso el primer reporte fue
+"transparente", no "muy claro". Recién con un fondo real funcionando, se
+expuso que ese fondo real era del tema equivocado para este diseño en
+particular.
+
+**Fix:** `data-theme="dark"` agregado directo en el div raíz de
+`Login.jsx` -- fuerza que esta página use siempre el set de variables
+oscuro (coherente con su propio diseño fijo), sin tocar el toggle de
+tema global del resto de la app (dashboard, CRM, etc. siguen
+respetando la preferencia real del usuario sin cambios).
+
+**Verificado:** build de client limpio. Commit `4e31364`, pusheado a
+`origin/main`.
+
+**Pendiente:** confirmar visualmente con el dueño desde el navegador
+real tras este segundo fix -- misma limitación que el fix anterior (no
+se pudo tomar captura de pantalla en vivo desde esta sesión, timeouts
+del Browser tool en `computer`/screenshot).
+
 ---
 
 ## Cómo usar este documento
