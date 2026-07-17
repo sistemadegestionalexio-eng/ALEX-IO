@@ -56,6 +56,7 @@ const PROVIDERS = {
         const res = await axios.post('https://api.anthropic.com/v1/messages', {
             model: 'claude-sonnet-5',
             max_tokens: 2000,
+            thinking: { type: 'disabled' },
             system: 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.',
             messages: [{ role: 'user', content: prompt }]
         }, {

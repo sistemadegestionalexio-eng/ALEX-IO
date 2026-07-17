@@ -2397,8 +2397,6 @@ router.post('/generate-prompt', async (req, res) => {
     const jsonMetaPrompt = `Diseña un SUPER PROMPT SaaS para WhatsApp y responde SOLO JSON válido (sin markdown) con este schema exacto:
 {
   "version": "v1",
-  "fecha_creacion": "ISO_TIMESTAMP",
-  "super_prompt_base": "string",
   "constitution": {
     "no_alucinacion": "string",
     "seguridad": "string",
@@ -2454,7 +2452,7 @@ ${dataContext}`;
                 model_used: `consensus(${providersUsed.join('+')})→${winner}`,
                 super_prompt_json: {
                     version: metaSource.json.version || 'v1',
-                    fecha_creacion: metaSource.json.fecha_creacion || new Date().toISOString(),
+                    fecha_creacion: new Date().toISOString(), // nunca confiar en la fecha que devuelva el modelo (puede alucinarla)
                     super_prompt_base: superPromptText,
                     constitution: metaSource.json.constitution || baseConstitution,
                     blocks,
@@ -2466,14 +2464,19 @@ ${dataContext}`;
 
         if (parsed.length === 1) {
             const { provider, json } = parsed[0];
-            const superPromptText = assemble(json.blocks, json.super_prompt_base);
+            // 17 julio 2026: no confiar en json.super_prompt_base -- el modelo
+            // a veces lo llena con un resumen de una línea, descartando el
+            // detalle real que sí puso en `blocks` (protocolo de urgencia,
+            // zona/obras sociales, etc.). Mismo criterio que ya usa el path de
+            // consenso (arriba, línea ~2450): ensamblar siempre desde blocks.
+            const superPromptText = assemble(json.blocks, null);
             return res.json({
                 success: true,
                 prompt: superPromptText,
                 model_used: provider,
                 super_prompt_json: {
                     version: json.version || 'v1',
-                    fecha_creacion: json.fecha_creacion || new Date().toISOString(),
+                    fecha_creacion: new Date().toISOString(), // nunca confiar en la fecha que devuelva el modelo (puede alucinarla)
                     super_prompt_base: superPromptText,
                     constitution: json.constitution || baseConstitution,
                     blocks: json.blocks,
