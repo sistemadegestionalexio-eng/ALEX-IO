@@ -5397,6 +5397,34 @@ test suite 19/19. Commit `aa948ae`, pusheado a `origin/main`.
 candidatos reales (antes solo se pudo probar con 1 candidato real, ya
 que Claude no se pudo invocar desde este entorno).
 
+### Addendum 2 (17 julio 2026, mismo día) — "todas tienen saldo ahora": probado en vivo, DeepSeek/Gemini siguen fallando igual
+
+El dueño reportó haber cargado saldo en todas las cuentas de IA. Se
+probó en vivo (llamadas reales, no simuladas) DeepSeek y Gemini desde
+este entorno -- **los dos siguen fallando exactamente con el mismo error
+que antes**: DeepSeek `402 Insufficient Balance`, Gemini `400 API key
+not valid`. El de Gemini en particular no es un problema de saldo (una
+key inválida no se arregla cargando fondos) -- sospecha fuerte de que el
+`.env` local usado para esta prueba tiene keys viejas, distintas a las
+que están cargadas en Render (mismo patrón de confusión ya documentado
+antes en la sesión: key rotada en un lado, no en el otro).
+
+**Se extendió `GET /api/admin/test-ai-providers`** (`adminRoutes.js`,
+antes solo probaba Gemini) para chequear los 4 proveedores reales
+(OpenAI, Claude, Gemini, DeepSeek) server-side contra las keys de
+PRODUCCIÓN, nunca exponiendo su valor. Se agregó un botón "Chequear
+ahora" en **Salud del Sistema** (SuperAdmin →
+`components/superadmin/SystemHealth.tsx`) para poder correrlo con un
+click desde el dashboard, sin curl/Postman.
+
+**Verificado:** `node -c` limpio, build de client limpio, test suite
+19/19. Commit `f264c8f`, pusheado a `origin/main`.
+
+**Pendiente:** el dueño tiene que entrar a Salud del Sistema en
+SuperAdmin y tocar "Chequear ahora" una vez que el deploy propague, para
+confirmar el estado real de los 4 proveedores contra las keys reales de
+Render -- no se pudo verificar desde este entorno.
+
 ---
 
 ## Cómo usar este documento
