@@ -348,7 +348,6 @@ export default function Login() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
                 className="glass-card p-8 md:p-10 w-full max-w-md relative z-10"
-                style={{ '--glass-blur': '30px' }}
             >
                 {/* Logo */}
                 <div className="flex justify-center mb-7">

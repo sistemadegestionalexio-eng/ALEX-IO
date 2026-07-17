@@ -79,8 +79,16 @@
   --bg-base:      #0F172A;
   --bg-surface:   #1E293B;
   --bg-surface-2: #0F172A;
-  --border:       #1E293B;
-  --border-strong:#334155;
+  /* 16 julio 2026: --bg-elevated no estaba redefinida acá -- quedaba en
+     #FFFFFF (el valor de :root), volviendo blancos los inputs/paneles
+     "elevados" sobre un fondo oscuro. --border == --bg-surface hacía que
+     el borde de cualquier card fuera invisible contra su propio fondo --
+     sin el blur que antes lo disimulaba, la card se veía "transparente"
+     (Login.jsx, reportado 16 julio 2026). Se establece una escalera de
+     contraste real: superficie < elevado < borde < borde fuerte. */
+  --bg-elevated:  #2D3B4E;
+  --border:       #334155;
+  --border-strong:#475569;
   --text-primary: #F8FAFC;
   --text-secondary:#94A3B8;
   --text-muted:   #475569;
