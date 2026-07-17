@@ -1,8 +1,15 @@
-const { supabase } = require('./supabaseClient');
+const { supabase: supabaseAnon, supabaseAdmin } = require('./supabaseClient');
 const OpenAI = require('openai');
 const HubspotService = require('./hubspotService');
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+// 17 julio 2026: usaba el cliente anon en vez de supabaseAdmin -- funcionaba
+// (RLS de `leads` resultó permisiva para anon, hallazgo aparte, ver
+// CLAUDE.md) pero depender de eso es fràgil -- si esa política se
+// endurece en el futuro (debería), este upsert se rompe en silencio de
+// nuevo, igual que ya pasó con el bug de la restricción UNIQUE
+// faltante. Mismo patrón que el resto del backend: admin con fallback.
+const supabase = supabaseAdmin || supabaseAnon;
 
 /**
  * Analiza una conversación usando IA para extraer información de contacto e intención de compra.
