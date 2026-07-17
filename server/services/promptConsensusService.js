@@ -27,7 +27,13 @@ const circuitBreaker = require('./circuitBreaker');
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 
-const TIMEOUT_MS = 15000; // generación de JSON completo, más lenta que una respuesta de chat corta
+// 17 julio 2026: 15s no alcanzaba para que Claude devuelva el JSON completo
+// de 6 bloques + constitution (confirmado en vivo: "timeout of 15000ms
+// exceeded" incluso con thinking desactivado) -- el cliente
+// (PromptWizard.jsx) ya tolera hasta 30s, y los proveedores corren en
+// paralelo (Promise.allSettled), así que subir el límite individual no
+// suma tiempo total, solo le da margen real a la respuesta más lenta.
+const TIMEOUT_MS = 25000;
 
 // 17 julio 2026: a pedido explícito del dueño ("usa chat gpt y claude") --
 // antes el 2do proveedor por defecto era DeepSeek/Gemini (fallaban en la
