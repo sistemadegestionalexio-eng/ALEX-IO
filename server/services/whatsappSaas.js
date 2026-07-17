@@ -429,6 +429,46 @@ async function handleQRMessage(sock, msg, instanceId) {
     if (!text) return; // Ignore stickers, docs for now if no text
 
     const config = clientConfigs.get(instanceId) || { companyName: 'ALEX IO' };
+
+    // 17 julio 2026: clientConfigs (el mapa en memoria que usa Baileys) no
+    // siempre tiene el prompt personalizado -- se puebla parcialmente desde
+    // /connect (solo lo que mandó ESE POST puntual) y desde
+    // hydrateSessionStatus() al reiniciar el servidor (que ni siquiera
+    // incluye customPrompt, ver esa función más arriba en este archivo).
+    // Reconectar el bot (rescan QR tras un fatal_error_44x) o un simple
+    // restart/redeploy del backend podía dejar el bot respondiendo con el
+    // prompt de demo global de ALEX IO ("Soy ALEX, el asistente de ALEX
+    // IO...") en vez del real -- confirmado en vivo con un bot real (DR
+    // MIGUEL ANGEL LOPEZ) que tenía su prompt guardado correctamente en
+    // whatsapp_sessions/bot_configs/bots (830 caracteres, idéntico en las
+    // 3), pero clientConfigs en memoria no lo traía. instanceLoader.js SÍ
+    // tiene la lógica completa de fallback (bot_configs > bots >
+    // whatsapp_sessions) pero nunca se llamaba desde acá (solo desde
+    // messageRouter.js/otros canales, nunca desde el flujo real de
+    // Baileys) -- se usa acá como refresco puntual, no como reemplazo de
+    // clientConfigs, para no tocar nada más de la sesión en memoria (voz,
+    // credenciales ya cargadas, etc.).
+    if (!config.customPrompt && isSupabaseEnabled) {
+        try {
+            const { loadInstanceConfig } = require('./instanceLoader');
+            const freshConfig = await loadInstanceConfig(instanceId, config.tenantId);
+            if (freshConfig?.customPrompt) {
+                config.customPrompt = freshConfig.customPrompt;
+                config.prompt = freshConfig.customPrompt;
+                config.personality = {
+                    ...(config.personality || {}),
+                    systemPrompt: freshConfig.customPrompt,
+                    constitution: config.personality?.constitution ?? freshConfig.personality?.constitution
+                };
+                if (config.hotLeadCriteria == null) config.hotLeadCriteria = freshConfig.hotLeadCriteria;
+                clientConfigs.set(instanceId, config);
+                console.log(`🔄 [${instanceId}] Prompt personalizado refrescado desde la base (clientConfigs no lo tenía).`);
+            }
+        } catch (e) {
+            console.warn(`⚠️ [${instanceId}] No se pudo refrescar el prompt personalizado:`, e.message);
+        }
+    }
+
     const tenantId = config.tenantId;
 
     // --- Omni-Language Inbox Translation ---
