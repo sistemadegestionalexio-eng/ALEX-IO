@@ -4639,6 +4639,108 @@ del Browser tool en `computer`/screenshot).
 
 ---
 
+## 47. VERIFICACIÓN DEL CABLEADO DE CRM EXTERNO (HubSpot/GHL/Copper) — 2 bugs reales que el informe externo no vio (17 julio 2026)
+
+El dueño pidió revisar un informe de otra herramienta que afirmaba que el
+cableado de conectores CRM (HubSpot/GoHighLevel) estaba "100% operativo"
+tras corregir el guardado/carga del token en `SaasDashboard.jsx`/
+`ConfigTab.jsx` (commits `2af5b11`/`09c475b`, ambos confirmados reales en
+el repo). No se aceptó el veredicto a ciegas -- se verificó cada pieza del
+ciclo contra el código real.
+
+### Lo que el informe SÍ tenía bien (verificado)
+- `SaasDashboard.jsx` manda `hubspotAccessToken`/`ghlApiKey` en el payload
+  del `PUT /bots/:id`.
+- `PUT /bots/:id` (`leadsAndBroadcast.js`) desencripta las credenciales
+  viejas, mergea el token nuevo, re-encripta con AES-256-**GCM** real
+  (`utils/encryptionHelper.js` -- IV aleatorio de 12 bytes por operación,
+  auth tag verificado al desencriptar, no ECB ni IV fijo) y actualiza
+  `whatsapp_sessions.credentials_encrypted`. Ese endpoint además valida
+  pertenencia contra `whatsapp_sessions` con `tenant_id` antes de tocar
+  nada -- sin regresión del bug de aislamiento de la sección 2sexies.
+- `GET /bots` desencripta y devuelve `hubspotAccessToken`/`ghlApiKey`,
+  correctamente filtrado por `tenant_id` (línea 48) -- sin fuga cruzada.
+
+### Lo que el informe NO chequeó -- y ahí aparecieron 2 bugs reales
+El informe solo probó el round-trip del dashboard (guardar → recargar →
+seguir ahí). Nunca verificó si el sync se dispara de verdad cuando llega
+un mensaje real.
+
+**1. Bug real, pero con red de seguridad (Hubspot/GHL):** dentro de
+`handleQRMessage()` (`whatsappSaas.js`, el handler real de WhatsApp/
+Baileys), un bloque de enriquecimiento de leads leía
+`config.hubspotAccessToken`/`config.ghlApiKey` -- pero esos campos viven
+**anidados** en `config.credentials.hubspotAccessToken`/`.ghlApiKey` en
+TODOS los lugares donde se arma ese objeto (`/connect`, hidratado de
+`clientConfigs`). El sync en ESE bloque específico nunca disparaba, en
+silencio (atrapado por un `.catch()`, sin error visible).
+
+**Por qué no era grave en los hechos:** existe un segundo camino,
+completamente separado y bien escrito -- `processLeadAsync()`
+(`leadProcessor.js`), que SÍ se llama desde el flujo de Baileys
+(`whatsappSaas.js:850`) y re-lee/desencripta las credenciales directo de
+`whatsapp_sessions` en vez de depender del objeto en memoria con el bug.
+Ese camino sincroniza HubSpot (`hubspotService.js`, API v3 real, Bearer
+token, búsqueda+crear/actualizar contacto+nota) y GHL (`goHighLevelService.js`,
+API v1 REST) correctamente. **Conclusión: HubSpot y GHL sí sincronizan de
+verdad en producción hoy**, pero por un camino distinto al que el bloque
+duplicado (ya eliminado) sugería.
+
+**2. Bug real, SIN red de seguridad (Copper):** mismo bug de path
+(`config.copperApiKey`/`config.copperUserEmail` en vez de
+`config.credentials.*`), pero `leadProcessor.js` no cubre Copper en
+absoluto -- no hay ningún camino alternativo. Copper CRM estaba
+**completamente roto**, para cualquier tenant que lo hubiera configurado,
+en silencio, sin ningún error visible.
+
+**Nota aparte (no verificado en vivo, solo observación de código):** el
+camino que SÍ funciona para GHL (`goHighLevelService.js`) usa la API v1
+de GoHighLevel (`rest.gohighlevel.com/v1`), mientras que el bloque
+duplicado ya eliminado usaba la v2/LeadConnector
+(`services.leadconnectorhq.com`) -- GHL viene empujando a sus cuentas
+hacia v2/OAuth. No se investigó si v1 sigue vigente para cuentas nuevas de
+GHL -- si en el futuro se reporta que GHL dejó de sincronizar, revisar
+esto primero antes de asumir que es el mismo bug de siempre.
+
+### Fix aplicado
+`server/services/whatsappSaas.js`: se sacó el bloque duplicado/muerto de
+Hubspot+GHL dentro de `handleQRMessage()` (evita que a futuro alguien
+"arregle" el path del campo ahí sin saber que ya existe un camino
+funcional en paralelo, lo que causaría doble-sync -- contacto duplicado,
+nota duplicada, gasto de rate limit doble); se corrigió el path del campo
+para Copper (único lugar que lo sincroniza -- ahora funcional de verdad);
+se sacó el `require('./hubspotService')` que quedó sin uso.
+
+**Fuera de alcance, documentado pero no tocado:** el bloque "Generic
+Webhook (Zapier/Make)" (`config.webhookUrl`) es código igualmente
+muerto -- no existe ningún campo en el dashboard, en `/connect` ni en
+`PUT /bots/:id` para configurar esa URL, nunca se puede setear. No se
+tocó por no ser parte de lo preguntado.
+
+### Verificado (evidencia real)
+- Confirmado con `git cat-file -e` que los commits `2af5b11`/`09c475b`
+  citados en el informe existen de verdad en el repo (no inventados).
+- `grep` confirmando la ubicación exacta (anidada vs plana) del campo en
+  cada punto donde se arma/lee el objeto `config` (`/connect` línea 1207,
+  `handleQRMessage` línea 691 antes del fix).
+- `grep` confirmando que `processLeadAsync` SÍ se llama desde
+  `whatsappSaas.js` (línea 850-851), no solo desde `messageRouter.js`.
+- Lectura completa de `hubspotService.js`/`goHighLevelService.js`/
+  `copperService.js` -- los 3 son implementaciones reales contra las APIs
+  documentadas de cada CRM, no stubs.
+- `node -c services/whatsappSaas.js` limpio. Test suite completo: 19/19
+  reales. Commit `15ff544`, pusheado a `origin/main`.
+
+### Pendiente
+- No se pudo probar Copper end-to-end contra una cuenta real de Copper
+  (requeriría credenciales reales de un tenant con Copper configurado,
+  que no existen en este entorno de verificación).
+- Confirmar si GHL v1 (el API que usa el camino que sí funciona) sigue
+  operativo para cuentas nuevas, o si Copper/GHL necesitan una prueba real
+  con un tenant de producción real antes de anunciarse como soportados.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
