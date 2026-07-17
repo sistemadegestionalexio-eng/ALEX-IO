@@ -35,6 +35,26 @@ router.use((req, res, next) => {
 // Render, sin depender de un .env local que puede estar desactualizado
 // (mismo patrón de confusión ya visto antes en la sesión: key rotada en
 // Render pero no en local).
+// 17 julio 2026: la tarjeta de Claude en el dashboard aparecía en rojo
+// pero SIN ningún texto de error -- confirmado real (captura del dueño).
+// Causa probable: `err.response?.data?.error?.message || err.message`
+// devuelve `undefined` (no '') en algún caso no contemplado (ej. axios
+// rechaza con algo que no es un Error real, o `err.message` es una
+// cadena vacía) -- React renderiza `undefined` como nada, no como texto
+// "undefined", así que la tarjeta queda en blanco sin ninguna pista.
+// Se centraliza la extracción en un helper con más niveles de fallback y
+// un log real del lado del servidor para poder ver la causa cruda la
+// próxima vez que pase, en vez de adivinar.
+function extractErrorMessage(err, providerLabel) {
+    const msg = err?.response?.data?.error?.message
+        || (typeof err?.response?.data === 'string' ? err.response.data.slice(0, 300) : null)
+        || err?.code
+        || err?.message
+        || 'Error desconocido (sin mensaje) -- ver logs del servidor';
+    console.error(`[test-ai-providers] ${providerLabel} falló:`, err?.response?.status, msg, err?.stack?.split('\n')[0]);
+    return msg;
+}
+
 router.get('/test-ai-providers', async (req, res) => {
     const results = {};
 
@@ -49,9 +69,11 @@ router.get('/test-ai-providers', async (req, res) => {
                 { timeout: 8000 }
             );
             const text = r.data.candidates?.[0]?.content?.parts?.[0]?.text;
-            results.gemini = { ok: !!text, sample: text || null };
+            results.gemini = text
+                ? { ok: true, sample: text }
+                : { ok: false, error: `Respuesta 200 sin texto -- candidates: ${JSON.stringify(r.data.candidates)?.slice(0, 300)}` };
         } catch (err) {
-            results.gemini = { ok: false, error: err.response?.data?.error?.message || err.message };
+            results.gemini = { ok: false, error: extractErrorMessage(err, 'Gemini') };
         }
     }
 
@@ -66,9 +88,11 @@ router.get('/test-ai-providers', async (req, res) => {
                 { headers: { Authorization: `Bearer ${openaiKey}` }, timeout: 8000 }
             );
             const text = r.data.choices?.[0]?.message?.content;
-            results.openai = { ok: !!text, sample: text || null };
+            results.openai = text
+                ? { ok: true, sample: text }
+                : { ok: false, error: `Respuesta 200 sin texto -- choices: ${JSON.stringify(r.data.choices)?.slice(0, 300)}` };
         } catch (err) {
-            results.openai = { ok: false, error: err.response?.data?.error?.message || err.message };
+            results.openai = { ok: false, error: extractErrorMessage(err, 'OpenAI') };
         }
     }
 
@@ -83,9 +107,11 @@ router.get('/test-ai-providers', async (req, res) => {
                 { headers: { 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, timeout: 8000 }
             );
             const text = r.data.content?.[0]?.text;
-            results.claude = { ok: !!text, sample: text || null };
+            results.claude = text
+                ? { ok: true, sample: text }
+                : { ok: false, error: `Respuesta 200 sin texto -- stop_reason: ${r.data.stop_reason}, content: ${JSON.stringify(r.data.content)?.slice(0, 300)}` };
         } catch (err) {
-            results.claude = { ok: false, error: err.response?.data?.error?.message || err.message };
+            results.claude = { ok: false, error: extractErrorMessage(err, 'Claude') };
         }
     }
 
@@ -100,9 +126,11 @@ router.get('/test-ai-providers', async (req, res) => {
                 { headers: { Authorization: `Bearer ${deepseekKey}` }, timeout: 8000 }
             );
             const text = r.data.choices?.[0]?.message?.content;
-            results.deepseek = { ok: !!text, sample: text || null };
+            results.deepseek = text
+                ? { ok: true, sample: text }
+                : { ok: false, error: `Respuesta 200 sin texto -- choices: ${JSON.stringify(r.data.choices)?.slice(0, 300)}` };
         } catch (err) {
-            results.deepseek = { ok: false, error: err.response?.data?.error?.message || err.message };
+            results.deepseek = { ok: false, error: extractErrorMessage(err, 'DeepSeek') };
         }
     }
 
