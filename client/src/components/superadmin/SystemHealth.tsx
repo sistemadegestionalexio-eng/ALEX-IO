@@ -1,12 +1,38 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database } from 'lucide-react';
+import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle } from 'lucide-react';
 import api from '../../api';
+
+// 17 julio 2026: chequeo en vivo de las 4 keys de IA configuradas en Render
+// (nunca expone el valor de la key -- ver server/routes/adminRoutes.js,
+// GET /api/admin/test-ai-providers) -- se agregó acá para poder confirmar
+// con un click, sin curl/Postman, si "cargar saldo" realmente arregló cada
+// proveedor.
+const PROVIDER_LABELS = {
+    openai: 'OpenAI (ChatGPT)',
+    claude: 'Claude (Anthropic)',
+    gemini: 'Gemini (Google)',
+    deepseek: 'DeepSeek'
+};
 
 export default function SystemHealth() {
     const [healthData, setHealthData] = useState(null);
     const [errorLogs, setErrorLogs] = useState([]);
     const [loading, setLoading] = useState(true);
     const [autoRefresh, setAutoRefresh] = useState(true);
+    const [aiResults, setAiResults] = useState(null);
+    const [checkingAi, setCheckingAi] = useState(false);
+
+    const checkAIProviders = async () => {
+        setCheckingAi(true);
+        try {
+            const { data } = await api.get('/api/admin/test-ai-providers');
+            setAiResults(data.results);
+        } catch (err) {
+            alert('Error chequeando proveedores de IA: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setCheckingAi(false);
+        }
+    };
 
     const loadData = useCallback(async () => {
         try {
@@ -124,6 +150,43 @@ export default function SystemHealth() {
                         <p className="text-lg font-black text-white">{checks?.redis?.latency_ms !== undefined ? `${checks.redis.latency_ms} ms` : checks?.redis?.status || 'N/A'}</p>
                     </div>
                     <Activity className="text-amber-400 opacity-50" size={26} />
+                </div>
+            </div>
+
+            {/* Diagnóstico de Proveedores de IA */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <Sparkles size={16} className="text-amber-400" />
+                        <h3 className="font-bold text-white text-sm">Proveedores de IA (OpenAI / Claude / Gemini / DeepSeek)</h3>
+                    </div>
+                    <button
+                        onClick={checkAIProviders}
+                        disabled={checkingAi}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {checkingAi ? <RefreshCw size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                        Chequear ahora
+                    </button>
+                </div>
+                <div className="p-4">
+                    {!aiResults ? (
+                        <p className="text-xs text-slate-500 italic">Tocá "Chequear ahora" para probar cada key real contra su API, sin exponer el valor.</p>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                            {Object.entries(aiResults).map(([provider, result]) => (
+                                <div key={provider} className={`p-3 rounded-lg border ${result.ok ? 'bg-emerald-950/40 border-emerald-900' : 'bg-red-950/40 border-red-900'}`}>
+                                    <div className="flex items-center gap-2 mb-1">
+                                        {result.ok ? <CheckCircle size={14} className="text-emerald-400" /> : <XCircle size={14} className="text-red-400" />}
+                                        <span className="text-xs font-bold text-white">{PROVIDER_LABELS[provider] || provider}</span>
+                                    </div>
+                                    <p className={`text-[11px] ${result.ok ? 'text-emerald-400' : 'text-red-400'} break-words`}>
+                                        {result.ok ? (result.sample || 'OK') : result.error}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             </div>
 

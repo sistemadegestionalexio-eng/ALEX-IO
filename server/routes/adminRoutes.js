@@ -29,6 +29,12 @@ router.use((req, res, next) => {
 // en Render (ej. GEMINI_API_KEY tras rotarla) es realmente válida, sin
 // que el valor de la key salga nunca del entorno de producción -- se
 // prueba server-side y solo se devuelve ok/error, nunca la key.
+// 17 julio 2026: extendido a los 4 proveedores (antes solo Gemini) --
+// el dueño reportó haber cargado saldo en todas las cuentas, hacía falta
+// una forma de confirmarlo de una sola vez contra las keys REALES de
+// Render, sin depender de un .env local que puede estar desactualizado
+// (mismo patrón de confusión ya visto antes en la sesión: key rotada en
+// Render pero no en local).
 router.get('/test-ai-providers', async (req, res) => {
     const results = {};
 
@@ -46,6 +52,57 @@ router.get('/test-ai-providers', async (req, res) => {
             results.gemini = { ok: !!text, sample: text || null };
         } catch (err) {
             results.gemini = { ok: false, error: err.response?.data?.error?.message || err.message };
+        }
+    }
+
+    const openaiKey = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
+    if (!openaiKey) {
+        results.openai = { ok: false, error: 'OPENAI_API_KEY no configurada' };
+    } else {
+        try {
+            const r = await axios.post(
+                'https://api.openai.com/v1/chat/completions',
+                { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'di ok' }] },
+                { headers: { Authorization: `Bearer ${openaiKey}` }, timeout: 8000 }
+            );
+            const text = r.data.choices?.[0]?.message?.content;
+            results.openai = { ok: !!text, sample: text || null };
+        } catch (err) {
+            results.openai = { ok: false, error: err.response?.data?.error?.message || err.message };
+        }
+    }
+
+    const anthropicKey = (process.env.ANTHROPIC_API_KEY || '').trim();
+    if (!anthropicKey) {
+        results.claude = { ok: false, error: 'ANTHROPIC_API_KEY no configurada' };
+    } else {
+        try {
+            const r = await axios.post(
+                'https://api.anthropic.com/v1/messages',
+                { model: 'claude-sonnet-5', max_tokens: 20, messages: [{ role: 'user', content: 'di ok' }] },
+                { headers: { 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, timeout: 8000 }
+            );
+            const text = r.data.content?.[0]?.text;
+            results.claude = { ok: !!text, sample: text || null };
+        } catch (err) {
+            results.claude = { ok: false, error: err.response?.data?.error?.message || err.message };
+        }
+    }
+
+    const deepseekKey = (process.env.DEEPSEEK_API_KEY || '').trim();
+    if (!deepseekKey) {
+        results.deepseek = { ok: false, error: 'DEEPSEEK_API_KEY no configurada' };
+    } else {
+        try {
+            const r = await axios.post(
+                'https://api.deepseek.com/v1/chat/completions',
+                { model: 'deepseek-chat', messages: [{ role: 'user', content: 'di ok' }] },
+                { headers: { Authorization: `Bearer ${deepseekKey}` }, timeout: 8000 }
+            );
+            const text = r.data.choices?.[0]?.message?.content;
+            results.deepseek = { ok: !!text, sample: text || null };
+        } catch (err) {
+            results.deepseek = { ok: false, error: err.response?.data?.error?.message || err.message };
         }
     }
 
