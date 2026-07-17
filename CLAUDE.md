@@ -5362,13 +5362,6 @@ Confirmado con evidencia real (file:line):
 - Prueba manual real en el dashboard (crear/editar un bot con "Clínica/
   Salud" desde el navegador real, confirmar que aparecen las 4 preguntas
   nuevas) -- no se pudo hacer desde este entorno.
-- DeepSeek está devolviendo 402 (problema de saldo/cuenta) -- no es un
-  bug de código, pero reduce la cobertura real de consenso a 2 de los 3
-  proveedores configurados (`gpt-4o-mini` + `gemini-2.0-flash`, este
-  último con la key ya confirmada inválida en secciones anteriores) --
-  en la práctica, hoy el consenso real probablemente opera con 1 solo
-  proveedor sano (`gpt-4o-mini`) hasta que se resuelva alguna de las
-  otras 2 keys/cuentas.
 - **Fase B no construida** (loop con conversaciones reales + cola de
   aprobación) -- diseño completo en el plan, a implementar cuando haya
   suficiente volumen real de conversaciones con el nuevo wizard.
@@ -5376,6 +5369,33 @@ Confirmado con evidencia real (file:line):
   frontend pero no se persiste en ninguna tabla -- la Fase B va a
   necesitar decidir dónde guardarlo (¿columna JSONB nueva en
   `bot_configs`?) para poder diffear contra él.
+
+### Addendum (17 julio 2026, mismo día) — proveedores cambiados a ChatGPT + Claude
+
+A pedido explícito del dueño ("usa chat gpt y claude"): los 2 proveedores
+por defecto (`gpt-4o-mini` + `deepseek-chat`/`gemini-2.0-flash`) fallaban
+en la práctica -- DeepSeek con error 402 (saldo de esa cuenta) y Gemini
+con la key ya confirmada inválida en producción (secciones 32/33). Se
+reemplazan por `gpt-4o-mini` + `claude-sonnet-5`, este último llamado
+directo a la API de Anthropic (mismo patrón ya usado en `alexBrain.js`
+para el Sync Risk Gate/Shadow Audit -- no hay Cascade para Claude, nunca
+lo hubo). `claude-sonnet-5` (no Haiku) por el mismo criterio de
+"priorizar calidad sobre costo" ya aplicado en `followUpAgentService.js`
+-- esto genera el prompt real que le habla al cliente final.
+
+**Verificado:** sin `ANTHROPIC_API_KEY` configurada en este entorno local
+(mismo caveat ya documentado en la sección 33 para otras features
+basadas en Claude), se confirmó que el servicio degrada correctamente --
+Claude queda afuera de `healthyProviders()` sin romper nada, el candidato
+único de OpenAI se usa entero. **No se pudo probar la llamada real a
+Claude desde este entorno** -- sí debería funcionar en producción, donde
+la key está configurada (usada por el Shadow Audit). `node -c` limpio,
+test suite 19/19. Commit `aa948ae`, pusheado a `origin/main`.
+
+**Pendiente:** confirmar en producción que la llamada real a
+`claude-sonnet-5` funciona y que el consenso ahora sí combina 2
+candidatos reales (antes solo se pudo probar con 1 candidato real, ya
+que Claude no se pudo invocar desde este entorno).
 
 ---
 
