@@ -12,7 +12,6 @@ const router = express.Router();
 const alexBrain = require('./alexBrain');
 const { checkMessageLimit } = require('../middleware/messageLimit');
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('./supabaseClient');
-const hubspotService = require('./hubspotService');
 const copperService = require('./copperService');
 const ragService = require('./ragService');
 const multer = require('multer');
@@ -687,36 +686,28 @@ async function handleQRMessage(sock, msg, instanceId) {
                         }
 
 
-                        // 1. Hubspot
-                        if (config.hubspotAccessToken) {
-                            hubspotService.syncContact(phoneStr, lead, config.hubspotAccessToken).catch(e => console.error('HW Error', e.message));
+                        // 17 julio 2026: acá había un segundo intento de sync a Hubspot y
+                        // GHL que leía config.hubspotAccessToken/config.ghlApiKey -- esos
+                        // campos nunca existieron en esa ruta (las credenciales se guardan
+                        // anidadas en config.credentials.*, tanto en /connect como en el
+                        // hidratado de clientConfigs), así que nunca disparaban, en
+                        // silencio (atrapado por el .catch()). No era el único camino: el
+                        // sync real de Hubspot/GHL corre bien vía processLeadAsync()
+                        // (leadProcessor.js, invocado más abajo en este mismo handler),
+                        // que re-lee y desencripta las credenciales directo de la DB en
+                        // vez de depender de este objeto en memoria -- ese si funciona.
+                        // Se saca el duplicado muerto acá para no arriesgar un doble-sync
+                        // si alguien "arregla" el path del campo sin saber que ya hay un
+                        // camino funcional en paralelo.
+
+                        // Copper (sin equivalente en leadProcessor.js -- este es el único
+                        // lugar que lo sincroniza, por eso se corrige el campo en vez de
+                        // sacarlo: config.copperApiKey/copperUserEmail tenían el mismo bug
+                        // de path, estaban siempre undefined, Copper nunca sincronizaba).
+                        if (config.credentials?.copperApiKey && config.credentials?.copperUserEmail) {
+                            copperService.syncContact(phoneStr, lead, { apiKey: config.credentials.copperApiKey, userEmail: config.credentials.copperUserEmail }).catch(e => console.error('CW Error', e.message));
                         }
-                        // 2. Copper
-                        if (config.copperApiKey && config.copperUserEmail) {
-                            copperService.syncContact(phoneStr, lead, { apiKey: config.copperApiKey, userEmail: config.copperUserEmail }).catch(e => console.error('CW Error', e.message));
-                        }
-                        // 3. GoHighLevel (GHL API v2)
-                        if (config.ghlApiKey) {
-                            try {
-                                // Basic GHL Upsert Contact
-                                await axios.post('https://services.leadconnectorhq.com/contacts/upsert', {
-                                    name: lead.name !== 'desconocido' ? lead.name : undefined,
-                                    email: lead.email,
-                                    phone: phoneStr,
-                                    tags: ["alex-io-bot", `temp:${lead.temperature}`],
-                                    customFields: [{ id: "summary", key: "summary", field_value: lead.summary }]
-                                }, {
-                                    headers: {
-                                        'Authorization': `Bearer ${config.ghlApiKey}`,
-                                        'Version': '2021-07-28',
-                                        'Content-Type': 'application/json'
-                                    }
-                                });
-                            } catch (err) {
-                                console.error(`⚠️ [GHL Error] ${config.companyName}:`, err.response?.data || err.message);
-                            }
-                        }
-                        // 4. Generic Webhook (Zapier/Make)
+                        // Generic Webhook (Zapier/Make)
                         if (config.webhookUrl) {
                             try {
                                 await axios.post(config.webhookUrl, enrichedLead, { timeout: 5000 });
