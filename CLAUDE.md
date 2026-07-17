@@ -5249,6 +5249,136 @@ casos es.
 
 ---
 
+## 52. FASE A — Rediseño del wizard de prompts: preguntas por industria + consenso multi-LLM (17 julio 2026)
+
+Siguiendo la sección 51 (bug del prompt genérico de "DR MIGUEL ANGEL
+LOPEZ"), el dueño planteó la pregunta de fondo: "¿el onboarding cumple la
+función de generar un excelente prompt para nuestros clientes?" y propuso
+usar "prompt loops" (varias LLMs decidiendo el mejor prompt) y revisar
+que las variables no sean todas de venta. Tras una discusión exploratoria
+(ver intercambio en el chat), el dueño remató: **"si el core de este
+negocio es contestar bien, si el prompt wizard es básico no tenemos
+negocio"** -- se pasó a modo plan para diseñar esto con seriedad antes de
+tocar código.
+
+### Investigación (2 agentes Explore + 1 agente Plan, antes de escribir una línea)
+
+Confirmado con evidencia real (file:line):
+- **3 sistemas de wizard/plantillas de industria superpuestos, sin
+  coordinación**: `EnterpriseWizard.jsx` (preset de industria que solo
+  precarga 5 campos genéricos de venta), `PromptWizard.jsx` (7 pasos,
+  pregunta el tipo de negocio pero nunca bifurca preguntas por industria),
+  y `ConfigTab.jsx` (`BUSINESS_TYPES`, 5 prompts completos hardcodeados
+  como atajo, saltándose los 2 wizards enteros).
+- **Un solo endpoint de consolidación real**: `POST /api/saas/
+  generate-prompt` (`whatsappSaas.js:2322`, NO `api_generate.js` --
+  confirmado dead/unmounted). Llamaba a **un solo modelo de IA** (vía
+  `alexBrain.generateResponse()`, que además hace su propia selección de
+  modelo).
+- **Bug real encontrado de paso**: `EnterpriseWizard.jsx` mandaba un
+  campo `audience` (el "¿Quién es tu Cliente Ideal?") que el backend
+  **nunca leía** -- se perdía en silencio, hardcodeaba
+  `publico_objetivo: 'leads de WhatsApp'` en su lugar.
+- **Sin infraestructura de consenso/votación multi-modelo en ningún
+  lado** -- confirmado con grep repo-wide. El "Cascade" de `alexBrain.js`
+  es una cadena secuencial de fallback (uno a la vez), nunca llama a 2
+  proveedores en paralelo para comparar.
+- El relleno "N/D"/"no definido" que vio el dueño sale del fallback de
+  plantilla (`whatsappSaas.js:2455-2471`, cuando el único modelo falla) Y
+  del propio `dataContext` que se le manda al modelo (`'N/D'` literal
+  para cualquier campo vacío, línea 2364-2377) -- el modelo puede
+  reproducir ese "N/D" en su respuesta.
+
+### Decisiones tomadas con el dueño (AskUserQuestion, antes de diseñar)
+
+1. **Consolidar a un solo wizard de prompt**: `PromptWizard.jsx` pasa a
+   ser el único lugar con preguntas reales por industria.
+   `EnterpriseWizard.jsx` sigue solo para config técnica (canales, voz,
+   idioma). Los 5 prompts hardcodeados de `ConfigTab.jsx` se retiran.
+2. **Alcance de esta pasada: Fase A únicamente** (preguntas por industria
+   + consenso multi-LLM al generar). La Fase B (loop que analiza
+   conversaciones reales con `conversationAnalysisService.js` y sugiere
+   refinamientos vía una cola de aprobación, reusando el patrón ya
+   construido de `followup_approval_queue`/`followupApprovalToken.js`)
+   queda diseñada en detalle en el plan pero NO se construye ahora --
+   tiene sentido esperar a que se acumulen más conversaciones reales
+   primero, como el propio dueño propuso ("cuando tenemos las
+   conversaciones ejecutamos el loop").
+
+### Implementación (Fase A)
+
+1. **`PromptWizard.jsx`** -- preguntas reales por industria, aditivas
+   (`buildSteps()` inserta pasos extra justo después de elegir el tipo de
+   negocio, sin reescribir el componente): Clínica/Salud (especialidades,
+   obras sociales, nivel de divulgación médica, protocolo de urgencia --
+   con un `useEffect` que auto-marca "No dar asesoría legal/médica" en el
+   step de límites, sin contradecir esa restricción), Restaurante/
+   Gastronomía, E-commerce/Tienda Online, Inmobiliaria. Se agrega
+   `targetCustomer` al step de info (corrige el bug real del campo
+   `audience` perdido).
+2. **`server/services/promptConsensusService.js` (nuevo)** -- llama a 2
+   proveedores de IA DISTINTOS en paralelo (no reusa
+   `alexBrain.generateResponse()`, que arrastra compliance/PII gates
+   irrelevantes acá y podría pegarle al mismo proveedor 2 veces -- mismo
+   tipo de falso positivo ya visto en el Sync Risk Gate, sección 50), y
+   combina el mejor bloque de cada uno con **scoring determinístico** (no
+   un modelo "juez" -- más barato, sin latencia serial extra, sin punto
+   de falla nuevo). Escalera de degradación: ≥2 candidatos válidos →
+   consenso (merge por bloque); 1 → se usa entero; 0 → cae al fallback de
+   plantilla que ya existía, sin tocar.
+3. **`whatsappSaas.js`** (`/generate-prompt`) -- conectado al nuevo
+   servicio; los campos nuevos de industria se capturan de forma
+   genérica (`industryExtras`, cualquier campo del body no reconocido) en
+   vez de hardcodear cada uno, para no tener que volver a tocar este
+   archivo con cada industria nueva. `trace.mode`
+   (`consensus`/`single`/`fallback`) agregado para trazabilidad.
+4. **`EnterpriseWizard.jsx`** -- se sacan `INDUSTRY_TEMPLATES`/`industry`/
+   `salesStyle`/`tone`/`targetCustomer`/`products` (ya cubiertos por
+   PromptWizard). El botón "Generar Cerebro con IA" (mandaba campos ya
+   inexistentes) se reemplaza por un acceso directo al Asistente de
+   Prompt real.
+5. **`ConfigTab.jsx`** -- los 5 prompts hardcodeados de `BUSINESS_TYPES`
+   se sacan; cada tarjeta abre `PromptWizard` preseleccionado en la
+   industria correspondiente (mismo "un click", va al sistema real).
+
+### Verificado (evidencia real)
+
+- `node -c` limpio en los 2 archivos backend.
+- Test de merge/scoring con mocks (2 candidatos, uno con relleno "N/D" y
+  otro con contenido real) -- 5/5: el merge elige correctamente el
+  bloque con contenido real, identifica el nombre del bot.
+- **Prueba real en vivo, sin mocks** (API keys reales) contra un payload
+  completo de Clínica/Salud: 2 proveedores intentados
+  (`gpt-4o-mini`+`deepseek-chat`), uno falló con error 402 (problema de
+  saldo de esa cuenta, no de código), degradación correcta a candidato
+  único con contenido real, sin "N/D".
+- Build de client limpio tras los 3 componentes tocados. Test suite
+  completo del backend: 19/19.
+- Commit `5d705f0`, pusheado a `origin/main`. Plan completo guardado en
+  `C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md`.
+
+### Pendiente
+
+- Prueba manual real en el dashboard (crear/editar un bot con "Clínica/
+  Salud" desde el navegador real, confirmar que aparecen las 4 preguntas
+  nuevas) -- no se pudo hacer desde este entorno.
+- DeepSeek está devolviendo 402 (problema de saldo/cuenta) -- no es un
+  bug de código, pero reduce la cobertura real de consenso a 2 de los 3
+  proveedores configurados (`gpt-4o-mini` + `gemini-2.0-flash`, este
+  último con la key ya confirmada inválida en secciones anteriores) --
+  en la práctica, hoy el consenso real probablemente opera con 1 solo
+  proveedor sano (`gpt-4o-mini`) hasta que se resuelva alguna de las
+  otras 2 keys/cuentas.
+- **Fase B no construida** (loop con conversaciones reales + cola de
+  aprobación) -- diseño completo en el plan, a implementar cuando haya
+  suficiente volumen real de conversaciones con el nuevo wizard.
+- `super_prompt_json` (los 6 bloques estructurados) se devuelve al
+  frontend pero no se persiste en ninguna tabla -- la Fase B va a
+  necesitar decidir dónde guardarlo (¿columna JSONB nueva en
+  `bot_configs`?) para poder diffear contra él.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
