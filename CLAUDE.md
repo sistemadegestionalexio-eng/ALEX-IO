@@ -5017,6 +5017,83 @@ propósito). Queda documentado acá para una revisión de seguridad aparte.
 
 ---
 
+## 50. BUG CRÍTICO — confirmar un turno con email/teléfono disparaba un falso positivo de seguridad (17 julio 2026)
+
+Continuando la investigación de la sección 49, el dueño reconectó el bot
+de "DR MIGUEL ANGEL LOPEZ" (WhatsApp real) y mandó una captura real de la
+conversación en vivo: el bot agenda una entrevista, pide email o teléfono
+para confirmar, el cliente responde con su email + WhatsApp + nombre
+(exactamente lo pedido) -- y el bot contesta:
+
+> "Por razones de seguridad corporativa, tu solicitud ha sido derivada a
+> un asesor humano. Te contactaremos a la brevedad."
+
+Rompiendo la confirmación de turnos justo en el paso final, con el
+cliente ya listo para cerrar.
+
+### Causa (encontrada con evidencia real, no solo lectura de código)
+
+`classifyMessage()` (`alexBrain.js:238`) calculaba:
+```js
+const hasPII = /\b\d{7,}\b|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(message);
+```
+-- disparaba con CUALQUIER email o número de 7+ dígitos en el mensaje del
+**usuario**. Eso incluye cualquier teléfono/email que un cliente comparta
+para confirmar un turno -- exactamente lo que el propio bot le pide en el
+flujo normal de reservas (`bookingTools.js`).
+
+`hasPII=true` activa el "Sync Risk Gate" (`alexBrain.js:893-936`, un
+compliance gate SÍNCRONO que le pregunta a Claude si la respuesta
+propuesta del bot es segura). El propio system prompt de ese gate solo
+le importan 3 reglas reales: no revelar tarjetas de crédito/SSN/
+contraseñas sin censurar, no usar lenguaje de odio, no admitir romper
+reglas internas -- **nunca menciona emails o teléfonos**. Pero como el
+gate se dispara ante CUALQUIER conversación que contenga un email/
+teléfono (sin importar de quién), terminaba juzgando una respuesta
+perfectamente normal del bot ("dale, te confirmo la cita") en un
+contexto "con PII" y a veces bloqueándola, reemplazándola por el mensaje
+enlatado de "derivado a un asesor humano" y pausando el bot -- justo
+cuando el cliente ya había dado todo lo necesario para cerrar.
+
+### Fix
+
+Se angosta `hasPII` a lo que sí importa según las reglas reales del
+gate -- secuencias tipo tarjeta de crédito (13-19 dígitos seguidos, con o
+sin separadores) -- en vez de cualquier email/teléfono/DNI normal:
+```js
+const hasPII = /\b(?:\d[ -]?){13,19}\b/.test(message);
+```
+Confirmado que `hasPII` no se usa en ningún otro lado del archivo
+(`grep` -- solo alimenta `needsSyncAudit`), así que angostarlo no tiene
+efectos secundarios.
+
+### Verificado (evidencia real)
+
+- Probado el regex viejo vs. el nuevo contra el mensaje EXACTO de la
+  captura real (`"Genanni2015@gmail.com whatsapp 1160103049 Gabriel
+  Esteban Nanni"`) -- viejo: `true` (disparaba), nuevo: `false` (ya no
+  dispara).
+- Probado también: solo teléfono (ya no dispara), DNI de 8 dígitos (ya
+  no dispara), número de tarjeta real con y sin espacios (SIGUE
+  disparando correctamente, `true` en ambos casos), conversación normal
+  sin ningún dato (nunca disparó, sigue sin disparar).
+- `node -c` limpio. Test suite completo: 19/19.
+- Commit `e0e83ec`, pusheado a `origin/main`.
+
+### Pendiente
+
+- Confirmar con el dueño que la conversación real con "DR MIGUEL ANGEL
+  LOPEZ" ahora completa la confirmación de turno sin el mensaje de
+  "derivado a un asesor humano", una vez que el deploy propague.
+- Sin investigar todavía (visto de pasada en la misma captura/sesión,
+  sección 49): el bot había respondido ANTES, en el mismo hilo, con
+  "Lo siento, pero no puedo proporcionar información de contacto" ante
+  un simple "Si" -- podría ser el mismo Sync Risk Gate disparando en un
+  punto distinto de la conversación, o un bug distinto. Revisar si
+  vuelve a aparecer tras este fix.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
