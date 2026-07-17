@@ -4912,6 +4912,111 @@ primero.
 
 ---
 
+## 49. 🔴 BUG CRÍTICO — ningún lead nuevo se guardó en 40+ días (restricción UNIQUE faltante en `leads`) (17 julio 2026)
+
+El dueño reportó "no llega nada a CRM, ayer sí" -- se investigó con
+evidencia real, no se asumió nada, y se encontró un bug de pérdida total
+de datos que llevaba semanas activo en producción.
+
+### Investigación (con evidencia real en cada paso)
+
+1. **`leads` no tenía ninguna fila nueva desde el 5 de junio** -- consulta
+   directa a producción, ordenada por `updated_at DESC`: el registro más
+   reciente de TODA la tabla (todos los tenants) era de más de 40 días
+   atrás, pese a que la plataforma tiene actividad real diaria.
+2. **Los mensajes SÍ llegan y se guardan bien** -- se encontró una
+   conversación real y activa en curso (bot "DR MIGUEL ANGEL LOPEZ",
+   tenant real) con un cliente real pidiendo una cita, dejando su nombre
+   (Sofi Nanni) y su email (Genanni2015@gmail.com) -- toda la información
+   que un lead necesita. Cero fila en `leads` para esa conversación.
+3. **`extractLeadInfo()` (alexBrain.js) funciona perfecto** -- se probó
+   en vivo contra el historial real de esa conversación: Gemini falla
+   (key inválida, ya documentado, sección 33) pero cae bien a OpenAI y
+   devuelve el lead extraído correctamente
+   (`{isLead:true, name:"Sofi Nanni", email:"genanni2015@gmail.com",
+   temperature:"HOT", ...}`). Descartado como causa.
+4. **La causa real: `processLeadAsync()` (leadProcessor.js), la función
+   que EFECTIVAMENTE escribe en `leads`, usa
+   `.upsert(..., {onConflict: 'tenant_id,remote_jid'})` -- pero la tabla
+   `leads` no tiene ninguna restricción UNIQUE en esas dos columnas.**
+   Confirmado con una llamada real y directa contra producción: Postgres
+   rechaza el upsert con `42P10: there is no unique or exclusion
+   constraint matching the ON CONFLICT specification` -- reproducido
+   tanto con el cliente `service_role` (admin, bypassa RLS) como con el
+   cliente `anon`, mismo error exacto en los dos casos -- descarta
+   definitivamente que sea un problema de permisos/RLS, es puramente la
+   restricción faltante.
+5. Ese error se atrapa en un `.catch()` silencioso en el call site
+   (`whatsappSaas.js:842-844`, comentado "non-blocking") -- solo un
+   `console.warn` del lado del servidor, invisible en cualquier
+   dashboard. **Ningún lead nuevo se guardó NUNCA a través de este
+   camino** desde que falta esa restricción -- coincide exactamente con
+   los 40+ días de la tabla real.
+
+### Hallazgo aparte, real, no arreglado en este commit -- requiere decisión propia
+
+Probando el mismo `upsert`, se encontró que **la tabla `leads` tiene una
+política RLS permisiva para el cliente `anon`** -- se probó un `INSERT` y
+un `UPDATE` reales con la key `anon` (la que siempre viaja embebida en el
+bundle del frontend, pública por diseño) y ambos pasaron sin ninguna
+autenticación, pudiendo escribir en el `tenant_id` de cualquier tenant.
+Esto es un hueco de aislamiento real, de la misma familia que las 6
+vulnerabilidades ya cerradas en la sección 2sexies -- pero se decidió NO
+tocarlo en este mismo commit porque requiere analizar primero qué
+operaciones legítimas dependen hoy de ese acceso anon antes de
+restringirlo (cerrarlo mal podría romper algo que sí funciona a
+propósito). Queda documentado acá para una revisión de seguridad aparte.
+
+### Fix
+
+- **`server/sql/21_FIX_LEADS_UPSERT_MISSING_CONSTRAINT.sql` (nueva,
+  PENDIENTE DE CORRER EN SUPABASE -- no se puede ejecutar DDL desde
+  este entorno, requiere que el dueño la corra en el SQL Editor):**
+  agrega `UNIQUE (tenant_id, remote_jid)` a `leads`, con un chequeo
+  `IF NOT EXISTS` sobre `pg_constraint` (segura de correr más de una
+  vez). Verificado ANTES de escribirla que la tabla real no tiene
+  ninguna fila duplicada de `(tenant_id, remote_jid)` -- no hace falta
+  ninguna limpieza previa, la migración es 100% aditiva y segura.
+- **`server/services/leadProcessor.js`:** cambiado de `supabase` (cliente
+  anon) a `supabaseAdmin` (con fallback al anon si no está configurado)
+  -- no depender de que la política RLS permisiva de arriba siga así
+  para siempre; mismo patrón `admin || anon` que ya usa el resto del
+  backend (`addonAccess.js`, etc.).
+
+### Verificado (evidencia real)
+
+- `42P10` reproducido con el cliente admin Y con el cliente anon, mismo
+  `onConflict`, confirmando que no es un problema de permisos.
+- Confirmado 0 filas duplicadas de `(tenant_id, remote_jid)` en la tabla
+  real antes de escribir la migración.
+- `node -c` limpio en `leadProcessor.js`. Test suite completo: 19/19.
+- Commit `39654d6`, pusheado a `origin/main`.
+- **La migración SQL en sí todavía NO está aplicada** -- no se puede
+  cerrar este pendiente como resuelto hasta que el dueño la corra y se
+  confirme con una prueba real de punta a punta (mandarle un mensaje
+  real a un bot y ver que el lead aparezca en `leads`/CRM PRO Pipeline).
+
+### Pendiente
+
+1. **URGENTE:** correr `21_FIX_LEADS_UPSERT_MISSING_CONSTRAINT.sql` en
+   el SQL Editor de Supabase.
+2. Después de correrla, probar de punta a punta con una conversación
+   real (o repetir la conversación de "DR MIGUEL ANGEL LOPEZ") y
+   confirmar que el lead aparece en el CRM PRO Pipeline del dashboard.
+3. Revisar aparte la política RLS permisiva de `leads` para el cliente
+   `anon` -- decidir qué debería permitirse de verdad y corregirla sin
+   romper nada legítimo. No urgente para que el guardado de leads
+   funcione (con el fix de arriba ya alcanza), pero sí es una brecha de
+   seguridad real pendiente.
+4. Investigar aparte el estado `fatal_error_440` visto en la sesión de
+   WhatsApp del bot "DR MIGUEL ANGEL LOPEZ" durante esta misma
+   investigación, y una respuesta rota del bot ("Lo siento, pero no
+   puedo proporcionar información de contacto" ante un simple "Si") --
+   ninguno de los dos se investigó a fondo, quedaron solo observados de
+   pasada mientras se buscaba el bug de los leads.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
