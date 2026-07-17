@@ -5484,11 +5484,149 @@ proyecto tiene al menos 3 servicios: `whatsapp-fullstack` -- el backend
 real que atienden estas pruebas --, `whatsapp-fullstack-1` -- el
 frontend estático --, y `saas-alex-io-v5`/worker-02 -- ver sección 28);
 o (b) el nombre de la variable en Render tiene un typo/espacio/mayúscula
-distinta a `DEEPSEEK_API_KEY` exacto. **Pendiente: que el dueño confirme,
-adentro del dashboard de Render, que la variable está cargada
-específicamente bajo el servicio `whatsapp-fullstack` (no
-`whatsapp-fullstack-1` ni `saas-alex-io-v5`), con el nombre exacto
-`DEEPSEEK_API_KEY` sin espacios.**
+distinta a `DEEPSEEK_API_KEY` exacto. **Confirmado y resuelto más abajo
+(addendum 6): el nombre real cargado en Render era `DEEPSSEEK_API_KEY`
+(doble S) -- typo simple, no un problema de código.**
+
+### Addendum 5 (17 julio 2026, mismo día) — DeepSeek resuelto: typo real en el nombre de la variable de Render
+
+El dueño mandó una captura de la pestaña Environment de Render
+(`whatsapp-fullstack`, `srv-d71i9bm3jp1c739bodp0`) mostrando la fila
+`DEEPSSEEK_API_KEY` (con doble S) en vez de `DEEPSEEK_API_KEY`. Explica
+por completo por qué el diagnóstico nunca la encontraba y por qué el
+propio detector de "nombres parecidos" (agregado en esta sesión, basado
+en el regex `/deep\s*seek/i`) tampoco la marcó -- el regex solo tolera
+espacios entre "deep" y "seek", no una letra de más. El dueño corrigió el
+nombre en Render; confirmado en el siguiente chequeo que DeepSeek pasó a
+verde con una respuesta real. **Nota de seguridad:** el valor de la key
+quedó visible en la captura (dos valores distintos en dos capturas
+separadas de esta sesión, indicando que el dueño ya la había rotado una
+vez) -- se recomendó regenerarla de nuevo dado el reciente re-expuesto.
+
+### Addendum 6 (17 julio 2026, mismo día) — prueba de punta a punta en navegador real + 3 bugs reales encontrados y corregidos en la Fase A
+
+A pedido del dueño ("probá la opción 1 y que quede construido la Fase B,
+revisá la arquitectura, tiene que ser intuitivo"), se probó por primera
+vez el flujo completo de Fase A en un navegador real (no solo con curl),
+creando un tenant descartable y un bot de "Clínica/Salud" de punta a
+punta. Aparecieron 4 hallazgos reales, 3 corregidos en esta misma sesión
+y 1 documentado sin resolver.
+
+**🔴 HALLAZGO 1 (sin resolver) — `EnterpriseWizard.jsx`, el paso
+"Estrategia" nunca renderiza su contenido real.** Al crear un bot nuevo
+vía "Inicializar Agente" (el flujo principal de alta), el paso 1
+("Identidad") funciona bien, pero al avanzar al paso 2 ("Estrategia") el
+título y los puntos de progreso SÍ avanzan correctamente (confirmado
+inspeccionando el fiber de React: `step` real es 1, dots muestran 2/5
+llenos), pero el cuerpo del paso queda mostrando los campos de
+"Identidad" (Nombre del Negocio + Idioma) de forma permanente -- nunca
+aparece la tarjeta "Ingeniería de Prompt Pro" ni el botón "Abrir
+Asistente de Prompt" que da acceso al Prompt Wizard real. Confirmado
+reproducible tras un reload completo de página (`Ctrl+Shift+R`
+equivalente) y con un listener de `window.onerror`/`unhandledrejection`
+instalado (cero errores JS capturados) -- descarta que sea un timing de
+animación (esperado hasta 5s) o una excepción silenciosa. Sospecha
+principal: un problema de `AnimatePresence`/`mode="wait"` de
+framer-motion que se traba en la transición de salida del step anterior
+sin llegar nunca a montar el nuevo. **Esto bloquea por completo la
+creación de bots nuevos vía el flujo principal** -- es el hallazgo más
+grave de esta ronda, más urgente que cualquier otro pendiente de Fase A.
+**No investigado a fondo el mecanismo exacto** (requeriría inspección
+con React DevTools real, no disponible en este entorno) -- pendiente de
+diagnóstico y fix en una próxima sesión.
+
+**Workaround confirmado que sí funciona:** para un bot ya existente,
+`ConfigTab.jsx` → sección "Enterprise Tools" → botón "Regenerar Kernel"
+abre el Prompt Wizard real sin pasar por el paso roto de
+`EnterpriseWizard`. Usado para completar el resto de esta verificación.
+
+**✅ HALLAZGO 2 (corregido) — Claude expiraba en el consenso porque no
+tenía `thinking` desactivado.** Mismo patrón exacto ya encontrado y
+arreglado hoy en el diagnóstico de proveedores (`adminRoutes.js`,
+addendum 4): `promptConsensusService.js` llamaba a `claude-sonnet-5` sin
+`thinking: {type:'disabled'}`. Confirmado con una llamada real a
+`/api/saas/generate-prompt`: `"provider_errors":["timeout of 15000ms
+exceeded"]`, `trace.mode:"single"` (nunca llegaba a consenso real de 2
+proveedores). Agregado `thinking: {type:'disabled'}` a la llamada de
+Claude en `promptConsensusService.js`.
+
+**✅ HALLAZGO 3 (corregido) — el timeout de 15s seguía sin alcanzar
+incluso con thinking desactivado.** Confirmado con una segunda llamada
+real tras el fix del Hallazgo 2: mismo error exacto. Generar un JSON
+completo de 6 bloques + constitution simplemente necesita más margen que
+una respuesta corta. Subido `TIMEOUT_MS` de 15000 a 25000 en
+`promptConsensusService.js` -- no aumenta el tiempo total real porque
+los proveedores corren en paralelo (`Promise.allSettled`) y el cliente
+(`PromptWizard.jsx`) ya tolera hasta 30s.
+
+**🔴🔴 HALLAZGO 4 (el más importante, corregido) — el prompt final
+descartaba los 6 bloques detallados por un resumen de una línea que el
+propio modelo devolvía.** Este es, literalmente, el mismo síntoma que
+motivó construir toda la Fase A (sección 52, prompt genérico de "DR
+MIGUEL ANGEL LOPEZ"). Causa real: `whatsappSaas.js`'s `/generate-prompt`,
+en el path de UN SOLO proveedor exitoso (`parsed.length === 1` -- el caso
+más común, dado el Hallazgo 2), usaba `json.super_prompt_base` (un campo
+que se le pedía al modelo en el schema JSON) en vez de ensamblar los 6
+bloques estructurados -- aunque el path de consenso (≥2 proveedores) ya
+ensamblaba bien desde `blocks`, ignorando ese campo. Confirmado con curl
+real: el modelo SÍ había generado bloques completos y detallados
+(protocolo de urgencia, zona norte de CABA, obras sociales) en la MISMA
+respuesta, pero el prompt final mostrado al usuario era solo una oración
+genérica ("Tú eres un asistente virtual de la Clínica Test Wizard...").
+**Corregido:** el path de un solo proveedor ahora también ensambla
+siempre desde `blocks` (`assemble(json.blocks, null)`, igual que el path
+de consenso); se retira `super_prompt_base` del schema pedido al modelo
+(ya no lo lee nadie en ningún path).
+
+**De paso, `fecha_creacion` alucinada:** el schema le pedía al modelo
+generar su propio `"fecha_creacion": "ISO_TIMESTAMP"` -- confirmado con
+curl real que el modelo devolvía fechas inventadas
+(`"2023-10-12T12:00:00Z"`, un día distinto en cada llamada, cercano a
+cutoffs típicos de entrenamiento de LLMs). Nunca se le debe pedir una
+fecha a un modelo. Se retira del schema y se fija siempre con
+`new Date().toISOString()` del lado del servidor, sin excepción.
+
+**Verificado (evidencia real, antes y después de cada fix):**
+- Llamada curl real contra producción con el payload completo de
+  Clínica/Salud (especialidades, obras sociales, protocolo de urgencia,
+  FAQ, horarios, ubicación, cliente ideal) -- ANTES de los fixes:
+  `prompt` de una sola oración genérica, `fecha_creacion:
+  "2023-10-12T12:00:00Z"`, `trace.mode:"single"` con Claude
+  timeouteando. DESPUÉS de los 3 fixes: `prompt` con los 6 bloques
+  completos y específicos de la clínica, `fecha_creacion` con la fecha
+  real (`"2026-07-17T17:20:42.894Z"`).
+- Flujo completo del wizard probado en navegador real hasta la pantalla
+  de revisión y generación (11 pasos, incluidas las 4 preguntas de
+  industria de Clínica/Salud) -- confirmado que `buildSteps()` calcula
+  bien "Paso X de 11", que el auto-marcado de "No dar asesoría
+  legal/médica" en el paso de Reglas funciona, y que `businessName` se
+  precarga correctamente desde `instanceName`.
+- `node -c` en los 2 archivos tocados. Test suite completo: 19/19 antes
+  y después de cada commit.
+- Commits: `bf7ea0e` (fix de blocks/fecha_creacion/thinking),
+  `81e3da1` (timeout 15s→25s). Ambos pusheados a `origin/main`.
+- **Claude aún puede seguir sin contribuir al consenso** incluso con
+  25s -- no se pudo confirmar en vivo tras el último fix por límite de
+  tiempo de esta sesión; si sigue en modo "single" siempre, considerar
+  subir el timeout una vez más o investigar la latencia real de Claude
+  para este tipo de request específico (JSON largo).
+
+### Pendiente de esta ronda
+1. **Hallazgo 1** (bug de `EnterpriseWizard.jsx`, paso "Estrategia" no
+   renderiza) -- el más urgente, bloquea el alta de bots nuevos por el
+   flujo principal. Requiere diagnóstico más profundo (React DevTools).
+2. Confirmar en vivo si el timeout de 25s alcanza para que Claude
+   contribuya al consenso real (`trace.mode:"consensus"`) -- no
+   verificado todavía.
+3. Continuar la revisión de arquitectura/UX del wizard completo (el paso
+   `hot_lead` sigue usando lenguaje 100% de venta -- "intención de
+   compra", "listo para comprar" -- incluso para industrias no
+   comerciales como Clínica/Salud; no se adaptó por industria).
+4. Diseñar y construir la Fase B (loop de refinamiento con
+   conversaciones reales + cola de aprobación humana) -- todavía no
+   iniciado, pendiente de terminar el punto 1 primero dado que sin poder
+   crear bots nuevos por el flujo principal, Fase B tiene mucho menos
+   valor inmediato.
 
 ---
 
