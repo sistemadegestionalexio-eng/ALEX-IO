@@ -326,7 +326,24 @@ export default function Login() {
     };
 
     return (
-        <div data-theme="dark" className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden" style={{ background: '#050510' }}>
+        <div
+            data-theme="dark"
+            className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden"
+            style={{
+                background: '#050510',
+                /* 17 julio 2026: el fondo "espacio" de esta página (#050510) es mucho
+                   más oscuro que --bg-base normal (#0F172A) -- contra ese fondo, el
+                   --bg-surface/--border compartidos del tema oscuro (#1E293B/#334155)
+                   medían solo 1.39:1 / 1.41:1 de contraste real (WCAG pide 3:1 mínimo
+                   para paneles) -- la card era, en los hechos, casi invisible. Se
+                   sobreescriben localmente (solo esta página) con tonos más claros,
+                   verificados en ~3.4:1+ contra este fondo específico. */
+                '--bg-surface': '#556478',
+                '--bg-elevated': '#647392',
+                '--border': '#8494AC',
+                '--border-strong': '#A8B8CC',
+            }}
+        >
             {/* Animated Background */}
             <div className="animated-bg" />
 
