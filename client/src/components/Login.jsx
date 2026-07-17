@@ -326,7 +326,7 @@ export default function Login() {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden" style={{ background: '#050510' }}>
+        <div data-theme="dark" className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden" style={{ background: '#050510' }}>
             {/* Animated Background */}
             <div className="animated-bg" />
 
