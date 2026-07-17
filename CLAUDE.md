@@ -5015,6 +5015,47 @@ propósito). Queda documentado acá para una revisión de seguridad aparte.
    ninguno de los dos se investigó a fondo, quedaron solo observados de
    pasada mientras se buscaba el bug de los leads.
 
+### Addendum (17 julio 2026, mismo día) — parte 2: el fix de la restricción no alcanzaba solo, faltaban 2 columnas más
+
+El dueño corrió la migración #21, reconectó el bot y confirmó por
+Live Chat que la conversación real con "DR MIGUEL ANGEL LOPEZ" (Sofi/
+Gabriel Esteban Nanni) llegó completa -- pero el CRM PRO Pipeline seguía
+mostrando "No se encontraron leads en la base de datos".
+
+**Investigado invocando `processLeadAsync()` directo contra el historial
+real de esa conversación** (mismo técnica que ya destapó el bug
+anterior): la restricción UNIQUE ya funcionaba (confirmado aparte), pero
+apareció un SEGUNDO error, distinto: `Could not find the 'score_grade'
+column of 'leads' in the schema cache`.
+
+**Causa:** `crm_schema.sql` define `score_grade TEXT` y
+`score_signals JSONB DEFAULT '[]'` dentro de su propio
+`CREATE TABLE IF NOT EXISTS leads (...)` -- pero la tabla `leads` real ya
+existía de antes (creada por una migración distinta y anterior, sin esas
+2 columnas). Un `CREATE TABLE IF NOT EXISTS` sobre una tabla que ya
+existe no hace NADA, columnas nuevas incluidas -- Postgres ve que la
+tabla ya está creada y omite la sentencia entera. Confirmado columna por
+columna contra la base real: de las 13 que usa el `upsert` de
+`leadProcessor.js`, exactamente estas 2 faltaban, las otras 11 sí
+existían (incluida `tags`, que sí se creó bien en algún momento).
+
+**Este es el bug que realmente cerraba la cadena rota de "no llega nada
+a CRM"** -- el fix de la restricción UNIQUE (arriba) era necesario pero
+no suficiente; sin las 2 columnas, el upsert seguía fallando con un
+error distinto, mismo síntoma final (nada se guarda, en silencio).
+
+**Fix:** `server/sql/22_FIX_LEADS_MISSING_SCORE_COLUMNS.sql` (nueva,
+PENDIENTE DE CORRER EN SUPABASE) -- agrega las 2 columnas con
+`ADD COLUMN IF NOT EXISTS` (segura de correr más de una vez). Commit
+`58c2aa7`, pusheado a `origin/main`.
+
+**Pendiente actualizado:** correr TAMBIÉN esta segunda migración antes de
+dar el bug de "no llega nada a CRM" por resuelto -- con solo la #21
+corrida, el guardado de leads sigue fallando (confirmado en vivo). Una
+vez corridas las dos, repetir la prueba de punta a punta con una
+conversación real y confirmar que el lead aparece en el CRM PRO
+Pipeline.
+
 ---
 
 ## 50. BUG CRÍTICO — confirmar un turno con email/teléfono disparaba un falso positivo de seguridad (17 julio 2026)
