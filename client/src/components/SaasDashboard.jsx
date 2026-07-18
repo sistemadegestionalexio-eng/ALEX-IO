@@ -367,6 +367,9 @@ const SaasDashboard = () => {
                 alert('Configuración sincronizada exitosamente.');
               } catch (e) {
                 alert('Error al guardar: ' + e.message);
+                throw e; // 17 julio 2026: re-lanzar para que ConfigTab.jsx sepa
+                // que el guardado falló y no muestre el ✓ de confirmación
+                // como si hubiera funcionado.
               }
             }}
           />

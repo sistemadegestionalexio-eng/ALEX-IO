@@ -56,6 +56,12 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
     const [copiedUrl, setCopiedUrl] = useState(false);
     const [copiedToken, setCopiedToken] = useState(false);
     const [showToken, setShowToken] = useState(false);
+    // 17 julio 2026: confirmación visual explícita de guardado -- antes solo
+    // había un alert() genérico ("Configuración sincronizada exitosamente"),
+    // fácil de cerrar sin registrar, y el ✓ "Conectado" de cada campo (CRM)
+    // solo aparece si ese campo específico quedó conectado, no confirma el
+    // guardado en general. saveState da feedback inmediato en el botón mismo.
+    const [saveState, setSaveState] = useState('idle'); // idle | saving | saved | error
     const [channelWizard, setChannelWizard] = useState('instagram');
     const [localPrompt, setLocalPrompt] = useState(configDraft.customPrompt || '');
 
@@ -71,6 +77,18 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
             setPhase('select');
         }
     }, [selected?.id, selected?.instance_id]);
+
+    const handleDeploy = async () => {
+        setSaveState('saving');
+        try {
+            await onSave();
+            setSaveState('saved');
+            setTimeout(() => setSaveState('idle'), 4000);
+        } catch (e) {
+            setSaveState('error');
+            setTimeout(() => setSaveState('idle'), 4000);
+        }
+    };
 
     const renderSelect = () => (
         <div className="space-y-8 animate-in fade-in zoom-in-95 duration-500">
@@ -482,9 +500,19 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                         ))}
                     </div>
 
-                    <button onClick={onSave}
-                        className="w-full mt-6 py-4 bg-gradient-to-r from-blue-600 to-indigo-700 hover:scale-[1.02] active:scale-[0.98] text-white rounded-2xl font-black text-xs uppercase tracking-[0.2em] transition-all shadow-2xl shadow-blue-600/30">
-                        Deploy Final Configuration
+                    <button onClick={handleDeploy}
+                        disabled={saveState === 'saving'}
+                        className={`w-full mt-6 py-4 rounded-2xl font-black text-xs uppercase tracking-[0.2em] transition-all shadow-2xl flex items-center justify-center gap-2 disabled:opacity-70 ${
+                            saveState === 'saved'
+                                ? 'bg-gradient-to-r from-emerald-600 to-emerald-500 shadow-emerald-600/30 text-white'
+                                : saveState === 'error'
+                                ? 'bg-gradient-to-r from-red-600 to-red-500 shadow-red-600/30 text-white'
+                                : 'bg-gradient-to-r from-blue-600 to-indigo-700 hover:scale-[1.02] active:scale-[0.98] shadow-blue-600/30 text-white'
+                        }`}>
+                        {saveState === 'saving' && <><Loader2 size={16} className="animate-spin" /> Guardando...</>}
+                        {saveState === 'saved' && <><Check size={16} /> ¡Guardado correctamente!</>}
+                        {saveState === 'error' && <>⚠ Error al guardar</>}
+                        {saveState === 'idle' && 'Deploy Final Configuration'}
                     </button>
                     <p className="text-center text-[8px] text-slate-600 mt-3 font-mono">ALEX IO SRE CORE • V5.1.2-GOLD • LATENCY: 42MS</p>
                 </div>
