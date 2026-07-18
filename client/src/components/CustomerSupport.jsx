@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { HelpCircle, MessageSquare, AlertCircle, Settings, Book, Bot, Send } from 'lucide-react';
+import React from 'react';
+import { HelpCircle, MessageSquare } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 
 const manualContent = `
@@ -93,7 +93,7 @@ No tienes que configurar nada — se genera solo la primera vez que lo abrís. S
 ## 7️⃣ Seguimientos (Agente de Seguimiento Automático)
 También en "CRM PRO Pipeline", vas a ver un panel de Seguimientos arriba de la tabla de leads.
 
-**Es un servicio adicional, no incluido en todos los planes.** Si no lo tenés contratado, vas a ver el panel bloqueado con un candado — escribinos por "Soporte en Vivo" para activarlo. Una vez contratado:
+**Es un servicio adicional, no incluido en todos los planes.** Si no lo tenés contratado, vas a ver el panel bloqueado con un candado — escribinos por la burbuja de chat (esquina inferior derecha) para activarlo. Una vez contratado:
 1. Prendé el interruptor "Activado".
 2. Si querés, escribí instrucciones de tono en el campo "El Cerebro" (por ejemplo, qué tan formal debe sonar un mensaje de seguimiento).
 3. Vas a ver una cola de "Pendientes de aprobación" — el bot arma un mensaje de seguimiento y vos decidís si lo Aprobás o lo Rechazás antes de que se envíe.
@@ -112,176 +112,39 @@ Si algún mensaje no se tradujo solo, vas a ver el texto **"🌐 Traducir"** deb
 ## 🎧 9️⃣ ¡Nuevo! Atención al Cliente
 ¿Algo falla, o quieres que tu bot haga algo distinto y no sabes cómo configurarlo? No estás solo.
 
-Si tienes una duda, encontraste un error, o quieres pedirnos una modificación puntual, toca el botón **"Soporte en Vivo"** (arriba a la derecha de esta misma pantalla) y cuéntanos qué necesitas — nuestro equipo lo revisa.
+Tocá la **burbuja de chat en la esquina inferior derecha de la pantalla** y contanos qué necesitás. Si la duda es sencilla, te la resuelve al instante; si es algo que requiere a nuestro equipo, abre un ticket automáticamente y te avisamos por acá mismo.
 `;
 
+// 18 julio 2026: se saca el chat embebido que vivía acá (llamaba a
+// /api/saas/support/ask directamente, en paralelo al widget flotante de
+// WebChatWidget.jsx que apuntaba a otro endpoint distinto sin lógica de
+// tickets). Con el widget flotante ya reparado para usar el mismo
+// endpoint con escalado real, tener dos chats de soporte en la misma
+// pantalla solo generaba confusión sobre a cuál escribirle. Este
+// componente ahora es solo el Manual, con un aviso que señala al chat
+// real (la burbuja flotante).
 const CustomerSupport = () => {
-  const [showChat, setShowChat] = useState(false);
-  const [chatMessage, setChatMessage] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [chatHistory, setChatHistory] = useState([
-    { role: 'bot', content: '¡Hola! Soy el bot de soporte técnico de ALEX IO. ¿En qué te puedo ayudar hoy? Si encontraste un error o necesitas una modificación a tu bot, escríbelo aquí y yo abriré un ticket con el equipo de humanos.' }
-  ]);
-
-  const handleSendMessage = async (e) => {
-    e.preventDefault();
-    const text = chatMessage.trim();
-    if (!text || isLoading) return;
-
-    const userMsg = { role: 'user', content: text };
-    const updatedHistory = [...chatHistory, userMsg];
-    setChatHistory(updatedHistory);
-    setChatMessage('');
-    setIsLoading(true);
-
-    try {
-      const token = localStorage.getItem('alex_io_token')
-        || localStorage.getItem('alex_token')
-        || sessionStorage.getItem('alex_io_token')
-        || '';
-
-      const res = await fetch('/api/saas/support/ask', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({ 
-          question: text,
-          history: chatHistory.map(m => ({ role: m.role, content: m.content }))
-        })
-      });
-
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-
-      let botResponse = data.answer || data.message || 'Lo siento, no pude procesar tu consulta.';
-      if (data.resolved === false && data.ticket_id) {
-        botResponse += `\n\n**ID del Ticket:** ${data.ticket_id}`;
-      } else if (data.resolved === true) {
-        botResponse += `\n\n---\n*¿Esto no te ayudó? Escribe tu consulta detallada para abrir un ticket.*`;
-      }
-
-      setChatHistory(prev => [...prev, {
-        role: 'bot',
-        content: botResponse
-      }]);
-    } catch (err) {
-      console.error('[Support Chat]', err.message);
-      setChatHistory(prev => [...prev, {
-        role: 'bot',
-        content: 'Hubo un error al conectar con el soporte. Por favor escribinos a alexio@gmail.com o intentá de nuevo.'
-      }]);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const getMsgContainerClass = (role) => {
-    return 'flex ' + (role === 'user' ? 'justify-end' : 'justify-start');
-  };
-
-  const getMsgBubbleClass = (role) => {
-    const base = 'max-w-[80%] rounded-2xl p-4 ';
-    if (role === 'user') {
-      return base + 'bg-indigo-600 text-white rounded-tr-none';
-    }
-    return base + 'bg-white/5 border border-white/10 text-slate-300 rounded-tl-none';
-  };
-
   return (
     <div className="p-8 space-y-8 animate-in fade-in duration-700 h-full overflow-y-auto">
-      <div className="flex justify-between items-center mb-8">
-        <div>
-          <h1 className="text-4xl font-black text-white tracking-tighter uppercase italic flex items-center gap-4">
-            <HelpCircle size={36} className="text-indigo-500" />
-            Atención al Cliente
-          </h1>
-          <p className="text-slate-500 mt-2 text-lg">Guía de usuario paso a paso y soporte técnico en vivo.</p>
-        </div>
-        <button 
-          onClick={() => setShowChat(!showChat)}
-          className="flex items-center gap-3 px-6 py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black uppercase tracking-widest transition-all shadow-xl shadow-indigo-600/20 active:scale-95 border-none"
-        >
-          {showChat ? <Book size={20} /> : <MessageSquare size={20} />}
-          {showChat ? 'Ver Manual' : 'Soporte en Vivo'}
-        </button>
+      <div>
+        <h1 className="text-4xl font-black text-white tracking-tighter uppercase italic flex items-center gap-4">
+          <HelpCircle size={36} className="text-indigo-500" />
+          Atención al Cliente
+        </h1>
+        <p className="text-slate-500 mt-2 text-lg">Guía de usuario paso a paso.</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {!showChat ? (
-          <div className="lg:col-span-3 bg-slate-900/60 border border-white/5 rounded-[3rem] p-10 prose prose-invert max-w-none prose-headings:font-black prose-headings:uppercase prose-headings:tracking-widest prose-h1:text-indigo-400 prose-h2:text-indigo-300">
-            <ReactMarkdown>{manualContent}</ReactMarkdown>
-          </div>
-        ) : (
-          <>
-            <div className="lg:col-span-1 space-y-6">
-              <div className="bg-slate-900/60 border border-white/5 rounded-[2rem] p-8">
-                <div className="flex items-center gap-4 mb-6">
-                  <div className="w-12 h-12 bg-rose-500/10 rounded-2xl flex items-center justify-center text-rose-500">
-                    <AlertCircle size={24} />
-                  </div>
-                  <div>
-                    <h3 className="font-black text-white uppercase tracking-widest">¿Errores?</h3>
-                    <p className="text-xs text-slate-500">Repórtalos aquí y los arreglaremos enseguida.</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-emerald-500/10 rounded-2xl flex items-center justify-center text-emerald-500">
-                    <Settings size={24} />
-                  </div>
-                  <div>
-                    <h3 className="font-black text-white uppercase tracking-widest">¿Modificaciones?</h3>
-                    <p className="text-xs text-slate-500">Pídenos cambios específicos para tu bot.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+      <div className="bg-indigo-600/10 border border-indigo-500/20 rounded-3xl p-6 flex items-center gap-4">
+        <div className="w-12 h-12 bg-indigo-600/20 rounded-2xl flex items-center justify-center text-indigo-400 flex-shrink-0">
+          <MessageSquare size={22} />
+        </div>
+        <p className="text-slate-300 text-sm">
+          ¿Tenés una duda puntual, un error, o querés pedirnos una modificación? Escribinos directamente en la burbuja de chat, abajo a la derecha de la pantalla — si la IA no puede resolverlo sola, abre un ticket automático para nuestro equipo.
+        </p>
+      </div>
 
-            <div className="lg:col-span-2 bg-slate-900/60 border border-white/5 rounded-[3rem] p-6 flex flex-col h-[600px]">
-              <div className="flex-1 overflow-y-auto space-y-4 mb-6 pr-4 custom-scrollbar">
-                {chatHistory.map((msg, idx) => (
-                  <div key={idx} className={getMsgContainerClass(msg.role)}>
-                    <div className={getMsgBubbleClass(msg.role)}>
-                      <div className="flex items-center gap-2 mb-2 opacity-60">
-                        {msg.role === 'bot' ? <Bot size={14} /> : <span className="text-[10px] uppercase font-black tracking-widest">TÚ</span>}
-                      </div>
-                      <div className="leading-relaxed prose prose-invert max-w-none">
-                        <ReactMarkdown>{msg.content}</ReactMarkdown>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                {isLoading && (
-                  <div className="flex justify-start">
-                    <div className="flex items-center gap-1.5 px-4 py-3 bg-slate-800 rounded-2xl rounded-bl-sm">
-                      <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{animationDelay:'0ms'}} />
-                      <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{animationDelay:'150ms'}} />
-                      <span className="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style={{animationDelay:'300ms'}} />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <form onSubmit={handleSendMessage} className="relative mt-auto">
-                <input 
-                  type="text" 
-                  value={chatMessage}
-                  onChange={(e) => setChatMessage(e.target.value)}
-                  placeholder="Describe tu error o la modificación que necesitas..."
-                  className="w-full bg-black/50 border border-white/10 rounded-2xl pl-6 pr-16 py-4 text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500/50 transition-colors"
-                />
-                <button 
-                  type="submit"
-                  disabled={!chatMessage.trim() || isLoading}
-                  className="absolute right-2 top-2 bottom-2 aspect-square bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 text-white rounded-xl flex items-center justify-center transition-colors"
-                >
-                  <Send size={18} />
-                </button>
-              </form>
-            </div>
-          </>
-        )}
+      <div className="bg-slate-900/60 border border-white/5 rounded-[3rem] p-10 prose prose-invert max-w-none prose-headings:font-black prose-headings:uppercase prose-headings:tracking-widest prose-h1:text-indigo-400 prose-h2:text-indigo-300">
+        <ReactMarkdown>{manualContent}</ReactMarkdown>
       </div>
     </div>
   );

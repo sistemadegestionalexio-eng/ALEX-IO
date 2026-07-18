@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const { supabaseAdmin: supabase } = require('../services/supabaseClient');
 const { redis, isRedisEnabled } = require('../services/redisService');
+const { sendOwnerAlertEmail } = require('../services/emailChannel');
+const { getConfiguredAdminEmails } = require('../utils/adminConfig');
 const rateLimit = require('express-rate-limit');
 const RedisStore = require('rate-limit-redis').default;
 
@@ -775,7 +777,10 @@ NO inventes información que no sabés con certeza.`;
         if (Array.isArray(history) && history.length > 0) {
             // Map roles to 'user' and 'assistant'
             anthropicMessages = history.map(msg => ({
-                role: msg.role === 'bot' ? 'assistant' : 'user',
+                // Acepta 'bot' (formato de CustomerSupport.jsx) y 'assistant'
+                // (formato de WebChatWidget.jsx) -- los dos frontends que
+                // llaman a este endpoint construyen el historial distinto.
+                role: (msg.role === 'bot' || msg.role === 'assistant') ? 'assistant' : 'user',
                 content: msg.content
             }));
             
@@ -862,12 +867,25 @@ NO inventes información que no sabés con certeza.`;
                 console.error('[Soporte] Error creando ticket:', error.message);
             }
 
-            // Notificar al SuperAdmin via lead_alerts
-            await supabase.from('lead_alerts').insert({
-                tenant_id: 'superadmin',
-                type:      'new_support_ticket',
-                message:   `🎫 Nuevo ticket de soporte de ${dbUser?.email || req.tenant.email || 'Usuario'}: ${question.slice(0, 100)}`
-            }).catch(() => {});
+            // 18 julio 2026: el insert viejo a lead_alerts nunca lo leía
+            // nadie (GET /api/superadmin/alerts calcula sus alertas en vivo
+            // desde otras tablas, jamás consulta lead_alerts) -- un ticket
+            // podía quedar abierto indefinidamente sin que ningún humano se
+            // enterara salvo que entrara a revisar la pestaña manualmente.
+            // Reemplazado por un email real a los SuperAdmin configurados,
+            // mismo helper que ya usan las alertas de lead caliente y de
+            // escalado del agente de seguimiento.
+            const requesterEmail = dbUser?.email || req.tenant.email || 'Usuario desconocido';
+            const adminEmails = getConfiguredAdminEmails();
+            if (adminEmails.length > 0) {
+                await Promise.all(adminEmails.map(to => sendOwnerAlertEmail({
+                    to,
+                    subject: `🎫 Nuevo ticket de soporte — ${requesterEmail}`,
+                    text: `Usuario: ${requesterEmail}\n\nPregunta: ${question}\n\nMotivo de escalado: ${escalateReason}\n\nTicket ID: ${ticket?.id || '(no se pudo crear -- revisar logs)'}\n\nRevisalo en SuperAdmin -> Control Center -> Tickets.`,
+                }).catch(err => console.error('[Soporte] Error enviando email de alerta de ticket:', err.message))));
+            } else {
+                console.warn('[Soporte] Ticket creado pero SUPERADMIN_EMAILS está vacío -- nadie recibió notificación.');
+            }
 
             return res.json({
                 resolved: false,

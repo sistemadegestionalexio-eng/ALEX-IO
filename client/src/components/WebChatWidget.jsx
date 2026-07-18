@@ -83,17 +83,20 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
         const chatHistory = buildHistory(currentMessages, userMsg);
 
         // Soporte del dashboard (usuario ya logueado, con JWT propio) usa
-        // /api/saas/support-chat -- autenticado, sin captcha, y con el
-        // prompt de soporte real ("Alex Support"), en vez del webhook
-        // público que estaba pensado para visitantes anónimos de la
-        // landing (13 julio 2026: este endpoint existía pero nada del
-        // frontend lo llamaba).
+        // /api/saas/support/ask -- autenticado, sin captcha, y con lógica
+        // real de escalado a ticket humano (crea fila en support_tickets +
+        // manda email a los SuperAdmin) cuando la IA no puede resolver la
+        // duda sola. Antes apuntaba a /api/saas/support-chat (whatsappSaas.js),
+        // un endpoint distinto y separado que responde con IA pero NUNCA
+        // podía escalar a un ticket real -- 18 julio 2026: encontrado en
+        // auditoría, dos "chats de soporte" construidos por separado sin
+        // que uno supiera del otro; unificado en el que sí crea tickets.
         if (useAuthenticatedApi) {
-            const targetUrl = `${baseUrl.replace(/\/$/, '')}/api/saas/support-chat`;
+            const targetUrl = `${baseUrl.replace(/\/$/, '')}/api/saas/support/ask`;
             const response = await fetch(targetUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-                body: JSON.stringify({ message: userMsg.text, history: chatHistory })
+                body: JSON.stringify({ question: userMsg.text, history: chatHistory })
             });
 
             const contentType = response.headers.get('content-type');
@@ -103,11 +106,17 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
             }
 
             const data = await response.json();
-            if (!response.ok || !data?.success) {
+            if (!response.ok) {
                 throw new Error(data?.error || 'Respuesta inválida del servidor');
             }
-            // Normalizado a la misma forma que espera handleSendMessage (data.reply)
-            return { reply: data.text };
+
+            if (data.resolved === false) {
+                const ticketNote = data.ticket_id
+                    ? `\n\n_Ticket #${String(data.ticket_id).slice(0, 8)} creado — nuestro equipo lo va a revisar._`
+                    : '';
+                return { reply: `${data.message}${ticketNote}` };
+            }
+            return { reply: data.answer };
         }
 
         const targetUrl = `${baseUrl.replace(/\/$/, '')}/api/webhooks/webchat`;

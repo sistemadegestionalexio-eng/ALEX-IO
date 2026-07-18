@@ -1518,6 +1518,12 @@ router.post('/test-sync/:instanceId', async (req, res) => {
 });
 
 // --- SOPORTE INTEGARDON AI ---
+// 18 julio 2026: SUPERADO por POST /api/saas/support/ask (server/routes/saas.js)
+// -- ese endpoint es el único que puede escalar a un ticket humano real
+// (support_tickets) y notificar por email a los SuperAdmin. Este endpoint
+// sigue funcionando (no se borra para no romper nada que dependa de él en
+// caliente), pero WebChatWidget.jsx ya NO le apunta -- no cablear nada
+// nuevo acá, usar /support/ask.
 router.post('/support-chat', async (req, res) => {
     try {
         const { message, history } = req.body;
