@@ -3,73 +3,80 @@ import { HelpCircle, MessageSquare, AlertCircle, Settings, Book, Bot, Send } fro
 import ReactMarkdown from 'react-markdown';
 
 const manualContent = `
-# 🚀 Manual Super Fácil de ALEX IO
+# 🚀 Manual Fácil de ALEX IO
 
-¡Hola! Bienvenido a tu nuevo panel de control. Aquí vas a crear a tu propio asistente virtual (un bot super inteligente) para que responda los mensajes de tu negocio automáticamente. ¡No necesitas saber programar, es más fácil que armar un perfil en redes sociales!
+¡Hola! Bienvenido a tu panel de control. Aquí vas a crear tu propio asistente virtual: un bot inteligente que responde los mensajes de tu negocio en automático, las 24 horas. No necesitas saber programar — es tan simple como armar un perfil en redes sociales.
 
-Sigue estos pasos y tendrás a tu bot trabajando en minutos.
-
----
-
-## 1️⃣ Entrar al Panel (Tu Centro de Control)
-1. **Inicia sesión** con tu correo y contraseña.
-2. Al entrar, verás el **Dashboard** (tu pantalla principal). Aquí podrás ver cuántos mensajes ha respondido tu bot y cuántos clientes nuevos tienes.
+Sigue estos pasos y en minutos vas a tener tu bot trabajando.
 
 ---
 
-## 2️⃣ Crear a tu Asistente (El Cerebro)
-¡Vamos a darle vida a tu bot!
+## 1️⃣ Entrar al Panel (tu Centro de Control)
+1. **Inicia sesión** con tu correo y tu contraseña.
+2. Vas a ver el **Dashboard**, tu pantalla principal. Ahí podrás ver cuántos mensajes respondió tu bot y cuántos clientes nuevos tienes.
+
+---
+
+## 2️⃣ Crear a tu Asistente (el Cerebro)
+Aquí le das vida a tu bot.
 1. Ve a la sección **1. Inicializar Bot**.
-2. Dale un **Nombre** (por ejemplo: "Asistente de Ventas").
-3. **Elige cómo quieres que hable:** ¿Quieres que sea súper profesional o más amigable y relajado?
-4. **Instrucciones (El Prompt):** Aquí le dices qué tiene que hacer. Ejemplo: *"Eres el asistente de mi tienda de zapatillas. Tienes que responder dudas sobre tallas y pedir el nombre del cliente para agendar su compra."*
-5. ¡Guarda los cambios! Tu bot ya tiene cerebro.
+2. Ponle un **Nombre** (por ejemplo: "Asistente de Ventas").
+3. **Elige su forma de hablar**: ¿profesional y formal, o más cercano y relajado?
+4. **Instrucciones (el Prompt)**: aquí le explicas qué tiene que hacer. Por ejemplo: *"Eres el asistente de mi tienda de zapatillas. Responde dudas sobre talles y pide el nombre del cliente para agendar su compra."*
+5. Guarda los cambios — listo, tu bot ya tiene cerebro.
 
 ---
 
-## 3️⃣ Conectar los Canales (Por dónde va a hablar)
-Ahora tenemos que enchufar el bot a tus redes sociales para que empiece a responder. Ve a la pestaña de **3. Conectar Canales**:
+## 3️⃣ Entrénalo con tus Documentos (Base de Conocimiento)
+¿Tienes un catálogo, una lista de precios o preguntas frecuentes? Súbelos y tu bot los usará para responder con información real de tu negocio, no solo con lo que le indicaste en el Prompt.
+1. Ve a la sección **2. Entrenar (RAG)**.
+2. Sube tus archivos en PDF o TXT (catálogos, precios, políticas, preguntas frecuentes).
+3. El bot los leerá y responderá tomando esa información como referencia.
+
+---
+
+## 4️⃣ Conectar los Canales (por dónde va a hablar)
+Ahora conectamos el bot a tus redes para que empiece a responder. Ve a la pestaña **3. Conectar Canales**:
 
 ### 🟢 WhatsApp
-Tienes tres opciones, elige la que más te guste:
-*   **Baileys (Código QR):** ¡Es gratis! Solo escaneas un código QR con tu celular (como si abrieras WhatsApp Web) y listo.
-*   **Meta Cloud:** Es la forma oficial de Facebook. Ideal si tienes una empresa grande.
-*   **360Dialog:** Otra forma oficial y súper rápida.
+Elige la opción que más te convenga:
+*   **Baileys (código QR):** gratis y la más simple — escaneas un código QR con tu celular, igual que WhatsApp Web. Recomendada para empezar.
+*   **Meta Cloud:** la vía oficial de Meta. Ideal si tienes una empresa más grande.
+*   **360Dialog:** otra vía oficial, rápida de configurar.
 
 ### 🟣 Instagram y Facebook (Meta)
 1. Haz clic en **Conectar con Meta**.
-2. Inicia sesión con tu Facebook.
-3. Elige tu página de Facebook y tu cuenta de Instagram. ¡Y ya está! El bot responderá los mensajes directos (DMs) y los comentarios.
+2. Inicia sesión con tu cuenta de Facebook.
+3. Elige tu página de Facebook y tu cuenta de Instagram. Listo: el bot responderá los mensajes directos (DM) y los comentarios.
 
-### 🔵 WebChat (El chat para tu página web)
-¿Tienes una página web? Puedes poner una burbuja de chat ahí.
+### 🔵 WebChat (el chat para tu página web)
+¿Tienes sitio web? Puedes ponerle una burbuja de chat.
 1. Ve a **WebChat**.
-2. Copia un pequeño código que te damos.
-3. Pégalo en tu página web. ¡Aparecerá una burbuja de chat mágica para tus visitantes!
+2. Copia el código que te damos.
+3. Pégalo en tu página web — va a aparecer una burbuja de chat lista para tus visitantes.
 
-### 📧 Correo Electrónico (Email Inteligente)
-El bot también puede leer y responder correos. Solo pon la dirección de correo de tu negocio y el bot se encargará de los clientes que escriban por ahí.
+### 📧 Correo Electrónico
+Tu bot también puede leer y responder correos. Carga la dirección de tu negocio y él se encargará de los clientes que escriban por ahí.
 
 ### 👾 Discord
-¿Quieres que el bot responda en tu servidor de Discord?
-1. Ve a la página **Discord Developer Portal** en tu navegador.
-2. Crea una "New Application" (Nueva Aplicación) y ponle el nombre de tu bot.
-3. Ve a la pestaña **"Bot"** en el menú de la izquierda y haz clic en "Reset Token" o "Copy Token".
-4. Pega ese código largo (tu Token) aquí en la plataforma. ¡Y listo!
+1. Entra al **Discord Developer Portal**.
+2. Crea una "New Application" y ponle el nombre de tu bot.
+3. En el menú de la izquierda, ve a **"Bot"** y haz clic en "Reset Token" o "Copy Token".
+4. Pega ese código (tu Token) aquí, en la plataforma.
 
 ### 🎵 TikTok
-Si vendes por TikTok Shop y quieres que el bot responda los mensajes de la tienda:
-1. Entra a tu cuenta de **TikTok Seller Center**.
-2. Ve a la sección de **"App & Service"** (Aplicaciones y Servicios) y busca Integraciones / API.
-3. Ahí podrás generar un "Access Token" (Token de Acceso) y copiar tu "Seller ID" (Tu código de vendedor).
-4. Pega esos dos datos aquí. ¡Magia, tu tienda está conectada!
+Si vendes por TikTok Shop:
+1. Entra a tu **TikTok Seller Center**.
+2. Ve a **"App & Service"** → Integraciones / API.
+3. Genera tu **Access Token** y copia tu **Seller ID**.
+4. Pega esos dos datos aquí — tu tienda queda conectada.
 
 ---
 
-## 🎧 4️⃣ ¡NUEVO! Sección de Atención al Cliente
-A veces las cosas fallan o quizás quieres que tu bot haga algo diferente y no sabes cómo configurarlo. ¡No te preocupes, no estás solo!
+## 🎧 5️⃣ ¡Nuevo! Atención al Cliente
+¿Algo falla, o quieres que tu bot haga algo distinto y no sabes cómo configurarlo? No estás solo.
 
-Si estás en el panel de control (Dashboard) y tienes una duda, encuentras un error o quieres pedirnos una modificación especial, haz click en el botón "Contactar con Soporte" abajo.
+Si tienes una duda, encontraste un error, o quieres pedirnos una modificación puntual, toca el botón **"Soporte en Vivo"** (arriba a la derecha de esta misma pantalla) y cuéntanos qué necesitas — nuestro equipo lo revisa.
 `;
 
 const CustomerSupport = () => {
