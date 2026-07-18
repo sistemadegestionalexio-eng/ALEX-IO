@@ -422,4 +422,74 @@ router.patch('/campaigns/:id', async (req, res) => {
     }
 });
 
+// ==========================================
+// DIAGNÓSTICO DE SYNC CRM EXTERNO (solo SUPERADMIN)
+// ==========================================
+// 18 julio 2026: para confirmar en vivo si el token de HubSpot/GHL que un
+// tenant guardó desde el dashboard realmente funciona contra la API real
+// (no solo que se haya guardado bien encriptado) -- crea/actualiza un
+// contacto de PRUEBA claramente marcado (nombre "ALEX IO TEST -- Borrar",
+// teléfono ficticio) para que el dueño lo pueda encontrar y borrar
+// después. El token nunca sale de este endpoint ni se loguea.
+router.post('/test-crm-sync', async (req, res) => {
+    const { instanceId } = req.body || {};
+    if (!instanceId) return res.status(400).json({ error: 'instanceId es requerido' });
+
+    try {
+        const { data: session, error: sessErr } = await supabaseAdmin
+            .from('whatsapp_sessions')
+            .select('credentials_encrypted')
+            .eq('instance_id', instanceId)
+            .maybeSingle();
+
+        if (sessErr || !session) return res.status(404).json({ error: 'Instancia no encontrada' });
+        if (!session.credentials_encrypted) {
+            return res.json({ hubspot: { ok: false, error: 'Sin credenciales guardadas para esta instancia' }, ghl: { ok: false, error: 'Sin credenciales guardadas para esta instancia' } });
+        }
+
+        const { decrypt } = require('../utils/encryptionHelper');
+        let creds;
+        try {
+            creds = JSON.parse(decrypt(session.credentials_encrypted));
+        } catch (e) {
+            return res.status(500).json({ error: `No se pudo desencriptar las credenciales: ${e.message}` });
+        }
+
+        const testPhone = '549110000' + String(Math.floor(1000 + Math.random() * 9000));
+        const testLead = { name: 'ALEX IO TEST -- Borrar', email: null, temperature: 'WARM', summary: `Contacto de prueba generado por el diagnóstico de conector, ${new Date().toISOString()}. Podés borrar este contacto sin problema.` };
+
+        const results = {};
+
+        if (creds.hubspotAccessToken) {
+            try {
+                const HubspotService = require('../services/hubspotService');
+                const contactId = await HubspotService.syncContact(testPhone, testLead, creds.hubspotAccessToken);
+                results.hubspot = contactId
+                    ? { ok: true, contactId, phone: testPhone }
+                    : { ok: false, error: 'syncContact devolvió null -- token inválido o error de API (ver logs del servidor)' };
+            } catch (e) {
+                results.hubspot = { ok: false, error: e.response?.data?.message || e.message };
+            }
+        } else {
+            results.hubspot = { ok: false, error: 'Sin token de HubSpot configurado para esta instancia' };
+        }
+
+        if (creds.ghlApiKey) {
+            try {
+                const GoHighLevelService = require('../services/goHighLevelService');
+                await GoHighLevelService.syncContact(testPhone, testLead, creds.ghlApiKey);
+                results.ghl = { ok: true, phone: testPhone };
+            } catch (e) {
+                results.ghl = { ok: false, error: e.response?.data?.message || e.message };
+            }
+        } else {
+            results.ghl = { ok: false, error: 'Sin API key de GoHighLevel configurada para esta instancia' };
+        }
+
+        res.json(results);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 module.exports = router;
