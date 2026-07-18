@@ -523,6 +523,21 @@ DATOS DE CONTACTO:
 - Email: alexio@gmail.com`;
     }
 
+    // 18 julio 2026: encontrado revisando una conversación real (bot
+    // "DR MIGUEL ANGEL LOPEZ") -- el bot preguntó "¿me pasás tu correo o
+    // teléfono?", el cliente respondió simplemente "Si", y el modelo
+    // contestó "Lo siento, pero no puedo proporcionar información de
+    // contacto" -- una confusión real del LLM (parece interpretar la
+    // pregunta como si le pidieran SUS PROPIOS datos y aplica un reflejo
+    // de privacidad de su propio entrenamiento). Se autocorrigió sola en
+    // el turno siguiente (no es el Sync Risk Gate, esa es otra falla ya
+    // corregida, sección 50) -- para reducir que se repita se agrega una
+    // regla universal explícita, aplicada tanto al prompt de demo como
+    // al de cada tenant.
+    systemCore += `
+
+ACLARACIÓN IMPORTANTE: cuando VOS le preguntás al cliente su email o teléfono (para confirmar una cita, un pedido, etc.) y el cliente responde afirmativamente (ej. "sí", "ok", "dale"), es su confirmación de que te lo va a pasar -- no te está pidiendo TUS datos. Nunca te niegues a "proporcionar información de contacto" en ese caso: esperá el dato real en su próximo mensaje y seguí la conversación con naturalidad.`;
+
     // --- LAYER 2: SALES ENGINE + GOAL (Conversion Logic) ---
     const goal = botConfig.personality?.conversionGoal || 'agendar demo';
     const ctaLink = botConfig.personality?.ctaLink || 'https://calendly.com/alex-io-systems/30min';
