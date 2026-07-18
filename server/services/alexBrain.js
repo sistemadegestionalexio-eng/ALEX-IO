@@ -43,7 +43,7 @@ const AI_BUDGETS = {
     minimax: Number.parseFloat(process.env.MINIMAX_BUDGET_USD || '')
 };
 const MODEL_COST_PER_1K = {
-    'gemini-2.0-flash': 0.000075,
+    'gemini-2.5-flash': 0.000075,
     'minimax-abab6.5s-chat': 0.00010,
     'deepseek-chat': 0.00014,
     'gpt-4o-mini': 0.00015,
@@ -271,7 +271,7 @@ function selectModel(complexity, estimatedTokens) {
     if (geminiOk && minimaxOk) {
         // All providers healthy — original routing
         models = {
-            simple: { model: 'gemini-2.0-flash', maxTokens: 512 },
+            simple: { model: 'gemini-2.5-flash', maxTokens: 512 },
             conversational: { model: 'minimax-abab6.5s-chat', maxTokens: 1024 },
             complex: { model: 'deepseek-chat', maxTokens: 2048 }
         };
@@ -285,7 +285,7 @@ function selectModel(complexity, estimatedTokens) {
     } else {
         // Last resort
         models = {
-            simple: { model: 'gemini-2.0-flash', maxTokens: 512 },
+            simple: { model: 'gemini-2.5-flash', maxTokens: 512 },
             conversational: { model: 'gpt-4o-mini', maxTokens: 1024 },
             complex: { model: 'gpt-4o-mini', maxTokens: 2048 }
         };
@@ -307,11 +307,11 @@ function getFallback(model) {
     // del que ya falló, en vez de un mapeo fijo.
     const availability = {
         'gpt-4o-mini': OPENAI_KEY && circuitBreaker.isAvailable('OPENAI'),
-        'gemini-2.0-flash': GEMINI_KEY && circuitBreaker.isAvailable('GEMINI'),
+        'gemini-2.5-flash': GEMINI_KEY && circuitBreaker.isAvailable('GEMINI'),
         'deepseek-chat': DEEPSEEK_KEY && circuitBreaker.isAvailable('DEEPSEEK'),
         'minimax-abab6.5s-chat': MINIMAX_KEY && circuitBreaker.isAvailable('MINIMAX')
     };
-    const priority = ['deepseek-chat', 'gemini-2.0-flash', 'gpt-4o-mini', 'minimax-abab6.5s-chat'];
+    const priority = ['deepseek-chat', 'gemini-2.5-flash', 'gpt-4o-mini', 'minimax-abab6.5s-chat'];
     const next = priority.find(m => m !== model && availability[m]);
     return next || 'safeguard';
 }
@@ -874,7 +874,7 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
     } catch (err) {
         console.warn(`⚠️ [SMART ROUTER] Primario falló (${decision.model}):`, err.message);
         // Record failure so circuit breaker trips and future calls skip this provider
-        const providerMap = { 'gemini-2.0-flash': 'GEMINI', 'minimax-abab6.5s-chat': 'MINIMAX', 'deepseek-chat': 'DEEPSEEK', 'gpt-4o-mini': 'OPENAI' };
+        const providerMap = { 'gemini-2.5-flash': 'GEMINI', 'minimax-abab6.5s-chat': 'MINIMAX', 'deepseek-chat': 'DEEPSEEK', 'gpt-4o-mini': 'OPENAI' };
         if (providerMap[decision.model]) circuitBreaker.recordFailure(providerMap[decision.model], err.message);
         const fallback = getFallback(decision.model);
         
@@ -1197,7 +1197,7 @@ Extrae la información del usuario en un objeto JSON estricto con esta estructur
         if (geminiOk) {
             // --- Gemini path (con fallback real a OpenAI si falla) ---
             try {
-                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`;
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_KEY}`;
                 const contents = [];
                 history.slice(-15).forEach(h => {
                     contents.push({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content || h.text || "" }] });
@@ -1299,8 +1299,8 @@ async function translateIncomingMessage(text, targetLang = 'es') {
     }
 
     try {
-        // Use gemini-2.0-flash for maximum stability/latency in translation task
-        const model = 'gemini-2.0-flash';
+        // Use gemini-2.5-flash for maximum stability/latency in translation task
+        const model = 'gemini-2.5-flash';
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
         const prompt = `Analiza el texto. Si ya está en idioma ISO '${targetLang}', devuelve exacto el mismo texto. Si está en OTRO idioma, tradúcelo de forma natural a '${targetLang}'. Devuelve SOLO la traducción o el texto original, sin explicaciones, comillas ni prefijos. Texto: "${text}"`;
 
@@ -1501,7 +1501,7 @@ Bot: ${botRes}`;
         // Try Gemini first, fallback to OpenAI
         if (GEMINI_KEY) {
             try {
-                const res = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_KEY}`, {
+                const res = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_KEY}`, {
                     contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
                     generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
                 }, { timeout: 8000 });

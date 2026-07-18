@@ -27,7 +27,7 @@ const COST_PER_1K = {
     'claude-sonnet-4':      { in: 0.003,    out: 0.015    },
 
     // Google Gemini
-    'gemini-2.0-flash':     { in: 0.000075, out: 0.0003   },
+    'gemini-2.5-flash':     { in: 0.000075, out: 0.0003   },
     'gemini-1.5-pro':       { in: 0.00125,  out: 0.005    },
     'gemini-1.5-flash':     { in: 0.000075, out: 0.0003   },
 
