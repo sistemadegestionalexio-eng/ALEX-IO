@@ -3,7 +3,7 @@ import { Component } from 'react';
 export default class ErrorBoundary extends Component {
     constructor(props) {
         super(props);
-        this.state = { hasError: false, error: null };
+        this.state = { hasError: false, error: null, errorInfo: null };
     }
 
     static getDerivedStateFromError(error) {
@@ -11,11 +11,20 @@ export default class ErrorBoundary extends Component {
     }
 
     componentDidCatch(error, info) {
-        console.error('[ALEX IO] Error capturado:', error, info);
+        // 18 julio 2026: console.error se descarta en el build de producción
+        // (Vite elimina console.* -- ver CLAUDE.md sección 14, "Build de Vite
+        // elimina console.log/debugger en producción"), así que este mensaje
+        // nunca llegaba a ningún lado -- ni consola, ni servidor. Se guarda en
+        // el state para poder mostrarlo directo en la pantalla de error (ver
+        // render() más abajo), sin depender de DevTools.
+        this.setState({ errorInfo: info });
     }
 
     render() {
         if (this.state.hasError) {
+            const details = [this.state.error?.message, this.state.errorInfo?.componentStack]
+                .filter(Boolean)
+                .join('\n\n');
             return (
                 <div style={{
                     padding: '40px', textAlign: 'center',
@@ -46,6 +55,18 @@ export default class ErrorBoundary extends Component {
                     >
                         Recargar página
                     </button>
+                    {details && (
+                        <details style={{ marginTop: 24, maxWidth: 600, textAlign: 'left' }}>
+                            <summary style={{ cursor: 'pointer', color: 'var(--text-muted)', fontSize: 12 }}>
+                                Detalle técnico (para soporte)
+                            </summary>
+                            <pre style={{
+                                fontSize: 10, color: 'var(--text-muted)', whiteSpace: 'pre-wrap',
+                                background: 'rgba(0,0,0,0.05)', padding: 12, borderRadius: 8, marginTop: 8,
+                                maxHeight: 240, overflow: 'auto'
+                            }}>{details}</pre>
+                        </details>
+                    )}
                 </div>
             );
         }
