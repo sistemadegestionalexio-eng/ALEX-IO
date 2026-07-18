@@ -102,6 +102,29 @@ const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
 
+// ============================================================
+// 🧭 ROL DEL PROCESO — arquitectura híbrida Render (backup) + DigitalOcean (principal)
+// ============================================================
+// 18 julio 2026: antes de esto, CUALQUIER instancia que corriera este
+// archivo (Render, DigitalOcean, o las dos a la vez) restauraba sesiones de
+// WhatsApp, conectaba Baileys, y corría los 6 cron/processors de abajo --
+// si dos proveedores están activos al mismo tiempo, ambos intentan poseer
+// la misma sesión de WhatsApp y disparar el mismo cron, exactamente el
+// riesgo que señaló la auditoría de despliegue híbrido.
+//
+// PROCESS_ROLE=primary (default, sin setear la variable): corre workers de
+//   WhatsApp/Baileys, restauración de sesiones, y todos los cron/processors.
+// PROCESS_ROLE=backup: solo sirve API/web (rutas HTTP, Socket.IO, auth) --
+//   NO conecta WhatsApp, NO restaura sesiones, NO corre cron ni processors.
+//   Pensado para Render como standby de DigitalOcean: si DO cae, promover
+//   esta instancia (sacarle PROCESS_ROLE=backup o cambiarlo a "primary")
+//   para que tome el trabajo real.
+const PROCESS_ROLE = (process.env.PROCESS_ROLE || 'primary').toLowerCase();
+const IS_PRIMARY_PROCESS = PROCESS_ROLE !== 'backup';
+if (!IS_PRIMARY_PROCESS) {
+    console.log('🧭 [PROCESS_ROLE=backup] Este proceso NO va a conectar WhatsApp ni correr cron/workers -- solo sirve API/web como standby. Para promoverlo a principal, quitá PROCESS_ROLE o seteala en "primary".');
+}
+
 // Legacy whatsappClient disabled to prevent conflict with whatsappSaas
 // const whatsappService = require('./services/whatsappClient');
 // whatsappService.setSocket(io);
@@ -1582,15 +1605,20 @@ const { refreshExpiringTokens } = require('./services/metaTokenRefreshService');
 const cron = require('node-cron');
 const { withLock } = require('./utils/redisLock');
 
-// Correr diariamente a las 3am
-cron.schedule('0 3 * * *', () => {
-    console.log('🔄 [Cron] Verificando tokens de Meta próximos a vencer...');
-    withLock(redis, 'meta_token_refresh', 3500, async () => {
-        await refreshExpiringTokens();
-    }).catch(err => 
-        console.error('[Cron] Error en refreshExpiringTokens:', err.message)
-    );
-});
+// Correr diariamente a las 3am -- solo en la instancia principal (ver
+// PROCESS_ROLE arriba). withLock() ya protege contra duplicación si dos
+// instancias "primary" corrieran a la vez, pero un standby de backup ni
+// siquiera debería registrar el cron.
+if (IS_PRIMARY_PROCESS) {
+    cron.schedule('0 3 * * *', () => {
+        console.log('🔄 [Cron] Verificando tokens de Meta próximos a vencer...');
+        withLock(redis, 'meta_token_refresh', 3500, async () => {
+            await refreshExpiringTokens();
+        }).catch(err =>
+            console.error('[Cron] Error en refreshExpiringTokens:', err.message)
+        );
+    });
+}
 
 async function startServer() {
     try {
@@ -1601,38 +1629,46 @@ async function startServer() {
             console.log(`✅ Environment: ${process.env.NODE_ENV || 'development'}`);
             console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
             
-            // Restore sessions in background
-            restoreSessions().catch(e => console.error(`❌ Session restoration failed: ${e.message}`));
+            // Todo lo de abajo (WhatsApp/Baileys + cron/processors) solo
+            // corre en la instancia principal -- ver PROCESS_ROLE arriba. Un
+            // proceso PROCESS_ROLE=backup queda solo sirviendo API/web,
+            // sin restaurar sesiones ni poseer ningún bot.
+            if (IS_PRIMARY_PROCESS) {
+                // Restore sessions in background
+                restoreSessions().catch(e => console.error(`❌ Session restoration failed: ${e.message}`));
 
-            // Hydrate Bot Pool
-            await botPool.hydratePool().catch(e => console.error(`❌ Bot Pool hydration failed: ${e.message}`));
-            botPool.startHealthMonitor(60000);
+                // Hydrate Bot Pool
+                await botPool.hydratePool().catch(e => console.error(`❌ Bot Pool hydration failed: ${e.message}`));
+                botPool.startHealthMonitor(60000);
 
-            // Start scheduling reminders processor (polling)
-            try {
-                const { startReminderProcessor } = require('./services/reminderService');
-                startReminderProcessor(60000);
-            } catch (remErr) {
-                console.error('❌ Failed to start reminder processor:', remErr.message);
-            }
+                // Start scheduling reminders processor (polling)
+                try {
+                    const { startReminderProcessor } = require('./services/reminderService');
+                    startReminderProcessor(60000);
+                } catch (remErr) {
+                    console.error('❌ Failed to start reminder processor:', remErr.message);
+                }
 
-            // Start follow-up agent processor (Fase 1, upsell pago -- solo
-            // corre para tenants con business_settings.followup_agent_enabled)
-            try {
-                const { startFollowUpProcessor } = require('./services/followUpAgentService');
-                startFollowUpProcessor(6 * 60 * 60 * 1000); // cada 6 horas
-            } catch (followUpErr) {
-                console.error('❌ Failed to start follow-up agent processor:', followUpErr.message);
-            }
+                // Start follow-up agent processor (Fase 1, upsell pago -- solo
+                // corre para tenants con business_settings.followup_agent_enabled)
+                try {
+                    const { startFollowUpProcessor } = require('./services/followUpAgentService');
+                    startFollowUpProcessor(6 * 60 * 60 * 1000); // cada 6 horas
+                } catch (followUpErr) {
+                    console.error('❌ Failed to start follow-up agent processor:', followUpErr.message);
+                }
 
-            // Fase B del rediseño del wizard de prompts (core, sin gating de
-            // plan/compra) -- chequeo diario barato (solo lee bot_configs), la
-            // cadencia real de 7 días la decide last_prompt_refinement_check_at.
-            try {
-                const { startPromptRefinementProcessor } = require('./services/promptRefinementService');
-                startPromptRefinementProcessor(24 * 60 * 60 * 1000); // cada 24 horas
-            } catch (refinementErr) {
-                console.error('❌ Failed to start prompt refinement processor:', refinementErr.message);
+                // Fase B del rediseño del wizard de prompts (core, sin gating de
+                // plan/compra) -- chequeo diario barato (solo lee bot_configs), la
+                // cadencia real de 7 días la decide last_prompt_refinement_check_at.
+                try {
+                    const { startPromptRefinementProcessor } = require('./services/promptRefinementService');
+                    startPromptRefinementProcessor(24 * 60 * 60 * 1000); // cada 24 horas
+                } catch (refinementErr) {
+                    console.error('❌ Failed to start prompt refinement processor:', refinementErr.message);
+                }
+            } else {
+                console.log('🧭 [PROCESS_ROLE=backup] Sesiones de WhatsApp y processors NO iniciados en esta instancia.');
             }
         });
     } catch (err) {
@@ -1735,14 +1771,18 @@ setInterval(async () => {
 }, 6 * 60 * 60 * 1000); // 6 hours
 
 // ── Start billing cron jobs (expiration + monthly reset) ─────────────────────
-startCronJobs();
+// Solo en la instancia principal -- ver PROCESS_ROLE. Un backup no debe
+// resetear límites mensuales ni expirar planes por su cuenta.
+if (IS_PRIMARY_PROCESS) {
+    startCronJobs();
 
-// ── Start session cleanup cron (marks stale Baileys sessions as offline) ─────
-try {
-    const { startSessionCleanup } = require('./services/sessionCleanup');
-    startSessionCleanup();
-} catch (e) {
-    console.warn(`⚠️ [BOOT] Session cleanup init failed: ${e.message}`);
+    // ── Start session cleanup cron (marks stale Baileys sessions as offline) ─
+    try {
+        const { startSessionCleanup } = require('./services/sessionCleanup');
+        startSessionCleanup();
+    } catch (e) {
+        console.warn(`⚠️ [BOOT] Session cleanup init failed: ${e.message}`);
+    }
 }
 
 // ── Initialize error tracking (Sentry or Supabase fallback) ──────────────────

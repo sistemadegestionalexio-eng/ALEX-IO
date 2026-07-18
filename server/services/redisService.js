@@ -77,7 +77,18 @@ module.exports = {
      * In production without Redis, returns false (fail-safe).
      */
     acquireLock: async (key, ttlMs = 30000) => {
-        if (!redis) return true; // Optimistic lock fallback for single-instance setups
+        // 18 julio 2026: el comentario de arriba ("fail-safe en producción")
+        // no se cumplía en este caso -- devolvía `true` sin chequear
+        // IS_PRODUCTION cuando `redis` es null (ej. REDIS_URL configurada
+        // pero la conexión inicial falló en runtime). En un despliegue
+        // híbrido multi-instancia (Render+DigitalOcean), esto permitía que
+        // DOS instancias creyeran tener el lock de conexión de WhatsApp al
+        // mismo tiempo -- riesgo real de QR loops/corrupción de sesión
+        // (whatsappSaas.js usa exactamente este lock para /connect).
+        // REDIS_URL ya es obligatoria en producción (envValidator.js), así
+        // que esta rama solo debería activarse en una falla real de Redis
+        // en runtime -- ahí es más seguro negar el lock que fingir tenerlo.
+        if (!redis) return IS_PRODUCTION ? false : true;
         try {
             const result = await redis.set(key, 'locked', 'PX', ttlMs, 'NX');
             return result === 'OK';

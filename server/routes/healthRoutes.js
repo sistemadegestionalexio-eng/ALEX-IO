@@ -99,6 +99,12 @@ router.get(['/ready', '/detailed'], async (req, res) => {
         response_ms: Date.now() - start,
         version: process.env.npm_package_version || '5.0.0',
         env: process.env.NODE_ENV || 'production',
+        // 18 julio 2026: visibilidad para el despliegue híbrido Render+DO --
+        // sin esto, no había forma de confirmar desde afuera qué instancia
+        // respondió, si es la principal o el standby, ni en qué worker.
+        worker_id: process.env.WORKER_ID || 'unset',
+        process_role: (process.env.PROCESS_ROLE || 'primary').toLowerCase(),
+        hostname: require('os').hostname(),
     });
 });
 

@@ -11,9 +11,20 @@ services:
     env_file: .env
     environment:
       NODE_ENV: production
-      WORKER_ID: worker-01
+      # 18 julio 2026: WORKER_ID/REDIS_URL ya NO se hardcodean acá --
+      # `environment:` tiene prioridad sobre `env_file:` en Docker Compose,
+      # así que estos dos valores fijos SIEMPRE ganaban sobre lo que dijera
+      # el .env real, sin importar qué se configurara. Esto rompía el
+      # despliegue híbrido de dos formas: (1) todo droplet corría como
+      # "worker-01", colisionando entre sí (infra/'s cloud-init ya lo pisa
+      # con docker-compose.override.yml, pero un docker compose manual sin
+      # ese override quedaba mal); (2) el backend SIEMPRE apuntaba al Redis
+      # local de este mismo compose, nunca al Redis externo compartido que
+      # exige el despliegue híbrido Render+DigitalOcean (rate limits, locks
+      # distribuidos y Bull quedan fragmentados por proveedor si cada uno
+      # habla con su propio Redis). Ahora WORKER_ID y REDIS_URL vienen
+      # exclusivamente del .env real (o del override de Terraform).
       MAX_BOTS: 100         # VPS aguanta más bots que Render
-      REDIS_URL: redis://redis:6379
     ports:
       - "3000:3000"
     volumes:
@@ -21,7 +32,11 @@ services:
     networks:
       - alexio-net
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      # 18 julio 2026: antes apuntaba a /health (liveness puro, siempre
+      # "ok" aunque Redis/Supabase/Bull estén caídos) -- Docker consideraba
+      # "sano" un backend con sus dependencias reales rotas. /health/ready
+      # sí verifica Supabase, Redis y la cola de campañas.
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health/ready"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -47,6 +62,13 @@ services:
       backend:
         condition: service_healthy
 
+  # ⚠️ Este Redis es SOLO para levantar un droplet suelto en modo standalone
+  # (sin otro proveedor al lado). NO usar en el despliegue híbrido real
+  # Render+DigitalOcean -- ahí TODOS los droplets/servicios deben apuntar al
+  # mismo Redis EXTERNO compartido (Upstash, Redis Cloud, DigitalOcean
+  # Managed Redis, etc.) vía REDIS_URL en el .env real, o los locks
+  # distribuidos, rate limits y colas Bull quedan fragmentados por
+  # proveedor -- ver CLAUDE.md, sección de arquitectura híbrida.
   redis:
     image: redis:7-alpine
     container_name: alexio-redis
@@ -56,8 +78,6 @@ services:
       - redis_data:/data
     networks:
       - alexio-net
-    # Redis es opcional — solo para rate limiting
-    # Si no se necesita, comentar este servicio y el uso en el backend
 
 volumes:
   baileys_sessions:    # Sesiones de Baileys persistentes entre reinicios
