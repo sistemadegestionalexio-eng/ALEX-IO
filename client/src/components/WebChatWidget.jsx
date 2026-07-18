@@ -15,16 +15,27 @@ const BACKEND_URL = (() => {
     return import.meta.env.VITE_BACKEND_URL || import.meta.env.VITE_API_URL || '';
 })();
 
-const INITIAL_MESSAGE = `👋 ¡Hola! ¿Cómo estás hoy? Soy ALEX IO.
+const SALES_INITIAL_MESSAGE = `👋 ¡Hola! ¿Cómo estás hoy? Soy ALEX IO.
 
 Ayudo a empresas a responder clientes, automatizar conversaciones y recuperar ventas automáticamente — 24/7.
 
 Contame un poco, ¿a qué se dedica tu negocio y cuál es tu mayor desafío hoy con las conversaciones?`;
 
+// 18 julio 2026: este widget se reusa en dos contextos totalmente
+// distintos -- landing pública (venta a un visitante que todavía no es
+// cliente) y dashboard autenticado (soporte a un cliente que ya paga).
+// El mensaje de bienvenida era el mismo guion de venta en los dos casos
+// -- un cliente real abriendo el chat para pedir ayuda se encontraba con
+// "ayudo a recuperar ventas... contame de tu negocio", que no tiene
+// nada que ver con lo que fue a buscar.
+const SUPPORT_INITIAL_MESSAGE = `👋 ¡Hola! Soy el asistente de soporte de ALEX IO.
+
+¿En qué te puedo ayudar? Contame tu duda, el error que encontraste, o la modificación que necesitás en tu bot -- si no puedo resolverlo yo solo, abro un ticket para que te ayude nuestro equipo.`;
+
 const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQUI_VA_EL_INSTANCE_ID', useAuthenticatedApi = false }) => {
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState([
-        { id: 1, text: INITIAL_MESSAGE, sender: 'bot' }
+        { id: 1, text: useAuthenticatedApi ? SUPPORT_INITIAL_MESSAGE : SALES_INITIAL_MESSAGE, sender: 'bot' }
     ]);
     const [inputText, setInputText] = useState('');
     const [isLoading, setIsLoading] = useState(false);
