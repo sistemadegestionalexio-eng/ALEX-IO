@@ -5770,6 +5770,80 @@ sección Enterprise Tools, junto a "Regenerar Kernel").
 
 ---
 
+## 54. 🔴 BUG CRÍTICO — `updateSessionStatus()` borraba las credenciales de CRM en cada cambio de estado de conexión (18 julio 2026)
+
+El dueño reportó, con evidencia real repetida durante una sesión de
+debugging en vivo del conector de HubSpot (sección 47/53): guardaba el
+token, el dashboard mostraba "✓ Conectado", pero minutos/horas después
+volvía a aparecer desconectado sin que nadie lo tocara -- "se borra
+todo". Se había descartado como caché del navegador varias veces (con
+razón, en esos casos específicos), pero esta vez se confirmó **con una
+prueba directa contra la base de datos**: se guardó el token, se
+verificó `credentials_encrypted` presente (322 caracteres encriptados),
+y tras varios reinicios del backend (disparados por los propios deploys
+de esta sesión) volvió a estar vacío.
+
+### Causa real
+
+`updateSessionStatus(instanceId, status, extra)` en `whatsappSaas.js`
+-- la función que actualiza el estado de conexión de WhatsApp
+(`connecting`, `qr_ready`, `online`, `disconnected`, `fatal_error_*`,
+etc.) -- construía su upsert a `whatsapp_sessions` con:
+```js
+credentials_encrypted: extra.credentials_encrypted ?? null,
+```
+**Incondicional.** Se confirmó con grep que esta función tiene **13
+call sites** en todo el archivo, y **ninguno** pasa
+`extra.credentials_encrypted` (no tienen por qué -- son simples cambios
+de estado de conexión, no tienen ninguna razón de negocio para conocer
+o tocar el token de CRM). Resultado: cada vez que el bot se conecta, se
+desconecta, escanea un QR, o el backend reinicia (lo cual dispara
+reconexión de todas las sesiones activas), esta función corría y
+**pisaba `credentials_encrypted` con `null`**, borrando en silencio
+cualquier token de HubSpot/GoHighLevel guardado -- sin importar cuánto
+tiempo hubiera pasado desde que se guardó bien.
+
+Esto explica retroactivamente varios síntomas ya vistos esta sesión:
+por qué el negocio "ALEX IO" en HubSpot (creado 16/07) quedó huérfano,
+por qué el dueño reportó "se borra todo" desde el principio de esta
+conversación sobre HubSpot, y por qué el guardado parecía funcionar
+"a veces sí, a veces no" -- en realidad SIEMPRE funcionaba al guardar,
+pero se borraba solo poco después con la próxima reconexión/reinicio.
+
+### Fix
+
+`credentials_encrypted` ahora solo se incluye en el payload del upsert
+si `extra.credentials_encrypted !== undefined` -- ningún caller real lo
+pasa hoy, así que el comportamiento efectivo es "esta función nunca
+toca esa columna", dejando su actualización exclusivamente a
+`PUT /api/saas/bots/:id` (que es donde corresponde).
+
+### Verificado
+
+- `node -c` limpio en `whatsappSaas.js`. Test suite completo: 19/19.
+- Reproducido el bug ANTES del fix con evidencia real de base de datos
+  (token guardado → confirmado presente → reinicios del backend →
+  confirmado ausente, mismo `instance_id`, sin ninguna acción del
+  dueño de por medio).
+- Commit `1269253`, pusheado a `origin/main`.
+- **Pendiente:** el dueño tiene que volver a guardar el token de
+  HubSpot una vez más (la última vez se volvió a borrar antes de este
+  fix) -- a partir de este deploy, debería quedar guardado de forma
+  permanente sin importar cuántas veces se reconecte el bot o reinicie
+  el backend.
+
+### Riesgo relacionado, no resuelto en este fix
+
+El mismo patrón (`?? null` incondicional en un upsert compartido entre
+múltiples callers con propósitos distintos) podría existir en otras
+funciones de este archivo -- no se auditó exhaustivamente el resto de
+`whatsappSaas.js` en busca del mismo patrón, dado que este hallazgo
+surgió de un reporte puntual, no de una auditoría sistemática. Vale la
+pena revisar `finalPayload`/otros upserts de la misma tabla si aparece
+otro caso de "un campo se borra solo" en el futuro.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
