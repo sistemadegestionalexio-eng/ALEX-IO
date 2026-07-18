@@ -842,13 +842,25 @@ NO inventes información que no sabés con certeza.`;
         if (answer.startsWith('ESCALATE:')) {
             const escalateReason = answer.replace('ESCALATE:', '').trim();
             
-            // Fetch user info to get email and managed_by_partner_id
-            const { data: dbUser } = await supabase
-                .from('users')
-                .select('email, managed_by_partner_id')
-                .eq('id', tenantId)
-                .single()
-                .catch(() => ({ data: null }));
+            // Fetch user info to get email and managed_by_partner_id.
+            // 18 julio 2026: encadenar .catch() directo sobre el query
+            // builder de supabase-js rompía SIEMPRE con "...catch is not
+            // a function" -- no es una Promise real hasta que se resuelve
+            // (mismo patrón de bug ya visto y corregido en /my-connectors,
+            // sección 37 de CLAUDE.md). Esto hacía que /support/ask
+            // devolviera 500 en el 100% de los casos donde la IA decidía
+            // escalar a un ticket -- confirmado en vivo contra producción.
+            let dbUser = null;
+            try {
+                const { data } = await supabase
+                    .from('users')
+                    .select('email, managed_by_partner_id')
+                    .eq('id', tenantId)
+                    .single();
+                dbUser = data;
+            } catch (dbErr) {
+                console.warn('[Soporte] No se pudo leer datos del usuario para el ticket:', dbErr.message);
+            }
 
             const { data: ticket, error } = await supabase
                 .from('support_tickets')
