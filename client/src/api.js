@@ -37,9 +37,18 @@ const getApiBases = () => {
 export const getPreferredApiBase = () => getApiBases()[0] || null;
 export const getLastResolvedApiBase = () => lastResolvedApiBase;
 
+// 18 julio 2026: 404 se sacó de esta lista -- getApiBases() siempre
+// devuelve UNA sola URL (no hay "siguiente base" real que probar), así
+// que un 404 legítimo del propio backend (ej. "Instancia no encontrada")
+// agotaba el loop y caía siempre en el mensaje genérico de "No se pudo
+// conectar al backend", enmascarando el error real y confundiendo varias
+// veces en la misma sesión un simple 404 de negocio con una falla de red.
+// Solo 502/503/504 (señales reales de gateway/servicio caído) ameritan
+// reintentar; un 404 es una respuesta real del servidor real y debe
+// llegar tal cual a throwIfError()/el caller.
 const shouldTryNextBase = (response) => {
   if (!response) return true;
-  return [404, 502, 503, 504].includes(response.status);
+  return [502, 503, 504].includes(response.status);
 };
 
 export const fetchWithApiFallback = async (path, options = {}) => {
