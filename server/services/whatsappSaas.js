@@ -165,16 +165,29 @@ const getBotHealthScore = (instanceId) => {
 if (!fs.existsSync(sessionsDir)) fs.mkdirSync(sessionsDir, { recursive: true });
 
 const updateSessionStatus = async (instanceId, status, extra = {}) => {
+    // 18 julio 2026: bug critico encontrado en vivo -- `credentials_encrypted`
+    // SIEMPRE se incluia en el upsert de abajo con `?? null`, asi que
+    // cualquiera de los 13 call sites de esta funcion (todos simples
+    // transiciones de estado: connecting/qr_ready/online/disconnected/
+    // fatal_error/etc., NINGUNO pasa las credenciales actuales a proposito)
+    // borraba en silencio el token de HubSpot/GHL guardado para ese bot.
+    // Confirmado real contra produccion: un tenant guardaba su token de
+    // HubSpot, funcionaba, y desaparecia solo en la proxima reconexion o
+    // reinicio del backend. Ahora solo se toca esta columna si el caller
+    // la pasa EXPLICITAMENTE (ningun caller real lo hace hoy -- las
+    // credenciales se siguen actualizando solo desde PUT /bots/:id).
     const payload = {
         instance_id: instanceId,
         status,
         qr_code: extra.qr_code ?? null,
         company_name: extra.companyName ?? null,
         provider: extra.provider ?? null,
-        credentials_encrypted: extra.credentials_encrypted ?? null,
         external_mapping_key: extra.external_mapping_key ?? null,
         updated_at: new Date().toISOString()
     };
+    if (extra.credentials_encrypted !== undefined) {
+        payload.credentials_encrypted = extra.credentials_encrypted;
+    }
 
 
     sessionStatus.set(instanceId, {
