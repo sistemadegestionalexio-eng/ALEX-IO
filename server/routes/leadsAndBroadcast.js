@@ -77,7 +77,8 @@ router.get('/bots', async (req, res) => {
                 // verdad"). Ahora solo se manda si está conectado o no; el valor
                 // real nunca vuelve a salir del servidor una vez guardado.
                 hubspotConnected: !!creds.hubspotAccessToken,
-                ghlConnected: !!creds.ghlApiKey
+                ghlConnected: !!(creds.ghlApiKey || creds.ghlAccessToken),
+                ghlVersion: creds.ghlAccessToken ? 'v2' : (creds.ghlApiKey ? 'v1' : null)
             };
         }) });
     } catch (err) {

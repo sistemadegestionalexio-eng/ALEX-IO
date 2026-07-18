@@ -6532,3 +6532,130 @@ es alcanzable recién **después** de completar los 4 pendientes de
 arriba, no antes -- el código ya no es el cuello de botella, la
 infraestructura real (Redis compartido + droplets de DO) sí lo sigue
 siendo.
+
+---
+
+## 56. MIGRACIÓN GOHIGHLEVEL API v1 → v2 (OAUTH 2.0) — CONSTRUIDA (18 julio 2026)
+
+GoHighLevel dio de baja la API v1 para cuentas nuevas (confirmado vía
+WebSearch: cualquier cuenta de GHL creada hoy no puede generar una key
+v1) — `server/services/goHighLevelService.js` solo hablaba v1, así que
+ningún tenant nuevo podía conectar GoHighLevel. Se agregó soporte v2
+(OAuth 2.0) **sin tocar el camino v1 existente**, que sigue funcionando
+tal cual para los tenants ya conectados con key estática.
+
+### Diseño (mismo patrón ya probado de ManyChat, sección de conectores)
+
+State firmado HMAC-SHA256 (`timingSafeEqual`, TTL 10 min) — el payload
+agrega **`instanceId`** además de `tenantId`/`email`/`returnTo`, porque
+GHL (igual que HubSpot) se conecta por bot/instancia, no a nivel tenant.
+Las credenciales viven en el mismo lugar que siempre
+(`whatsapp_sessions.credentials_encrypted`, AES-256-GCM), mergeadas
+-nunca reemplazadas- para no repetir el bug de la sección 54 (donde un
+upsert no relacionado pisaba credenciales de CRM con `null`).
+
+### Archivos nuevos
+
+- **`server/utils/ghlOAuth.js`** — clon de `manychatOAuth.js`:
+  `createOAuthState`/`verifyOAuthState` (agrega `instanceId`, lo exige —
+  `verifyOAuthState` tira `missing_instance` si falta),
+  `buildAuthorizationUrl` apunta a
+  `marketplace.gohighlevel.com/oauth/chooselocation` con scopes
+  `contacts.readonly contacts.write`.
+- **`server/services/goHighLevelServiceV2.js`** — API v2/LeadConnector
+  (`services.leadconnectorhq.com`): `syncContact(phone, leadData,
+  credentials)` usa `POST /contacts/upsert` (reemplaza el
+  search+create/update de v1 en una sola llamada) + `addNote()`;
+  `refreshAccessTokenIfNeeded(credentials)` hace refresh perezoso (buffer
+  de 5 min) y devuelve las credenciales actualizadas para que el caller
+  las vuelva a persistir — los tokens rotan. Creación de
+  oportunidad/pipeline explícitamente fuera de esta pasada (v1 la tiene,
+  v2 no se investigó, no bloquea el resto).
+- **`server/routes/ghlOAuthAdmin.js`** — `POST /oauth/start`
+  (autenticado, requiere `instanceId` en el body).
+- **`server/routes/ghlOAuth.js`** — `GET /oauth/callback` (público, GHL
+  redirige el navegador acá): verifica el state, valida que el
+  `instanceId` pertenezca al `tenantId` del state contra
+  `whatsapp_sessions` ANTES de tocar nada, intercambia el code, mergea
+  las credenciales nuevas (`ghlAccessToken`/`ghlRefreshToken`/
+  `ghlTokenExpiresAt`/`ghlLocationId`) en el JSON existente (decrypt →
+  merge → re-encrypt del blob completo, mismo patrón que
+  `leadsAndBroadcast.js`'s `PUT /bots/:id`), redirige con
+  `?ghl=success` o `?ghl=error&reason=...`.
+- **`client/src/components/GhlConnect.jsx`** — botón "Conectar con
+  GoHighLevel", clon simplificado del patrón OAuth de
+  `ManychatConnect.jsx` (sin la opción de token manual — GHL v2 es
+  OAuth-only).
+
+### Archivos modificados
+
+- **`server/services/leadProcessor.js`** — branch explícito: si
+  `creds.ghlAccessToken` existe usa `GoHighLevelServiceV2` (y si
+  `refreshAccessTokenIfNeeded` rotó el token, re-persiste el blob
+  completo vía el mismo cliente admin-con-fallback ya usado en este
+  archivo, sección 49); si no, y existe `creds.ghlApiKey`, sigue con
+  `GoHighLevelService` v1 **sin ningún cambio**.
+- **`server/routes/adminRoutes.js`** (`/test-crm-sync`) — mismo branch
+  v1/v2 para que el diagnóstico de SuperAdmin siga sirviendo para ambos.
+- **`server/routes/leadsAndBroadcast.js`** (`GET /bots`) — `ghlConnected`
+  ahora también es `true` si existe `ghlAccessToken` (antes solo miraba
+  `ghlApiKey`), más un campo nuevo `ghlVersion: 'v1'|'v2'|null` para que
+  el frontend distinga cuál conexión está activa.
+- **`server/index.js`** — mount de `POST /api/saas/ghl/oauth/start`
+  (autenticado) y `GET /api/ghl/oauth/callback` (público), mismo patrón
+  de dos-archivos que ya usa ManyChat (admin autenticado + bridge
+  público, en vez de un único router con auth mixta).
+- **`client/src/components/ConfigTab.jsx`** — el campo de API key v1
+  queda intacto para quien ya lo tenga conectado (relabeleado
+  honestamente "v1, legacy", el placeholder anterior decía "v2" por
+  error), con nota explicando que GHL ya no genera keys v1. Al lado,
+  `<GhlConnect>` como la opción recomendada para conexiones nuevas.
+- **`server/.env.example`** — documentados `GHL_CLIENT_ID`,
+  `GHL_CLIENT_SECRET`, `GHL_REDIRECT_URI`, `GHL_OAUTH_STATE_SECRET`
+  (opcional, cae a `JWT_SECRET` si no se define).
+
+### Verificado (evidencia real)
+
+- `node -c` en los 7 archivos backend nuevos/tocados.
+- Build de client (`npx vite build`) limpio, 2062 módulos.
+- Test suite completo: 19/19.
+- Script descartable (sin mocks para el módulo de state, con `axios`
+  mockeado solo para `goHighLevelServiceV2`) — **16/16 checks**: el state
+  firmado lleva `instanceId`/`tenantId`/`email`/`returnTo`, un state
+  manipulado tira excepción, un state sin `instanceId` tira
+  `missing_instance`, un state vencido (>10 min) tira `expired_state`, la
+  URL de autorización apunta al host correcto de GHL con los scopes y el
+  `state` correctos, `refreshAccessTokenIfNeeded` rota el token cuando
+  está vencido y NO lo toca cuando sigue vigente, `syncContact` con un
+  token vencido refresca primero y después hace el upsert real,
+  devolviendo tanto el `contactId` como las credenciales ya refrescadas.
+- Servidor real levantado en local (`node index.js`): arrancó sin
+  errores, `/health` respondió 200. `POST /api/saas/ghl/oauth/start` sin
+  token → `401` (confirma que quedó protegido por `authenticateTenant`).
+  `GET /api/ghl/oauth/callback` sin `code` → `302` con
+  `Location: .../?ghl=error&reason=no_code` (confirma que la ruta pública
+  está montada y responde como se diseñó). Proceso detenido al terminar
+  la verificación.
+
+### Pendiente — manual del dueño, no ejecutable desde acá
+
+1. Registrar una app en el Marketplace de GHL
+   (`marketplace.gohighlevel.com` → Developer → Create App) con
+   `redirect_uri = https://whatsapp-fullstack-ylsx.onrender.com/api/ghl/oauth/callback`
+   (o la URL real de producción) y scopes `contacts.readonly` +
+   `contacts.write`.
+2. Cargar `GHL_CLIENT_ID`/`GHL_CLIENT_SECRET`/`GHL_REDIRECT_URI` en
+   Render.
+3. Sin esto, el código queda listo pero inerte — no hay forma de probar
+   el intercambio real de token sin la app real registrada en GHL.
+
+### Riesgos conocidos / honestos
+
+- Scopes exactos para notas en v2 no confirmados con 100% de certeza
+  (mismo patrón que HubSpot en su momento) — se confirma con la primera
+  llamada real una vez que el dueño registre la app.
+- Vida útil del `refresh_token` no confirmada explícitamente en
+  documentación — se asume de larga duración (patrón OAuth común).
+- Creación de oportunidad/pipeline para leads HOT no migrada a v2 en
+  esta pasada — v1 la sigue teniendo, los tenants que migren a v2 no la
+  tendrán hasta una vuelta futura.

@@ -8,6 +8,7 @@ import PromptRefinementPanel from './PromptRefinementPanel';
 import PromptCopilot from './PromptCopilot';
 import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
+import GhlConnect from './GhlConnect';
 
 const CONFIG_TAB_VERSION = 'v2.1.0-STABLE';
 
@@ -427,8 +428,8 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                 </div>
                                 <div>
                                     <label className="flex items-center gap-2 text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">
-                                        GoHighLevel API Key
-                                        {configDraft.ghlConnected && configDraft.ghlApiKey === undefined && (
+                                        GoHighLevel API Key (v1, legacy)
+                                        {configDraft.ghlConnected && configDraft.ghlVersion === 'v1' && configDraft.ghlApiKey === undefined && (
                                             <span className="text-green-400 normal-case font-black">✓ Conectado</span>
                                         )}
                                     </label>
@@ -437,20 +438,26 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                         value={configDraft.ghlApiKey ?? ''}
                                         onChange={e => setConfigDraft(p => ({ ...p, ghlApiKey: e.target.value }))}
                                         className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-indigo-500 transition-all text-xs font-mono"
-                                        placeholder={configDraft.ghlConnected ? '•••••••• (dejalo vacío para no modificarlo)' : 'GHL API Key (v2)...'}
+                                        placeholder={configDraft.ghlVersion === 'v1' ? '•••••••• (dejalo vacío para no modificarlo)' : 'GHL no genera más keys v1 para cuentas nuevas...'}
                                         autoComplete="new-password"
                                         data-1p-ignore="true"
                                         data-lpignore="true"
                                         data-bwignore="true"
                                     />
                                     <div className="flex items-center justify-between mt-1">
-                                        <p className="text-[9px] text-slate-500">Sincroniza leads y triggers en tiempo real.</p>
-                                        {configDraft.ghlConnected && (
+                                        <p className="text-[9px] text-slate-500">GHL dio de baja las keys v1 para cuentas nuevas -- usá la conexión OAuth de abajo.</p>
+                                        {configDraft.ghlVersion === 'v1' && (
                                             <button type="button" onClick={() => setConfigDraft(p => ({ ...p, ghlApiKey: null }))} className="text-[9px] text-red-400 hover:text-red-300 shrink-0 ml-2">
                                                 {configDraft.ghlApiKey === null ? 'Se desconectará al guardar' : 'Desconectar'}
                                             </button>
                                         )}
                                     </div>
+                                </div>
+                                <div className="md:col-span-2">
+                                    <GhlConnect
+                                        instanceId={selected?.instance_id || selected?.id}
+                                        connected={configDraft.ghlConnected && configDraft.ghlVersion === 'v2'}
+                                    />
                                 </div>
                              </div>
                         </div>

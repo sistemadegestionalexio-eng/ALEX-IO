@@ -474,16 +474,26 @@ router.post('/test-crm-sync', async (req, res) => {
             results.hubspot = { ok: false, error: 'Sin token de HubSpot configurado para esta instancia' };
         }
 
-        if (creds.ghlApiKey) {
+        if (creds.ghlAccessToken) {
+            try {
+                const GoHighLevelServiceV2 = require('../services/goHighLevelServiceV2');
+                const result = await GoHighLevelServiceV2.syncContact(testPhone, testLead, creds);
+                results.ghl = result
+                    ? { ok: true, phone: testPhone, contactId: result.contactId, version: 'v2' }
+                    : { ok: false, error: 'syncContact devolvió null -- token inválido/vencido o error de API (ver logs del servidor)', version: 'v2' };
+            } catch (e) {
+                results.ghl = { ok: false, error: e.response?.data?.message || e.message, version: 'v2' };
+            }
+        } else if (creds.ghlApiKey) {
             try {
                 const GoHighLevelService = require('../services/goHighLevelService');
                 await GoHighLevelService.syncContact(testPhone, testLead, creds.ghlApiKey);
-                results.ghl = { ok: true, phone: testPhone };
+                results.ghl = { ok: true, phone: testPhone, version: 'v1' };
             } catch (e) {
-                results.ghl = { ok: false, error: e.response?.data?.message || e.message };
+                results.ghl = { ok: false, error: e.response?.data?.message || e.message, version: 'v1' };
             }
         } else {
-            results.ghl = { ok: false, error: 'Sin API key de GoHighLevel configurada para esta instancia' };
+            results.ghl = { ok: false, error: 'Sin conexión de GoHighLevel configurada para esta instancia (ni v1 ni v2)' };
         }
 
         res.json(results);

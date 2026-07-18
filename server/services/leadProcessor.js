@@ -131,11 +131,16 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
 
             let hubspotToken = null;
             let ghlToken = null;
+            let ghlCredentialsV2 = null;
             if (session && session.credentials_encrypted) {
                 try {
                     const decrypted = JSON.parse(decrypt(session.credentials_encrypted));
                     hubspotToken = decrypted.hubspotAccessToken;
-                    ghlToken     = decrypted.ghlApiKey;
+                    if (decrypted.ghlAccessToken) {
+                        ghlCredentialsV2 = decrypted; // API v2 (OAuth) — priorizada sobre v1
+                    } else {
+                        ghlToken = decrypted.ghlApiKey; // API v1 (key estática) — tenants ya conectados, sin tocar
+                    }
                 } catch (e) {
                     console.error('❌ [LeadProcessor] Decryption Error:', e.message);
                 }
@@ -160,14 +165,35 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
                 }
             }
 
-            // GoHighLevel sync
-            if (ghlToken) {
+            // GoHighLevel sync — API v2 (OAuth) si el bot ya migró, si no API v1 (key estática)
+            if (ghlCredentialsV2) {
+                try {
+                    const GoHighLevelServiceV2 = require('./goHighLevelServiceV2');
+                    const result = await GoHighLevelServiceV2.syncContact(phone, enrichedLead, ghlCredentialsV2);
+                    if (result) {
+                        console.log(`✅ [GHL v2] Sincronización exitosa para ${phone}`);
+                        // Si refreshAccessTokenIfNeeded rotó el token, re-persistir el blob completo
+                        if (result.credentials?.ghlAccessToken !== ghlCredentialsV2.ghlAccessToken) {
+                            const merged = { ...JSON.parse(decrypt(session.credentials_encrypted)), ...result.credentials };
+                            const { encrypt } = require('../utils/encryptionHelper');
+                            await supabase.from(sessionsTable)
+                                .update({ credentials_encrypted: encrypt(JSON.stringify(merged)) })
+                                .eq('instance_id', instanceId);
+                            console.log(`🔄 [GHL v2] Token refrescado y re-persistido para ${instanceId}`);
+                        }
+                    } else {
+                        console.warn(`⚠️ [GHL v2] Sincronización falló (token inválido o error en API)`);
+                    }
+                } catch (ghlErr) {
+                    console.warn('⚠️ [GHL v2] Sync Error:', ghlErr.message);
+                }
+            } else if (ghlToken) {
                 try {
                     const GoHighLevelService = require('./goHighLevelService');
                     await GoHighLevelService.syncContact(phone, enrichedLead, ghlToken);
-                    console.log(`✅ [GHL] Sincronización exitosa para ${phone}`);
+                    console.log(`✅ [GHL v1] Sincronización exitosa para ${phone}`);
                 } catch (ghlErr) {
-                    console.warn('⚠️ [GHL] Sync Error:', ghlErr.message);
+                    console.warn('⚠️ [GHL v1] Sync Error:', ghlErr.message);
                 }
             }
 

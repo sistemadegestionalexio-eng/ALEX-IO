@@ -1081,6 +1081,14 @@ app.use('/api/manychat', manychatBridgeRouter);
 const manychatAdminRouter = require('./routes/manychat-admin');
 app.use('/api/saas/manychat', authenticateTenant, manychatAdminRouter);
 
+// ── GOHIGHLEVEL OAUTH v2 (public callback + authenticated start) ────────────
+// Public: GET /api/ghl/oauth/callback (GHL redirects the browser here directly)
+// Authenticated: POST /api/saas/ghl/oauth/start
+const ghlOAuthRouter = require('./routes/ghlOAuth');
+app.use('/api/ghl', ghlOAuthRouter);
+const ghlOAuthAdminRouter = require('./routes/ghlOAuthAdmin');
+app.use('/api/saas/ghl', authenticateTenant, ghlOAuthAdminRouter);
+
 // ============================================
 // ENTERPRISE SAAS API - CONSOLIDATED (V5)
 // ============================================
