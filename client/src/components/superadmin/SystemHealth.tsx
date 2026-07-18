@@ -21,6 +21,19 @@ export default function SystemHealth() {
     const [autoRefresh, setAutoRefresh] = useState(true);
     const [aiResults, setAiResults] = useState(null);
     const [checkingAi, setCheckingAi] = useState(false);
+
+    const checkAIProviders = async () => {
+        setCheckingAi(true);
+        try {
+            const { data } = await api.get('/api/admin/test-ai-providers');
+            setAiResults(data.results);
+        } catch (err) {
+            alert('Error chequeando proveedores de IA: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setCheckingAi(false);
+        }
+    };
+
     // 18 julio 2026: mismo patrón que checkAIProviders -- confirmar en vivo
     // si el token de HubSpot/GHL que un tenant guardó realmente funciona
     // contra la API real, sin curl/Postman. Crea un contacto de PRUEBA
