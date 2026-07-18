@@ -36,44 +36,80 @@ Aquí le das vida a tu bot.
 ---
 
 ## 4️⃣ Conectar los Canales (por dónde va a hablar)
-Ahora conectamos el bot a tus redes para que empiece a responder. Ve a la pestaña **3. Conectar Canales**:
+Ve a la pestaña **3. Conectar Canales**. Ahí vas a ver primero "Mis Conectores", con el estado real de cada canal (conectado, con error, o pendiente). Para agregar uno nuevo, toca **"⚙️ Configurar Nuevos Canales"** — ahí aparece la grilla completa con todos los canales disponibles.
 
 ### 🟢 WhatsApp
-Elige la opción que más te convenga:
-*   **Baileys (código QR):** gratis y la más simple — escaneas un código QR con tu celular, igual que WhatsApp Web. Recomendada para empezar.
-*   **Meta Cloud:** la vía oficial de Meta. Ideal si tienes una empresa más grande.
-*   **360Dialog:** otra vía oficial, rápida de configurar.
+Al tocar el canal "WhatsApp" vas a ver 3 pestañas internas:
+*   **WhatsApp Web:** la opción gratis y más simple. Toca el botón **"Vincular Canal"** y esperá — el código QR aparece unos segundos después. Escaneálo con tu celular, igual que WhatsApp Web.
+*   **Cloud API:** la vía oficial de Meta para empresas más grandes. Esta pestaña solo muestra el estado y un enlace a la documentación de Meta — la conexión real se hace con ayuda de nuestro equipo.
+*   **Salud:** el estado de la conexión.
+
+**360Dialog es un canal aparte**, no una pestaña de WhatsApp — buscá el tile **"360Dialog (BSP)"** en la grilla. Ahí completás **"D360 API Key"** y **"Número de WhatsApp"**, y tocás **"💾 Guardar credenciales"**.
 
 ### 🟣 Instagram y Facebook (Meta)
-1. Haz clic en **Conectar con Meta**.
+**Disponible solo en el plan Enterprise.** Si tu plan es otro, vas a ver un aviso "Módulo Enterprise Requerido" con un botón "Contactar Ventas". Si tenés Enterprise:
+1. Toca **"Conectar con Facebook"**.
 2. Inicia sesión con tu cuenta de Facebook.
-3. Elige tu página de Facebook y tu cuenta de Instagram. Listo: el bot responderá los mensajes directos (DM) y los comentarios.
+3. Elige tu página de Facebook y tu cuenta de Instagram. El bot responderá los mensajes directos (DM) y los comentarios.
 
 ### 🔵 WebChat (el chat para tu página web)
 ¿Tienes sitio web? Puedes ponerle una burbuja de chat.
-1. Ve a **WebChat**.
-2. Copia el código que te damos.
-3. Pégalo en tu página web — va a aparecer una burbuja de chat lista para tus visitantes.
+1. Ve al canal **"Bot en tu Web"**.
+2. Personaliza el color, el título y el mensaje de bienvenida.
+3. Copia el código embed que te damos y pégalo en tu página web (hay instrucciones específicas para WordPress, Shopify, Wix o HTML).
 
 ### 📧 Correo Electrónico
-Tu bot también puede leer y responder correos. Carga la dirección de tu negocio y él se encargará de los clientes que escriban por ahí.
+Acá no cargas tu propio correo: te damos una **dirección de correo oficial del bot**. Copiala y configurá un reenvío automático desde el correo de tu negocio hacia esa dirección — así el bot puede leer y responder esos mensajes.
 
 ### 👾 Discord
-1. Entra al **Discord Developer Portal**.
-2. Crea una "New Application" y ponle el nombre de tu bot.
-3. En el menú de la izquierda, ve a **"Bot"** y haz clic en "Reset Token" o "Copy Token".
-4. Pega ese código (tu Token) aquí, en la plataforma.
+La opción por defecto es de un solo paso: tocás el botón para **invitar al Bot Oficial de ALEX IO** a tu servidor, sin necesidad de crear nada en Discord.
+Si preferís usar tu propio bot de Discord, tocá **"⚙️ Configurar Bot Propio (Avanzado)"**:
+1. Tocá **"🚀 1. Invitar Bot de Alexio a tu Servidor"**.
+2. Activá el "Modo Desarrollador" en Discord (te explicamos cómo) y copiá el **ID del Servidor (Guild ID)**.
+3. Pegalo en el campo **"2. ID del Servidor Discord (Guild ID)"**.
 
 ### 🎵 TikTok
-Si vendes por TikTok Shop:
-1. Entra a tu **TikTok Seller Center**.
-2. Ve a **"App & Service"** → Integraciones / API.
-3. Genera tu **Access Token** y copia tu **Seller ID**.
-4. Pega esos dos datos aquí — tu tienda queda conectada.
+Es una activación de un solo toque (deep link/QR) — no hace falta entrar al TikTok Seller Center ni generar ningún token. Simplemente activá el canal desde la grilla.
 
 ---
 
-## 🎧 5️⃣ ¡Nuevo! Atención al Cliente
+## 5️⃣ Configurar Turnos/Reservas (por ejemplo, para un restaurante)
+Ve a la pestaña **4. Agenda de Citas**. Tiene 5 sub-pestañas: Citas Reservadas, Servicios, Recursos / Especialistas, Widget de Web, Configuración.
+
+1. **"Servicios"** → "Nuevo Servicio" → cargá el nombre (para un restaurante, por ejemplo *"Mesa para 2 personas"* o *"Mesa para 4 personas"*), la duración en minutos, el precio y un color.
+2. **"Recursos / Especialistas"** → cargá nombre, email, teléfono y los horarios de trabajo por día de la semana. *Nota: el sistema usa este nombre para cualquier tipo de negocio con turnos — si tenés un restaurante, podés cargar cada mesa (o cada turno de salón) como un "Recurso", con sus propios horarios, en vez de una persona real.*
+3. Opcional: en **"Configuración"** podés ajustar el huso horario, con cuánta anticipación se manda el recordatorio, y tu política de cancelación.
+4. Las reservas confirmadas por el bot aparecen en **"Citas Reservadas"**, con botones para Confirmar o Cancelar cada una.
+
+---
+
+## 6️⃣ ALEX Predictivo (Insights de tus Leads)
+En **"CRM PRO Pipeline"**, cada lead de tu lista tiene un ícono ⚡ ("Ver Insights Predictivos"). Tócalo para ver un análisis automático de esa conversación: en qué punto se enfrió, qué objeciones puso el cliente, y una sugerencia concreta de cómo mejorar la respuesta del bot.
+
+No tienes que configurar nada — se genera solo la primera vez que lo abrís. Si querés un análisis más actualizado, tocá el ícono ↻ para recalcularlo.
+
+---
+
+## 7️⃣ Seguimientos (Agente de Seguimiento Automático)
+También en "CRM PRO Pipeline", vas a ver un panel de Seguimientos arriba de la tabla de leads.
+
+**Es un servicio adicional, no incluido en todos los planes.** Si no lo tenés contratado, vas a ver el panel bloqueado con un candado — escribinos por "Soporte en Vivo" para activarlo. Una vez contratado:
+1. Prendé el interruptor "Activado".
+2. Si querés, escribí instrucciones de tono en el campo "El Cerebro" (por ejemplo, qué tan formal debe sonar un mensaje de seguimiento).
+3. Vas a ver una cola de "Pendientes de aprobación" — el bot arma un mensaje de seguimiento y vos decidís si lo Aprobás o lo Rechazás antes de que se envíe.
+
+---
+
+## 8️⃣ Chat en Vivo con Traducción Automática
+En la pestaña **Chat en Vivo** vas a ver todas las conversaciones reales de tus clientes. Si un cliente te escribe en otro idioma, ALEX IO lo detecta solo y muestra la traducción al español **debajo del mensaje original** (no lo reemplaza), marcada con 🇪🇸. No tienes que configurar nada para esto.
+
+Si algún mensaje no se tradujo solo, vas a ver el texto **"🌐 Traducir"** debajo — tócalo para traducirlo manualmente.
+
+*(El selector de bandera que aparece arriba del chat no controla esta traducción automática — sirve para elegir en qué idioma se traduce lo que vos escribís cuando le respondes al cliente.)*
+
+---
+
+## 🎧 9️⃣ ¡Nuevo! Atención al Cliente
 ¿Algo falla, o quieres que tu bot haga algo distinto y no sabes cómo configurarlo? No estás solo.
 
 Si tienes una duda, encontraste un error, o quieres pedirnos una modificación puntual, toca el botón **"Soporte en Vivo"** (arriba a la derecha de esta misma pantalla) y cuéntanos qué necesitas — nuestro equipo lo revisa.
