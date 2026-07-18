@@ -6391,3 +6391,144 @@ solo `.optional()` para `role`/`referralCode`/`referred_by_slug`.
   navegador real (no solo verificado por curl).
 - Si vuelve a aparecer "Error sending confirmation email", revisar el
   SMTP de Supabase -- no es un bug de este repo.
+
+---
+
+## 55. ARQUITECTURA HÍBRIDA DECIDIDA: DigitalOcean principal, Render de backup (18 julio 2026)
+
+Decisión explícita del dueño: **DigitalOcean corre los workers principales
+(WhatsApp/Baileys + cron/processors), Render queda como backup/standby.**
+Un auditor externo (Codex) revisó el repo con foco en este escenario
+híbrido y encontró 6 riesgos reales de coordinación entre proveedores.
+Se verificó cada uno contra el código real antes de tocar nada (mismo
+criterio de toda la sesión) y se corrigió todo lo que es código puro --
+lo que requiere las cuentas cloud reales del dueño queda documentado
+como pendiente explícito, no ejecutado.
+
+### Los 6 hallazgos de Codex, verificados uno por uno
+
+1. **`withLock()` (`server/utils/redisLock.js`) fallaba ABIERTO sin
+   Redis** -- ejecutaba el job igual, sin lock, en vez de saltarlo.
+   **CONFIRMADO** con el código real (línea 1-4 antes del fix). En un
+   híbrido, esto significa que Render y DigitalOcean corren el mismo
+   cron (billing, recordatorios, seguimiento, refinamiento de prompts,
+   refresh de tokens Meta) al mismo tiempo si por algún motivo Redis no
+   está disponible en una de las dos instancias.
+2. **`redisService.acquireLock()` mismo bug** -- el comentario decía
+   "fail-safe en producción" pero `if (!redis) return true` nunca
+   chequeaba `NODE_ENV`. **CONFIRMADO.** Este lock específico protege
+   `POST /connect` de WhatsApp (`whatsappSaas.js:985`) -- sin el fix, dos
+   instancias podían creer tener el lock de conexión de la MISMA sesión
+   de Baileys al mismo tiempo, riesgo real de QR loops/corrupción de
+   sesión.
+3. **`docker-compose.yml` fuerza Redis local + `WORKER_ID` hardcodeado
+   + healthcheck al endpoint equivocado.** **CONFIRMADOS los 3**:
+   `REDIS_URL: redis://redis:6379` y `WORKER_ID: worker-01` estaban en
+   el bloque `environment:`, que en Docker Compose **siempre gana**
+   sobre lo que diga `env_file: .env` -- es decir, el backend hablaba
+   SIEMPRE con el Redis local de ese mismo compose, sin importar qué
+   Redis externo se configurara en el `.env` real. El healthcheck
+   apuntaba a `/health` (liveness puro, siempre "ok") en vez de
+   `/health/ready` (que sí verifica Supabase/Redis/Bull).
+4. **Sin forma de separar roles de proceso** (web/worker/cron) por
+   variable de entorno. **CONFIRMADO** -- `server/index.js` arranca
+   siempre TODO (WhatsApp, cron de billing/tokens, y los 3 processors)
+   sin ningún flag para desactivarlo selectivamente.
+5. **Sesiones de Baileys dependientes de disco local si no hay
+   Supabase.** **Parcialmente exagerado** -- en producción real
+   (Supabase configurado, que es el caso documentado desde la sección
+   10) las sesiones sí están 100% externalizadas
+   (`useSupabaseAuthState.js`) y sobreviven a la pérdida de un droplet.
+   El código sí tiene un fallback a disco (`useMultiFileAuthState`) si
+   `isSupabaseEnabled` fuera falso, pero eso no aplica al despliegue
+   real actual.
+6. **`WORKER_ID` único por droplet.** **Ya resuelto por infraestructura
+   existente, no desplegada todavía** -- `infra/main.tf` (Terraform,
+   sección 19 Parte D) ya genera un `WORKER_ID` único por droplet vía
+   cloud-init, pisando el hardcode del compose. Sigue pendiente
+   `terraform apply` real en DigitalOcean.
+
+### Fix aplicado (código puro, sin tocar cuentas cloud)
+
+- **`server/utils/redisLock.js`**: `withLock()` ahora falla CERRADO en
+  producción si Redis no está disponible (salta el job en vez de
+  correrlo sin lock); sigue fallando abierto en dev (una sola instancia).
+- **`server/services/redisService.js`**: `acquireLock()` ahora respeta
+  `IS_PRODUCTION` también en la rama `if (!redis)`, no solo en el
+  `catch` de error de red.
+- **`server/index.js`**: nuevo `PROCESS_ROLE` (`primary` default,
+  `backup` opcional). En `backup`, la instancia sirve API/web pero NO
+  restaura sesiones de WhatsApp, NO hidrata el bot pool, NO corre el
+  cron de tokens Meta/billing/session-cleanup, y NO arranca los 3
+  processors (recordatorios/seguimiento/refinamiento de prompts).
+  Pensado para que Render (backup) no duplique nada mientras
+  DigitalOcean (principal) esté activo.
+- **`docker-compose.yml`**: se sacó `REDIS_URL`/`WORKER_ID` del bloque
+  `environment:` (que estaba pisando el `.env` real) -- ahora vienen
+  exclusivamente del `.env`/override de Terraform. El servicio `redis:`
+  local queda marcado explícitamente "solo para droplet standalone, NO
+  para el híbrido real". Healthcheck cambiado a `/health/ready`.
+- **`server/routes/healthRoutes.js`**: `/health/ready` y `/health/detailed`
+  ahora devuelven `worker_id`, `process_role` y `hostname` -- para poder
+  confirmar desde afuera qué instancia respondió y si es la principal o
+  el standby.
+- **`server/.env.example`**: documentado `WORKER_ID`/`PROCESS_ROLE`, y
+  reforzado que `REDIS_URL` debe ser el mismo Redis externo en todas las
+  instancias/proveedores.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 4 archivos backend tocados. YAML de
+  `docker-compose.yml` validado con `js-yaml`.
+- Test suite completo: 19/19.
+- **Servidor real levantado 2 veces en local**: con `PROCESS_ROLE`
+  default (primary) arrancan los 3 processors normalmente
+  (`ReminderService`, `FollowUpAgent`, `PromptRefinement`); con
+  `PROCESS_ROLE=backup` los 3 quedan confirmados AUSENTES en el log, y
+  `curl /health` sigue respondiendo `200` -- el servidor sigue sirviendo
+  API sin poseer ninguna sesión de WhatsApp ni cron.
+- `curl /health/ready` con `PROCESS_ROLE=backup WORKER_ID=render-backup-01`
+  devolvió `worker_id: render-backup-01, process_role: backup,
+  hostname: <real>` -- confirma que el endpoint expone los campos
+  correctos.
+- Commit `f4e695f`, pusheado a `origin/main`.
+
+### Pendiente -- requiere las cuentas reales del dueño, no ejecutable desde acá
+
+1. **Provisionar un Redis externo compartido real** (Upstash, Redis
+   Cloud, o DigitalOcean Managed Redis) y apuntar el `REDIS_URL` de
+   **Render Y de DigitalOcean** a ese mismo host. Sin esto, todo el
+   resto del fix (locks fail-closed, PROCESS_ROLE) sigue sin poder
+   coordinar de verdad entre los dos proveedores -- es la condición
+   bloqueante real, tanto para Codex como para este cierre de sesión.
+2. **`terraform apply` real en DigitalOcean** (`infra/`, listo desde
+   la sección 19 Parte D, nunca aplicado) -- crea los droplets
+   principales con `WORKER_ID` único cada uno.
+3. **Configurar Render con `PROCESS_ROLE=backup`** en sus variables de
+   entorno, una vez que DigitalOcean esté activo y sea el principal.
+   Mientras DigitalOcean no esté desplegado, Render debe seguir en
+   `primary` (default, sin tocar nada) para no dejar de servir.
+4. **Decidir el ingress canónico de webhooks** (Meta, Telegram, Stripe,
+   etc.): mientras Render sea el principal de facto, siguen apuntando
+   ahí. El día que DigitalOcean pase a ser el principal real, hay que
+   migrar los webhooks a esa URL (o mantener Render como el único
+   receptor de webhooks aunque DO procese el resto -- decisión de
+   negocio, no técnica, a definir cuando se llegue a ese punto).
+
+### Respuesta a "¿cuántos usuarios puedo llegar a soportar?"
+
+Con los 6 hallazgos de código ya corregidos pero el Redis compartido
+**todavía sin provisionar** (pendiente #1 arriba), la estimación de
+Codex (300-800 clientes B2B con arquitectura híbrida madura) es
+**optimista para el estado real de hoy** -- ese número asume Redis
+compartido + DigitalOcean ya desplegado, ninguno de los dos aplicado
+todavía. Con la infraestructura ACTUAL (Render como único proveedor
+activo en producción, un solo proceso, sin DigitalOcean desplegado
+todavía), la capacidad real sigue siendo la de un solo backend Render:
+razonable para las primeras decenas de clientes B2B (orden de 50-150,
+consistente con estimaciones previas de esta sesión), no los cientos
+que promete el escenario híbrido completo. El número de Codex (300-800)
+es alcanzable recién **después** de completar los 4 pendientes de
+arriba, no antes -- el código ya no es el cuello de botella, la
+infraestructura real (Redis compartido + droplets de DO) sí lo sigue
+siendo.
