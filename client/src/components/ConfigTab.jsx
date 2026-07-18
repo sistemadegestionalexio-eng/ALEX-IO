@@ -411,6 +411,10 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                         onChange={e => setConfigDraft(p => ({ ...p, hubspotAccessToken: e.target.value }))}
                                         className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-indigo-500 transition-all text-xs font-mono"
                                         placeholder={configDraft.hubspotConnected ? '•••••••• (dejalo vacío para no modificarlo)' : 'pat-na1-xxxx...'}
+                                        autoComplete="new-password"
+                                        data-1p-ignore="true"
+                                        data-lpignore="true"
+                                        data-bwignore="true"
                                     />
                                     <div className="flex items-center justify-between mt-1">
                                         <p className="text-[9px] text-slate-500">Sincronización bidireccional automática. El token nunca se vuelve a mostrar, solo si está conectado.</p>
@@ -434,6 +438,10 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                         onChange={e => setConfigDraft(p => ({ ...p, ghlApiKey: e.target.value }))}
                                         className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-indigo-500 transition-all text-xs font-mono"
                                         placeholder={configDraft.ghlConnected ? '•••••••• (dejalo vacío para no modificarlo)' : 'GHL API Key (v2)...'}
+                                        autoComplete="new-password"
+                                        data-1p-ignore="true"
+                                        data-lpignore="true"
+                                        data-bwignore="true"
                                     />
                                     <div className="flex items-center justify-between mt-1">
                                         <p className="text-[9px] text-slate-500">Sincroniza leads y triggers en tiempo real.</p>

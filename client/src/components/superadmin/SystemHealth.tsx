@@ -227,6 +227,18 @@ export default function SystemHealth() {
                             onChange={(e) => setCrmInstanceId(e.target.value)}
                             placeholder="instance_id del bot (ej: v5_xxxxx-...)"
                             className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-500"
+                            // 18 julio 2026: el dueño reportó, dos veces seguidas, que este
+                            // campo terminaba con un token de HubSpot pegado en vez del
+                            // instance_id que tipeaba -- consistente con un gestor de
+                            // contraseñas/extensión ofreciendo autocompletar el último
+                            // secreto copiado en cualquier input de texto. Estos atributos
+                            // le piden explícitamente a los gestores más comunes que
+                            // ignoren este campo.
+                            autoComplete="off"
+                            data-1p-ignore="true"
+                            data-lpignore="true"
+                            data-bwignore="true"
+                            data-form-type="other"
                         />
                         <button
                             onClick={checkCrmSync}
