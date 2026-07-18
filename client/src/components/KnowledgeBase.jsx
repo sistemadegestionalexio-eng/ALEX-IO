@@ -122,7 +122,7 @@ export default function KnowledgeBase({ instanceId, tenantId }) {
             {statusMsg && (
                 <div className={`mb-4 p-3 rounded text-sm ${statusMsg.type === 'success' ? 'bg-green-900/30 text-green-400 border border-green-800' : 'bg-red-900/30 text-red-400 border border-red-800'}`}>
                     {statusMsg.text}
-                    <button onClick={() => setStatusMsg(null)} className="float-right font-bold ml-4">✕</button>
+                    <button onClick={() => setStatusMsg(null)} aria-label="Cerrar mensaje" className="float-right font-bold ml-4">✕</button>
                 </div>
             )}
 

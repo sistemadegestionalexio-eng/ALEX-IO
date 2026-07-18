@@ -480,7 +480,7 @@ export default function CrmProTab() {
                   <Sparkles className="text-amber-400" size={20} />
                   <h3 className="text-sm font-black text-white uppercase tracking-widest">Informe General — Últimos 7 días</h3>
                 </div>
-                <button onClick={() => setShowGeneralReport(false)} className="text-slate-500 hover:text-white transition-colors">
+                <button onClick={() => setShowGeneralReport(false)} aria-label="Cerrar informe general" className="text-slate-500 hover:text-white transition-colors">
                   <X size={18} />
                 </button>
               </div>

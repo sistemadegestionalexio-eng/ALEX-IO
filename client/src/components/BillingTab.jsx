@@ -403,6 +403,7 @@ const BillingTab = () => {
                     <button
                       type="submit"
                       disabled={validatingCoupon || !couponCode.trim()}
+                      aria-label="Validar cupón de descuento"
                       className="bg-white/5 hover:bg-white/10 text-white font-semibold px-4 py-2.5 rounded-xl border border-white/10 text-xs transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {validatingCoupon ? <Loader className="w-3.5 h-3.5 animate-spin" /> : 'Aplicar'}

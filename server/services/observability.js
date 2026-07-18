@@ -198,17 +198,20 @@ async function flushDailyTelemetry() {
     for (const [tenantId, stats] of dailyTenantStats.entries()) {
         if (stats.messages === 0 && stats.tokens === 0) continue;
 
-        const avgLatency = stats.messages > 0 ? Math.round(stats.latencySum / stats.messages) : 0;
-
-        const { error } = await db.from('tenant_telemetry_daily').upsert({
-            tenant_id: tenantId,
-            day: today,
-            total_messages: stats.messages,
-            total_tokens: stats.tokens,
-            avg_latency_ms: avgLatency,
-            cost_usd: stats.cost
-        }, {
-            onConflict: 'tenant_id,day'
+        // 18 julio 2026: antes era un .upsert() que REEMPLAZABA la fila --
+        // en modo multi-instancia (Render+DigitalOcean), dos flushes del
+        // mismo tenant/día se pisaban entre sí (last-write-wins), perdiendo
+        // la telemetría parcial de la instancia que flusheó primero. Ahora
+        // es una RPC de incremento atómico (server/sql/25_FIX_TELEMETRY_RACE_CONDITION.sql)
+        // que SUMA en vez de reemplazar, resuelta con el lock de fila de
+        // Postgres -- dos llamadas concurrentes se serializan solas.
+        const { error } = await db.rpc('increment_tenant_telemetry_daily', {
+            p_tenant_id: tenantId,
+            p_day: today,
+            p_messages: stats.messages,
+            p_tokens: stats.tokens,
+            p_latency_sum_ms: stats.latencySum,
+            p_cost_usd: stats.cost
         });
 
         if (error) {

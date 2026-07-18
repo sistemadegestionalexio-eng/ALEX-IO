@@ -104,7 +104,7 @@ export default function ServicesTab() {
                 <form onSubmit={handleCreate} className="bg-slate-900/60 border border-white/10 p-6 rounded-3xl space-y-4 animate-in slide-in-from-top duration-300">
                     <div className="flex justify-between items-center">
                         <h4 className="font-bold text-white">Crear Nuevo Servicio</h4>
-                        <button type="button" onClick={() => setShowNewForm(false)} className="text-slate-400 hover:text-white"><X size={18} /></button>
+                        <button type="button" onClick={() => setShowNewForm(false)} aria-label="Cerrar formulario de nuevo servicio" className="text-slate-400 hover:text-white"><X size={18} /></button>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                         <div>

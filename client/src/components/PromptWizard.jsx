@@ -47,7 +47,12 @@ const BASE_STEPS = [
     {
         id: 'hot_lead_criteria',
         title: '¿Qué es un lead caliente para tu negocio?',
-        subtitle: 'Definí palabras clave y acciones que demuestran una alta intención de compra.',
+        // 18 julio 2026: antes decía "alta intención de COMPRA" siempre --
+        // para una clínica el equivalente real es "querer agendar un
+        // turno", no comprar nada. Redactado en neutro (avanzar) para que
+        // sirva igual de bien para venta, agendamiento o contratación de
+        // servicio, sin necesitar una rama de texto por industria.
+        subtitle: 'Definí palabras clave y acciones que demuestran alta intención de avanzar (comprar, agendar, contratar, según tu negocio).',
         type: 'hot_lead',
         field: 'hotLeadCriteria'
     },
@@ -440,7 +445,14 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                         <Wand2 size={24} className="text-white" />
                         <div>
                             <h2 className="text-lg font-bold text-white">Asistente de Implementación IA</h2>
-                            <p className="text-blue-100 text-xs">Configurá tu bot en 7 minutos</p>
+                            {/* 18 julio 2026: "7 minutos" era fijo, pero
+                                buildSteps() agrega pasos extra por industria
+                                (Clínica/Salud llega a 11) -- el subtítulo
+                                mentía en esos casos. Ahora escala con la
+                                cantidad real de pasos (steps.length viene de
+                                buildSteps(), definido más arriba en el
+                                componente). */}
+                            <p className="text-blue-100 text-xs">Configurá tu bot en ~{steps.length} minutos</p>
                         </div>
                     </div>
                     <button onClick={onClose} aria-label="Cerrar" className="text-blue-100 hover:text-white text-sm">✕</button>
@@ -655,11 +667,11 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                 <div className="space-y-4">
                                     <div>
                                         <label className="block text-xs text-slate-400 mb-1">
-                                            Palabras clave de intención de compra (separadas por coma)
+                                            Palabras clave de alta intención (separadas por coma)
                                         </label>
                                         <input
                                             className="w-full bg-slate-900 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
-                                            placeholder="Ej: comprar, cotizar, precio, descuento, medio de pago"
+                                            placeholder="Ej: precio, turno, disponibilidad, contratar, envío"
                                             value={answers.hotLeadKeywords || ''}
                                             onChange={(e) => setAnswer('hotLeadKeywords', e.target.value)}
                                         />
@@ -673,12 +685,12 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                         </label>
                                         <input
                                             className="w-full bg-slate-900 border border-slate-700 rounded p-2.5 text-sm text-white focus:outline-none focus:border-blue-500"
-                                            placeholder="Ej: ¿cómo contrato?, ¿tienen stock?, ¿hacen envíos hoy?"
+                                            placeholder="Ej: ¿cómo agendo?, ¿tienen lugar hoy?, ¿cómo contrato?"
                                             value={answers.hotLeadQuestions || ''}
                                             onChange={(e) => setAnswer('hotLeadQuestions', e.target.value)}
                                         />
                                         <p className="text-[10px] text-slate-500 mt-1 italic">
-                                            Preguntas o requisitos específicos del cliente que significan que está listo para comprar.
+                                            Preguntas o requisitos específicos del cliente que significan que está listo para avanzar.
                                         </p>
                                     </div>
                                 </div>
