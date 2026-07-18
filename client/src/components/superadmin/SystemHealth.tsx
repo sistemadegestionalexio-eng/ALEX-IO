@@ -21,16 +21,26 @@ export default function SystemHealth() {
     const [autoRefresh, setAutoRefresh] = useState(true);
     const [aiResults, setAiResults] = useState(null);
     const [checkingAi, setCheckingAi] = useState(false);
+    // 18 julio 2026: mismo patrón que checkAIProviders -- confirmar en vivo
+    // si el token de HubSpot/GHL que un tenant guardó realmente funciona
+    // contra la API real, sin curl/Postman. Crea un contacto de PRUEBA
+    // claramente marcado (ver server/routes/adminRoutes.js, POST
+    // /api/admin/test-crm-sync) -- el token nunca sale del backend.
+    const [crmInstanceId, setCrmInstanceId] = useState('');
+    const [crmResults, setCrmResults] = useState(null);
+    const [checkingCrm, setCheckingCrm] = useState(false);
 
-    const checkAIProviders = async () => {
-        setCheckingAi(true);
+    const checkCrmSync = async () => {
+        if (!crmInstanceId.trim()) return;
+        setCheckingCrm(true);
+        setCrmResults(null);
         try {
-            const { data } = await api.get('/api/admin/test-ai-providers');
-            setAiResults(data.results);
+            const { data } = await api.post('/api/admin/test-crm-sync', { instanceId: crmInstanceId.trim() });
+            setCrmResults(data);
         } catch (err) {
-            alert('Error chequeando proveedores de IA: ' + (err.response?.data?.error || err.message));
+            alert('Error chequeando sync CRM: ' + (err.response?.data?.error || err.message));
         } finally {
-            setCheckingAi(false);
+            setCheckingCrm(false);
         }
     };
 
@@ -182,6 +192,49 @@ export default function SystemHealth() {
                                     </div>
                                     <p className={`text-[11px] ${result.ok ? 'text-emerald-400' : 'text-red-400'} break-words`}>
                                         {result.ok ? (result.sample || 'OK') : result.error}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Diagnóstico de Sync CRM (HubSpot/GHL) */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center gap-2">
+                    <Database size={16} className="text-indigo-400" />
+                    <h3 className="font-bold text-white text-sm">Diagnóstico de Sync CRM (HubSpot / GoHighLevel)</h3>
+                </div>
+                <div className="p-4 space-y-3">
+                    <div className="flex items-center gap-2">
+                        <input
+                            type="text"
+                            value={crmInstanceId}
+                            onChange={(e) => setCrmInstanceId(e.target.value)}
+                            placeholder="instance_id del bot (ej: v5_xxxxx-...)"
+                            className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-500"
+                        />
+                        <button
+                            onClick={checkCrmSync}
+                            disabled={checkingCrm || !crmInstanceId.trim()}
+                            className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-2 rounded-lg flex items-center gap-2 disabled:opacity-50 shrink-0"
+                        >
+                            {checkingCrm ? <RefreshCw size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                            Probar sync
+                        </button>
+                    </div>
+                    <p className="text-[10px] text-slate-500">Crea/actualiza un contacto de PRUEBA claramente marcado ("ALEX IO TEST -- Borrar") con el token real guardado para ese bot. El token nunca se expone.</p>
+                    {crmResults && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                            {['hubspot', 'ghl'].map(provider => crmResults[provider] && (
+                                <div key={provider} className={`p-3 rounded-lg border ${crmResults[provider].ok ? 'bg-emerald-950/40 border-emerald-900' : 'bg-red-950/40 border-red-900'}`}>
+                                    <div className="flex items-center gap-2 mb-1">
+                                        {crmResults[provider].ok ? <CheckCircle size={14} className="text-emerald-400" /> : <XCircle size={14} className="text-red-400" />}
+                                        <span className="text-xs font-bold text-white">{provider === 'hubspot' ? 'HubSpot' : 'GoHighLevel'}</span>
+                                    </div>
+                                    <p className={`text-[11px] ${crmResults[provider].ok ? 'text-emerald-400' : 'text-red-400'} break-words`}>
+                                        {crmResults[provider].ok ? `OK -- contacto de prueba creado/actualizado (tel. ${crmResults[provider].phone})` : crmResults[provider].error}
                                     </p>
                                 </div>
                             ))}
