@@ -61,15 +61,28 @@ const BotManager = () => {
   
   // Dashboard y rutas internas: Bot de atención al cliente -- autenticado
   // (usa el JWT del usuario logueado, sin captcha) y conectado a
-  // /api/saas/support-chat en vez del webhook público (13 julio 2026: ese
-  // endpoint tenía un prompt de soporte real ya escrito, pero nada del
-  // frontend lo llamaba).
+  // /api/saas/support/ask (18 julio 2026: repuntado desde /support-chat,
+  // que nunca podía escalar a un ticket humano real -- ver commit de esa
+  // fecha).
   if (location.pathname.startsWith('/dashboard') || location.pathname.startsWith('/settings') || location.pathname.startsWith('/onboarding')) {
     return <WebChatWidget tenantId="tenant_superadmin" instanceId="bot_soporte_dashboard" useAuthenticatedApi={true} />;
   }
 
   // No mostrar bot en login, registro, etc.
   return null;
+};
+
+// 18 julio 2026: el botón de WhatsApp de ventas ("Hola! Quiero más
+// información sobre ALEX IO", a un número personal) se estaba mostrando
+// GLOBALMENTE en toda la app, incluido el dashboard autenticado -- ahí
+// quedaba apilado justo encima de la burbuja real de soporte
+// (BotManager, arriba), confundiendo a un cliente que ya paga y busca
+// soporte con un botón de ventas para gente que todavía no es cliente.
+// Restringido a la landing pública, único lugar donde tiene sentido.
+const MarketingWhatsAppFloat = () => {
+  const location = useLocation();
+  if (location.pathname !== '/') return null;
+  return <WhatsAppFloat phoneNumber="541151043050" />;
 };
 
 function App() {
@@ -363,7 +376,7 @@ function App() {
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
             <BotManager />
-            <WhatsAppFloat phoneNumber="541151043050" />
+            <MarketingWhatsAppFloat />
           </Suspense>
         </div>
       </Router>
