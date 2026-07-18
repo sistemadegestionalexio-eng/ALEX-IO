@@ -122,14 +122,14 @@ async function analyzeConversation(remoteJid, tenantId, instanceId = null) {
 
     let rawText = '';
     let usedProvider = 'gemini';
-    let usedModel = 'gemini-2.5-flash';
+    let usedModel = 'gemini-3.5-flash';
 
     try {
         if (geminiKey && geminiKey !== 'AIzaSyBmMz50s-MqC9UhEHnwXILWAAFR5tG0Cq4') { // Evitar key inválida conocida si es posible
             try {
                 console.log('[Analysis] Attempting to analyze with Gemini...');
                 const response = await axios.post(
-                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
+                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${geminiKey}`,
                     { contents: [{ parts: [{ text: prompt }] }] },
                     { timeout: 15000 }
                 );

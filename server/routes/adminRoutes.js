@@ -64,7 +64,7 @@ router.get('/test-ai-providers', async (req, res) => {
     } else {
         try {
             const r = await axios.post(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${geminiKey}`,
                 { contents: [{ role: 'user', parts: [{ text: 'di ok' }] }] },
                 { timeout: 8000 }
             );
