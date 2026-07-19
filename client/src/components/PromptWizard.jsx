@@ -593,7 +593,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                             {/* Custom input for "Otro" */}
                             {currentStep.allowCustom && answers[currentStep.field] === 'Otro' && (
                                 <input
-                                    className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm"
+                                    className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm text-white"
                                     placeholder="Describí tu tipo de negocio..."
                                     value={customInput}
                                     onChange={(e) => { setCustomInput(e.target.value); setAnswer(currentStep.field, e.target.value || 'Otro'); }}
@@ -621,7 +621,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                         </div>
                                     ) : (
                                         <input
-                                            className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm"
+                                            className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm text-white"
                                             placeholder={extra.placeholder}
                                             value={answers[extra.field] || ''}
                                             onChange={(e) => setAnswer(extra.field, e.target.value)}
@@ -642,13 +642,13 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                                 )}
                                             </div>
                                             <input
-                                                className="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm"
+                                                className="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm text-white"
                                                 placeholder="¿Qué pregunta hacen los clientes?"
                                                 value={faq.question}
                                                 onChange={(e) => updateFaq(idx, 'question', e.target.value)}
                                             />
                                             <textarea
-                                                className="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm h-16"
+                                                className="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm h-16 text-white"
                                                 placeholder="¿Cuál es la respuesta?"
                                                 value={faq.answer}
                                                 onChange={(e) => updateFaq(idx, 'answer', e.target.value)}
@@ -704,14 +704,14 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                             <label className="block text-xs text-slate-400 mb-1">{f.label}</label>
                                             {f.multiline ? (
                                                 <textarea
-                                                    className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-sm h-20"
+                                                    className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-sm h-20 text-white"
                                                     placeholder={f.placeholder}
                                                     value={answers[f.field] || ''}
                                                     onChange={(e) => setAnswer(f.field, e.target.value)}
                                                 />
                                             ) : (
                                                 <input
-                                                    className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-sm"
+                                                    className="w-full bg-slate-900 border border-slate-700 rounded p-2 text-sm text-white"
                                                     placeholder={f.placeholder}
                                                     value={answers[f.field] || ''}
                                                     onChange={(e) => setAnswer(f.field, e.target.value)}
