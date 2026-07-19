@@ -6659,3 +6659,150 @@ upsert no relacionado pisaba credenciales de CRM con `null`).
 - Creación de oportunidad/pipeline para leads HOT no migrada a v2 en
   esta pasada — v1 la sigue teniendo, los tenants que migren a v2 no la
   tendrán hasta una vuelta futura.
+
+---
+
+## 57. 🔴 AUDITORÍA COMPLETA DE `service_role`/`supabaseAdmin` — 3 HALLAZGOS CRÍTICOS/ALTOS EN `whatsappSaas.js` + 3 EN WEBHOOKS (18 julio 2026)
+
+Pedido explícito del dueño ("si", confirmando avanzar con la auditoría
+completa que había quedado pendiente desde la sección 35, que solo había
+revisado una muestra de 4 archivos). Alcance real: **198 usos de
+`supabaseAdmin` en 43 archivos** — mucho más grande que la muestra
+anterior. Se dividió en 4 auditorías paralelas (SuperAdmin, webhooks de
+pago, rutas de features, capa de servicios), cada hallazgo verificado
+personalmente contra el código real antes de aceptarlo (mismo criterio de
+siempre: no aceptar el reporte de un agente sin re-confirmar con
+`grep`/lectura directa).
+
+### ✅ Limpio — `adminRoutes.js` + `superadmin.js`
+
+Ambos archivos están doble-gateados por `requireRole('SUPERADMIN')` (uno
+en el mount de `index.js:1573`, el otro con su propio guard interno en
+`superadmin.js:51` que cubre el hueco de su propio mount en
+`index.js:969`, que curiosamente no tiene `requireRole` a nivel de
+`app.use` pero sí lo aplica el archivo mismo antes de cualquier ruta).
+Ninguna ruta alcanzable por un tenant no-superadmin. Nota cosmética sin
+impacto de seguridad: varios `PATCH`/`DELETE` devuelven `success:true`
+aunque el `id` no exista (Supabase afecta 0 filas en silencio).
+
+### ✅ Limpio — rutas de features (`leadsAndBroadcast.js`, `saas.js`,
+`followupDashboard.js`, `promptRefinementDashboard.js`, `manychat-admin.js`,
+`manychat-bridge.js`, `billingRoutes.js`, `ghlOAuth*.js`)
+
+Todas confirmadas con el patrón correcto (`.eq('tenant_id', ...)` directo
+o vía `whatsapp_sessions`/`expectedTenantId` en las colas de aprobación).
+
+### ✅ Limpio — capa de servicios (22 archivos: `campaignQueueService.js`,
+`leadProcessor.js`, `optOutService.js`, `ragService.js` como librería, etc.)
+
+Ningún parámetro `tenantId` disponible se ignora al filtrar, y donde no
+se usa `tenant_id` es porque la clave usada (`instance_id` tipo
+`v5_<uuid>`, UUIDs de Postgres) ya es globalmente única entre tenants —
+patrón aceptado y correcto en este proyecto.
+
+### 🔴 CRÍTICO — 3 vulnerabilidades reales confirmadas en `whatsappSaas.js` (CORREGIDAS, commit ver abajo)
+
+**1. RAG (base de conocimiento) — regresión de una vulnerabilidad ya
+documentada como corregida.** `whatsappSaas.js` tiene su PROPIA versión
+de `GET/POST/DELETE /knowledge/:instanceId(...)` (líneas 1968/1982/2056),
+sin ningún chequeo de que `instanceId` pertenezca al tenant autenticado
+— solo verificaba que `req.tenant.id` existiera, no que fuera el dueño.
+`routes/saas.js` tiene la versión YA corregida de estas mismas 3 rutas
+(con `verifyInstanceOwnership()`, documentada como cerrada en la sección
+2sexies) — pero como `whatsappSaas.js` se monta ANTES que `saas.js` en
+`index.js` (líneas 1103-1105) y Express resuelve la primera ruta que
+matchea, la versión SIN corregir era la que realmente respondía en
+producción, dejando el fix de `saas.js` como código muerto inalcanzable.
+Escenario real: Tenant A llama `POST /api/saas/knowledge/<instanceId de
+B>/upload` → sube un documento que se indexa con `tenant_id=A,
+instance_id=B` en `document_chunks`, envenenando la base de conocimiento
+del bot de B (el mismo escenario ya descripto como grave en la sección
+2sexies, que en ese momento se creía cerrado).
+
+**2. `POST /status/:instanceId/sync` — fuga de `qr_code`/`owner_email`
+cross-tenant.** Esta ruta (línea 1950) no tenía NINGÚN chequeo de
+pertenencia, a diferencia de su vecina `GET /status/:instanceId` (10
+líneas arriba, línea 1838) que sí lo hace. Devolvía el objeto `info`
+completo — incluyendo `qr_code` (material real de sesión de WhatsApp,
+suficiente para intentar apropiarse de la sesión), `owner_email`,
+`company_name` y `tenant_id` — de CUALQUIER `instanceId`, sin importar
+quién lo pidiera.
+
+**3. `GET /analytics/:instanceId` — fuga de volumen/intención/canales
+cross-tenant.** Sin ningún chequeo de tenant (ni siquiera extraía
+`req.tenant.id`). Cualquier tenant autenticado podía leer el desglose de
+7 días de mensajes de cualquier otro bot (volumen diario, distribución
+ventas/soporte/otros, canal por mensaje) con solo adivinar el
+`instanceId`.
+
+### Fix aplicado
+
+Se agregó un helper `verifyInstanceOwnership(instanceId, tenantId)`
+dentro de `whatsappSaas.js` (mismo patrón que el de `saas.js`, consulta
+`whatsapp_sessions` filtrando por `instance_id` + `tenant_id`) y se aplicó
+a las 3 rutas de conocimiento (404 genérico si no coincide, antes de
+tocar el archivo/DB en el caso del upload). Para `/status/:instanceId/sync`
+se replicó el mismo chequeo que ya usaba correctamente su vecina
+`GET /status/:instanceId` (403 si `ownerTenantId !== req.tenant.id`, con
+bypass para `SUPERADMIN`). Para `/analytics/:instanceId` se agregó el
+mismo `verifyInstanceOwnership` de las rutas de conocimiento.
+
+### Verificado (evidencia real, no solo lectura de código)
+
+- `node -c services/whatsappSaas.js` limpio.
+- Test suite completo: 19/19, antes y después del fix.
+- **Prueba de punta a punta real, con ataque simulado y acceso legítimo,
+  contra un servidor Express real (no mocks)**: 2 tenants + 2
+  `whatsapp_sessions` descartables insertados en producción (uno
+  "víctima" con un `qr_code` falso marcado como secreto), servidor
+  montando el router real de `whatsappSaas.js` con un `req.tenant`
+  inyectado por header de prueba — **8/8 checks**: `GET /knowledge` del
+  bot ajeno → `404`; `GET /knowledge` del bot propio → `200`; `POST
+  /status/:id/sync` del bot ajeno → `403` y **confirmado que el
+  `qr_code` secreto de la víctima NO aparece en la respuesta**; `POST
+  /status/:id/sync` del bot propio → `200` normal; `GET /analytics` del
+  bot ajeno → `404`; `GET /analytics` del bot propio → `200`. Filas de
+  prueba borradas al terminar.
+
+### Hallazgos adicionales en webhooks/pagos — pendientes de fix (no aplicados todavía en este commit)
+
+La misma auditoría encontró 3 problemas más, en archivos de webhooks
+(identidad establecida por firma/secreto de un proveedor externo, no por
+JWT de tenant — categoría de riesgo distinta, requiere revisar cada
+mecanismo de firma con cuidado antes de tocar código, no se aplicó fix
+todavía en esta ronda):
+
+1. **`mercadopagoWebhook.js` — validación HMAC falla-abierto.** Si
+   `x-signature` viene presente pero con formato inválido (sin `ts=`/`v1=`
+   parseables), el chequeo completo se salta sin rechazar la request, y
+   el pago se procesa igual sin validar firma. El tenant sí se resuelve
+   de forma segura (vía la propia API de MercadoPago, no del payload del
+   webhook), así que no se demostró fuga cross-tenant concreta, pero la
+   verificación de firma es evitable.
+2. **`metaAuthRoutes.js` → `POST /deauthorize`** (líneas 141-163) —
+   parsea `signed_request` pero **nunca verifica la firma** contra
+   `META_APP_SECRET` antes de confiar en `user_id`. Cualquiera puede
+   forjar el payload y revocar la integración de Meta/WhatsApp/Instagram
+   de cualquier tenant, sin autenticación de ningún tipo.
+3. **`webhooks-email.js` — sin ninguna verificación de firma/secreto.**
+   El tenant se resuelve solo por el campo `to` del email entrante
+   (100% controlado por quien manda el email). Cualquiera que
+   sepa/adivine la dirección de bot de un tenant puede impersonar el
+   canal de email completo: manda un email falso, se guarda en
+   `messages`, la IA lo procesa y responde a la dirección que el
+   atacante elija.
+
+Confirmado también que `stripeWebhook.js` sigue montado en
+`index.js` (contradice la nota anterior de "Stripe removido a
+propósito") pero está inerte hoy por falta de `STRIPE_SECRET_KEY`/
+`STRIPE_WEBHOOK_SECRET` en el entorno — no es una vulnerabilidad activa,
+solo código sin usar que convendría desmontar o documentar como
+intencional.
+
+### Pendiente
+
+1. Aplicar fix a los 3 hallazgos de webhooks de arriba (MercadoPago,
+   Meta deauthorize, email) — no se tocó en este commit para no mezclar
+   dos rondas de fix distintas sin verificar cada una con cuidado.
+2. Decidir qué hacer con `stripeWebhook.js` (desmontarlo si Stripe
+   sigue descartado como proveedor, o documentar por qué sigue montado).

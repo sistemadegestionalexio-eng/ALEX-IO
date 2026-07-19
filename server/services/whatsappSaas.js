@@ -1950,6 +1950,16 @@ router.get('/status/:instanceId', async (req, res) => {
 router.post('/status/:instanceId/sync', async (req, res) => {
     const { instanceId } = req.params;
     const info = await resolveSessionInfo(instanceId);
+
+    // 18 julio 2026: esta ruta devolvía qr_code/owner_email/tenant_id de
+    // CUALQUIER instanceId sin validar pertenencia -- a diferencia del
+    // GET /status/:instanceId vecino (10 líneas arriba), que sí lo hace.
+    // Mismo check acá.
+    const ownerTenantId = info?.tenantId;
+    if (ownerTenantId && req.tenant && req.tenant.role !== 'SUPERADMIN' && ownerTenantId !== req.tenant.id) {
+        return res.status(403).json({ error: 'No tienes permisos para ver el estado de este bot.' });
+    }
+
     if (info && info.source === 'supabase') {
         sessionStatus.set(instanceId, info);
         return res.json({ success: true, message: 'Estado sincronizado desde la base de datos.', info });
@@ -1965,10 +1975,30 @@ router.post('/status/:instanceId/sync', async (req, res) => {
 // separately as a possible pre-existing feature gap, not fixed here).
 
 // --- RAG: DOCUMENT KNOWLEDGE MANAGEMENT ---
+// 18 julio 2026: estas 3 rutas nunca validaban que instanceId perteneciera
+// al tenant autenticado -- exactamente la vulnerabilidad de RAG ya
+// documentada como corregida en routes/saas.js (verifyInstanceOwnership),
+// pero como este router se monta ANTES que saas.js en index.js, esta
+// versión sin validar era la que realmente respondía, dejando el fix de
+// saas.js como código muerto inalcanzable. Se replica acá el mismo check.
+async function verifyInstanceOwnership(instanceId, tenantId) {
+    if (!isSupabaseEnabled || !supabase || !instanceId || !tenantId) return false;
+    const { data, error } = await supabase
+        .from(sessionsTable)
+        .select('instance_id')
+        .eq('instance_id', instanceId)
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+    return !error && !!data;
+}
+
 router.get('/knowledge/:instanceId', async (req, res) => {
     const { instanceId } = req.params;
     const tenantId = req.tenant?.id;
     if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
+    if (!(await verifyInstanceOwnership(instanceId, tenantId))) {
+        return res.status(404).json({ error: 'Bot no encontrado' });
+    }
 
     try {
         const docs = await ragService.listDocuments(tenantId, instanceId);
@@ -1984,6 +2014,9 @@ router.post('/knowledge/:instanceId/upload', upload.single('file'), async (req, 
     const tenantId = req.tenant?.id;
     if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
     if (!req.file) return res.status(400).json({ error: 'No se envió un archivo válido' });
+    if (!(await verifyInstanceOwnership(instanceId, tenantId))) {
+        return res.status(404).json({ error: 'Bot no encontrado' });
+    }
 
     try {
         const fileBuffer = req.file.buffer;
@@ -2057,6 +2090,9 @@ router.delete('/knowledge/:instanceId/:documentName', async (req, res) => {
     const { instanceId, documentName } = req.params;
     const tenantId = req.tenant?.id;
     if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
+    if (!(await verifyInstanceOwnership(instanceId, tenantId))) {
+        return res.status(404).json({ error: 'Bot no encontrado' });
+    }
 
     try {
         const success = await ragService.deleteDocument(tenantId, instanceId, documentName);
@@ -2096,6 +2132,14 @@ router.get('/usage', async (req, res) => {
 router.get('/analytics/:instanceId', async (req, res) => {
     const { instanceId } = req.params;
     if (!isSupabaseEnabled) return res.json({ volume: [], intent: { ventas: 0, soporte: 0, otros: 0 } });
+
+    // 18 julio 2026: sin ningún chequeo de pertenencia -- cualquier tenant
+    // autenticado podía leer el volumen/intención/canales de otro bot con
+    // solo adivinar su instanceId. Mismo patrón de fix que knowledge/status.
+    const tenantId = req.tenant?.id;
+    if (!(await verifyInstanceOwnership(instanceId, tenantId))) {
+        return res.status(404).json({ error: 'Bot no encontrado' });
+    }
 
     try {
         const sevenDaysAgo = new Date();
