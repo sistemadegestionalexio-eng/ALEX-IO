@@ -7476,3 +7476,23 @@ connect-src: agregar https://graph.facebook.com
    real por Instagram/Messenger para confirmar que el bot responde -- no
    se pudo hacer desde este entorno (requiere una cuenta real de
    Facebook/Instagram Business, no una de prueba descartable).
+
+---
+
+## 64. PENDIENTE — Backup en Render (19 julio 2026)
+
+Agregado a pedido explícito del dueño, sin más detalle todavía sobre el
+alcance exacto. Contexto ya documentado que probablemente aplica (sección
+55, arquitectura híbrida DigitalOcean-principal/Render-backup): una vez
+que DigitalOcean esté desplegado como infraestructura principal, hay que
+**configurar Render con `PROCESS_ROLE=backup`** en sus variables de
+entorno -- ya soportado en código (`server/index.js`, sección 55), no
+implica escribir nada nuevo, solo cargar la variable en Render cuando
+corresponda. Si el dueño se refiere a otra cosa (ej. backup de datos/DB
+en Render en vez de rol de proceso), aclarar en la próxima sesión antes
+de ejecutar.
+
+### Pendiente
+Confirmar con el dueño el alcance exacto ("backup" = `PROCESS_ROLE=backup`
+del standby híbrido, vs. backup de datos/base de datos) antes de tocar
+nada -- no se asumió ni se ejecutó todavía.
