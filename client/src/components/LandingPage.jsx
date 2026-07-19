@@ -250,7 +250,7 @@ const LandingPage = () => {
             desc: 'Para profesionales y negocios chicos que quieren automatizar sus primeros canales.',
             features: [
               '1 Bot de IA con conocimiento de tu negocio',
-              'WhatsApp + Instagram',
+              'Canal: WhatsApp (Baileys)',
               'Base de conocimientos propia (RAG)',
               'Soporte por email'
             ]
@@ -262,7 +262,7 @@ const LandingPage = () => {
             desc: 'Para negocios en crecimiento que necesitan centralizar canales y cerrar más ventas.',
             features: [
               'Hasta 5 Bots de IA activos',
-              'WhatsApp, Instagram, Facebook, TikTok, Email',
+              'Canales: WhatsApp (Baileys) + Discord + Telegram + Email',
               'CRM nativo con lead scoring automático',
               'Auditoría inteligente en segundo plano',
               'Soporte prioritario 24/7',
@@ -276,6 +276,7 @@ const LandingPage = () => {
             desc: 'Para operaciones a gran escala con múltiples bots, equipos y clientes propios.',
             features: [
               'Hasta 10 Bots de IA activos',
+              'Todos los conectores: Meta oficial, ManyChat, 360dialog, LINE, Kakao, Telnyx, TikTok',
               'Enrutamiento inteligente entre bots',
               'Shadow Audit avanzado con Claude',
               'Modelos y prompts personalizados',
@@ -290,7 +291,7 @@ const LandingPage = () => {
         status: 'En línea ahora',
         msg1: 'Hola! Soy ALEX IO. ¿En qué puedo ayudarte hoy?',
         msg2: '¿Cuánto cuesta? Tengo una tienda online',
-        msg3: 'Para una tienda online, el plan Pro a $147/mes es perfecto. Incluye WhatsApp, Instagram, TikTok y CRM. ¿Querés verlo en acción?',
+        msg3: 'Para una tienda online, el plan Pro a $147/mes es perfecto. Incluye WhatsApp, Discord, Telegram, Email y CRM. ¿Querés verlo en acción?',
         input: 'Escribí tu pregunta...',
         cta: 'HABLAR CON ALEX IO AHORA'
       }
@@ -396,7 +397,7 @@ const LandingPage = () => {
             desc: 'For professionals and small businesses looking to automate their first channels.',
             features: [
               '1 Active AI Bot',
-              'Channels: WhatsApp + Instagram',
+              'Channel: WhatsApp (Baileys)',
               'Own Knowledge Base (RAG)',
               'Standard email support'
             ]
@@ -408,7 +409,7 @@ const LandingPage = () => {
             desc: 'For growing businesses that need to centralize channels and close more sales.',
             features: [
               'Up to 5 Active AI Bots',
-              'WhatsApp, Instagram, Facebook, TikTok, Email',
+              'Channels: WhatsApp (Baileys) + Discord + Telegram + Email',
               'Native CRM with auto lead scoring',
               'Intelligent background auditing',
               '24/7 priority support',
@@ -422,6 +423,7 @@ const LandingPage = () => {
             desc: 'For large-scale operations with multiple bots, teams and own clients.',
             features: [
               'Up to 10 Active AI Bots',
+              'All connectors: official Meta, ManyChat, 360dialog, LINE, Kakao, Telnyx, TikTok',
               'Intelligent multi-bot routing',
               'Advanced Shadow Audit with Claude',
               'Custom models and tailored prompts',
@@ -436,7 +438,7 @@ const LandingPage = () => {
         status: 'Online now',
         msg1: 'Hi! I am ALEX IO. How can I help you today?',
         msg2: 'How much does it cost? I have an online store',
-        msg3: 'For an online store, the Pro plan at $147/mo is perfect. It includes WhatsApp, Instagram, TikTok, and CRM. Want to see it in action?',
+        msg3: 'For an online store, the Pro plan at $147/mo is perfect. It includes WhatsApp, Discord, Telegram, Email, and CRM. Want to see it in action?',
         input: 'Type your question...',
         cta: 'TALK TO ALEX IO NOW'
       }
@@ -542,7 +544,7 @@ const LandingPage = () => {
             desc: 'Pour les professionnels et petites entreprises qui souhaitent automatiser leurs premiers canaux.',
             features: [
               '1 Bot d’IA avec connaissance de votre entreprise',
-              'WhatsApp + Instagram',
+              'Canal : WhatsApp (Baileys)',
               'Base de connaissances propre (RAG)',
               'Soutien par e-mail standard'
             ]
@@ -554,7 +556,7 @@ const LandingPage = () => {
             desc: 'Pour les entreprises en croissance qui ont besoin de centraliser leurs canaux et de conclure plus de ventes.',
             features: [
               'Jusqu’à 5 Bots d’IA actifs',
-              'WhatsApp, Instagram, Facebook, TikTok, Email',
+              'Canaux : WhatsApp (Baileys) + Discord + Telegram + Email',
               'CRM natif avec lead scoring automatique',
               'Audit intelligent en arrière-plan',
               'Support prioritaire 24h/24, 7j/7',
@@ -568,6 +570,7 @@ const LandingPage = () => {
             desc: 'Pour les opérations à grande échelle avec plusieurs bots, équipes et clients propres.',
             features: [
               'Jusqu’à 10 Bots d’IA actifs',
+              'Tous les connecteurs : Meta officiel, ManyChat, 360dialog, LINE, Kakao, Telnyx, TikTok',
               'Routage intelligent entre bots',
               'Modèles et prompts personnalisés',
               'API White Label pour les revendeurs',
@@ -581,7 +584,7 @@ const LandingPage = () => {
         status: 'En ligne',
         msg1: 'Bonjour ! Je suis ALEX IO. Comment puis-je vous aider aujourd’hui ?',
         msg2: 'Combien ça coûte ? J’ai une boutique en ligne.',
-        msg3: 'Pour une boutique en ligne, le forfait Pro à 147 $/mois est idéal. Il inclut WhatsApp, Instagram, TikTok et le CRM. Voulez-vous le voir en action ?',
+        msg3: 'Pour une boutique en ligne, le forfait Pro à 147 $/mois est idéal. Il inclut WhatsApp, Discord, Telegram, Email et le CRM. Voulez-vous le voir en action ?',
         input: 'Écrivez votre question...',
         cta: 'PARLER À ALEX IO MAINTENANT'
       }
@@ -687,7 +690,7 @@ const LandingPage = () => {
             desc: 'Für Freiberufler und kleine Unternehmen, die ihre ersten Kanäle automatisieren möchten.',
             features: [
               '1 aktiver KI-Bot mit Unternehmenswissen',
-              'WhatsApp + Instagram',
+              'Kanal: WhatsApp (Baileys)',
               'Eigene Wissensdatenbank (RAG)',
               'Standard-E-Mail-Support'
             ]
@@ -699,7 +702,7 @@ const LandingPage = () => {
             desc: 'Für wachsende Unternehmen, die Kanäle zentralisieren und mehr Verkäufe abschließen müssen.',
             features: [
               'Bis zu 5 aktive KI-Bots',
-              'WhatsApp, Instagram, Facebook, TikTok, E-Mail',
+              'Kanäle: WhatsApp (Baileys) + Discord + Telegram + E-Mail',
               'Natives CRM mit automatischem Lead Scoring',
               'Intelligentes Hintergrund-Audit',
               'Priorisierter Support rund um die Uhr, 7 Tage die Woche',
@@ -713,6 +716,7 @@ const LandingPage = () => {
             desc: 'Für Großbetriebe mit mehreren Bots, Teams und eigenen Kunden.',
             features: [
               'Bis zu 10 active KI-Bots',
+              'Alle Connectors: offizielles Meta, ManyChat, 360dialog, LINE, Kakao, Telnyx, TikTok',
               'Intelligentes Multi-Bot-Routing',
               'Erweiterte Shadow-Audits mit Claude',
               'Benutzerdefinierte Modelle & maßgeschneiderte Prompts',
@@ -727,7 +731,7 @@ const LandingPage = () => {
         status: 'Jetzt online',
         msg1: 'Hallo! Ich bin ALEX IO. Wie kann ich Ihnen heute helfen?',
         msg2: 'Wie viel kostet es? Ich habe einen Online-Shop',
-        msg3: 'Für einen Online-Shop ist der Pro-Tarif für 147 $/Monat ideal. Er enthält WhatsApp, Instagram, TikTok und CRM. Möchten Sie es in Aktion sehen?',
+        msg3: 'Für einen Online-Shop ist der Pro-Tarif für 147 $/Monat ideal. Er enthält WhatsApp, Discord, Telegram, E-Mail und CRM. Möchten Sie es in Aktion sehen?',
         input: 'Geben Sie Ihre Frage ein...',
         cta: 'JETZT MIT ALEX IO SPRECHEN'
       }
@@ -833,7 +837,7 @@ const LandingPage = () => {
             desc: 'Para profissionais e pequenas empresas que buscam automatizar seus primeiros canais.',
             features: [
               '1 Bot de IA ativo com conhecimento da sua empresa',
-              'WhatsApp + Instagram',
+              'Canal: WhatsApp (Baileys)',
               'Base de conhecimento própria (RAG)',
               'Suporte básico por e-mail'
             ]
@@ -845,7 +849,7 @@ const LandingPage = () => {
             desc: 'Para empresas em crescimento que precisam centralizar canais e fechar mais vendas.',
             features: [
               'Até 5 Bots de IA ativos',
-              'WhatsApp, Instagram, Facebook, TikTok, E-mail',
+              'Canais: WhatsApp (Baileys) + Discord + Telegram + E-mail',
               'CRM nativo com lead scoring automático',
               'Auditoria inteligente em segundo plano',
               'Suporte prioritário 24/7',
@@ -859,6 +863,7 @@ const LandingPage = () => {
             desc: 'Para operações em grande escala com múltiplos bots, equipes e clientes próprios.',
             features: [
               'Até 10 Bots de IA ativos',
+              'Todos os conectores: Meta oficial, ManyChat, 360dialog, LINE, Kakao, Telnyx, TikTok',
               'Roteamento multi-bot inteligente',
               'Auditoria de sombra avançada com Claude',
               'Modelos customizados e prompts sob medida',
@@ -873,7 +878,7 @@ const LandingPage = () => {
         status: 'Online agora',
         msg1: 'Olá! Sou o ALEX IO. Como posso ajudar você hoje?',
         msg2: 'Quanto custa? Eu tenho uma loja online',
-        msg3: 'Para uma loja online, o plano Pro por $147/mês é ideal. Ele inclui WhatsApp, Instagram, TikTok e CRM. Gostaria de ver em ação?',
+        msg3: 'Para uma loja online, o plano Pro por $147/mês é ideal. Ele inclui WhatsApp, Discord, Telegram, E-mail e CRM. Gostaria de ver em ação?',
         input: 'Digite sua pergunta...',
         cta: 'FALAR COM O ALEX IO AGORA'
       }
