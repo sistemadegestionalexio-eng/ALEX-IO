@@ -41,6 +41,48 @@ const ensureMetaOAuthConfigured = (res) => {
 
 // Helper to encrypt tokens -> Movido a encryptionHelper.js
 
+// 19 julio 2026: `POST /deauthorize` parseaba `signed_request` pero NUNCA
+// verificaba la firma contra META_APP_SECRET antes de confiar en
+// `user_id` -- cualquiera podía forjar
+// `signed_request = "x." + base64url({user_id: "<victima>"})` y revocar la
+// integración de Meta de cualquier tenant, sin autenticación de ningún
+// tipo. Implementación del formato real de Facebook (`{firma}.{payload}`,
+// ambos en base64 URL-safe sin padding, HMAC-SHA256 sobre el payload
+// TODAVÍA codificado, comparado byte a byte contra la firma decodificada
+// -- mismo algoritmo que la referencia oficial `parse_signed_request` de
+// Meta, no un esquema inventado).
+function base64UrlDecode(str) {
+    let padded = String(str).replace(/-/g, '+').replace(/_/g, '/');
+    while (padded.length % 4) padded += '=';
+    return Buffer.from(padded, 'base64');
+}
+
+function verifyMetaSignedRequest(signedRequest, appSecret) {
+    if (!signedRequest || typeof signedRequest !== 'string') return null;
+    const parts = signedRequest.split('.');
+    if (parts.length !== 2) return null;
+    const [encodedSig, payload] = parts;
+    if (!encodedSig || !payload) return null;
+
+    let data;
+    try {
+        data = JSON.parse(base64UrlDecode(payload).toString('utf8'));
+    } catch {
+        return null;
+    }
+
+    if (!data.algorithm || String(data.algorithm).toUpperCase() !== 'HMAC-SHA256') return null;
+
+    const providedSig = base64UrlDecode(encodedSig);
+    const expectedSig = crypto.createHmac('sha256', appSecret).update(payload).digest();
+
+    if (providedSig.length !== expectedSig.length || !crypto.timingSafeEqual(providedSig, expectedSig)) {
+        return null;
+    }
+
+    return data;
+}
+
 // 1. Generate Auth URL
 router.get('/url', authenticateTenant, (req, res) => {
     if (!ensureMetaOAuthConfigured(res)) return;
@@ -148,12 +190,21 @@ router.delete('/disconnect', authenticateTenant, async (req, res) => {
 // Meta llama esto automáticamente cuando un usuario revoca el acceso
 router.post('/deauthorize', async (req, res) => {
     const { signed_request } = req.body;
-    
+
     if (!signed_request) return res.status(400).json({ error: 'Missing signed_request' });
 
+    if (!META_APP_SECRET) {
+        console.error('[Meta] META_APP_SECRET no configurado -- no se puede verificar /deauthorize, rechazando');
+        return res.status(503).json({ error: 'Meta deauthorize verification not configured' });
+    }
+
+    const data = verifyMetaSignedRequest(signed_request, META_APP_SECRET);
+    if (!data || !data.user_id) {
+        console.error('[Meta] signed_request inválido o con firma que no verifica en /deauthorize -- rechazado');
+        return res.status(400).json({ error: 'Invalid signed_request' });
+    }
+
     try {
-        const [encodedSig, payload] = signed_request.split('.');
-        const data = JSON.parse(Buffer.from(payload, 'base64').toString());
         const metaUserId = data.user_id;
 
         // Marcar todas las cuentas de Meta de ese usuario como revocadas
@@ -161,12 +212,12 @@ router.post('/deauthorize', async (req, res) => {
             .update({ status: 'revoked' })
             .eq('fb_user_id', metaUserId);
 
-        console.log(`🔴 [Meta] Usuario ${metaUserId} revocó el acceso desde Facebook`);
+        console.log(`🔴 [Meta] Usuario ${metaUserId} revocó el acceso desde Facebook (firma verificada)`);
 
         res.json({ success: true });
     } catch (err) {
         console.error('[Meta] Error procesando deauthorize:', err.message);
-        res.status(400).json({ error: 'Invalid signed_request' });
+        res.status(500).json({ error: 'Internal error' });
     }
 });
 

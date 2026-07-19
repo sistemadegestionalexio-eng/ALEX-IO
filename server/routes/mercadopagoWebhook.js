@@ -33,16 +33,32 @@ router.post('/', async (req, res) => {
         const { type, 'data.id': queryDataId } = req.query;
         const dataId = queryDataId || req.body?.data?.id;
 
-        // Validación HMAC estricta
-        if (ts && v1 && dataId) {
-            const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`;
-            const hmac = crypto.createHmac('sha256', MP_SECRET).update(manifest).digest('hex');
-            if (hmac !== v1) {
-                console.error('❌ MercadoPago Webhook: Firma HMAC inválida. Intento de fraude.');
-                return res.status(403).json({ error: 'Invalid HMAC signature' });
-            }
+        // 19 julio 2026: fail-open real -- si el header x-signature venía
+        // presente pero con formato inválido (sin `ts=`/`v1=` parseables,
+        // ej. `x-signature: foo=bar`), este chequeo se saltaba entero en
+        // silencio y el webhook se procesaba igual sin validar nada.
+        // Ahora, si no se puede armar la validación completa (falta
+        // ts/v1/dataId), se rechaza -- MercadoPago siempre manda el header
+        // en el formato `ts=...,v1=...` en un webhook real, así que faltar
+        // cualquiera de los 3 es señal de spoofing, no un caso legítimo.
+        // Nota: el `res.json({received:true})` de la línea 12 ya mandó la
+        // respuesta (patrón "ack inmediato" que pide MercadoPago) -- un
+        // `res.status(403)` acá abajo tiraría "Cannot set headers after
+        // they are sent" (bug pre-existente, no introducido por este fix).
+        // Lo que sí importa para la seguridad es el `return` -- corta la
+        // ejecución antes de `processPayment`/`processSubscription`.
+        if (!ts || !v1 || !dataId) {
+            console.error('❌ MercadoPago Webhook: firma con formato inválido o dataId ausente, rechazado.');
+            return;
         }
-        
+
+        const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`;
+        const hmac = crypto.createHmac('sha256', MP_SECRET).update(manifest).digest('hex');
+        if (hmac !== v1) {
+            console.error('❌ MercadoPago Webhook: Firma HMAC inválida. Intento de fraude.');
+            return;
+        }
+
         if (type === 'payment' && dataId) {
             await processPayment(dataId);
         } else if (type === 'subscription_preapproval' && dataId) {

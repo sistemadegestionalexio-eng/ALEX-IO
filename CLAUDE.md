@@ -7157,3 +7157,96 @@ Los 3 pendientes reales que quedan, todos del lado del dueño, ninguno
 ejecutable desde acá: correr las migraciones 26 y 27 en Supabase, dar
 de alta y aprobar el Message Template de WhatsApp para el OTP en
 Meta/Telnyx, y grabar/subir el video de bienvenida.
+
+---
+
+## 61. LOS 3 HALLAZGOS DE WEBHOOKS DE LA SECCIÓN 57 — CERRADOS (19 julio 2026)
+
+Quedaban 3 hallazgos reales de la auditoría de `service_role` (sección
+57) sin aplicar a propósito, para no mezclar rondas de fix sin verificar
+cada una con cuidado. El dueño pidió avanzar con los 3 -- código puro,
+sin dependencia de infraestructura ni cuentas externas.
+
+### 1. ✅ `mercadopagoWebhook.js` — fail-open corregido
+
+Confirmado el bug exacto leyendo el código: `if (ts && v1 && dataId)`
+saltaba el chequeo HMAC **entero** en silencio si el header
+`x-signature` venía con formato inválido (ej. `x-signature: foo=bar`,
+sin `ts=`/`v1=` parseables) — el webhook se procesaba igual, sin validar
+nada. Corregido a fail-closed: si no se puede armar la validación
+completa (falta `ts`/`v1`/`dataId`), se corta la ejecución antes de
+`processPayment`/`processSubscription`.
+
+**Bug pre-existente encontrado de rebote (no introducido por este fix,
+ya estaba ahí):** el `return res.status(403).json(...)` de la rama
+`hmac !== v1` nunca pudo haber funcionado — la ruta manda
+`res.json({received:true})` **sin condición**, en la primera línea del
+handler (patrón de ack inmediato que pide MercadoPago), así que para
+cuando el código intenta mandar un 403 los headers ya estaban enviados
+(`Cannot set headers after they are sent`, atrapado por el catch
+externo). Lo que sí importaba para la seguridad (el `return` que corta
+antes de procesar el pago) seguía funcionando, pero el código muerto que
+intentaba mandar 403 solo generaba ruido en los logs. Reemplazado por un
+`return;` simple con un comentario explicando por qué.
+
+### 2. ✅ `metaAuthRoutes.js` → `POST /deauthorize` — firma real implementada
+
+Confirmado que `encodedSig` se extraía de `signed_request` pero **nunca
+se verificaba** contra `META_APP_SECRET` antes de confiar en
+`data.user_id` — cualquiera podía forjar
+`signed_request = "x." + base64url({user_id: "<víctima>"})` y revocar la
+integración de Meta de cualquier tenant sin autenticación de ningún
+tipo. Implementado el algoritmo real de Facebook (`parse_signed_request`,
+documentado y estable desde hace años): `{firma}.{payload}`, ambos en
+base64 URL-safe sin padding, HMAC-SHA256 sobre el payload **todavía
+codificado** (no el JSON decodificado), comparado byte a byte
+(`crypto.timingSafeEqual`) contra la firma decodificada. Si
+`META_APP_SECRET` no está configurado, la ruta rechaza con 503 en vez de
+aceptar sin verificar.
+
+### 3. ✅ `webhooks-email.js` — verificación de firma Svix (Resend) agregada
+
+No existía **ninguna** verificación de firma/secreto — el tenant se
+resolvía solo por el campo `to` del email entrante (100% controlado por
+quien manda el mail), así que cualquiera que supiera/adivinara la
+dirección de bot de un tenant podía impersonar el canal de email
+completo. Resend firma sus webhooks con Svix
+(`svix-id`/`svix-timestamp`/`svix-signature`, secreto `whsec_...`,
+HMAC-SHA256 sobre `id.timestamp.body`) — implementado a mano (el paquete
+`svix` ya viene como dependencia transitiva de `resend`, pero depender
+de eso sin declararlo es frágil; mismo criterio que el resto de los
+webhooks de este proyecto, que verifican HMAC a mano en vez de traer el
+SDK completo del proveedor). Incluye ventana de 5 minutos contra
+ataques de repetición, y soporta rotación de secretos (`svix-signature`
+puede traer varias firmas separadas por espacio). Nueva env var
+`RESEND_WEBHOOK_SECRET` (documentada en `.env.example`) — sin ella, la
+ruta rechaza todo (fail-closed).
+
+### Verificado (evidencia real, no solo lectura de código)
+
+- `node -c` en los 3 archivos + `.env.example`.
+- Test suite completo: 19/19.
+- **Prueba de punta a punta real contra un servidor Express real** (los
+  3 routers montados juntos, con la misma cadena de middleware de
+  `express.json({verify})` que usa `index.js` para capturar
+  `req.rawBody`) — **10/10 checks**:
+  - MercadoPago: firma malformada → `processPayment` nunca se llama
+    (confirmado interceptando `axios.get`, no por status HTTP — la ruta
+    siempre acka 200 antes de validar, por diseño); HMAC válido → sí
+    llama a la API real de MP; HMAC incorrecto → nunca llama.
+  - Meta `/deauthorize`: `signed_request` forjado → `400`; uno real
+    (firmado con el algoritmo correcto) → `200 success:true`; el mismo
+    payload con el `user_id` alterado DESPUÉS de firmarlo (firma real,
+    contenido tocado) → `400`.
+  - `webhooks-email.js`: sin firma → rechazado internamente; firma
+    incorrecta → rechazado; firma Svix válida → pasa el chequeo; mismo
+    body pero alterado (firma calculada para el body original) →
+    rechazado.
+
+### Cierre
+
+Las 6 vulnerabilidades de aislamiento de tenant (sección 2sexies) + los
+3 hallazgos de webhooks de esta sección + las 3 fugas cross-tenant de
+`whatsappSaas.js` (sección 57) quedan todas cerradas con evidencia real.
+No queda ningún hallazgo de seguridad pendiente de esta ronda de
+auditoría.

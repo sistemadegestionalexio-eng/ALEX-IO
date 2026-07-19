@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const crypto = require('crypto');
 const {
     resolveTenantFromEmail,
     resolveInstanceForTenant,
@@ -8,6 +9,60 @@ const {
 } = require('../services/emailChannel');
 const alexBrain = require('../services/alexBrain');
 const { isChannelAllowedForPlan } = require('../utils/planChannelGate');
+
+// 19 julio 2026: esta ruta no verificaba NINGUNA firma/secreto -- el
+// tenant se resolvía solo por el campo `to` del email entrante (100%
+// controlado por quien manda el mail), así que cualquiera que
+// supiera/adivinara la dirección de bot de un tenant podía impersonar el
+// canal de email completo: mandar un email falso, que se guarda en
+// `messages`, la IA lo procesa, y responde a la dirección que el
+// atacante elija. Resend firma sus webhooks con Svix (mismo esquema que
+// usan Clerk y otros -- `svix-id`/`svix-timestamp`/`svix-signature`,
+// secreto `whsec_...`, HMAC-SHA256 sobre `id.timestamp.body`). Se
+// implementa acá en vez de agregar el paquete `svix` (ya viene como
+// dependencia transitiva de `resend`, pero depender de eso sin
+// declararlo es frágil) -- mismo criterio que el resto de los webhooks
+// de este proyecto (Telnyx, Meta, MercadoPago), que verifican HMAC a
+// mano en vez de traer el SDK completo del proveedor.
+function verifyResendWebhookSignature(req, secret) {
+    if (!secret || !req.rawBody) return false;
+
+    const svixId = req.headers['svix-id'] || req.headers['webhook-id'];
+    const svixTimestamp = req.headers['svix-timestamp'] || req.headers['webhook-timestamp'];
+    const svixSignature = req.headers['svix-signature'] || req.headers['webhook-signature'];
+    if (!svixId || !svixTimestamp || !svixSignature) return false;
+
+    // Ventana de 5 minutos contra ataques de repetición con un payload
+    // interceptado viejo.
+    const tsSeconds = parseInt(svixTimestamp, 10);
+    if (!Number.isFinite(tsSeconds) || Math.abs(Date.now() / 1000 - tsSeconds) > 300) return false;
+
+    let secretBytes;
+    try {
+        secretBytes = Buffer.from(String(secret).replace(/^whsec_/, ''), 'base64');
+    } catch {
+        return false;
+    }
+
+    const signedContent = `${svixId}.${svixTimestamp}.${req.rawBody.toString('utf8')}`;
+    const expectedSig = crypto.createHmac('sha256', secretBytes).update(signedContent).digest('base64');
+    const expectedBuf = Buffer.from(expectedSig, 'base64');
+
+    // svix-signature trae 1+ firmas separadas por espacio, cada una con
+    // forma "v1,<base64>" (rotación de secretos) -- alcanza con que UNA
+    // coincida.
+    return String(svixSignature).split(' ').some(part => {
+        const candidate = part.split(',')[1];
+        if (!candidate) return false;
+        let candidateBuf;
+        try {
+            candidateBuf = Buffer.from(candidate, 'base64');
+        } catch {
+            return false;
+        }
+        return candidateBuf.length === expectedBuf.length && crypto.timingSafeEqual(candidateBuf, expectedBuf);
+    });
+}
 
 // GET — verificación de Resend (no requerida pero útil)
 router.get('/email', (req, res) => {
@@ -18,6 +73,16 @@ router.get('/email', (req, res) => {
 router.post('/email', async (req, res) => {
     // Responder 200 inmediatamente para evitar reintentos de Resend
     res.status(200).json({ received: true });
+
+    const RESEND_WEBHOOK_SECRET = process.env.RESEND_WEBHOOK_SECRET;
+    if (!RESEND_WEBHOOK_SECRET) {
+        console.error('[EMAIL] RESEND_WEBHOOK_SECRET no configurado -- rechazando, no se puede verificar la firma');
+        return;
+    }
+    if (!verifyResendWebhookSignature(req, RESEND_WEBHOOK_SECRET)) {
+        console.error('[EMAIL] Firma de webhook inválida -- posible spoofing, rechazado');
+        return;
+    }
 
     try {
         const payload = req.body.data || req.body;
