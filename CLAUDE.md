@@ -7479,20 +7479,25 @@ connect-src: agregar https://graph.facebook.com
 
 ---
 
-## 64. PENDIENTE — Backup en Render (19 julio 2026)
+## 64. PENDIENTE — Backup de datos/base de datos (19 julio 2026)
 
-Agregado a pedido explícito del dueño, sin más detalle todavía sobre el
-alcance exacto. Contexto ya documentado que probablemente aplica (sección
-55, arquitectura híbrida DigitalOcean-principal/Render-backup): una vez
-que DigitalOcean esté desplegado como infraestructura principal, hay que
-**configurar Render con `PROCESS_ROLE=backup`** en sus variables de
-entorno -- ya soportado en código (`server/index.js`, sección 55), no
-implica escribir nada nuevo, solo cargar la variable en Render cuando
-corresponda. Si el dueño se refiere a otra cosa (ej. backup de datos/DB
-en Render en vez de rol de proceso), aclarar en la próxima sesión antes
-de ejecutar.
+Agregado a pedido explícito del dueño. Aclarado vía pregunta directa: es
+**backup de datos/base de datos**, no `PROCESS_ROLE=backup` del standby
+híbrido (sección 55, que sigue siendo un pendiente aparte y distinto).
+
+Conecta directamente con un gap ya documentado y nunca cerrado (sección
+18, Disaster Recovery): se confirmó que Supabase (plan Team/Enterprise)
+tiene **PITR real activado** (RPO ~1-5 minutos), pero **nunca se hizo un
+simulacro real de restore** -- "no alcanza con que Supabase los haga; hay
+que restaurar uno activamente en un entorno de prueba al menos una vez,
+para confirmar que funciona y cuánto tarda". Sigue siendo cierto hoy.
+
+**Sin confirmar todavía (para la próxima sesión, antes de ejecutar):**
+si el pedido es sobre backups de la base de datos (Supabase, ya con PITR
+activo -- falta el simulacro de restore) o sobre algo que corre en Render
+específicamente (ej. Redis, si se usa una instancia con persistencia
+propia en vez de un proveedor externo administrado) -- no se asumió cuál
+de los dos, para no ejecutar en la dirección equivocada.
 
 ### Pendiente
-Confirmar con el dueño el alcance exacto ("backup" = `PROCESS_ROLE=backup`
-del standby híbrido, vs. backup de datos/base de datos) antes de tocar
-nada -- no se asumió ni se ejecutó todavía.
+Confirmar alcance exacto con el dueño antes de ejecutar nada.
