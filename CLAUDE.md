@@ -7337,3 +7337,142 @@ del negocio.
 ### Pendiente
 Decisión del dueño sobre el ítem "dudoso" de arriba (whitelist de origen
 para el widget público). No bloqueante, no urgente.
+
+---
+
+## 63. INSTAGRAM DM / MESSENGER — NO ERAN STUBS, ERA UN CABLE DESCONECTADO ENTRE 2 SISTEMAS COMPLETOS (19 julio 2026)
+
+Retomando el pendiente "Instagram DM y Messenger son stubs" de la sección
+19 (7 julio). Al investigar a fondo antes de "completarlos", se encontró
+que **la afirmación estaba desactualizada** — ninguna de las dos son
+funciones vacías. Lo que sí es real: **dos sistemas completos que nunca se
+conectaron entre sí**, dejando el feature inutilizable en la práctica pese
+a que cada mitad, por separado, está bien construida.
+
+### El diagnóstico completo
+
+1. **`server/routes/metaWebhookRoutes.js`** (mount viejo, `/api/meta/webhook`):
+   llama a `processMessage` importado de `alexBrain.js` — **esa función no
+   existe en ningún lado del repo**. Cualquier mensaje que llegara por esta
+   ruta tiraría `TypeError` en silencio (atrapado por el `catch`). Código
+   muerto/roto, no se tocó en esta pasada (ver "Pendiente" más abajo).
+
+2. **`server/routes/webhooks-multi.js`** (mount real, `/api/webhooks/{messenger,instagram,meta}`):
+   implementación completa y correcta — verifica firma HMAC-256
+   fail-closed, resuelve el tenant vía `resolveInstanceId()`
+   (`webhookBroker.js`, busca `channel_instances`/`whatsapp_sessions` por
+   `external_mapping_key`), arma un `standardizedMessage` y lo pasa a
+   `messageRouter.handleIncomingMessage()` — el mismo pipeline central que
+   usa WebChat/360dialog/Discord (con ALEX Inclusive, booking tools, etc.
+   ya integrados). La respuesta se manda de vuelta vía
+   `adapterFactory.js` → `FacebookMessengerAPI`/`InstagramDirectAPI`
+   (`server/services/facebookMessengerAPI.js`/`instagramDirectAPI.js`),
+   ambas implementaciones reales contra `graph.facebook.com/.../me/messages`,
+   no stubs.
+
+3. **El problema real: nadie puede llegar a crear la fila que el paso 2
+   necesita.** `client/src/components/MetaConnect.jsx` (el único botón
+   real "Conectar con Facebook" en el dashboard) llamaba a
+   `api.get('/meta/auth/url')` — con **2 bugs**:
+   - Le faltaba el prefijo `/api` (pegaba a una URL que nunca existió,
+     siempre 404 — el botón no hacía nada real).
+   - Aunque se arreglara la URL, ese flujo viejo
+     (`server/routes/metaAuthRoutes.js`, redirect + callback) solo
+     intercambia el token y guarda una fila en la tabla **`meta_accounts`**
+     (desconectada del resto) — el propio código dice en un comentario
+     *"the user will select the specific Phone/IG account in step 3"*,
+     pero **ese paso 3 nunca se construyó**, en ningún lado del repo.
+     Sin él, jamás se escribe `external_mapping_key` en
+     `whatsapp_sessions`/`channel_instances` — así que `resolveInstanceId()`
+     (punto 2) nunca puede encontrar la sesión del tenant, sin importar
+     que el resto del pipeline esté perfecto.
+
+4. **Ya existía, completo y sin ningún consumidor, el backend correcto:**
+   `server/services/metaOAuth.js` (`metaConnectHandler`/`metaPagesHandler`/
+   `metaDisconnectHandler`/`metaConfigHandler`, montados en
+   `/api/saas/meta-connect`, `/api/saas/meta-pages`,
+   `/api/saas/meta-disconnect/:instanceId`, `/api/saas/meta-config`) — usa
+   el flujo real de Facebook (JS SDK `FB.login()` en vez de redirect),
+   lista TODAS las páginas del usuario + su Instagram Business vinculado,
+   suscribe cada página a los webhooks (`/subscribed_apps`), y guarda cada
+   una en `whatsapp_sessions` con el `external_mapping_key` correcto
+   (`pageId` para Messenger, `igAccount.id` para Instagram) — exactamente
+   lo que el punto 2 necesita. Este backend estaba mounteado desde antes
+   pero **cero componentes del frontend lo llamaban**.
+
+### Fix aplicado
+
+`client/src/components/MetaConnect.jsx` reescrito por completo para usar
+el backend real (`metaOAuth.js`) en vez del flujo viejo desconectado:
+carga el SDK de Facebook (`connect.facebook.net/es_LA/sdk.js`) e
+inicializa con el `appId` real vía `GET /api/saas/meta-config` (nunca
+hardcodeado en el frontend); el botón "Conectar con Facebook" corre
+`FB.login()` y manda el `userAccessToken` resultante a
+`POST /api/saas/meta-connect`; la lista de páginas/cuentas de Instagram
+conectadas se lee de `GET /api/saas/meta-pages` (reemplaza los botones
+fantasma "Cambiar Número"/"Gestionar Cuenta", que no tenían `onClick`);
+desconectar usa `DELETE /api/saas/meta-disconnect/:instanceId` real.
+
+### 🔴 Hallazgo adicional durante la verificación en vivo: CSP bloquea el SDK de Facebook
+
+Probado con una cuenta Enterprise real, de punta a punta, en el navegador
+real: el componente carga bien, detecta el plan Enterprise, dispara la
+llamada a `/api/saas/meta-config` correctamente (confirmado con
+`performance.getEntriesByType('resource')`) — pero `window.FB` nunca se
+define. Causa confirmada con `curl -sI https://alexio.online/`: el header
+`Content-Security-Policy` real que sirve el sitio estático **no incluye
+`connect.facebook.net`** en `script-src` (aunque `server/index.js` sí lo
+tiene bien configurado en helmet — pero esa configuración es del backend
+`whatsapp-fullstack`, un dominio distinto; el sitio estático
+`whatsapp-fullstack-1`/`alexio.online` no tiene ningún `render.yaml`
+`headers:` ni archivo `_headers` en el repo, así que su CSP se configura
+por fuera del código -- dashboard de Render o Cloudflare, no encontré
+cuál desde acá).
+
+**Acción manual pendiente del dueño (no ejecutable desde este entorno):**
+agregar a la Content-Security-Policy real de `alexio.online` (donde sea
+que esté configurada -- Render → Settings → Headers, o una Transform
+Rule de Cloudflare):
+```
+script-src: agregar https://connect.facebook.net https://*.facebook.net https://www.facebook.com https://staticxx.facebook.com https://*.fbcdn.net
+frame-src: agregar https://www.facebook.com https://web.facebook.com https://staticxx.facebook.com
+connect-src: agregar https://graph.facebook.com
+```
+(mismos dominios que ya están bien puestos en el helmet de `server/index.js`
+-- solo faltan replicarlos en la política real del sitio estático).
+
+### Verificado (evidencia real)
+- `node -c` no aplica (solo frontend). Build de client (`npx vite build`)
+  limpio.
+- Test suite del backend: 19/19 (sin cambios de backend en este commit).
+- **Prueba de punta a punta real en producción**, cuenta Enterprise
+  descartable: login real, creación de un bot real vía el wizard, llegada
+  al panel de Meta en `ConfigTab.jsx` — el componente nuevo renderiza
+  correctamente ("Conectar Meta Cloud API" → "Beneficios Enterprise" →
+  botón "Conectar con Facebook"), sin ningún error de JS. Confirmado con
+  `performance.getEntriesByType('resource')` que las 2 llamadas
+  (`/api/saas/meta-config` y `sdk.js`) se disparan; identificado que
+  `sdk.js` nunca completa por el bloqueo de CSP (arriba). Tenant/bot de
+  prueba borrados al terminar.
+- Commit `224de7c`, pusheado a `origin/main`, confirmado propagado en
+  producción (contenido del bundle real verificado con `curl` + `grep`,
+  no por hash de archivo -- ver lección de la sección de memoria sobre
+  esto).
+
+### Pendiente
+1. **El dueño tiene que agregar los dominios de Facebook a la CSP real**
+   de `alexio.online` (arriba) -- sin esto, ningún tenant puede completar
+   el login de Facebook, aunque el resto del flujo ya esté arreglado.
+2. `metaWebhookRoutes.js`/`metaAuthRoutes.js`/tabla `meta_accounts`
+   quedan como código legacy sin consumidor real de frontend (excepto
+   `metaAuthRoutes.js`'s `/deauthorize`, que Meta sigue llamando
+   directamente y ya está arreglado en la sección 61) -- no se
+   borraron en esta pasada por no ser parte de lo pedido, pero convendría
+   limpiarlos en una futura sesión de refactor para no dejar 2 sistemas
+   de Meta confundibles conviviendo.
+3. Una vez resuelta la CSP, falta la prueba real completa: conectar una
+   cuenta de Facebook real con una Página + Instagram Business vinculado,
+   confirmar que `whatsapp_sessions` se llena bien, y mandar un mensaje
+   real por Instagram/Messenger para confirmar que el bot responde -- no
+   se pudo hacer desde este entorno (requiere una cuenta real de
+   Facebook/Instagram Business, no una de prueba descartable).
