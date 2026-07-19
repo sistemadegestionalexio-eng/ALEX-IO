@@ -14,6 +14,7 @@ const {
   getManychatClientId,
   getManychatClientSecret
 } = require('../utils/manychatOAuth');
+const { isChannelAllowedForPlan } = require('../utils/planChannelGate');
 
 // ── Helper: Generate a secure ALEX_ token ────────────────────
 function generateToken() {
@@ -65,6 +66,13 @@ router.post('/oauth/start', async (req, res) => {
   try {
     const tenantId = req.tenant?.id;
     if (!tenantId) return res.status(401).json({ error: 'No autenticado' });
+
+    if (!isChannelAllowedForPlan('manychat', req.tenant.plan)) {
+      return res.status(403).json({
+        error: 'Este canal requiere un plan pago. Actualizá tu plan en alexio.online para activarlo.',
+        code: 'INSUFFICIENT_PLAN'
+      });
+    }
 
     if (!getManychatClientId() || !getManychatClientSecret()) {
       return res.status(500).json({
@@ -153,6 +161,13 @@ router.post('/token/generate', async (req, res) => {
   try {
     const tenantId = req.tenant?.id;
     if (!tenantId) return res.status(401).json({ error: 'No autenticado' });
+
+    if (!isChannelAllowedForPlan('manychat', req.tenant.plan)) {
+      return res.status(403).json({
+        error: 'Este canal requiere un plan pago. Actualizá tu plan en alexio.online para activarlo.',
+        code: 'INSUFFICIENT_PLAN'
+      });
+    }
 
     const newToken = generateToken();
 

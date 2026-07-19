@@ -18,6 +18,7 @@ const multer = require('multer');
 const { extractTextFromPDF } = require('./pdfService');
 const upload = multer({ storage: multer.memoryStorage() });
 const { encrypt, decrypt } = require('../utils/encryptionHelper');
+const { isFreePlan, isChannelAllowedForPlan, hasPremiumChannelFields } = require('../utils/planChannelGate');
 const { trackEvent } = require('./observability');
 const { redis, isRedisEnabled, acquireLock, releaseLock } = require('./redisService');
 
@@ -1157,6 +1158,17 @@ router.post('/connect', async (req, res) => {
 
     if (!cleanName) {
         return res.status(400).json({ error: 'companyName es requerido.' });
+    }
+
+    // 18 julio 2026: plan FREE solo puede conectar WhatsApp (Baileys) --
+    // antes no existía ninguna restricción por plan acá, un tenant FREE
+    // podía conectar Meta/360dialog/Discord/TikTok/Reddit igual que uno
+    // pago con solo mandar las credenciales en el body.
+    if (isFreePlan(req.tenant?.plan) && (!isChannelAllowedForPlan(provider, req.tenant?.plan) || hasPremiumChannelFields(req.body))) {
+        return res.status(403).json({
+            error: 'Este canal requiere un plan pago. Actualizá tu plan en alexio.online para activarlo.',
+            code: 'INSUFFICIENT_PLAN'
+        });
     }
 
     const requestedInstanceId = String(req.body?.instanceId || req.body?.instance_id || '').trim();

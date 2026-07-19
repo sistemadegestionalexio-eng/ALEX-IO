@@ -8,8 +8,29 @@ const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
 const { hasAddon } = require('../services/addonAccess');
+const { isFreePlan, isChannelAllowedForPlan, hasPremiumChannelFields } = require('../utils/planChannelGate');
 
 const hasCampaignsAddon = (req) => hasAddon(req, 'campaigns_purchased');
+
+// Plan FREE: solo WhatsApp (Baileys). Bloquea si piden otro canal por
+// `channel`/`provider`, o si intentan colar credenciales de un canal
+// premium (d360ApiKey, meta_access_token, discordToken, etc.) aunque el
+// `channel` declarado sea 'baileys'. Devuelve true (y ya respondió 403)
+// si hay que cortar la request acá.
+function blockPremiumChannelForFreePlan(req, res) {
+    if (!isFreePlan(req.tenant?.plan)) return false;
+
+    const requestedChannel = req.body?.channel || req.body?.provider;
+    const blocked = !isChannelAllowedForPlan(requestedChannel, req.tenant.plan) || hasPremiumChannelFields(req.body);
+
+    if (blocked) {
+        res.status(403).json({
+            error: 'Este canal requiere un plan pago. Actualizá tu plan en alexio.online para activarlo.',
+            code: 'INSUFFICIENT_PLAN'
+        });
+    }
+    return blocked;
+}
 
 // --- HELPER: Resolve Instance Config ---
 async function getInstanceConfig(instanceId, tenantId) {
@@ -113,6 +134,7 @@ router.get('/messages', async (req, res) => {
 
 // --- POST /api/saas/bots ---
 router.post('/bots', async (req, res) => {
+    if (blockPremiumChannelForFreePlan(req, res)) return;
     try {
         const tenantId = req.tenant.id;
         const { name, prompt, tone, industry, objective, voice_enabled, channel, identity, strategy, target_language } = req.body;
@@ -206,6 +228,7 @@ router.post('/bots', async (req, res) => {
 
 // --- PUT /api/saas/bots/:id ---
 router.put('/bots/:id', async (req, res) => {
+    if (blockPremiumChannelForFreePlan(req, res)) return;
     try {
         const tenantId = req.tenant.id;
         const botId = req.params.id;

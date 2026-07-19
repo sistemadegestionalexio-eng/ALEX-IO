@@ -7,6 +7,7 @@ const { supabaseAdmin } = require('../services/supabaseClient');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const { encrypt } = require('../utils/encryptionHelper');
+const { isChannelAllowedForPlan } = require('../utils/planChannelGate');
 
 const metaCallbackLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -43,6 +44,13 @@ const ensureMetaOAuthConfigured = (res) => {
 // 1. Generate Auth URL
 router.get('/url', authenticateTenant, (req, res) => {
     if (!ensureMetaOAuthConfigured(res)) return;
+
+    if (!isChannelAllowedForPlan('meta', req.tenant.plan)) {
+        return res.status(403).json({
+            error: 'Este canal requiere un plan pago. Actualizá tu plan en alexio.online para activarlo.',
+            code: 'INSUFFICIENT_PLAN'
+        });
+    }
 
     try {
         const tenantId = req.tenant.id;

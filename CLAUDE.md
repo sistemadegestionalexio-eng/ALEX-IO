@@ -6806,3 +6806,132 @@ intencional.
    dos rondas de fix distintas sin verificar cada una con cuidado.
 2. Decidir qué hacer con `stripeWebhook.js` (desmontarlo si Stripe
    sigue descartado como proveedor, o documentar por qué sigue montado).
+
+---
+
+## 58. RESTRICCIÓN DE CANALES POR PLAN: FREE solo tiene WhatsApp (Baileys) (18 julio 2026)
+
+Pregunta del dueño ("solo le damos whatsapp baileys?") destapó que **hoy
+no existe ninguna restricción por plan en la activación de canales** —
+confirmado leyendo `GET /available-channels`/`POST
+/channels/:channel/activate` (`saas.js`): el único gating ahí es si el
+SuperAdmin configuró las variables globales del canal, nunca el plan del
+tenant. Un tenant FREE podía activar exactamente los mismos canales que
+uno Enterprise. Decisión de negocio confirmada: **FREE solo puede usar
+WhatsApp (Baileys)** — todo lo demás (WebBot, Meta oficial, ManyChat,
+360dialog, Telegram, LINE, Discord, Kakao, Telnyx) requiere un plan pago.
+
+### Implementación
+
+Nuevo `server/utils/planChannelGate.js` — único lugar con la lista de
+canales permitidos en FREE (`baileys`/`whatsapp`) y la lista de campos de
+body que configuran credenciales de un canal premium (`dialogApiKey`,
+`metaAccessToken`, `discordToken`, `tiktokAccessToken`, `manychatToken`,
+`redditClientId`, etc.) — esto último para que un tenant FREE no pueda
+"colar" credenciales de otro canal aunque declare `provider: 'baileys'`
+en el mismo body. Aplicado en los 5 puntos reales donde hoy se activa/
+conecta un canal (confirmado leyendo cada uno, no asumido):
+
+1. **`server/services/whatsappSaas.js` → `POST /connect`** — el punto de
+   conexión real y principal (acepta `provider` + credenciales de Meta/
+   360dialog/Discord/TikTok/Reddit en el mismo body). Bloquea si el plan
+   es FREE y el provider no es baileys, o si viene cualquier campo
+   premium igual.
+2. **`server/routes/saas.js` → `POST /channels/:channel/activate`**
+   (Telegram/LINE/Discord/Kakao/Telnyx) — bloquea directo, ninguno de
+   estos canales está en la lista FREE.
+3. **`server/routes/metaAuthRoutes.js` → `GET /url`** (inicio del OAuth
+   de Meta) — bloqueado para FREE.
+4. **`server/routes/manychat-admin.js` → `POST /oauth/start` y `POST
+   /token/generate`** — ambas formas de conectar ManyChat, bloqueadas
+   para FREE.
+5. **`server/routes/leadsAndBroadcast.js` → `POST /bots` y `PUT
+   /bots/:id`** — mismo chequeo (`channel`/`provider` no-baileys, o
+   campos premium colados) antes de tocar la base.
+
+También se actualizó `GET /available-channels` (antes sin ningún uso
+real desde el frontend, confirmado con `grep` — código muerto hoy, pero
+corregido igual para que el día que se conecte al dashboard ya devuelva
+lo correcto) para reflejar el nuevo estado `locked_plan` con mensaje
+"🔒 Disponible en planes pagos" en vez de mostrar todo como activo,
+**con grandfathering**: un canal que un tenant FREE ya tenía activado
+antes de esta restricción no se le bloquea retroactivamente.
+
+### 🔴 Bug real encontrado de rebote (mismo patrón ya conocido, corregido)
+
+Probando `GET /available-channels` de punta a punta apareció un 500 real:
+`.catch()` encadenado directo sobre un query builder de supabase-js (no
+es una Promise real hasta que se resuelve) — el mismo anti-patrón ya
+documentado y corregido en `/my-connectors` (sección 37), pero nunca
+aplicado acá. Corregido con el mismo patrón (`.select().eq()` sin
+`.catch()`, revisando `result.error` directo).
+
+### Verificado (evidencia real, no solo lectura de código)
+
+- `node -c` en los 6 archivos backend tocados/nuevos.
+- Test suite completo: 19/19.
+- Script de verificación de la lógica pura (`isFreePlan`/
+  `isChannelAllowedForPlan`/`hasPremiumChannelFields`): 21/21 checks.
+- **Prueba de punta a punta real contra un servidor Express real** (los
+  2 routers reales montados juntos, sin mocks) — 10/10 checks: FREE +
+  `/connect` sin provider (baileys por default) → no bloqueado; FREE +
+  `/connect` con `provider=meta` → `403 INSUFFICIENT_PLAN`; FREE +
+  `/connect` con `provider=baileys` pero `dialogApiKey` colado → `403`;
+  STARTER + `/connect` con `provider=meta` → no bloqueado; FREE
+  `available-channels` → whatsapp activo, meta/telegram con
+  `locked_plan`; ENTERPRISE `available-channels` → meta activo; FREE
+  `POST /channels/telegram/activate` → `403`. La llamada real a
+  `/connect` con `provider=baileys` sí crea una sesión real en
+  `whatsapp_sessions` (comportamiento esperado, es el canal permitido) —
+  las 6 sesiones de prueba generadas durante la verificación (2 corridas
+  con el bug del 500 de por medio) se borraron al terminar.
+
+### Pendiente
+
+1. **UI**: `client/src/components/ChannelHub.jsx` (usado desde
+   `SaasDashboard.jsx`, `MyConnectors.jsx`, `WhiteLabelDashboard.jsx`)
+   tiene la lista de canales **100% hardcodeada** (`status: 'available'`
+   fijo para todos, sin leer plan ni backend) — confirmado que ningún
+   componente del frontend llama a `GET /available-channels` todavía.
+   Hoy un tenant FREE va a ver el botón de Meta/Telegram/etc. como
+   clickeable y recién se entera del bloqueo al tocar "Activar" (backend
+   ya lo frena con un 403 claro, no es un hueco de seguridad, es una
+   mejora de UX pendiente). Pasar el `plan` del tenant a `ChannelHub` y
+   mostrar un candado en los canales no permitidos requiere tocar los 3
+   puntos de montaje — no se hizo en esta pasada para no mezclar un
+   refactor de props de 3 componentes con el fix de backend.
+2. Los 3 hallazgos de webhooks de la sección 57 (MercadoPago fail-open,
+   Meta `/deauthorize`, `webhooks-email.js`) siguen sin aplicar.
+
+---
+
+## 59. PENDIENTE (pedido explícito, no construido todavía): formulario de verificación previo al registro (18 julio 2026)
+
+El dueño pidió, en la misma instrucción que confirmó la restricción de
+canales de la sección 58: que antes de registrarse (al tocar el botón de
+la landing), el usuario llene un formulario completo donde se verifique
+email, WhatsApp y nombre completo, y **recién ahí** se le dé acceso —
+en vez del registro directo actual (`POST /api/auth/register`, sección
+27/45/46, que solo pide email+password y autoconfirma sin verificar nada
+más). Instrucción explícita: dejarlo pendiente para cuando se termine el
+resto del trabajo en curso — **no construido en esta sesión**.
+
+### Lo que hay que decidir/diseñar antes de construirlo (no resuelto todavía)
+- **Verificación de email**: ¿confirmación por link (ya existe el patrón
+  de auto-confirmación en `/register`, habría que invertirlo a
+  requerir click) o código OTP de 6 dígitos?
+- **Verificación de WhatsApp**: requiere un canal de envío real (¿Twilio
+  Verify, o mandar el código por el propio Baileys/360dialog/Telnyx ya
+  integrados?) — impacto en costo y en qué proveedor usar.
+- **Nombre completo**: campo simple, sin verificación real posible más
+  allá de no estar vacío.
+- Decidir si esto reemplaza `POST /api/auth/register` tal cual existe
+  hoy, o si es un paso NUEVO antes de llegar a ese endpoint (ej. un
+  registro en 2 pasos: paso 1 verifica datos, paso 2 crea la cuenta ya
+  verificada).
+- Revisar si esto rompe el flujo de referidos (`referralCode`/
+  `referred_by_slug`, sección 46) que ya viaja en el registro actual.
+
+### Estado
+Sin código escrito. Queda como el próximo pendiente de producto a
+diseñar en detalle con el dueño antes de implementar.

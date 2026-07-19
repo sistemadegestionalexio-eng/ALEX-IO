@@ -4,6 +4,7 @@ const { supabaseAdmin: supabase } = require('../services/supabaseClient');
 const { redis, isRedisEnabled } = require('../services/redisService');
 const { sendOwnerAlertEmail } = require('../services/emailChannel');
 const { getConfiguredAdminEmails } = require('../utils/adminConfig');
+const { isChannelAllowedForPlan } = require('../utils/planChannelGate');
 const rateLimit = require('express-rate-limit');
 const RedisStore = require('rate-limit-redis').default;
 
@@ -581,6 +582,7 @@ router.get('/my-connectors', async (req, res) => {
 router.get('/available-channels', async (req, res) => {
     try {
         const tenantId = req.tenant.id;
+        const tenantPlan = req.tenant.plan;
         const ALWAYS_ON = ['whatsapp', 'webbot', 'meta', 'manychat', '360dialog'];
         const GATED = {
             telegram: !!process.env.TELEGRAM_BOT_TOKEN,
@@ -592,35 +594,64 @@ router.get('/available-channels', async (req, res) => {
             telnyx:   !!process.env.TELNYX_API_KEY,
         };
 
-        // Ver cuáles tiene activados este tenant en la tabla bots o permisos
-        const { data: perms } = await supabase
+        // Ver cuáles tiene activados este tenant en la tabla bots o permisos.
+        // 18 julio 2026: mismo bug ya documentado y corregido en
+        // /my-connectors -- `.catch()` encadenado directo sobre el query
+        // builder de supabase-js no es una Promise real hasta que se
+        // resuelve, así que tiraba 500 siempre. Encontrado de rebote
+        // probando el gate de plan agregado en esta misma sesión.
+        const permsResult = await supabase
             .from('tenant_channel_permissions')
             .select('*')
-            .eq('tenant_id', tenantId)
-            .catch(() => ({ data: [] }));
+            .eq('tenant_id', tenantId);
+        const perms = permsResult.error ? [] : permsResult.data;
 
         const permMap = {};
         (perms || []).forEach(p => { permMap[p.channel] = p.is_enabled || p.enabled; });
 
         // También ver si ya creó un bot en 'bots'
-        const { data: bots } = await supabase
+        const botsResult = await supabase
             .from('bots')
             .select('provider, status')
-            .eq('tenant_id', tenantId)
-            .catch(() => ({ data: [] }));
+            .eq('tenant_id', tenantId);
+        const bots = botsResult.error ? [] : botsResult.data;
         const botMap = {};
         (bots || []).forEach(b => { botMap[b.provider] = b.status === 'active' || b.status === 'online' || b.status === 'connected'; });
 
+        const PLAN_LOCK_MESSAGE = '🔒 Disponible en planes pagos';
+
         const channels = [
-            // Canales siempre activos
-            ...ALWAYS_ON.map(ch => ({
-                id: ch, always_on: true,
-                available: true, activated: true,
-                ui_status: 'active',
-            })),
+            // Canales siempre activos -- salvo que el tenant sea FREE, en
+            // cuyo caso solo WhatsApp (Baileys) queda realmente activo.
+            // Un canal ya activado antes de esta restricción (grandfathered)
+            // no se bloquea retroactivamente.
+            ...ALWAYS_ON.map(ch => {
+                const isActivated = ch === 'whatsapp' ? true : (botMap[ch] || permMap[ch] || false);
+                if (!isChannelAllowedForPlan(ch, tenantPlan) && !isActivated) {
+                    return {
+                        id: ch, always_on: false,
+                        available: false, activated: false,
+                        ui_status: 'locked_plan',
+                        lock_message: PLAN_LOCK_MESSAGE,
+                    };
+                }
+                return {
+                    id: ch, always_on: true,
+                    available: true, activated: true,
+                    ui_status: 'active',
+                };
+            }),
             // Canales avanzados
             ...Object.entries(GATED).map(([ch, globalConfigured]) => {
                 const isActivated = botMap[ch] || permMap[ch] || false;
+                if (!isChannelAllowedForPlan(ch, tenantPlan) && !isActivated) {
+                    return {
+                        id: ch, always_on: false,
+                        available: false, activated: false,
+                        ui_status: 'locked_plan',
+                        lock_message: PLAN_LOCK_MESSAGE,
+                    };
+                }
                 return {
                     id: ch,
                     always_on: false,
@@ -649,6 +680,13 @@ router.post('/channels/:channel/activate', async (req, res) => {
 
         if (!GATED.includes(channel)) {
             return res.status(400).json({ error: 'Canal no válido' });
+        }
+
+        if (!isChannelAllowedForPlan(channel, req.tenant.plan)) {
+            return res.status(403).json({
+                error: 'Este canal requiere un plan pago. Actualizá tu plan en alexio.online para activarlo.',
+                code: 'INSUFFICIENT_PLAN'
+            });
         }
 
         // Verificar que el SuperAdmin lo habilitó en variables globales
