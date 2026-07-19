@@ -36,7 +36,7 @@ async function resolveTenantFromEmail(toEmail) {
 
     const { data, error } = await supabase
         .from('users')
-        .select('id, email, company_name')
+        .select('id, email, company_name, plan')
         .gte('id', minUuid)
         .lte('id', maxUuid)
         .limit(1)

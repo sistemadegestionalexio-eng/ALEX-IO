@@ -7,6 +7,7 @@ const {
     saveEmailMessage
 } = require('../services/emailChannel');
 const alexBrain = require('../services/alexBrain');
+const { isChannelAllowedForPlan } = require('../utils/planChannelGate');
 
 // GET — verificación de Resend (no requerida pero útil)
 router.get('/email', (req, res) => {
@@ -53,6 +54,14 @@ router.post('/email', async (req, res) => {
         const tenant = await resolveTenantFromEmail(toEmail);
         if (!tenant) {
             console.warn(`[EMAIL] No se encontró tenant para: ${toEmail}`);
+            return;
+        }
+
+        // 1.5 El canal Email requiere plan PRO o superior (escalera de
+        // conectores, 18 julio 2026) -- un webhook no tiene a quién
+        // devolverle un error, así que simplemente se ignora el email.
+        if (!isChannelAllowedForPlan('email', tenant.plan)) {
+            console.warn(`[EMAIL] Tenant ${tenant.id} no tiene el plan para el canal Email, ignorando`);
             return;
         }
 

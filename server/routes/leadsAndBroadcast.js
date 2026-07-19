@@ -8,20 +8,20 @@ const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
 const { hasAddon } = require('../services/addonAccess');
-const { isFreePlan, isChannelAllowedForPlan, hasPremiumChannelFields } = require('../utils/planChannelGate');
+const { isChannelAllowedForPlan, hasPremiumChannelFields } = require('../utils/planChannelGate');
 
 const hasCampaignsAddon = (req) => hasAddon(req, 'campaigns_purchased');
 
-// Plan FREE: solo WhatsApp (Baileys). Bloquea si piden otro canal por
-// `channel`/`provider`, o si intentan colar credenciales de un canal
-// premium (d360ApiKey, meta_access_token, discordToken, etc.) aunque el
-// `channel` declarado sea 'baileys'. Devuelve true (y ya respondió 403)
-// si hay que cortar la request acá.
+// Escalera de 3 niveles (FREE/STARTER, PRO, ENTERPRISE). Bloquea si piden
+// un canal por `channel`/`provider` que supera el nivel del tenant, o si
+// intentan colar credenciales de un canal de nivel más alto (d360ApiKey,
+// meta_access_token, discordToken, etc.) aunque el `channel` declarado
+// sea uno permitido. Devuelve true (y ya respondió 403) si hay que
+// cortar la request acá.
 function blockPremiumChannelForFreePlan(req, res) {
-    if (!isFreePlan(req.tenant?.plan)) return false;
-
     const requestedChannel = req.body?.channel || req.body?.provider;
-    const blocked = !isChannelAllowedForPlan(requestedChannel, req.tenant.plan) || hasPremiumChannelFields(req.body);
+    const plan = req.tenant?.plan;
+    const blocked = !isChannelAllowedForPlan(requestedChannel, plan) || hasPremiumChannelFields(req.body, plan);
 
     if (blocked) {
         res.status(403).json({
