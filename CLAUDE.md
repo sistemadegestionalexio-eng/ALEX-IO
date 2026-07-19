@@ -7492,12 +7492,19 @@ simulacro real de restore** -- "no alcanza con que Supabase los haga; hay
 que restaurar uno activamente en un entorno de prueba al menos una vez,
 para confirmar que funciona y cuánto tarda". Sigue siendo cierto hoy.
 
-**Sin confirmar todavía (para la próxima sesión, antes de ejecutar):**
-si el pedido es sobre backups de la base de datos (Supabase, ya con PITR
-activo -- falta el simulacro de restore) o sobre algo que corre en Render
-específicamente (ej. Redis, si se usa una instancia con persistencia
-propia en vez de un proveedor externo administrado) -- no se asumió cuál
-de los dos, para no ejecutar en la dirección equivocada.
+**Confirmado con el dueño (19 julio 2026):** es sobre Supabase, no sobre
+algo que corra en Render. Decisión explícita: **usar el backup pago de
+Supabase (PITR) que ya está activo** -- no construir nada aparte ni
+duplicar backups en Render.
+
+**Único gap real que queda (no urgente, en espera a pedido explícito del
+dueño -- "esperemos"):** nunca se hizo el simulacro real de restore.
+Tener PITR activado no es lo mismo que haber confirmado que funciona --
+falta restaurar a un punto en el tiempo en un proyecto de Supabase de
+prueba (no sobre producción) y medir cuánto tarda en la práctica. Acción
+manual del dueño en el dashboard de Supabase (Settings → Backups → Point
+in Time Recovery), no ejecutable por código.
 
 ### Pendiente
-Confirmar alcance exacto con el dueño antes de ejecutar nada.
+En espera, sin fecha -- el dueño dijo explícitamente "esperemos". No
+retomar sin que lo pida.
