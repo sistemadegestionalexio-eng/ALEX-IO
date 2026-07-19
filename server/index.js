@@ -746,6 +746,12 @@ app.get('/api/auth/me', authenticateTenant, (req, res) => {
 // To create/reset admin, use Supabase Dashboard directly.
 // DISABLED app.get('/api/auth/seed-admin', async (req, res) => {
 
+// POST /api/auth/signup/start + /verify -- registro verificado por
+// WhatsApp (18 julio 2026), paso previo obligatorio a /register. Público,
+// sin JWT (el usuario todavía no tiene cuenta).
+const signupVerificationRouter = require('./routes/signupVerification');
+app.use('/api/auth/signup', signupVerificationRouter);
+
 // POST /api/auth/register
 // Backend registration with auto-confirm to bypass Supabase email limits
 // 14 julio 2026 (auditoría Codex): validators.js existía pero no se
@@ -753,12 +759,39 @@ app.get('/api/auth/me', authenticateTenant, (req, res) => {
 // sensible del sistema no validaba formato de email ni largo de password.
 const { validate, registerSchema } = require('./middleware/validators');
 app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async (req, res) => {
-    const { email, password, role, referralCode } = req.body;
+    const { email, password, role, referralCode, signupVerificationToken } = req.body;
     if (!email || !password) return res.status(400).json({ error: 'Email y contraseña requeridos' });
 
     const { supabaseAdmin } = require('./services/supabaseClient');
     if (!supabaseAdmin) {
         return res.status(501).json({ error: 'El registro automático requiere SUPABASE_SERVICE_ROLE_KEY en el servidor. Usa registro normal.' });
+    }
+
+    // 18 julio 2026: registro verificado por WhatsApp -- exige el token
+    // firmado que devuelve POST /api/auth/signup/verify, y trae los datos
+    // (full_name/address/whatsapp/business_description) de la fila de
+    // `pending_signups` correspondiente -- NUNCA del body, para que no se
+    // puedan falsear.
+    const { verifySignupVerificationToken } = require('./utils/signupVerificationToken');
+    const verifiedSignup = verifySignupVerificationToken(signupVerificationToken);
+    if (!verifiedSignup) {
+        return res.status(400).json({
+            error: 'La verificación de WhatsApp venció o es inválida. Volvé a empezar el registro.',
+            code: 'INVALID_SIGNUP_VERIFICATION'
+        });
+    }
+
+    const { data: pendingSignup, error: pendingErr } = await supabaseAdmin
+        .from('pending_signups')
+        .select('full_name, address, whatsapp_number, business_description, verified_at')
+        .eq('id', verifiedSignup.signupId)
+        .maybeSingle();
+
+    if (pendingErr || !pendingSignup || !pendingSignup.verified_at) {
+        return res.status(400).json({
+            error: 'No se encontró una verificación válida. Volvé a empezar el registro.',
+            code: 'SIGNUP_NOT_VERIFIED'
+        });
     }
 
     try {
@@ -799,9 +832,10 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
         const userMetadata = {
             role: role || 'OWNER',
             plan: 'FREE',
-            referral_code: referralCode
+            referral_code: referralCode,
+            full_name: pendingSignup.full_name // ya lo lee handle_new_user() al crear la fila en public.users
         };
-        
+
         if (partner) {
             userMetadata.referral_slug = partner.referral_slug;
             userMetadata.agency_id = partner.id;
@@ -821,6 +855,22 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
             }
             throw error;
         }
+
+        // handle_new_user() (trigger) ya insertó full_name/company_name
+        // desde user_metadata -- phone/address/business_description no
+        // los lee el trigger, se completan acá con un UPDATE aparte en
+        // vez de tocar la función SQL.
+        await supabaseAdmin
+            .from('users')
+            .update({
+                phone: pendingSignup.whatsapp_number,
+                address: pendingSignup.address,
+                business_description: pendingSignup.business_description
+            })
+            .eq('id', data.user.id)
+            .then(({ error: updateErr }) => {
+                if (updateErr) console.error('[Register] No se pudieron guardar phone/address/business_description:', updateErr.message);
+            });
 
         // --- LICENSE LIMIT CHECK & COUNT UPDATE ---
         if (partner) {

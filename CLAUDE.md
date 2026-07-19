@@ -6935,3 +6935,134 @@ resto del trabajo en curso — **no construido en esta sesión**.
 ### Estado
 Sin código escrito. Queda como el próximo pendiente de producto a
 diseñar en detalle con el dueño antes de implementar.
+
+---
+
+## 60. LANDING + REGISTRO VERIFICADO POR WHATSAPP + VIDEO DE BIENVENIDA — PLAN APROBADO, FASES A/B/C EN CURSO (18-19 julio 2026)
+
+Plan completo con estimación de tiempos aprobado por el dueño (guardado
+en `C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md`) — 5
+fases: A (escalera de canales por plan), B (copy de landing), C
+(backend de registro + OTP por WhatsApp), D (formulario de 3 pasos), E
+(video de bienvenida post-login). El dueño dijo explícitamente que
+resuelve sus propios pendientes en paralelo mientras se ejecuta esto.
+
+### ✅ Fase A — Escalera de 3 niveles de canales por plan (commit `e80e3b8`)
+
+Extiende el gate binario (FREE vs. pago) de la sección 58 a una escalera
+real: **FREE/STARTER → solo WhatsApp (Baileys)**, **PRO → +Discord
++Telegram+Email**, **ENTERPRISE → todos los conectores**.
+`server/utils/planChannelGate.js` pasa de `FREE_ALLOWED_CHANNELS`
+(Set binario) a `CHANNEL_TIERS`/`getPlanLevel()` (escala 0-2, con fail
+closed tanto para plan como canal desconocido -- mismo criterio que el
+bug ya corregido de `requirePlan()`). Los 5 puntos de enforcement ya
+construidos siguen llamando a la misma función sin cambios de forma.
+Nuevo: gate de plan agregado en `webhooks-email.js` (el canal Email no
+existía como concepto en `available-channels` hasta ahora) --
+`emailChannel.js`'s `resolveTenantFromEmail()` ahora también trae
+`plan`. Verificado: 19/19 tests, script de lógica pura 36/36 (matriz
+completa 4 planes × 8+ canales), prueba de punta a punta contra los
+routers reales 8/8 (incluye el caso de colar `manychatToken` en un bot
+declarado `provider:'baileys'` desde un plan PRO -- bloqueado
+correctamente).
+
+### ✅ Fase B — Copy de landing con niveles de conectores (commit `3fd174a`)
+
+`client/src/components/LandingPage.jsx` (5 bloques de idioma:
+es/en/fr/de/pt). Starter pasa de "WhatsApp + Instagram" (que ya no
+tiene) a "WhatsApp (Baileys)" explícito. Pro pasa de "WhatsApp,
+Instagram, Facebook, TikTok, Email" a "WhatsApp (Baileys) + Discord +
+Telegram + Email" (coincide con la Fase A). Enterprise ahora dice
+explícitamente "todos los conectores" en vez de dejarlo implícito.
+También se actualizó el mensaje del chat de demo en los 5 idiomas.
+Verificado: `npx vite build` limpio, grep confirmando 0 menciones
+viejas y el conteo exacto de menciones nuevas esperado.
+
+### ⏳ Fase C — Backend de registro verificado por WhatsApp (commit pendiente de esta sesión)
+
+**Nueva tabla `pending_signups`** (`server/sql/26_CREATE_PENDING_SIGNUPS_AND_USER_FIELDS.sql`,
+**pendiente de correr en Supabase, igual que toda migración de este
+repo**) -- guarda nombre completo/dirección/WhatsApp/descripción del
+negocio MIENTRAS se verifica, sin crear una cuenta de Supabase Auth a
+medio confirmar. Agrega también `users.address` y
+`users.business_description` (nuevas -- `full_name`/`phone` ya
+existían).
+
+**Archivos nuevos:**
+- `server/utils/otpHelper.js` -- genera el código de 6 dígitos y lo
+  hashea con HMAC-SHA256 (nunca se guarda en texto plano, ni siquiera
+  un dump de la tabla lo revela).
+- `server/utils/signupVerificationToken.js` -- token firmado HMAC de 30
+  minutos que prueba que un `pending_signups.id` verificó su WhatsApp,
+  mismo patrón exacto que `channelLinkToken.js`/`followupApprovalToken.js`
+  (no se inventó un esquema nuevo).
+- `server/routes/signupVerification.js` -- `POST /api/auth/signup/start`
+  (valida los 4 campos, genera OTP, lo manda por WhatsApp vía
+  `telnyxWhatsAppAdapter.sendTemplateMessage()` con el número propio de
+  la plataforma -- `process.env.TELNYX_PHONE_NUMBER`, sin depender de
+  ningún tenant; reusa `buildTemplateComponents()` de
+  `followUpAgentService.js` en vez de reinventar el formato; cooldown de
+  1 minuto entre reenvíos al mismo número para evitar spam-texting) y
+  `POST /api/auth/signup/verify` (valida hash+TTL+intentos -- máximo 5,
+  marca `verified_at`, devuelve el token firmado).
+
+**`server/index.js`'s `POST /api/auth/register`** (existente): ahora
+exige `signupVerificationToken` en el body (agregado como campo
+requerido en `registerSchema`, `middleware/validators.js`), lo verifica,
+y trae `full_name`/`address`/`whatsapp_number`/`business_description`
+de la fila de `pending_signups` correspondiente -- **nunca del body**,
+para que no se puedan falsear. `full_name` se agrega a `user_metadata`
+(el trigger `handle_new_user()` ya lo lee de ahí); `phone`/`address`/
+`business_description` se completan con un UPDATE aparte después de
+crear el usuario, **sin tocar la función SQL del trigger** (más seguro
+que modificar un `SECURITY DEFINER` existente). El resto del handler
+(resolución de partner/agencia, límites de licencia) no se tocó.
+
+**Nuevas env vars** (`server/.env.example`): `SIGNUP_OTP_TEMPLATE_NAME`
+(obligatoria -- sin esto `/signup/start` responde 503, no manda nada sin
+un template real aprobado), `SIGNUP_OTP_TEMPLATE_LANGUAGE` (default
+`es`), `OTP_HASH_SECRET`/`SIGNUP_TOKEN_SECRET` (opcionales, caen a
+`JWT_SECRET`).
+
+**Verificado (evidencia real):**
+- `node -c` en los 6 archivos backend nuevos/tocados.
+- Test suite completo: 19/19.
+- Script descartable de lógica pura (OTP + token firmado, sin DB): 13/13
+  -- código de 6 dígitos, hash HMAC (nunca el código en claro),
+  verificación correcta/incorrecta/hash inválido, token round-trip,
+  tamper detection, formato inválido, y **expiración real de 30
+  minutos** (probada con un token construido con un `iat` viejo, mismo
+  secreto de firma).
+- **Servidor real levantado en local**, con la tabla `pending_signups`
+  **todavía sin crear** (confirma el comportamiento esperado, no
+  enmascarado): `POST /signup/start` con body válido → `500` con el
+  error real `Could not find the table 'public.pending_signups'`
+  (confirma que la ruta está bien montada, Zod pasó, y solo falta la
+  migración -- no es un bug de código). `POST /signup/start` con body
+  inválido → `400` con el detalle exacto de Zod por campo.
+  `POST /register` sin `signupVerificationToken` → `400 Required`
+  (Zod). `POST /register` con un token forjado/garbage → `400
+  INVALID_SIGNUP_VERIFICATION` (el HMAC lo rechaza correctamente).
+
+**Pendiente antes de poder probar de punta a punta:**
+1. **El dueño tiene que correr `26_CREATE_PENDING_SIGNUPS_AND_USER_FIELDS.sql`**
+   en el SQL Editor de Supabase.
+2. **Dar de alta y aprobar en Meta/Telnyx un Message Template** de OTP
+   con 1 variable (el código), y cargar `SIGNUP_OTP_TEMPLATE_NAME` en
+   Render -- sin esto el endpoint queda funcional pero responde `503` en
+   el paso de envío real. Aprobación de templates de WhatsApp
+   históricamente tarda días, fuera de mi control (mismo patrón ya
+   documentado para el agente de seguimiento, sección 22).
+3. Con ambas cosas, recién ahí se puede probar el flujo real completo
+   (insertar fila real, mandar OTP real, verificar, registrar) -- hasta
+   entonces solo está verificada la lógica y el wiring, no el round-trip
+   completo contra producción.
+
+### Pendiente de esta sesión (Fases D y E, todavía no empezadas)
+
+- **Fase D**: formulario de 3 pasos en el frontend (`Login.jsx`) que
+  llama a `/signup/start` → `/signup/verify` → `/register` con el token.
+- **Fase E**: columna `users.onboarding_video_seen_at` + modal de video
+  post-login (primer login real) explicando cómo conectar Baileys --
+  **el video en sí lo tiene que grabar y proveer el dueño**, no es algo
+  generable desde acá.

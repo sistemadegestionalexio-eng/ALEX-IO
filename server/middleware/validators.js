@@ -26,7 +26,27 @@ const registerSchema = z.object({
     password: z.string().min(8, "La contraseña debe tener al menos 8 caracteres").max(200),
     role: z.enum(['OWNER', 'PARTNER']).nullable().optional(),
     referralCode: z.string().max(100).nullable().optional(),
-    referred_by_slug: z.string().max(100).nullable().optional()
+    referred_by_slug: z.string().max(100).nullable().optional(),
+    // 18 julio 2026: registro verificado por WhatsApp -- ver
+    // routes/signupVerification.js. Requerido para que /register acepte
+    // la cuenta (ver server/index.js).
+    signupVerificationToken: z.string().min(1, 'Falta verificar tu WhatsApp')
+});
+
+/**
+ * 18 julio 2026: registro verificado por WhatsApp -- paso previo al
+ * registro real. Ver routes/signupVerification.js.
+ */
+const signupStartSchema = z.object({
+    fullName: z.string().trim().min(2, 'Nombre muy corto').max(150),
+    address: z.string().trim().min(5, 'Dirección muy corta').max(300),
+    whatsappNumber: z.string().trim().regex(/^\+?[0-9]{8,15}$/, 'Número de WhatsApp inválido (incluí código de país)'),
+    businessDescription: z.string().trim().min(10, 'Contanos un poco más de tu negocio').max(1000)
+});
+
+const signupVerifySchema = z.object({
+    signupId: z.string().uuid('signupId inválido'),
+    code: z.string().regex(/^[0-9]{6}$/, 'Código inválido')
 });
 
 /**
@@ -50,5 +70,7 @@ const validate = (schema) => (req, res, next) => {
 module.exports = {
     validate,
     connectSchema,
-    registerSchema
+    registerSchema,
+    signupStartSchema,
+    signupVerifySchema
 };
