@@ -7250,3 +7250,90 @@ Las 6 vulnerabilidades de aislamiento de tenant (sección 2sexies) + los
 `whatsappSaas.js` (sección 57) quedan todas cerradas con evidencia real.
 No queda ningún hallazgo de seguridad pendiente de esta ronda de
 auditoría.
+
+---
+
+## 62. AUDITORÍA EXHAUSTIVA FINAL DE `supabaseAdmin`/`supabase` — LIMPIA, sin hallazgos nuevos (19 julio 2026)
+
+Continuación directa de la sección 57 (que solo cubrió una muestra
+representativa). Se auditaron los ~45 archivos de `server/routes/` y
+`server/services/` que tocan Supabase, no solo los ya sospechosos.
+Verificado personalmente (no solo aceptado el reporte del agente) el
+hallazgo estructural más importante antes de confiar en el resto.
+
+### 🔴 Hallazgo estructural (cambia el alcance de "qué auditar", no un bug nuevo)
+
+`server/services/supabaseClient.js` (líneas 27-31): el cliente `supabase`
+"normal" (usado en ~50+ archivos, distinto de `supabaseAdmin`) se arma
+con esta prioridad de key:
+```js
+const supabaseKey =
+    (isKeyValid(process.env.SUPABASE_SERVICE_ROLE_KEY) ? process.env.SUPABASE_SERVICE_ROLE_KEY : null) ||
+    (isKeyValid(process.env.SUPABASE_SERVICE_KEY)      ? process.env.SUPABASE_SERVICE_KEY      : null) ||
+    (isKeyValid(process.env.SUPABASE_ANON_KEY)         ? process.env.SUPABASE_ANON_KEY         : null) ||
+    null;
+```
+Con `SUPABASE_SERVICE_ROLE_KEY` seteado (confirmado real en `.env`),
+**`supabase` y `supabaseAdmin` son el mismo nivel de privilegio hoy** —
+ambos bypasean RLS. Esto significa que "196 usos de `supabaseAdmin`" (la
+cifra de la sección 57) subestimaba la superficie real: cualquier
+archivo que use `supabase` a secas necesita el mismo escrutinio de
+tenant, porque RLS no protege nada ahí tampoco. La auditoría de esta
+sección cubrió ambos clientes, no solo `supabaseAdmin`.
+
+### Resultado: CERO hallazgos nuevos
+
+Ninguna vulnerabilidad cross-tenant nueva (parámetro de URL/body usado
+sin verificar pertenencia al JWT autenticado) en los archivos revisados.
+Los 3 hallazgos de `whatsappSaas.js` de la sección 57 siguen
+confirmados corregidos (`verifyInstanceOwnership` presente en los 4
+puntos). Los 3 hallazgos de webhooks de la sección 61 confirmados
+corregidos en el código actual (fechados 19 julio, un día después de la
+auditoría original).
+
+**Revisado y OK, con la razón (no solo "se ve bien"):**
+- Webhooks (`webhooks-multi.js`, `telegramWebhook.js`, `lineWebhook.js`,
+  `telnyxWebhook.js`/`telnyxCallWebhook.js`, `kakaoWebhook.js`,
+  `metaAuthRoutes.js`, `mercadopagoWebhook.js`/`stripeWebhook.js`,
+  `webhooks-email.js`, `metaWebhookRoutes.js`) — la identidad del tenant
+  siempre viene de una firma criptográfica del proveedor o de un lookup
+  server-side (`whatsapp_sessions`, `meta_accounts`), nunca de un
+  parámetro que un atacante con JWT propio pueda manipular.
+- `appointments.js`, `onboardingStatus.js` — filtran `.eq('tenant_id',
+  req.tenant.id)` explícito.
+- `signupVerification.js` — sin JWT por diseño (pre-cuenta), autorización
+  vía `signupId` UUID + OTP, no hay tenant que cruzar todavía.
+- `followupApproval.js`/`promptRefinementApproval.js` — autorización vía
+  token HMAC por ítem, el token ES la prueba de pertenencia.
+- `appointmentService.js`/`availabilityService.js`/
+  `conversationalBookingService.js` — usan `getTenantDb(tenantId)`
+  (`utils/tenantHelper.js`), que inyecta `tenant_id` automático; el
+  `tenantId` viene del estado de la conversación server-side, no de un
+  parámetro atacable.
+- `instanceLoader.js` — `loadInstanceConfig()` no filtra por tenant, pero
+  su único llamador real (`webhooks-multi.js`) resuelve por `guild_id`,
+  no por input de un tenant JWT.
+
+### ⚠️ DUDOSO — no es un hallazgo de seguridad, es una decisión de producto pendiente
+
+`webhooks-multi.js` → `POST /webchat` y `POST /webchat/voice`: endpoints
+públicos (sin JWT, por diseño — son el widget de chat embebible) que
+aceptan `tenantId`/`instanceId` directo del body/query. No hay fuga de
+datos posible (no devuelven nada cross-tenant), pero si alguien
+adivina/conoce el `instanceId` de otro negocio, puede chatear gratis con
+su bot desde un widget propio — consumiendo la cuota de mensajes/plan de
+la víctima, no robándole datos. Es un riesgo de **abuso de facturación**,
+inherente a cualquier widget de chat público embebible, no un IDOR de
+datos. **Pendiente de decisión del dueño:** si vale la pena mitigarlo
+(ej. atar el widget a una whitelist de dominios/origen permitido) o
+aceptarlo como riesgo conocido y de bajo impacto dado el tamaño actual
+del negocio.
+
+### Verificado
+- Lectura directa de `supabaseClient.js` confirmando el hallazgo
+  estructural antes de aceptarlo (no solo el reporte del agente).
+- Auditoría de solo lectura — no se modificó ningún archivo.
+
+### Pendiente
+Decisión del dueño sobre el ítem "dudoso" de arriba (whitelist de origen
+para el widget público). No bloqueante, no urgente.

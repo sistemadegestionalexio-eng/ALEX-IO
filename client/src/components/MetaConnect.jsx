@@ -1,63 +1,147 @@
-import React, { useState, useEffect } from 'react';
-import { Facebook, Instagram, ShieldCheck, Lock, ExternalLink, RefreshCw, Unplug, CheckCircle, Smartphone } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Facebook, Instagram, ShieldCheck, Lock, RefreshCw, Unplug, CheckCircle, Smartphone, Loader2 } from 'lucide-react';
 import api from '../api';
 
-export default function MetaConnect() {
+// 19 julio 2026: reescrito por completo. El flujo viejo (api.get('/meta/auth/url')
+// -> metaAuthRoutes.js) tenía 2 bugs reales que lo dejaban inutilizable:
+// 1. La URL le faltaba el prefijo /api (pegaba a `${base}/meta/auth/url`, que
+//    nunca existió -- siempre 404, el botón "Conectar con Facebook" no hacía
+//    nada real).
+// 2. Aunque se arreglara la URL, ese flujo (redirect a Facebook + callback en
+//    el backend) solo guarda un User Token en la tabla `meta_accounts` -- NUNCA
+//    completa el "paso 3" (elegir qué Página/cuenta de Instagram conectar,
+//    suscribir webhooks, y escribir `external_mapping_key` en
+//    `whatsapp_sessions`). Sin ese paso, el webhook real de Meta
+//    (`routes/webhooks-multi.js` -> `resolveInstanceId()`) nunca puede
+//    encontrar la sesión del tenant -- ningún mensaje de Instagram/Messenger
+//    llegaría jamás al bot correcto, sin importar que el resto del pipeline
+//    (adapterFactory, instagramDirectAPI, facebookMessengerAPI) esté 100%
+//    funcional.
+//
+// Ya existía, completo y sin usar, el backend correcto:
+// `server/services/metaOAuth.js` (montado en `/api/saas/meta-connect`,
+// `/api/saas/meta-pages`, `/api/saas/meta-disconnect/:instanceId`,
+// `/api/saas/meta-config`) -- hace TODO el flujo real: intercambia el token,
+// lista páginas + cuentas de Instagram vinculadas, suscribe webhooks, y
+// guarda cada una en `whatsapp_sessions` con el `external_mapping_key`
+// correcto. Este componente ahora usa ese backend en vez de reinventar nada.
+export default function MetaConnect({ instanceId, companyName }) {
     const [billingData, setBillingData] = useState(null);
     const [loading, setLoading] = useState(true);
-    const [metaConnected, setMetaConnected] = useState(false);
-    const [metaStatus, setMetaStatus] = useState({ status: 'active', expires_at: null });
-    
-    // Check URL for callback params
-    useEffect(() => {
-        const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('meta_connected') === 'true') {
-            setMetaConnected(true);
-            window.history.replaceState({}, document.title, window.location.pathname);
-        }
-        loadStatus();
-    }, []);
+    const [connecting, setConnecting] = useState(false);
+    const [sdkReady, setSdkReady] = useState(false);
+    const [metaConfig, setMetaConfig] = useState(null);
+    const [pages, setPages] = useState([]);
+    const [error, setError] = useState('');
 
-    const loadStatus = async () => {
+    const loadStatus = useCallback(async () => {
         try {
             const { data } = await api.get('/api/billing/status');
             setBillingData(data);
-            // Si el backend reporta meta_connected en el user (si expusimos el flag)
-            // o si queremos chequear si tiene cuenta:
-            // Por simplicidad en este MVP usaremos el flag del usuario si existe, 
-            // sino confiaremos en el state.
-            if (data.meta_status) {
-                setMetaStatus({
-                    status: data.meta_status.status || 'active',
-                    expires_at: data.meta_status.token_expires_at
-                });
-            }
         } catch (err) {
             console.error('Error cargando billing en MetaConnect', err);
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
-    const handleConnectOAuth = async () => {
+    const loadPages = useCallback(async () => {
         try {
-            const { data } = await api.get('/meta/auth/url');
-            if (data.url) {
-                window.location.href = data.url;
-            }
+            const { data } = await api.get('/api/saas/meta-pages');
+            setPages(data.pages || []);
         } catch (err) {
-            alert('Error iniciando conexión con Meta.');
+            console.error('Error cargando páginas de Meta', err);
         }
+    }, []);
+
+    useEffect(() => {
+        loadStatus();
+        loadPages();
+    }, [loadStatus, loadPages]);
+
+    // Carga el SDK de Facebook y lo inicializa con el App ID real del
+    // servidor (nunca hardcodeado en el frontend) -- solo cuando el tenant
+    // es Enterprise, para no cargar el script de terceros para nadie más.
+    useEffect(() => {
+        const isEnterprise = billingData?.plan?.toLowerCase() === 'enterprise' || billingData?.plan?.toLowerCase() === 'superadmin';
+        if (!isEnterprise || sdkReady || metaConfig) return;
+
+        let cancelled = false;
+        (async () => {
+            try {
+                const { data } = await api.get('/api/saas/meta-config');
+                if (cancelled) return;
+                setMetaConfig(data);
+
+                if (window.FB) {
+                    window.FB.init({ appId: data.appId, version: data.version, xfbml: false, cookie: true });
+                    setSdkReady(true);
+                    return;
+                }
+
+                window.fbAsyncInit = () => {
+                    window.FB.init({ appId: data.appId, version: data.version, xfbml: false, cookie: true });
+                    setSdkReady(true);
+                };
+
+                if (!document.getElementById('facebook-jssdk')) {
+                    const script = document.createElement('script');
+                    script.id = 'facebook-jssdk';
+                    script.src = 'https://connect.facebook.net/es_LA/sdk.js';
+                    script.async = true;
+                    script.defer = true;
+                    document.body.appendChild(script);
+                }
+            } catch (err) {
+                if (!cancelled) setError(err.response?.data?.error || 'No se pudo cargar la configuración de Meta.');
+            }
+        })();
+
+        return () => { cancelled = true; };
+    }, [billingData, sdkReady, metaConfig]);
+
+    const handleConnectOAuth = () => {
+        if (!window.FB || !sdkReady) {
+            setError('El SDK de Facebook todavía se está cargando. Esperá unos segundos y reintentá.');
+            return;
+        }
+        setError('');
+        setConnecting(true);
+
+        window.FB.login((response) => {
+            if (!response.authResponse) {
+                setConnecting(false);
+                setError('Cancelaste el login de Facebook o no otorgaste los permisos requeridos.');
+                return;
+            }
+
+            (async () => {
+                try {
+                    const { data } = await api.post('/api/saas/meta-connect', {
+                        userAccessToken: response.authResponse.accessToken,
+                        companyName,
+                        instanceId
+                    });
+                    if (data.failed?.length) {
+                        console.warn('[MetaConnect] Algunas páginas no se pudieron conectar:', data.failed);
+                    }
+                    await loadPages();
+                } catch (err) {
+                    setError(err.response?.data?.error || err.message || 'Error conectando con Meta.');
+                } finally {
+                    setConnecting(false);
+                }
+            })();
+        }, { scope: metaConfig?.scopes });
     };
 
-    const handleDisconnect = async () => {
-        if (!window.confirm('¿Seguro que deseas desconectar Meta? Tus bots dejarán de funcionar en Cloud API.')) return;
+    const handleDisconnect = async (pageInstanceId) => {
+        if (!window.confirm('¿Seguro que deseas desconectar este canal? El bot dejará de responder ahí.')) return;
         try {
-            await api.delete('/meta/auth/disconnect');
-            setMetaConnected(false);
-            window.location.reload();
+            await api.delete(`/api/saas/meta-disconnect/${pageInstanceId}`);
+            await loadPages();
         } catch (err) {
-            alert('Error desconectando Meta.');
+            setError(err.response?.data?.error || 'Error desconectando el canal.');
         }
     };
 
@@ -73,17 +157,17 @@ export default function MetaConnect() {
                     <div className="absolute top-0 right-0 p-8 opacity-5">
                         <ShieldCheck size={150} />
                     </div>
-                    
+
                     <div className="w-16 h-16 bg-slate-800 rounded-full flex items-center justify-center mb-4 z-10 border border-slate-700 shadow-xl">
                         <Lock className="text-slate-400" size={24} />
                     </div>
-                    
+
                     <h3 className="text-xl font-bold text-white mb-2 z-10">Módulo Enterprise Requerido</h3>
                     <p className="text-slate-400 max-w-md mx-auto mb-8 z-10">
                         La conexión oficial a WhatsApp Cloud API y el soporte para Instagram Direct están reservados para clientes Enterprise.
                     </p>
 
-                    <button 
+                    <button
                         className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-8 rounded-xl z-10 transition-all flex items-center gap-2"
                         onClick={() => alert("Contacta a soporte para actualizar a plan Enterprise personalizado.")}
                     >
@@ -94,12 +178,11 @@ export default function MetaConnect() {
         );
     }
 
-    // Pasos 3 a 5: Ya pasó por OAuth
-    if (metaConnected) {
-        const daysRemaining = metaStatus.expires_at 
-            ? Math.ceil((new Date(metaStatus.expires_at) - new Date()) / (1000 * 60 * 60 * 24))
-            : 59;
+    const messengerPages = pages.filter(p => p.provider === 'messenger' || p.provider === 'facebook');
+    const instagramPages = pages.filter(p => p.provider === 'instagram');
 
+    // Ya tiene al menos un canal conectado
+    if (pages.length > 0) {
         return (
             <div className="max-w-4xl mx-auto p-6">
                 <h2 className="text-2xl font-black text-white mb-6 flex items-center gap-2">
@@ -107,52 +190,40 @@ export default function MetaConnect() {
                     Meta Business Center
                 </h2>
 
-                {metaStatus.status === 'needs_reauth' && (
-                    <div className="bg-yellow-500/20 border border-yellow-500/50 p-4 rounded-xl mb-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-                        <div className="flex items-start gap-3">
-                            <AlertTriangle className="text-yellow-500 mt-1 flex-shrink-0" />
-                            <div>
-                                <h4 className="font-bold text-yellow-500">Autenticación Requerida</h4>
-                                <p className="text-sm text-yellow-400/80">⚠️ Tu conexión con Meta necesita renovarse. Hacé click para reconectar sin perder tu configuración.</p>
-                            </div>
-                        </div>
-                        <button 
-                            onClick={handleConnectOAuth}
-                            className="bg-yellow-500 hover:bg-yellow-400 text-black font-bold py-2 px-4 rounded-lg whitespace-nowrap"
-                        >
-                            Reconectar Meta
-                        </button>
-                    </div>
-                )}
-
-                {metaStatus.status !== 'needs_reauth' && daysRemaining <= 7 && (
-                    <div className="bg-blue-500/10 border border-blue-500/30 p-4 rounded-xl mb-6 flex items-start gap-3">
-                        <RefreshCw className="text-blue-400 mt-1 flex-shrink-0" size={20} />
-                        <div>
-                            <h4 className="font-bold text-blue-400">Renovación Automática Pendiente</h4>
-                            <p className="text-sm text-blue-300/80">Tu conexión se renovará automáticamente en los próximos {daysRemaining} días. No tenés que hacer nada.</p>
-                        </div>
+                {error && (
+                    <div className="bg-red-500/10 border border-red-500/30 p-4 rounded-xl mb-6 text-sm text-red-300">
+                        {error}
                     </div>
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {/* WABA Seleccionado */}
+                    {/* Messenger */}
                     <div className="bg-slate-800 border border-emerald-900/50 p-6 rounded-xl relative overflow-hidden">
                         <div className="flex items-center gap-3 mb-4">
                             <div className="p-2 bg-emerald-900/50 rounded-lg">
                                 <Smartphone className="text-emerald-400" size={20} />
                             </div>
                             <div>
-                                <h3 className="font-bold text-white">WhatsApp Oficial</h3>
-                                <p className="text-xs text-emerald-400 font-bold">ACTIVO EN LA NUBE</p>
+                                <h3 className="font-bold text-white">Facebook Messenger</h3>
+                                <p className="text-xs text-emerald-400 font-bold">
+                                    {messengerPages.length > 0 ? `${messengerPages.length} PÁGINA(S) ACTIVA(S)` : 'SIN PÁGINAS'}
+                                </p>
                             </div>
                         </div>
-                        <p className="text-sm text-slate-400 mb-6">
-                            Tus mensajes se están ruteando a través de la API oficial de Meta sin riesgo de baneo.
-                        </p>
-                        <button className="w-full bg-slate-900 hover:bg-slate-700 text-slate-300 font-bold py-2 rounded-lg flex items-center justify-center gap-2 transition-colors border border-slate-700">
-                            Cambiar Número
-                        </button>
+                        {messengerPages.length === 0 ? (
+                            <p className="text-sm text-slate-400 mb-4">Ninguna página de Facebook conectada todavía.</p>
+                        ) : (
+                            <ul className="space-y-2 mb-4">
+                                {messengerPages.map(p => (
+                                    <li key={p.instance_id} className="flex items-center justify-between bg-slate-900 rounded-lg px-3 py-2">
+                                        <span className="text-sm text-slate-200 truncate">{p.company_name}</span>
+                                        <button onClick={() => handleDisconnect(p.instance_id)} className="text-red-400 hover:text-red-300 text-xs font-bold flex items-center gap-1">
+                                            <Unplug size={12} /> Desconectar
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
                     </div>
 
                     {/* Instagram DM */}
@@ -163,41 +234,57 @@ export default function MetaConnect() {
                             </div>
                             <div>
                                 <h3 className="font-bold text-white">Instagram Direct</h3>
-                                <p className="text-xs text-pink-400 font-bold">ACTIVO</p>
+                                <p className="text-xs text-pink-400 font-bold">
+                                    {instagramPages.length > 0 ? `${instagramPages.length} CUENTA(S) ACTIVA(S)` : 'SIN CUENTAS'}
+                                </p>
                             </div>
                         </div>
-                        <p className="text-sm text-slate-400 mb-6">
-                            El bot responderá a los DMs de Instagram automáticamente respetando la ventana de 24hs.
-                        </p>
-                        <button className="w-full bg-slate-900 hover:bg-slate-700 text-slate-300 font-bold py-2 rounded-lg flex items-center justify-center gap-2 transition-colors border border-slate-700">
-                            Gestionar Cuenta
-                        </button>
+                        {instagramPages.length === 0 ? (
+                            <p className="text-sm text-slate-400 mb-4">Ninguna cuenta de Instagram Business vinculada todavía (necesita estar linkeada a una Página de Facebook).</p>
+                        ) : (
+                            <ul className="space-y-2 mb-4">
+                                {instagramPages.map(p => (
+                                    <li key={p.instance_id} className="flex items-center justify-between bg-slate-900 rounded-lg px-3 py-2">
+                                        <span className="text-sm text-slate-200 truncate">{p.company_name}</span>
+                                        <button onClick={() => handleDisconnect(p.instance_id)} className="text-red-400 hover:text-red-300 text-xs font-bold flex items-center gap-1">
+                                            <Unplug size={12} /> Desconectar
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
                     </div>
                 </div>
 
-                <div className="mt-8 bg-slate-900 border border-slate-700 p-6 rounded-xl flex items-center justify-between">
+                <div className="mt-8 bg-slate-900 border border-slate-700 p-6 rounded-xl flex items-center justify-between flex-wrap gap-4">
                     <div>
-                        <h4 className="font-bold text-white mb-1">Estado del Token WABA</h4>
-                        <p className="text-xs text-slate-400">Válido por los próximos {daysRemaining} días.</p>
+                        <h4 className="font-bold text-white mb-1">Conectar otra página</h4>
+                        <p className="text-xs text-slate-400">Podés vincular más páginas de Facebook (y sus Instagram linkeados) cuando quieras.</p>
                     </div>
-                    <div className="flex gap-3">
-                        <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-bold text-sm flex items-center gap-2 border border-slate-600 transition-colors">
-                            <RefreshCw size={16} /> Renovar
-                        </button>
-                        <button onClick={handleDisconnect} className="px-4 py-2 bg-red-900/30 hover:bg-red-900/50 text-red-400 rounded-lg font-bold text-sm flex items-center gap-2 border border-red-900 transition-colors">
-                            <Unplug size={16} /> Desconectar Meta
-                        </button>
-                    </div>
+                    <button
+                        onClick={handleConnectOAuth}
+                        disabled={connecting || !sdkReady}
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg font-bold text-sm flex items-center gap-2 transition-colors"
+                    >
+                        {connecting ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+                        {connecting ? 'Conectando...' : 'Conectar con Facebook'}
+                    </button>
                 </div>
             </div>
         );
     }
 
-    // Paso 2: Plan Enterprise listo para conectar
+    // Paso 2: Plan Enterprise, sin ninguna página conectada todavía
     return (
         <div className="max-w-4xl mx-auto p-6">
             <h2 className="text-2xl font-black text-white mb-6">Conectar Meta Cloud API</h2>
-            
+
+            {error && (
+                <div className="bg-red-500/10 border border-red-500/30 p-4 rounded-xl mb-6 text-sm text-red-300">
+                    {error}
+                </div>
+            )}
+
             <div className="bg-slate-800 border border-blue-900/50 rounded-2xl p-8 flex flex-col md:flex-row items-center gap-8">
                 <div className="flex-1 space-y-4">
                     <h3 className="text-xl font-bold text-white flex items-center gap-2">
@@ -210,7 +297,7 @@ export default function MetaConnect() {
                         </li>
                         <li className="flex items-start gap-2">
                             <div className="mt-1 w-1.5 h-1.5 rounded-full bg-blue-500 flex-shrink-0"></div>
-                            <p><strong>Instagram DMs:</strong> Unifica WhatsApp e Instagram en el mismo cerebro de IA.</p>
+                            <p><strong>Instagram DMs:</strong> Unifica Messenger e Instagram en el mismo cerebro de IA.</p>
                         </li>
                         <li className="flex items-start gap-2">
                             <div className="mt-1 w-1.5 h-1.5 rounded-full bg-blue-500 flex-shrink-0"></div>
@@ -221,14 +308,16 @@ export default function MetaConnect() {
 
                 <div className="w-full md:w-auto flex flex-col items-center p-6 bg-slate-900 rounded-xl border border-slate-700">
                     <Facebook size={48} className="text-blue-500 mb-4" />
-                    <button 
+                    <button
                         onClick={handleConnectOAuth}
-                        className="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-8 rounded-xl shadow-lg transition-all flex items-center gap-2 whitespace-nowrap"
+                        disabled={connecting || !sdkReady}
+                        className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-3 px-8 rounded-xl shadow-lg transition-all flex items-center gap-2 whitespace-nowrap"
                     >
-                        Conectar con Facebook
+                        {connecting ? <Loader2 size={18} className="animate-spin" /> : null}
+                        {connecting ? 'Conectando...' : 'Conectar con Facebook'}
                     </button>
-                    <p className="text-xs text-slate-500 mt-4 text-center max-w-[200px]">
-                        Serás redirigido a Facebook para otorgar permisos a ALEX IO.
+                    <p className="text-xs text-slate-500 mt-4 text-center max-w-[220px]">
+                        {sdkReady ? 'Se abrirá una ventana de Facebook para seleccionar tus Páginas.' : 'Cargando el conector de Facebook...'}
                     </p>
                 </div>
             </div>
