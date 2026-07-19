@@ -7102,9 +7102,58 @@ probar de punta a punta una vez que el dueño corra la migración 26 y
 apruebe el template de WhatsApp (mismos 2 pendientes ya documentados en
 la Fase C).
 
-### Pendiente de esta sesión (Fase E, todavía no empezada)
+### ✅ Fase E — Video de bienvenida post-login (commit pendiente de esta sesión) -- ÚLTIMA FASE DEL PLAN, LAS 5 COMPLETAS
 
-- **Fase E**: columna `users.onboarding_video_seen_at` + modal de video
-  post-login (primer login real) explicando cómo conectar Baileys --
-  **el video en sí lo tiene que grabar y proveer el dueño**, no es algo
-  generable desde acá.
+Columna nueva `users.onboarding_video_seen_at` (`server/sql/27_ADD_ONBOARDING_VIDEO_FLAG.sql`,
+**pendiente de correr en Supabase**). Nuevo `server/routes/onboardingStatus.js`
+(`GET /api/saas/onboarding/status`, `POST /api/saas/onboarding/video-seen`,
+montado con `authenticateTenant`) -- **`GET /status` falla-seguro a
+`videoSeen: true`** si Supabase no está disponible o si la columna
+todavía no existe (no bloquear/romper el dashboard con un modal
+imposible de cerrar por un error de schema). `POST /video-seen` sí
+reporta el error real si la columna no existe -- no importa en la
+práctica porque `GET` nunca muestra el modal antes de que la migración
+corra, así que ese POST nunca se dispara desde la UI real.
+
+Nuevo `client/src/components/WelcomeVideoModal.jsx` -- se monta una
+sola vez en `SaasDashboard.jsx` (siempre presente, se auto-oculta según
+la respuesta de `/status`), consulta el flag al montar, y si no fue
+visto muestra un modal con un `<video>` apuntando a
+`VITE_ONBOARDING_VIDEO_URL` (**env var nueva del cliente -- el video en
+sí lo tiene que grabar y subir el dueño, no es algo generable desde
+acá**; sin esa variable, el modal muestra un aviso "todavía no está
+cargado" en vez de un `<video>` roto) y un botón "Ya lo vi, ¡vamos!"
+que marca el flag.
+
+**Verificado (evidencia real):**
+- `node -c` en los 2 archivos backend. `npx vite build` limpio
+  (`SaasDashboard-*.js` creció de 77.12kB a 78.89kB).
+- Test suite completo: 19/19.
+- **Servidor real levantado, con la columna todavía sin migrar**: `GET
+  /status` con JWT válido → `200 {videoSeen:true}` (fail-safe correcto,
+  confirmado que NO se rompe nada aunque falte la migración). `POST
+  /video-seen` → `500` con el error real de Postgrest (`Could not find
+  the 'onboarding_video_seen_at' column`) -- comportamiento correcto,
+  no oculta el error real donde sí importa. `GET /status` sin JWT →
+  `401`. 4/4 checks.
+
+**Pendiente:** correr la migración 27, y que el dueño grabe/suba el
+video y cargue `VITE_ONBOARDING_VIDEO_URL` en el build del frontend
+(Render, variable del cliente).
+
+---
+
+## Resumen: las 5 fases del plan de la sección 60, completas
+
+| Fase | Commit | Estado |
+|---|---|---|
+| A — Escalera de canales por plan | `e80e3b8` | ✅ Verificado, funcionando ya (no depende de ninguna migración) |
+| B — Copy de landing | `3fd174a` | ✅ Verificado, funcionando ya |
+| C — Backend de registro + OTP WhatsApp | `d72de38` | ✅ Código listo, verificado con evidencia real -- pendiente migración 26 + template de WhatsApp aprobado |
+| D — Formulario de 3 pasos (frontend) | `d78c4e5` | ✅ Código listo, verificado en navegador real -- mismo pendiente que la Fase C |
+| E — Video de bienvenida | *(este commit)* | ✅ Código listo, verificado con evidencia real -- pendiente migración 27 + que el dueño suba el video |
+
+Los 3 pendientes reales que quedan, todos del lado del dueño, ninguno
+ejecutable desde acá: correr las migraciones 26 y 27 en Supabase, dar
+de alta y aprobar el Message Template de WhatsApp para el OTP en
+Meta/Telnyx, y grabar/subir el video de bienvenida.

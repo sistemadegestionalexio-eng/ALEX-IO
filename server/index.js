@@ -1075,6 +1075,11 @@ app.use('/api/prompt-refinement-approval', promptRefinementApprovalRouter);
 const promptRefinementDashboardRouter = require('./routes/promptRefinementDashboard');
 app.use('/api/saas/prompt-refinement', authenticateTenant, promptRefinementDashboardRouter);
 
+// Video de bienvenida post-login (autenticado, JWT) -- GET /status,
+// POST /video-seen. Ver client/src/components/WelcomeVideoModal.jsx.
+const onboardingStatusRouter = require('./routes/onboardingStatus');
+app.use('/api/saas/onboarding', authenticateTenant, onboardingStatusRouter);
+
 const telnyxWebhookRouter = require('./routes/telnyxWebhook');
 app.use('/api/telnyx/webhook', telnyxWebhookRouter);
 
