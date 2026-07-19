@@ -7058,10 +7058,52 @@ un template real aprobado), `SIGNUP_OTP_TEMPLATE_LANGUAGE` (default
    entonces solo está verificada la lógica y el wiring, no el round-trip
    completo contra producción.
 
-### Pendiente de esta sesión (Fases D y E, todavía no empezadas)
+### ✅ Fase D — Formulario de registro en 3 pasos (commit pendiente de esta sesión)
 
-- **Fase D**: formulario de 3 pasos en el frontend (`Login.jsx`) que
-  llama a `/signup/start` → `/signup/verify` → `/register` con el token.
+**Nuevo `client/src/components/SignupVerification.jsx`** -- reemplaza la
+parte de "Registrarse" de `Login.jsx` (que antes solo pedía email +
+contraseña directo). 3 pasos con indicador visual: **Paso 1** (nombre
+completo, dirección, WhatsApp, descripción del negocio → `POST
+/api/auth/signup/start`), **Paso 2** (código de 6 dígitos, con reenvío
+con cooldown de 60s → `POST /api/auth/signup/verify`), **Paso 3**
+(email/contraseña, ya con el WhatsApp verificado → `POST
+/api/auth/register` con el `signupVerificationToken`). Reusa
+`fetchJsonWithApiFallback` de `api.js` y las clases `glass-input`/
+`glass-btn` ya usadas en el resto de `Login.jsx` para no romper la
+consistencia visual (mismo criterio que la sección 46).
+
+**`Login.jsx`** -- se sacó la rama `isSignUp` de `handleAuth()` (el
+`POST /api/auth/register` directo con solo email/password, más el
+fallback a `supabase.auth.signUp()`) y se reemplazó el render
+condicional: con `isSignUp=true` se muestra `<SignupVerification>` en
+vez del botón de Google + form de email/contraseña + Turnstile (esos
+solo tienen sentido para login). El toggle Iniciar Sesión/Registrarse y
+el mensaje de éxito al volver del registro (`onDone` callback) se
+mantienen sin cambios de comportamiento.
+
+**Verificado (evidencia real, no solo build):**
+- `npx vite build` limpio (`Login-*.js` creció de 13.91kB a 19.05kB,
+  confirma el bundling del componente nuevo).
+- **Prueba real en navegador** (backend + frontend levantados con Vite
+  dev, proxy real `/api` → `localhost:3000`, sin mocks): tab
+  "Registrarse" muestra correctamente los 4 campos del Paso 1 y oculta
+  Google/email-password/Turnstile; se completó el formulario real y se
+  envió -- la request real llegó a `POST /api/auth/signup/start`
+  (confirmado en Network) y devolvió `500` (esperado, la tabla
+  `pending_signups` todavía no existe -- mismo estado que la sección 55
+  del backend) con el mensaje de error mostrado correctamente en la UI,
+  sin romper nada. Volver a la pestaña "Iniciar Sesión" restaura el
+  form normal sin rastros del estado de registro. Cero errores en la
+  consola del navegador durante toda la prueba.
+- Test suite del backend: 19/19 (sin cambios de backend en esta fase).
+
+**Pendiente:** el flujo completo (pasos 2 y 3 reales) solo se puede
+probar de punta a punta una vez que el dueño corra la migración 26 y
+apruebe el template de WhatsApp (mismos 2 pendientes ya documentados en
+la Fase C).
+
+### Pendiente de esta sesión (Fase E, todavía no empezada)
+
 - **Fase E**: columna `users.onboarding_video_seen_at` + modal de video
   post-login (primer login real) explicando cómo conectar Baileys --
   **el video en sí lo tiene que grabar y proveer el dueño**, no es algo

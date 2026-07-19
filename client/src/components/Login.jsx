@@ -3,6 +3,7 @@ import { supabase, diagnostics } from '../supabaseClient';
 import { Link, useNavigate } from 'react-router-dom';
 import { Loader2, ArrowLeft, Globe as GlobeIcon, Mail, Key } from 'lucide-react';
 import { motion } from 'framer-motion';
+import SignupVerification from './SignupVerification';
 
 function TurnstileWidget({ onVerify }) {
     const containerRef = useRef(null);
@@ -210,56 +211,7 @@ export default function Login() {
                 setIsSignUp(false);
             }
 
-            if (isSignUp) {
-                const normalizedEmail = email.trim().toLowerCase();
-                const refCode = localStorage.getItem('alex_io_ref');
-                
-                // Get agency slug for white label registration
-                const urlParams = new URLSearchParams(window.location.search);
-                const hashStr = window.location.hash;
-                const urlObj = new URL(window.location.href);
-                let slug = urlObj.searchParams.get('agency') || 
-                           new URLSearchParams(hashStr.split('?')[1]).get('agency') || 
-                           (window.location.hostname !== 'localhost' && window.location.hostname !== 'alexio.online' && window.location.hostname !== 'www.alexio.online' ? window.location.hostname : null);
-
-                try {
-                    const { fetchJsonWithApiFallback } = await import('../api.js');
-                    const { response } = await fetchJsonWithApiFallback('/api/auth/register', {
-                        method: 'POST',
-                        body: JSON.stringify({ 
-                            email: normalizedEmail, 
-                            password, 
-                            referralCode: refCode, 
-                            referred_by_slug: slug 
-                        })
-                    });
-                    if (response.ok) {
-                        showMsg('✅ ¡Cuenta creada exitosamente! Ingresá tu contraseña para iniciar sesión.', 'success');
-                        setIsSignUp(false);
-                        return;
-                    }
-                } catch (beErr) {
-                    console.warn('[Registration] Backend error:', beErr.message);
-                    if (!beErr.message.includes('requiere SUPABASE_SERVICE_ROLE_KEY')) {
-                        // Error de red u otro error fatal, pero permitimos fallback a Supabase si es posible
-                    }
-                }
-                const agencyId = branding?.partnerId || branding?.partner_id || branding?.agency_id || branding?.partner?.id || null;
-                const { error } = await supabase.auth.signUp({
-                    email: normalizedEmail,
-                    password,
-                    options: { 
-                        emailRedirectTo: window.location.origin + '/#/login',
-                        data: { 
-                            referral_code: refCode, 
-                            referral_slug: slug,
-                            agency_id: agencyId
-                        }
-                    }
-                });
-                if (error) throw error;
-                showMsg('✅ ¡Cuenta creada! Revisá tu casilla de email para confirmar tu cuenta.', 'success');
-            } else {
+            {
                 const normalizedEmail = email.trim().toLowerCase();
                 const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
                 if (error) throw error;
@@ -402,8 +354,17 @@ export default function Login() {
                     </div>
                 )}
 
+                {/* Registro verificado por WhatsApp -- reemplaza el form de
+                    email/contraseña directo mientras isSignUp está activo */}
+                {isSignUp && !isResetting && !isUpdatingPassword && (
+                    <SignupVerification
+                        branding={branding}
+                        onDone={(msg) => { setIsSignUp(false); showMsg(msg, 'success'); }}
+                    />
+                )}
+
                 {/* Google Button */}
-                {!isResetting && !isUpdatingPassword && (
+                {!isSignUp && !isResetting && !isUpdatingPassword && (
                 <button
                     onClick={handleGoogleLogin}
                     disabled={loading}
@@ -420,7 +381,7 @@ export default function Login() {
                 </button>
                 )}
 
-                {!isResetting && !isUpdatingPassword && (
+                {!isSignUp && !isResetting && !isUpdatingPassword && (
                 <div className="flex items-center gap-3 mb-5">
                     <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.06)' }} />
                     <span className="text-white/20 text-xs">o con email</span>
@@ -428,7 +389,9 @@ export default function Login() {
                 </div>
                 )}
 
-                {/* Email Form */}
+                {/* Email Form (login / reset / update password -- el registro
+                    ahora vive en SignupVerification, arriba) */}
+                {!isSignUp && (
                 <form onSubmit={handleAuth} className="space-y-4">
                     {!isUpdatingPassword && (
                     <div>
@@ -493,9 +456,10 @@ export default function Login() {
                         className="w-full glass-btn py-4 text-base flex items-center justify-center gap-2 disabled:opacity-50"
                     >
                         {loading && <Loader2 className="animate-spin" size={20} />}
-                        <span>{isUpdatingPassword ? 'Actualizar Contraseña' : isResetting ? 'Enviar Recuperación' : isSignUp ? 'Crear Cuenta' : 'Entrar'}</span>
+                        <span>{isUpdatingPassword ? 'Actualizar Contraseña' : isResetting ? 'Enviar Recuperación' : 'Entrar'}</span>
                     </button>
                 </form>
+                )}
 
                 <div className="mt-7 text-center text-sm text-white/25">
                     {isResetting ? (
