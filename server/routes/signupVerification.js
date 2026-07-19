@@ -37,6 +37,23 @@ function normalizeWhatsapp(raw) {
     return String(raw || '').replace(/[^\d+]/g, '');
 }
 
+// 19 julio 2026: la verificación por WhatsApp queda ATADA a que el dueño
+// haya dado de alta y cargado el template de Meta/Telnyx -- mientras
+// SIGNUP_OTP_TEMPLATE_NAME no esté seteado, el registro simple
+// (email+contraseña) sigue funcionando como antes de esta feature. El
+// dueño decide cuándo activarla con solo cargar la variable, sin tocar
+// código ni depender del ritmo de aprobación de Meta para que su propio
+// login funcione.
+function isWhatsappVerificationActive() {
+    return !!process.env.SIGNUP_OTP_TEMPLATE_NAME;
+}
+
+// Público, sin JWT -- el frontend lo consulta para decidir si muestra el
+// formulario de verificación de 3 pasos o el registro directo simple.
+router.get('/config', (req, res) => {
+    res.json({ whatsappVerificationRequired: isWhatsappVerificationActive() });
+});
+
 async function sendOtpViaWhatsapp(whatsappNumber, code) {
     const templateName = process.env.SIGNUP_OTP_TEMPLATE_NAME;
     if (!templateName) {
@@ -155,3 +172,5 @@ router.post('/verify', signupLimiter, validate(signupVerifySchema), async (req, 
 });
 
 module.exports = router;
+module.exports.isWhatsappVerificationActive = isWhatsappVerificationActive;
+module.exports.normalizeWhatsapp = normalizeWhatsapp;

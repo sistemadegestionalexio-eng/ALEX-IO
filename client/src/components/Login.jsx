@@ -87,6 +87,13 @@ export default function Login() {
     const [loading, setLoading] = useState(false);
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    // 19 julio 2026: captación de datos para ALEX IO (no para Meta) -- se
+    // pide siempre en el registro simple, sin importar si la verificación
+    // por WhatsApp está activada o no (ver whatsappVerificationRequired).
+    const [fullName, setFullName] = useState('');
+    const [address, setAddress] = useState('');
+    const [whatsappNumber, setWhatsappNumber] = useState('');
+    const [businessDescription, setBusinessDescription] = useState('');
     const [isSignUp, setIsSignUp] = useState(false);
     const [isResetting, setIsResetting] = useState(false);
     const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
@@ -96,6 +103,26 @@ export default function Login() {
     const [captchaToken, setCaptchaToken] = useState(null);
     const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
     const [branding, setBranding] = useState({ isWhiteLabel: false });
+    // 19 julio 2026: la verificación por WhatsApp es opcional -- el dueño
+    // la activa cargando SIGNUP_OTP_TEMPLATE_NAME en el servidor. Mientras
+    // no lo haga, el registro simple (email+contraseña) sigue disponible.
+    // null = todavía no se supo (no mostrar ninguno de los 2 forms para
+    // evitar un parpadeo entre el simple y el de 3 pasos).
+    const [whatsappVerificationRequired, setWhatsappVerificationRequired] = useState(null);
+
+    useEffect(() => {
+        const fetchSignupConfig = async () => {
+            try {
+                const { fetchJsonWithApiFallback } = await import('../api.js');
+                const { data } = await fetchJsonWithApiFallback('/api/auth/signup/config');
+                setWhatsappVerificationRequired(!!data?.whatsappVerificationRequired);
+            } catch (e) {
+                console.error('No se pudo obtener la configuración de registro', e);
+                setWhatsappVerificationRequired(false); // fail-safe: no bloquear el registro simple
+            }
+        };
+        fetchSignupConfig();
+    }, []);
 
     useEffect(() => {
         const fetchBranding = async () => {
@@ -209,6 +236,42 @@ export default function Login() {
                 setIsUpdatingPassword(false);
                 // Proceed to login normally below
                 setIsSignUp(false);
+            }
+
+            // 19 julio 2026: registro simple (email+contraseña), solo cuando
+            // la verificación por WhatsApp no está activada por el dueño --
+            // ver el fetch de /api/auth/signup/config más arriba.
+            if (isSignUp && !whatsappVerificationRequired) {
+                const normalizedEmail = email.trim().toLowerCase();
+                const refCode = localStorage.getItem('alex_io_ref');
+                const urlObj = new URL(window.location.href);
+                const hashStr = window.location.hash;
+                const slug = urlObj.searchParams.get('agency')
+                    || new URLSearchParams(hashStr.split('?')[1]).get('agency')
+                    || (window.location.hostname !== 'localhost' && window.location.hostname !== 'alexio.online' && window.location.hostname !== 'www.alexio.online' ? window.location.hostname : null);
+
+                const { fetchJsonWithApiFallback } = await import('../api.js');
+                const { response, data } = await fetchJsonWithApiFallback('/api/auth/register', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        email: normalizedEmail,
+                        password,
+                        referralCode: refCode,
+                        referred_by_slug: slug,
+                        fullName,
+                        address,
+                        whatsappNumber,
+                        businessDescription
+                    })
+                });
+                if (!response.ok) {
+                    throw new Error(data?.error || data?.details?.[0]?.message || 'No se pudo crear la cuenta.');
+                }
+
+                setIsSignUp(false);
+                showMsg('✅ ¡Cuenta creada exitosamente! Ingresá tu contraseña para iniciar sesión.', 'success');
+                setLoading(false);
+                return;
             }
 
             {
@@ -354,17 +417,27 @@ export default function Login() {
                     </div>
                 )}
 
-                {/* Registro verificado por WhatsApp -- reemplaza el form de
-                    email/contraseña directo mientras isSignUp está activo */}
-                {isSignUp && !isResetting && !isUpdatingPassword && (
+                {/* 19 julio 2026: el registro verificado por WhatsApp (3 pasos)
+                    solo se muestra si el dueño lo activó
+                    (whatsappVerificationRequired === true, vía
+                    /api/auth/signup/config). Si no lo activó, o mientras se
+                    está consultando, se muestra el registro simple más abajo
+                    (mismo form que el login, con Google/email/contraseña). */}
+                {isSignUp && whatsappVerificationRequired === true && !isResetting && !isUpdatingPassword && (
                     <SignupVerification
                         branding={branding}
                         onDone={(msg) => { setIsSignUp(false); showMsg(msg, 'success'); }}
                     />
                 )}
 
+                {isSignUp && whatsappVerificationRequired === null && !isResetting && !isUpdatingPassword && (
+                    <div className="flex justify-center py-10">
+                        <Loader2 className="animate-spin text-white/40" size={28} />
+                    </div>
+                )}
+
                 {/* Google Button */}
-                {!isSignUp && !isResetting && !isUpdatingPassword && (
+                {(!isSignUp || whatsappVerificationRequired === false) && !isResetting && !isUpdatingPassword && (
                 <button
                     onClick={handleGoogleLogin}
                     disabled={loading}
@@ -381,7 +454,7 @@ export default function Login() {
                 </button>
                 )}
 
-                {!isSignUp && !isResetting && !isUpdatingPassword && (
+                {(!isSignUp || whatsappVerificationRequired === false) && !isResetting && !isUpdatingPassword && (
                 <div className="flex items-center gap-3 mb-5">
                     <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.06)' }} />
                     <span className="text-white/20 text-xs">o con email</span>
@@ -389,9 +462,10 @@ export default function Login() {
                 </div>
                 )}
 
-                {/* Email Form (login / reset / update password -- el registro
-                    ahora vive en SignupVerification, arriba) */}
-                {!isSignUp && (
+                {/* Email Form -- login / reset / update password siempre, y
+                    también el registro simple cuando la verificación por
+                    WhatsApp no está activada (ver arriba). */}
+                {(!isSignUp || whatsappVerificationRequired === false) && (
                 <form onSubmit={handleAuth} className="space-y-4">
                     {!isUpdatingPassword && (
                     <div>
@@ -407,7 +481,69 @@ export default function Login() {
                         />
                     </div>
                     )}
-                    
+
+                    {/* 19 julio 2026: captación de datos para ALEX IO -- se
+                        pide siempre en el registro simple (sin verificación
+                        por WhatsApp), no depende de Meta. */}
+                    {isSignUp && !isResetting && !isUpdatingPassword && (
+                    <>
+                        <div>
+                            <label htmlFor="signup-fullname" className="block text-white/40 text-xs font-bold mb-2 uppercase tracking-wider">Nombre completo</label>
+                            <input
+                                id="signup-fullname"
+                                type="text"
+                                value={fullName}
+                                onChange={(e) => setFullName(e.target.value)}
+                                className="w-full glass-input"
+                                placeholder="Juan Pérez"
+                                required
+                                minLength={2}
+                                maxLength={150}
+                            />
+                        </div>
+                        <div>
+                            <label htmlFor="signup-address" className="block text-white/40 text-xs font-bold mb-2 uppercase tracking-wider">Dirección</label>
+                            <input
+                                id="signup-address"
+                                type="text"
+                                value={address}
+                                onChange={(e) => setAddress(e.target.value)}
+                                className="w-full glass-input"
+                                placeholder="Av. Siempre Viva 742, Springfield"
+                                required
+                                minLength={5}
+                                maxLength={300}
+                            />
+                        </div>
+                        <div>
+                            <label htmlFor="signup-whatsapp" className="block text-white/40 text-xs font-bold mb-2 uppercase tracking-wider">WhatsApp (con código de país)</label>
+                            <input
+                                id="signup-whatsapp"
+                                type="tel"
+                                value={whatsappNumber}
+                                onChange={(e) => setWhatsappNumber(e.target.value)}
+                                className="w-full glass-input"
+                                placeholder="+54 9 11 2233-4455"
+                                required
+                            />
+                        </div>
+                        <div>
+                            <label htmlFor="signup-business" className="block text-white/40 text-xs font-bold mb-2 uppercase tracking-wider">¿De qué se trata tu negocio?</label>
+                            <textarea
+                                id="signup-business"
+                                rows={3}
+                                value={businessDescription}
+                                onChange={(e) => setBusinessDescription(e.target.value)}
+                                className="w-full glass-input"
+                                placeholder="Contanos brevemente a qué se dedica tu negocio..."
+                                required
+                                minLength={10}
+                                maxLength={1000}
+                            />
+                        </div>
+                    </>
+                    )}
+
                     {!isResetting && (
                     <div>
                         <div className="flex justify-between items-center mb-2">
@@ -456,7 +592,7 @@ export default function Login() {
                         className="w-full glass-btn py-4 text-base flex items-center justify-center gap-2 disabled:opacity-50"
                     >
                         {loading && <Loader2 className="animate-spin" size={20} />}
-                        <span>{isUpdatingPassword ? 'Actualizar Contraseña' : isResetting ? 'Enviar Recuperación' : 'Entrar'}</span>
+                        <span>{isUpdatingPassword ? 'Actualizar Contraseña' : isResetting ? 'Enviar Recuperación' : isSignUp ? 'Crear Cuenta' : 'Entrar'}</span>
                     </button>
                 </form>
                 )}

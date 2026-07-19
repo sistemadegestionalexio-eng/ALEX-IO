@@ -767,31 +767,54 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
         return res.status(501).json({ error: 'El registro automático requiere SUPABASE_SERVICE_ROLE_KEY en el servidor. Usa registro normal.' });
     }
 
-    // 18 julio 2026: registro verificado por WhatsApp -- exige el token
-    // firmado que devuelve POST /api/auth/signup/verify, y trae los datos
-    // (full_name/address/whatsapp/business_description) de la fila de
-    // `pending_signups` correspondiente -- NUNCA del body, para que no se
-    // puedan falsear.
-    const { verifySignupVerificationToken } = require('./utils/signupVerificationToken');
-    const verifiedSignup = verifySignupVerificationToken(signupVerificationToken);
-    if (!verifiedSignup) {
-        return res.status(400).json({
-            error: 'La verificación de WhatsApp venció o es inválida. Volvé a empezar el registro.',
-            code: 'INVALID_SIGNUP_VERIFICATION'
-        });
-    }
+    // 19 julio 2026: la captación de datos (nombre, dirección, WhatsApp,
+    // descripción del negocio) es para ALEX IO, no para Meta -- se captura
+    // SIEMPRE al registrarse. Lo único que depende de que el dueño active
+    // SIGNUP_OTP_TEMPLATE_NAME (template de Meta/Telnyx aprobado) es si
+    // esos datos además se VERIFICAN por WhatsApp con un código antes de
+    // crear la cuenta (vía pending_signups) o si se toman directo del
+    // body (ya exigidos por registerSchema/superRefine en ese caso).
+    const { isWhatsappVerificationActive, normalizeWhatsapp } = require('./routes/signupVerification');
+    let signupData; // { full_name, address, whatsapp_number, business_description }
 
-    const { data: pendingSignup, error: pendingErr } = await supabaseAdmin
-        .from('pending_signups')
-        .select('full_name, address, whatsapp_number, business_description, verified_at')
-        .eq('id', verifiedSignup.signupId)
-        .maybeSingle();
+    if (isWhatsappVerificationActive()) {
+        const { verifySignupVerificationToken } = require('./utils/signupVerificationToken');
+        const verifiedSignup = verifySignupVerificationToken(signupVerificationToken);
+        if (!verifiedSignup) {
+            return res.status(400).json({
+                error: 'La verificación de WhatsApp venció o es inválida. Volvé a empezar el registro.',
+                code: 'INVALID_SIGNUP_VERIFICATION'
+            });
+        }
 
-    if (pendingErr || !pendingSignup || !pendingSignup.verified_at) {
-        return res.status(400).json({
-            error: 'No se encontró una verificación válida. Volvé a empezar el registro.',
-            code: 'SIGNUP_NOT_VERIFIED'
-        });
+        const { data, error: pendingErr } = await supabaseAdmin
+            .from('pending_signups')
+            .select('full_name, address, whatsapp_number, business_description, verified_at')
+            .eq('id', verifiedSignup.signupId)
+            .maybeSingle();
+
+        if (pendingErr || !data || !data.verified_at) {
+            return res.status(400).json({
+                error: 'No se encontró una verificación válida. Volvé a empezar el registro.',
+                code: 'SIGNUP_NOT_VERIFIED'
+            });
+        }
+        signupData = {
+            full_name: data.full_name,
+            address: data.address,
+            whatsapp_number: data.whatsapp_number,
+            business_description: data.business_description
+        };
+    } else {
+        // Ya validados/requeridos por registerSchema (superRefine) cuando
+        // no viene signupVerificationToken -- se toman directo del body,
+        // sin verificación por OTP.
+        signupData = {
+            full_name: req.body.fullName.trim(),
+            address: req.body.address.trim(),
+            whatsapp_number: normalizeWhatsapp(req.body.whatsappNumber),
+            business_description: req.body.businessDescription.trim()
+        };
     }
 
     try {
@@ -833,7 +856,7 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
             role: role || 'OWNER',
             plan: 'FREE',
             referral_code: referralCode,
-            full_name: pendingSignup.full_name // ya lo lee handle_new_user() al crear la fila en public.users
+            full_name: signupData.full_name // ya lo lee handle_new_user() al crear la fila en public.users
         };
 
         if (partner) {
@@ -858,14 +881,16 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
 
         // handle_new_user() (trigger) ya insertó full_name/company_name
         // desde user_metadata -- phone/address/business_description no
-        // los lee el trigger, se completan acá con un UPDATE aparte en
-        // vez de tocar la función SQL.
+        // los lee el trigger, se completan acá con un UPDATE aparte en vez
+        // de tocar la función SQL. Se guarda siempre (con o sin
+        // verificación por WhatsApp) -- la captación de datos es para ALEX
+        // IO, no depende de si el OTP está activado.
         await supabaseAdmin
             .from('users')
             .update({
-                phone: pendingSignup.whatsapp_number,
-                address: pendingSignup.address,
-                business_description: pendingSignup.business_description
+                phone: signupData.whatsapp_number,
+                address: signupData.address,
+                business_description: signupData.business_description
             })
             .eq('id', data.user.id)
             .then(({ error: updateErr }) => {
