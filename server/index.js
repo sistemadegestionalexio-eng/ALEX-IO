@@ -1755,6 +1755,17 @@ async function startServer() {
                 } catch (refinementErr) {
                     console.error('❌ Failed to start prompt refinement processor:', refinementErr.message);
                 }
+
+                // "ALEX IO aprende de las respuestas de los clientes" -- core,
+                // siempre activo, sin toggle de apagado (a pedido explícito del
+                // dueño). Sintetiza patrones cada 6hs, solo para bots con
+                // volumen suficiente.
+                try {
+                    const { startPatternLearningProcessor } = require('./services/patternLearningService');
+                    startPatternLearningProcessor(6 * 60 * 60 * 1000); // cada 6 horas
+                } catch (patternLearningErr) {
+                    console.error('❌ Failed to start pattern learning processor:', patternLearningErr.message);
+                }
             } else {
                 console.log('🧭 [PROCESS_ROLE=backup] Sesiones de WhatsApp y processors NO iniciados en esta instancia.');
             }

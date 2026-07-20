@@ -298,6 +298,83 @@ async function verifyInstanceOwnership(instanceId, tenantId) {
     return true;
 }
 
+// "ALEX IO aprende de las respuestas de los clientes" -- insights del
+// aprendizaje continuo para el dashboard del dueño.
+router.get('/bots/:instanceId/learning-insights', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const { instanceId } = req.params;
+
+        if (!(await verifyInstanceOwnership(instanceId, tenantId))) {
+            return res.status(404).json({ error: 'Bot no encontrado' });
+        }
+
+        const { data: patterns, error: patternsErr } = await supabase
+            .from('learned_patterns')
+            .select('pattern_type, description, sample_count, success_rate, context_type, example_bot_message, example_customer_reaction, updated_at')
+            .eq('tenant_id', tenantId)
+            .eq('instance_id', instanceId)
+            .eq('is_active', true)
+            .order('success_rate', { ascending: false });
+
+        if (patternsErr) return res.status(500).json({ error: patternsErr.message });
+
+        const since = new Date(Date.now() - 7 * 86400000).toISOString();
+        const { data: outcomes, error: outcomesErr } = await supabase
+            .from('response_outcomes')
+            .select('outcome')
+            .eq('tenant_id', tenantId)
+            .eq('instance_id', instanceId)
+            .gte('created_at', since);
+
+        if (outcomesErr) return res.status(500).json({ error: outcomesErr.message });
+
+        const outcomeCounts = {};
+        for (const row of outcomes || []) {
+            outcomeCounts[row.outcome] = (outcomeCounts[row.outcome] || 0) + 1;
+        }
+
+        res.json({
+            success: true,
+            patterns: patterns || [],
+            outcomeCounts,
+            totalOutcomesLast7Days: (outcomes || []).length
+        });
+    } catch (err) {
+        console.error('[learning-insights] Error:', err.message);
+        res.status(500).json({ error: 'Error interno' });
+    }
+});
+
+router.get('/bots/:instanceId/response-outcomes', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const { instanceId } = req.params;
+        const days = Math.min(90, Math.max(1, parseInt(req.query.days, 10) || 7));
+
+        if (!(await verifyInstanceOwnership(instanceId, tenantId))) {
+            return res.status(404).json({ error: 'Bot no encontrado' });
+        }
+
+        const since = new Date(Date.now() - days * 86400000).toISOString();
+        const { data, error } = await supabase
+            .from('response_outcomes')
+            .select('outcome, outcome_score, signals, context_type, bot_message_summary, customer_reaction_summary, response_time_seconds, created_at')
+            .eq('tenant_id', tenantId)
+            .eq('instance_id', instanceId)
+            .gte('created_at', since)
+            .order('created_at', { ascending: false })
+            .limit(200);
+
+        if (error) return res.status(500).json({ error: error.message });
+
+        res.json({ success: true, outcomes: data || [] });
+    } catch (err) {
+        console.error('[response-outcomes] Error:', err.message);
+        res.status(500).json({ error: 'Error interno' });
+    }
+});
+
 // List documents
 router.get('/knowledge/:instanceId', async (req, res) => {
   try {

@@ -510,8 +510,20 @@ async function handleQRMessage(sock, msg, instanceId) {
             content: processedText,
             content_original: translationResult.original,
             translation_model: translationResult.model || 'none'
-        }).then(({ error }) => {
-            if (error) console.warn(`⚠️ [${instanceId}] Error logging inbound message:`, error.message);
+        }).select('id').single().then(({ data, error }) => {
+            if (error) {
+                console.warn(`⚠️ [${instanceId}] Error logging inbound message:`, error.message);
+                return;
+            }
+            // "ALEX IO aprende de las respuestas de los clientes" -- empareja
+            // este mensaje del cliente con la última respuesta del bot y
+            // clasifica el resultado (fire-and-forget, no bloquea la
+            // respuesta real al cliente).
+            require('./responseFeedbackService').analyzeAndSaveOutcome({
+                tenantId, instanceId, remoteJid,
+                customerText: processedText,
+                customerMessageId: data?.id
+            }).catch(() => {});
         });
     }
 

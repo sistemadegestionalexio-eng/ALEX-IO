@@ -23,6 +23,17 @@ const contextAssembler = (() => { try { return require('./contextAssembler'); } 
 const { upsertLeadPro } = (() => { try { return require('./crmProService'); } catch(e) { return { upsertLeadPro: async () => {} }; } })();
 const { logAnalytics } = (() => { try { return require('./analyticsService'); } catch(e) { return { logAnalytics: async () => {} }; } })();
 const { scoreLead, detectFrustration } = (() => { try { return require('./scoringService'); } catch(e) { return { scoreLead: () => ({ score: 0 }), detectFrustration: () => false }; } })();
+// 19 julio 2026: "ALEX IO aprende de las respuestas de los clientes" --
+// getLessonsSummary() lee learned_patterns (responseFeedbackService.js) y
+// devuelve el bloque listo para inyectar. NO usar contextAssembler.js para
+// esto -- ese módulo se importa más abajo pero su .assemble() nunca se
+// invoca en ningún lado del pipeline real (confirmado con grep repo-wide),
+// es código muerto desde que se escribió; memorias/RAG se inyectan acá
+// mismo, en línea, no a través de él. Misma inconsistencia que ya se
+// encontró varias veces esta sesión (código bien escrito pero nunca
+// conectado al flujo real) -- se sigue el patrón real (LAYER 5/6 de abajo),
+// no el módulo separado.
+const { getLessonsSummary } = (() => { try { return require('./responseFeedbackService'); } catch(e) { return { getLessonsSummary: async () => '' }; } })();
 const { sendAlert } = (() => { try { return require('./alertService'); } catch(e) { return { sendAlert: async () => {} }; } })();
 const { salesAgent, optimizerAgent, expansionAgent } = (() => { try { return require('./agentService'); } catch(e) { return { salesAgent: null, optimizerAgent: null, expansionAgent: null }; } })();
 const { triggerAutomation } = (() => { try { return require('./automationService'); } catch(e) { return { triggerAutomation: async () => {} }; } })();
@@ -684,6 +695,24 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             }
         } catch (e) {
             console.warn('⚠️ [LongTermMemory] Search failed:', e.message);
+        }
+    }
+
+    // --- LAYER 7: LEARNED PATTERNS (Response Feedback) ---
+    // "ALEX IO aprende de las respuestas de los clientes" -- lecciones
+    // sintetizadas por patternLearningService.js a partir de outcomes reales
+    // de ESTE bot (siempre activo, sin toggle, por bot individual). Se
+    // inserta antes de la regla de concisión de abajo para que pese en la
+    // respuesta, pero después de RAG/memoria (mismo orden que documenta el
+    // diseño: contexto de negocio primero, lecciones de estilo después).
+    if (botConfig.tenantId && botConfig.instanceId) {
+        try {
+            const lessons = await getLessonsSummary(botConfig.tenantId, botConfig.instanceId);
+            if (lessons) {
+                systemPrompt += `\n\n${lessons}`;
+            }
+        } catch (e) {
+            console.warn('⚠️ [LearnedPatterns] No se pudieron cargar lecciones aprendidas:', e.message);
         }
     }
 

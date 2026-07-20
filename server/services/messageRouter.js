@@ -122,6 +122,19 @@ const processMessageWithAI = async (msg) => {
     try {
         logToDB('INBOUND', msg.text);
 
+        // "ALEX IO aprende de las respuestas de los clientes" -- mismo hook
+        // que whatsappSaas.js (Baileys), para los canales que pasan por acá
+        // (WebChat, 360dialog, Meta Cloud, Discord, TikTok). No se tiene el
+        // id del mensaje recién logueado (logToDB no lo devuelve, es
+        // fire-and-forget) -- se pasa customerMessageId undefined, la FK
+        // queda null, no bloquea el análisis del par.
+        if (isSupabaseEnabled && tenantId && instanceId) {
+            require('./responseFeedbackService').analyzeAndSaveOutcome({
+                tenantId, instanceId, remoteJid: msg.senderId,
+                customerText: msg.text
+            }).catch(() => {});
+        }
+
         // --- Keyword & NLP-based Opt-Out check ---
         const cleanText = String(msg.text || '').trim().toLowerCase();
         const optOutRegex = /^(?:stop|quitar|baja|salir|no enviar mas|borrar|no molestar|no me interesa|remover|unsubscribe)\b/i;

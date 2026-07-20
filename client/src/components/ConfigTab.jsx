@@ -5,6 +5,7 @@ import EnterpriseWizard from './EnterpriseWizard';
 import MetaWizard from './MetaWizard';
 import PromptWizard from './PromptWizard';
 import PromptRefinementPanel from './PromptRefinementPanel';
+import LearningInsightsPanel from './LearningInsightsPanel';
 import PromptCopilot from './PromptCopilot';
 import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
@@ -568,6 +569,8 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                 </div>
 
                 <PromptRefinementPanel instanceId={selected?.instance_id || selected?.id} />
+
+                <LearningInsightsPanel instanceId={selected?.instance_id || selected?.id} />
             </div>
         </div>
     );
