@@ -7630,18 +7630,50 @@ Las 3 preguntas abiertas del plan, respondidas por el dueño vía
   Supabase/Redis/campaignQueue todos `ok`.
 - Commit `56f59f0`, pusheado a `origin/main`, confirmado desplegado.
 
-### Pendiente (del dueño, no ejecutable desde acá)
+### ✅ CERRADO — prueba real de punta a punta contra la base real (20 julio 2026, mismo día)
 
-1. **Correr `server/sql/28_LEARNING_SYSTEM_SCHEMA.sql`** en el SQL
-   Editor de Supabase — sin esto, el cron de síntesis de patrones no
-   encuentra ningún bot elegible (falla segura: no rompe nada, pero
-   tampoco aprende nada todavía) y el hook de clasificación por mensaje
-   falla en silencio al intentar insertar en una tabla que no existe.
-2. Confirmar en producción, una vez corrida la migración, que un bot con
-   volumen real de conversaciones empieza a generar `learned_patterns`
-   dentro de las primeras 6-12 horas, y que el panel del dashboard los
-   muestra correctamente.
-3. No se probó la síntesis real contra Gemini/OpenAI en producción en
-   esta pasada (solo verificado por lectura de código + el patrón de
-   fallback ya usado en el resto del proyecto) — confirmar la primera
-   corrida real una vez que haya datos.
+El dueño corrió la migración `28_LEARNING_SYSTEM_SCHEMA.sql` en el SQL
+Editor de Supabase. Se hicieron 2 pruebas reales, contra la base real de
+producción (con tenants/instancias descartables, borrados al terminar
+cada una) — ninguna con mocks:
+
+**Prueba 1 — pipeline completo de clasificación + síntesis (10/10
+checks):**
+- Confirmado que las 3 piezas de la migración existen (`response_outcomes`,
+  `learned_patterns`, `bot_configs.last_pattern_learning_check_at`).
+- Insertado un mensaje OUTBOUND real del bot ("ofrezco comparar precio
+  con la competencia"), y una respuesta de cliente real ("dale, si me
+  interesa, cuanto sale?") pasada por `analyzeAndSaveOutcome()` — se
+  guardó un `response_outcomes` real, clasificado correctamente como
+  `positive_engagement`, con `bot_message_id` apuntando al mensaje real.
+- Insertados 15 outcomes reales adicionales con el mismo patrón
+  (objeción de precio → comparación con competencia → interés), y
+  corrida la síntesis real de `patternLearningService.evaluateBot()` —
+  **llamada real a la IA, sin mocks**: Gemini falló como ya está
+  documentado (key inválida, secciones 32/33/52), cayó correctamente a
+  OpenAI, y generó **5 patrones reales y coherentes** (`engagement_hook`,
+  `objection_rebuttal`, `winning_tactic`), todos describiendo
+  correctamente la táctica real usada en los outcomes de prueba.
+- `getLessonsSummary()` devolvió el bloque real listo para inyectar en
+  el prompt, con los patrones reales formateados.
+
+**Prueba 2 — round-trip HTTP real contra el servidor local, con JWT real
+(10/10 checks):** insertado un `whatsapp_sessions` + 1 `learned_patterns`
++ 3 `response_outcomes` reales para un tenant/instancia descartable,
+`GET /api/saas/bots/:instanceId/learning-insights` con un JWT real
+firmado (mismo contrato que `middleware/auth.js` espera) → `200`, con el
+patrón real y el desglose exacto de los 3 outcomes por tipo;
+`GET /api/saas/bots/:instanceId/response-outcomes?days=7` → `200` con
+las 3 filas reales. **Prueba de aislamiento cruzado real**: un JWT de
+otro tenant contra la misma instancia → `404` genérico (no revela que la
+instancia existe pero es de otro tenant) — confirma que
+`verifyInstanceOwnership()` funciona igual que en el resto de los
+endpoints de bot ya auditados.
+
+Ambos scripts descartables borrados después de correr, todos los datos
+de prueba (tenants/instancias/filas) limpiados de la base real.
+
+**No queda ningún pendiente técnico de esta feature.** El único paso que
+falta es orgánico: que se acumulen 15+ outcomes reales por bot en 7 días
+para que el cron de 6hs empiece a generar patrones propios en
+producción — no depende de más código ni de otra migración.
