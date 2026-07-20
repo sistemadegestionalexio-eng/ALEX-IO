@@ -7508,3 +7508,140 @@ in Time Recovery), no ejecutable por código.
 ### Pendiente
 En espera, sin fecha -- el dueño dijo explícitamente "esperemos". No
 retomar sin que lo pida.
+
+---
+
+## 65. "ALEX IO APRENDE DE LAS RESPUESTAS DE LOS CLIENTES" — aprendizaje continuo por bot, construido en una sola pasada (20 julio 2026)
+
+El dueño pegó un documento de diseño completo y pre-escrito (contexto,
+7 componentes propuestos, callouts de "revisión requerida", 3 preguntas
+abiertas, plan de verificación) para un sistema donde el bot analiza la
+reacción real del cliente a cada una de sus respuestas, clasifica el
+resultado, aprende patrones, e inyecta esas lecciones en el prompt de
+las conversaciones futuras. Antes de implementar, se verificaron los 5
+servicios/módulos que el plan asumía existentes (todos reales), el
+nombre del modelo `gemini-3.5-flash` (real y en uso pervasivo en todo el
+proyecto, no una alucinación), y se descubrió que el Componente 5 del
+plan original (modificar `contextAssembler.js` para la inyección) habría
+sido **completamente inefectivo** — `contextAssembler.js` está
+confirmado como código muerto (importado con fallback defensivo, pero su
+`.assemble()` nunca se llama desde ningún lado del pipeline real). Se
+corrigió el plan antes de escribir código: la inyección real se hizo en
+`alexBrain.js`, en el punto donde el prompt se ensambla de verdad
+(inline, por concatenación de string en `generateResponse()`).
+
+Las 3 preguntas abiertas del plan, respondidas por el dueño vía
+`AskUserQuestion`:
+- **Aprendizaje por bot individual**, no compartido entre bots de un
+  mismo tenant — "hasta los médicos y clínicas tienen que aprender todo
+  el tiempo".
+- **Sin toggle de apagado** — siempre activo para todos los bots, a
+  diferencia del Agente de Seguimiento (addon pago) o el Refinamiento de
+  Prompt (toggle per-bot) — es un comportamiento core, no una feature
+  opcional.
+- **UI incluida ahora**, no diferida — panel en el dashboard desde esta
+  misma pasada.
+- **Todo en una sola sesión**, no en fases.
+
+### Arquitectura (2 componentes, separación deterministico/IA por costo)
+
+1. **`server/services/responseFeedbackService.js`** — clasificador
+   determinístico (regex/heurísticas, sin IA, corre en CADA mensaje
+   entrante): `analyzeAndSaveOutcome({tenantId, instanceId, remoteJid,
+   customerText, customerMessageId})` busca el último mensaje OUTBOUND
+   del bot para ese `remote_jid`, clasifica el par en uno de 8 outcomes
+   (`positive_engagement`, `objection`, `objection_resolved`,
+   `abandonment_risk`, `frustration`, `escalation_request`,
+   `conversion_signal`, `neutral` — reusa `detectFrustration()` de
+   `scoringService.js` en vez de duplicar el diccionario de frustración),
+   y guarda el resultado en `response_outcomes`. `getLessonsSummary(tenantId,
+   instanceId)` arma el bloque de texto (máx. ~1400 caracteres) con los
+   patrones activos de mayor `success_rate`, para inyectar en el prompt.
+2. **`server/services/patternLearningService.js`** — sintetizador
+   periódico (única parte del sistema que usa IA, corre cada 6hs vía
+   `withLock()`/Redis, mismo patrón que `promptRefinementService.js`):
+   busca bots con ≥15 outcomes en los últimos 7 días y sin chequeo
+   reciente (`bot_configs.last_pattern_learning_check_at`, cooldown de
+   6hs), les sintetiza patrones con Gemini (fallback real a OpenAI
+   `gpt-4o-mini` si falla — mismo criterio de resiliencia de todo el
+   proyecto), hace upsert en `learned_patterns` (acumula
+   `sample_count`/promedia `success_rate` si el patrón ya existía), y
+   poda los patrones más débiles si superan `MAX_ACTIVE_PATTERNS=10`.
+
+### Puntos de integración
+
+- **`server/services/alexBrain.js`** — nueva LAYER 7 (justo después de
+  LAYER 6, memoria de largo plazo, y antes de los AI Limiters): inyecta
+  `getLessonsSummary()` en el `systemPrompt`, con el mismo try/catch
+  defensivo que ya usan las demás layers de este archivo.
+- **`server/services/whatsappSaas.js`** — el insert INBOUND (Baileys)
+  ahora encadena `.select('id').single()` y llama a
+  `analyzeAndSaveOutcome()` en el `.then()`, fire-and-forget (no bloquea
+  la respuesta real al cliente).
+- **`server/services/messageRouter.js`** — mismo hook, justo después de
+  `logToDB('INBOUND', ...)`, para WebChat/360dialog/Meta Cloud/Discord/
+  TikTok — guardado por un `isSupabaseEnabled && tenantId && instanceId`.
+- **`server/routes/saas.js`** — 2 endpoints nuevos, mismo patrón
+  `verifyInstanceOwnership()` (404 genérico) que el resto de las rutas de
+  bot de este archivo: `GET /bots/:instanceId/learning-insights`
+  (patrones activos + conteo de outcomes de los últimos 7 días) y
+  `GET /bots/:instanceId/response-outcomes?days=N` (outcomes crudos,
+  hasta 200 filas).
+- **`server/index.js`** — `startPatternLearningProcessor(6h)` agregado al
+  arranque, mismo bloque `IS_PRIMARY_PROCESS` que los otros 3
+  processors (no corre en una instancia `PROCESS_ROLE=backup`).
+- **`client/src/components/LearningInsightsPanel.jsx`** (nuevo) —
+  panel "Lo que tu bot está aprendiendo", sin card de "Bloqueado" (a
+  diferencia de `FollowUpPanel.jsx`, este es core, no addon pago) —
+  mismo patrón visual/estructural que `PromptRefinementPanel.jsx`,
+  per-bot vía `instanceId`. Wireado en `ConfigTab.jsx`, debajo del panel
+  de refinamiento de prompt.
+- **`server/sql/28_LEARNING_SYSTEM_SCHEMA.sql`** (nueva, **pendiente de
+  correr en Supabase**) — tablas `response_outcomes` y `learned_patterns`,
+  más `bot_configs.last_pattern_learning_check_at` (housekeeping del
+  cron, no un toggle de feature).
+
+### Verificado (evidencia real)
+
+- `node -c` en los 7 archivos backend nuevos/tocados.
+- Test suite completo: 19/19 reales.
+- Build de client (`npx vite build`) limpio — se encontró y corrigió un
+  error real durante la verificación: `MessageSquareQuote` no existe en
+  la versión de `lucide-react` instalada (rompía el build), reemplazado
+  por `MessageSquare`.
+- Script descartable de la lógica pura del clasificador
+  (`classifySignals`/`refineWithPriorContext`/`inferContextType`,
+  sin DB): **17/17 checks** — detección de cada uno de los 8 outcomes,
+  prioridad correcta entre señales superpuestas (confirmado que "dale"
+  colisiona a propósito con el patrón de `conversion_signal`, no es un
+  bug), `refineWithPriorContext` sube correctamente `objection→positive`
+  a `objection_resolved`, `inferContextType` mapea los 4 casos + default.
+- **Servidor real levantado en local**: log de arranque mostró
+  `[PatternLearning] Procesador de aprendizaje de patrones iniciado
+  (intervalo: 21600000ms)` sin errores, junto a los otros 3 processors.
+  `GET /health` → 200. Los 2 endpoints nuevos de `saas.js` devolvieron
+  `401` sin token (confirma que quedaron montados y protegidos).
+- **Deploy verificado en producción con el método correcto** (nunca
+  comparar hashes de build entre máquinas — lección ya documentada en
+  memoria persistente): se detectó el reinicio real del proceso
+  (`uptime` cayó de ~100467s a 35s tras el push), `GET
+  /api/saas/bots/test123/learning-insights` en producción → `401`
+  (montado), `GET /health/ready` → `status:"ok"`, 15/15 bots activos,
+  Supabase/Redis/campaignQueue todos `ok`.
+- Commit `56f59f0`, pusheado a `origin/main`, confirmado desplegado.
+
+### Pendiente (del dueño, no ejecutable desde acá)
+
+1. **Correr `server/sql/28_LEARNING_SYSTEM_SCHEMA.sql`** en el SQL
+   Editor de Supabase — sin esto, el cron de síntesis de patrones no
+   encuentra ningún bot elegible (falla segura: no rompe nada, pero
+   tampoco aprende nada todavía) y el hook de clasificación por mensaje
+   falla en silencio al intentar insertar en una tabla que no existe.
+2. Confirmar en producción, una vez corrida la migración, que un bot con
+   volumen real de conversaciones empieza a generar `learned_patterns`
+   dentro de las primeras 6-12 horas, y que el panel del dashboard los
+   muestra correctamente.
+3. No se probó la síntesis real contra Gemini/OpenAI en producción en
+   esta pasada (solo verificado por lectura de código + el patrón de
+   fallback ya usado en el resto del proyecto) — confirmar la primera
+   corrida real una vez que haya datos.
