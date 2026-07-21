@@ -9,6 +9,7 @@ const path = require('path');
 const axios = require('axios');
 const { hasAddon } = require('../services/addonAccess');
 const { isChannelAllowedForPlan, hasPremiumChannelFields } = require('../utils/planChannelGate');
+const { getBotLimit, countTenantBots } = require('../utils/planBotLimit');
 
 const hasCampaignsAddon = (req) => hasAddon(req, 'campaigns_purchased');
 
@@ -101,7 +102,13 @@ router.get('/bots', async (req, res) => {
                 ghlConnected: !!(creds.ghlApiKey || creds.ghlAccessToken),
                 ghlVersion: creds.ghlAccessToken ? 'v2' : (creds.ghlApiKey ? 'v1' : null)
             };
-        }) });
+        }),
+        // 20 julio 2026: límite de bots por plan -- se manda junto a la
+        // lista para que el dashboard pueda mostrar "2/3 bots" y
+        // deshabilitar "Crear bot" sin depender de un endpoint aparte.
+        botLimit: getBotLimit(req.tenant?.plan),
+        botCount: (sessions || []).length
+        });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -137,6 +144,20 @@ router.post('/bots', async (req, res) => {
     if (blockPremiumChannelForFreePlan(req, res)) return;
     try {
         const tenantId = req.tenant.id;
+
+        // 20 julio 2026: límite de cantidad de bots por plan -- este
+        // endpoint SIEMPRE crea un instanceId nuevo (crypto.randomUUID()),
+        // nunca reconecta uno existente, así que cada llamada exitosa es
+        // "un bot más" sin ambigüedad.
+        const botLimit = getBotLimit(req.tenant?.plan);
+        const currentBotCount = await countTenantBots(supabase, tenantId);
+        if (currentBotCount >= botLimit) {
+            return res.status(403).json({
+                error: `Tu plan permite hasta ${botLimit} bot${botLimit === 1 ? '' : 's'}. Actualizá tu plan en alexio.online para crear más.`,
+                code: 'BOT_LIMIT_REACHED'
+            });
+        }
+
         const { name, prompt, tone, industry, objective, voice_enabled, channel, identity, strategy, target_language } = req.body;
         const instanceId = 'v5_' + crypto.randomUUID();
 

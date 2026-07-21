@@ -7677,3 +7677,81 @@ de prueba (tenants/instancias/filas) limpiados de la base real.
 falta es orgánico: que se acumulen 15+ outcomes reales por bot en 7 días
 para que el cron de 6hs empiece a generar patrones propios en
 producción — no depende de más código ni de otra migración.
+
+---
+
+## 66. LÍMITE DE CANTIDAD DE BOTS POR PLAN (20 julio 2026)
+
+Decisión de negocio del dueño: **FREE/STARTER 1 bot, PRO 3 bots,
+ENTERPRISE 5 bots.** Revierte explícitamente lo que se había asumido en
+la sección 36 ("el dueño confirmó que el plan limita mensajes/
+conversaciones, no cantidad de bots") — ahora el plan también limita
+cantidad. FREE se agrupó con STARTER (1 bot) por el mismo criterio ya
+usado en el gate de canales (sección 58: "acá FREE y STARTER pesan lo
+mismo a propósito").
+
+### Arquitectura (verificada contra la base real antes de escribir código)
+
+Un bot = una fila de `whatsapp_sessions` — confirmado que
+`updateSessionStatus()` hace `upsert(payload, {onConflict:
+'instance_id'})`, así que `instance_id` es único por diseño y contar
+filas por `tenant_id` es contar bots reales sin ambigüedad (mismo
+criterio que ya usa `GET /api/saas/bots`, que lista exactamente esas
+filas).
+
+**`server/utils/planBotLimit.js`** (nuevo): `BOT_LIMITS = {FREE:1,
+STARTER:1, PRO:3, ENTERPRISE:5}`, `getBotLimit(plan)` (case-insensitive,
+fail-closed a 1 para un plan vacío/desconocido — mismo criterio que
+`planChannelGate.js`), `countTenantBots(db, tenantId)`.
+
+**2 puntos de creación real de bots, ambos gateados:**
+- **`server/routes/leadsAndBroadcast.js` → `POST /bots`** (el wizard):
+  SIEMPRE genera un `instanceId` nuevo (`'v5_' + crypto.randomUUID()`),
+  así que cada llamada exitosa es inequívocamente "un bot más" — chequeo
+  simple al principio del handler.
+- **`server/services/whatsappSaas.js` → `POST /connect`** (conexión
+  simple/QR): más delicado, porque este mismo endpoint también sirve
+  para **reconectar** un bot ya propio (mismo `instanceId`, ej. tras un
+  rescan de QR o un reinicio del backend) — reconectar NO debe contar
+  como crear otro bot. Se hoisteó la variable `isReconnectingOwnBot`
+  (ya se resolvía antes para el chequeo de ownership, ahora también se
+  usa para saltear el límite) y el chequeo de cantidad solo corre si es
+  un `instanceId` genuinamente nuevo para ese tenant.
+- Fail-open deliberado si el conteo mismo falla (error de red/DB): un
+  tenant legítimo no debería quedar bloqueado por una falla transitoria
+  de la base — se loguea la advertencia, no se corta la creación.
+- **`GET /api/saas/bots`** ahora también devuelve `botLimit`/`botCount`
+  junto a la lista, para que el dashboard pueda mostrar "2/3 bots" sin
+  necesitar un endpoint aparte.
+
+### Verificado (evidencia real, no solo lectura de código)
+
+- `node -c` en los 3 archivos nuevos/tocados.
+- Test suite completo: 19/19 reales.
+- Script descartable de lógica pura contra la base real: **14/14
+  checks** — los 4 límites correctos, case-insensitive, fail-closed para
+  plan vacío/desconocido/no reconocido, `countTenantBots` cuenta
+  correctamente 4 filas reales insertadas para un tenant descartable, y
+  la decisión de bloqueo/permiso simulada es correcta para los 4 planes
+  con ese mismo conteo.
+- **Prueba HTTP real de punta a punta contra el servidor local, con JWT
+  real, sin mocks — 10/10 checks**: tenant PRO creó 3 bots reales vía
+  `POST /bots` (200 cada uno), el 4to fue rechazado con `403
+  BOT_LIMIT_REACHED`, y `GET /bots` reportó `botCount:3, botLimit:3`
+  correctamente. Tenant FREE: 1er bot permitido, 2do bloqueado. Tenant
+  STARTER vía `POST /connect`: 1er bot (nuevo `instanceId`) permitido;
+  **reconectar el MISMO `instanceId` ya en el límite se permitió sin
+  problema** (confirma que la distinción reconexión-vs-nuevo funciona);
+  un `instanceId` DISTINTO con el tenant ya en el límite fue bloqueado
+  con `403 BOT_LIMIT_REACHED`. Todos los tenants/filas de prueba
+  borrados al terminar.
+- Commit pendiente de push en el mismo momento que esta sección — ver
+  hash real más abajo una vez confirmado el deploy.
+
+### Pendiente
+
+Ninguno técnico. Frontend: el dashboard no muestra todavía "2/3 bots" ni
+deshabilita proactivamente el botón "Crear bot" antes de que el usuario
+lo intente (el backend ya lo bloquea con un mensaje claro si lo intenta,
+así que no es un hueco de seguridad ni de negocio, solo una mejora de UX
+pendiente si el dueño la pide).

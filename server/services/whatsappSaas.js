@@ -19,6 +19,7 @@ const { extractTextFromPDF } = require('./pdfService');
 const upload = multer({ storage: multer.memoryStorage() });
 const { encrypt, decrypt } = require('../utils/encryptionHelper');
 const { isChannelAllowedForPlan, hasPremiumChannelFields } = require('../utils/planChannelGate');
+const { getBotLimit, countTenantBots } = require('../utils/planBotLimit');
 const { trackEvent } = require('./observability');
 const { redis, isRedisEnabled, acquireLock, releaseLock } = require('./redisService');
 
@@ -1249,6 +1250,7 @@ router.post('/connect', async (req, res) => {
     else if (provider === 'discord') external_mapping_key = req.body.discordGuildId || discordToken;
     else if (provider === 'reddit') external_mapping_key = redditUsername;
 
+    let isReconnectingOwnBot = false;
     if (safeRequestedId && supabase && effectiveTenantId) {
         try {
             const { data: existingSession } = await supabase
@@ -1259,8 +1261,31 @@ router.post('/connect', async (req, res) => {
             if (existingSession?.tenant_id && existingSession.tenant_id !== effectiveTenantId) {
                 return res.status(403).json({ error: 'No tienes permisos para reutilizar esta instancia.' });
             }
+            isReconnectingOwnBot = !!existingSession;
         } catch (e) {
             console.warn('⚠️ [CONNECT] Could not validate requested instance ownership:', e.message);
+        }
+    }
+
+    // 20 julio 2026: límite de cantidad de bots por plan -- solo aplica si
+    // esto crea un bot NUEVO (instanceId inexistente o generado acá).
+    // Reconectar un bot ya propio (mismo instanceId, ej. tras un rescan de
+    // QR) no debe contar como "crear otro bot".
+    if (!isReconnectingOwnBot && supabase && effectiveTenantId) {
+        try {
+            const botLimit = getBotLimit(req.tenant?.plan);
+            const currentBotCount = await countTenantBots(supabase, effectiveTenantId);
+            if (currentBotCount >= botLimit) {
+                return res.status(403).json({
+                    error: `Tu plan permite hasta ${botLimit} bot${botLimit === 1 ? '' : 's'}. Actualizá tu plan en alexio.online para crear más.`,
+                    code: 'BOT_LIMIT_REACHED'
+                });
+            }
+        } catch (e) {
+            // Fail-open: un error de conteo no debe bloquear a un tenant
+            // legítimo por una falla transitoria de la base -- se loguea
+            // para investigar, no se corta la creación.
+            console.warn('⚠️ [CONNECT] Could not check bot limit (failing open):', e.message);
         }
     }
 
