@@ -132,7 +132,7 @@ export default function MetaConnect({ instanceId, companyName }) {
                     setConnecting(false);
                 }
             })();
-        }, { scope: metaConfig?.scopes });
+        }, metaConfig?.configId ? { config_id: metaConfig.configId } : { scope: metaConfig?.scopes });
     };
 
     const handleDisconnect = async (pageInstanceId) => {

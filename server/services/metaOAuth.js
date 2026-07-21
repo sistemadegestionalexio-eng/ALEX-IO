@@ -83,7 +83,13 @@ async function metaConfigHandler(req, res) {
     res.json({
         appId,
         version: META_API_VERSION,
-        scopes: META_SCOPES
+        scopes: META_SCOPES,
+        // 21 julio 2026: "Facebook Login for Business" -- si la app tiene
+        // una Configuración creada en Meta (bundle de permisos + tipo de
+        // token), FB.login() debe usar `config_id` en vez de `scope` suelto.
+        // Opcional y backward-compatible: sin este env var, el frontend
+        // sigue usando `scope` como antes.
+        configId: process.env.META_LOGIN_CONFIG_ID || null
     });
 }
 
