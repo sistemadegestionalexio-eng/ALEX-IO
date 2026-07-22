@@ -7755,3 +7755,99 @@ deshabilita proactivamente el botón "Crear bot" antes de que el usuario
 lo intente (el backend ya lo bloquea con un mensaje claro si lo intenta,
 así que no es un hueco de seguridad ni de negocio, solo una mejora de UX
 pendiente si el dueño la pide).
+
+---
+
+## 67. INSTAGRAM DM / MESSENGER — App real de Meta creada y configurada de punta a punta (21 julio 2026)
+
+Continuación directa de la sección 63 (CSP ya confirmada arreglada en
+producción esta misma sesión) y de la sección 12 (Business Verification,
+ya aprobada a nombre del dueño). Se armó una app nueva en
+developers.facebook.com ("ALEXIO SYSTEMS", App ID en Render como
+`META_APP_ID`) siguiendo el caso de uso **"Otro"** en la creación (el
+primer intento con "Facebook Login" a secas quedó bloqueado — Meta no
+deja agregar Messenger/Instagram después a una app creada con ese caso
+de uso único; hubo que crear una app nueva desde cero con "Otro").
+
+### Hecho hoy, verificado con evidencia real
+
+1. **Casos de uso agregados**: "Administrar mensajes y contenido en
+   Instagram" + "Interactuar con los clientes en Messenger from Meta".
+2. **Permisos activados** (estado "Listo para la prueba" en el propio
+   panel de Meta): `pages_show_list`, `pages_read_engagement`,
+   `pages_messaging`, `instagram_basic`, `instagram_manage_messages`,
+   `business_management` — agregados vía "Enviar mensajes en Instagram"
+   (NO "Administrar contenido en Instagram", que es para publicar posts,
+   no lo necesitamos).
+3. **"Inicio de sesión con Facebook para empresas" configurado**:
+   - URI de redireccionamiento de OAuth válidos: `https://alexio.online/dashboard`.
+   - SDK de JavaScript activado + dominio `alexio.online` autorizado.
+   - URL de devolución de llamada para autorización cancelada:
+     `https://whatsapp-fullstack-ylsx.onrender.com/api/meta/auth/deauthorize`
+     (endpoint ya existente y ya arreglado en la sección 61 — se reusó,
+     no se construyó nada nuevo).
+   - URL de eliminación de datos: por ahora la página de instrucciones
+     ya viva (`https://alexio.online/eliminaciondedatosdelusuario/`) —
+     Meta acepta esa alternativa en vez del callback automático. El
+     callback automático (reusando el mismo verificador de firma de
+     `/deauthorize`) queda pendiente de construir, no urgente.
+4. **Configuración de Login creada** ("ALEX IO Messaging", tipo
+   `General`, token de acceso de **usuario** -- no de sistema, porque
+   nuestro flujo real usa `FB.login()` de un usuario personal por tenant,
+   no Business Manager/System User): Identificador de configuración
+   `1039664592257587`.
+5. **Código real modificado** (commit `905e55e`, pusheado y confirmado
+   en producción): `server/services/metaOAuth.js`'s `metaConfigHandler`
+   ahora expone `configId` (desde el nuevo env var opcional
+   `META_LOGIN_CONFIG_ID`, ya cargado en Render); `client/src/components/MetaConnect.jsx`
+   usa `{config_id}` en `FB.login()` si está presente, cae a `{scope}`
+   suelto si no -- backward-compatible, cero regresión. Verificado con
+   `node -c` + test suite (19/19) + transform aislado de esbuild sobre
+   el archivo tocado (el build completo de `vite` no pudo correr esta
+   sesión por falta de RAM libre en la máquina local -- no es un problema
+   del código, confirmado con el test unitario del archivo).
+6. **Webhook de Messenger verificado en producción, con evidencia real
+   de logs de Render**: `https://whatsapp-fullstack-ylsx.onrender.com/api/webhooks/messenger`
+   + `META_VERIFY_TOKEN` -- "1. Configurar webhooks" quedó con tilde
+   verde en el panel de Meta. Confirmado además con una prueba propia
+   (`curl` con un token a propósito incorrecto) que el endpoint responde
+   `403` correctamente sin caerse.
+7. **Página de Facebook "Alex IO" (ID `1110787782116549`) conectada y
+   suscripta al campo `messages`** -- "2. Generar tokens de acceso"
+   también con tilde verde.
+
+### 🔴 Pendiente real para que el bot responda de verdad (no solo
+infraestructura de Meta)
+
+Lo que se hizo en el punto 7 fue la conexión de la Página **desde el
+panel de Meta** (necesaria para la suscripción App↔Página al webhook),
+pero **no crea la fila en `whatsapp_sessions`** que nuestro backend
+necesita para saber a qué tenant/bot pertenece esa Página
+(`external_mapping_key`). Ese vínculo solo se crea pasando por **nuestro
+propio botón "Conectar con Facebook"** (`MetaConnect.jsx` →
+`POST /api/saas/meta-connect` → `metaOAuth.js`), no por el flujo de
+prueba del panel de developers.
+
+**Siguiente paso concreto (mañana):**
+1. Entrar al dashboard real de ALEX IO con un tenant Enterprise, conectar
+   la misma Página "Alex IO" desde NUESTRO botón (ahora sí debería usar
+   el `config_id` nuevo).
+2. Mandar un mensaje real de prueba a la Página por Messenger.
+3. Confirmar en los logs de Render que el webhook llega y que el bot
+   responde de verdad -- recién ahí queda cerrado el ciclo completo.
+4. Repetir el mismo patrón para Instagram DM (falta hacer el webhook de
+   Instagram -- solo se hizo el de Messenger hoy).
+5. **Telnyx** -- pendiente aparte, mencionado por el dueño como el otro
+   bloqueante antes de quedar "live" (sin detalle todavía de qué falta
+   puntualmente ahí -- retomar mañana).
+
+### Nota de proceso
+
+Sesión larga guiando al dueño paso a paso por la interfaz de Meta en
+tiempo real (sin acceso directo de Claude a ese panel) -- incluye un
+error propio corregido en el camino (recomendar "Facebook Login" a
+secas en la creación de la app, que resultó bloquear agregar Messenger/
+Instagram después; corregido recreando la app con "Otro"). También se
+evitó pasar por chat un valor de token/secreto real (`META_APP_SECRET`)
+cuando el dueño lo ofreció, y se le explicó por qué no hacía falta la
+API de Render para esto.
