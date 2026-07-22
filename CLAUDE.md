@@ -7947,3 +7947,75 @@ verificación:
    en los logs de Render que el bot responde de verdad.
 3. Telnyx sigue pendiente aparte (mencionado por el dueño, sin detalle
    todavía).
+
+---
+
+## 69. SuperAdmin puede conectar su propia cuenta de Meta sin loguearse como un tenant (22 julio 2026)
+
+El dueño hizo notar, con razón, que no tiene sentido loguearse como un
+tenant cualquiera en `/dashboard` solo para conectar la Página "Alex IO"
+(usada como demo/prueba) — quería hacerlo directo desde su panel de
+SuperAdmin.
+
+### Investigación
+
+`MetaConnect.jsx` (ya verificado en la sección 68) es un componente
+autocontenido — solo necesita `instanceId`/`companyName` como props y
+usa el JWT de quien esté logueado, sin ninguna lógica específica de
+"tenant normal". En teoría, alcanzaba con renderizarlo dentro del panel
+de SuperAdmin.
+
+**Encontrado antes de aplicar nada (con una prueba real, no asumido):**
+`GET /api/billing/status` hace `supabaseAdmin.from('users').select(...)
+.eq('id', tenantId).single()` — pero para el SuperAdmin,
+`req.tenant.id` es el literal `'tenant_superadmin'` (así lo arma
+`middleware/auth.js` para el email de admin configurado), **no un UUID
+real** de la tabla `users`. Probado directo contra producción: esa
+query devuelve el error de Postgres `22P02: invalid input syntax for
+type uuid: "tenant_superadmin"` — pero como el handler solo
+desestructura `{ data: user }` sin revisar `error`, la falla queda
+completamente en silencio y el endpoint responde igual con
+`plan: 'starter'` (el fallback de `user?.plan || 'starter'`). Esto
+significa que `MetaConnect.jsx` (que solo se desbloquea si
+`billingData.plan` es `enterprise`/`superadmin`) se hubiera quedado
+trabado para siempre en la pantalla de "Módulo Enterprise Requerido"
+para el propio SuperAdmin — el mismo patrón de "columna/fila que no
+existe, falla en silencio" ya visto varias veces en este proyecto
+(secciones 27, 49, 68).
+
+### Fix
+
+- **`server/routes/billingRoutes.js`** → `GET /status`: si
+  `req.tenant.role === 'SUPERADMIN'`, corta antes de tocar la DB y
+  devuelve directamente `plan: 'enterprise'` con el resto de los campos
+  en sus valores neutros — mismo criterio ya establecido en
+  `utils/planResolver.js` (`resolveTenantPlan()` ya hacía exactamente
+  esto para otros gates, pero este endpoint puntual no lo usaba).
+- **`client/src/components/superadmin/EnterpriseMeta.tsx`** (la pestaña
+  "Meta" del panel de SuperAdmin): se agregó una sección nueva arriba de
+  la tabla existente, `<MetaConnect instanceId="alexio_demo_meta"
+  companyName="ALEX IO (Demo)" />` — el mismo componente ya verificado
+  de punta a punta en la sección 68, ahora alcanzable directo desde
+  SuperAdmin sin pasar por `/dashboard`.
+
+### Verificado (evidencia real)
+
+- Prueba real (sin mocks) contra un servidor Express real montando
+  `billingRoutes.js`: JWT de SUPERADMIN → `200`, `plan: "enterprise"`
+  (antes del fix hubiera dado `"starter"`); JWT de un tenant real nuevo
+  (creado y borrado en la misma corrida) con `plan: 'PRO'` en la base →
+  sigue devolviendo `"PRO"` sin cambios — **sin regresión** para el
+  flujo normal de tenants. 5/5 checks.
+- `node -c routes/billingRoutes.js` limpio. Test suite completo: 19/19.
+- Build de client (`npx vite build`) limpio — `SuperAdminDashboard`
+  creció de tamaño, confirma que `MetaConnect` quedó bundleado en esa
+  ruta.
+- Commit `54676c1`, pusheado a `origin/main`.
+
+### Pendiente
+
+Igual que la sección 68: falta que el dueño entre a SuperAdmin →
+pestaña "Meta" → toque "Conectar con Facebook" con su cuenta real, y
+mande un mensaje de prueba real por Messenger/Instagram para confirmar
+en los logs de Render que el bot responde. Nada más pendiente del lado
+de código.
