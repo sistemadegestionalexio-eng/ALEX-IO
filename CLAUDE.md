@@ -8019,3 +8019,17 @@ pestaña "Meta" → toque "Conectar con Facebook" con su cuenta real, y
 mande un mensaje de prueba real por Messenger/Instagram para confirmar
 en los logs de Render que el bot responde. Nada más pendiente del lado
 de código.
+
+### Corrección (22 julio 2026): Business Verification ya está APROBADA
+
+La sección 12 de este documento (6 julio 2026) decía "Business
+Verification de Meta Business Manager fue DENEGADA" -- el dueño confirmó
+hoy que ya está **aprobada**. Esto destraba el camino para pasar la app
+"ALEXIO SYSTEMS" (sección 67) de Modo Desarrollo a Producción sin ese
+bloqueante de fondo. Sigue pendiente confirmar en "Acciones requeridas"
+del panel de developers qué otros requisitos faltan (ícono, categoría,
+URL real de condiciones del servicio -- hoy apunta a `facebook.com`, App
+Review de los permisos de mensajería), y por separado, resolver el bug
+inmediato de que el login OAuth no muestra la pantalla de autorización
+(probablemente la cuenta de Facebook usada no figura en "Roles de la
+app" como Administrador -- pendiente de confirmar).
