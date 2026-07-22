@@ -35,7 +35,11 @@ async function resolveInstanceId(platform, providerId) {
             .limit(1)
             .maybeSingle();
 
-        if (channelError && channelError.code !== 'PGRST116' && channelError.code !== '42P01') {
+        // 42703 = columna no existe -- la tabla channel_instances (Enterprise V5,
+        // ver comentario arriba) todavía no tiene external_mapping_key en este
+        // entorno; es un fallback esperado hacia whatsapp_sessions, no un error
+        // real que valga la pena loguear en cada webhook del sistema.
+        if (channelError && channelError.code !== 'PGRST116' && channelError.code !== '42P01' && channelError.code !== '42703') {
             logError(`[WebhookBroker] channel_instances DB Error for ${platform}:${providerId}`, channelError.message);
         }
 
