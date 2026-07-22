@@ -7860,3 +7860,90 @@ Instagram después; corregido recreando la app con "Otro"). También se
 evitó pasar por chat un valor de token/secreto real (`META_APP_SECRET`)
 cuando el dueño lo ofreció, y se le explicó por qué no hacía falta la
 API de Render para esto.
+
+---
+
+## 68. INSTAGRAM DM / MESSENGER — pipeline de código verificado de punta a punta con evidencia real (22 julio 2026)
+
+Continuación de la sección 67, del lado del código (sin acceso al panel
+de Meta ni a una cuenta real de Facebook -- eso queda para el dueño). El
+dueño pidió terminar "nuestro lado" mientras hacía otro trabajo en
+paralelo.
+
+### Verificación de código realizada (sin mocks del pipeline real)
+
+Antes de escribir cualquier fix, se releyó la cadena completa
+(`metaOAuth.js` → `whatsapp_sessions` → `webhookBroker.resolveInstanceId()`
+→ `webhooks-multi.js` → `messageRouter.js` → `alexBrain.js` →
+`adapterFactory.js` → `facebookMessengerAPI.js`/`instagramDirectAPI.js`)
+para confirmar que las 2 mitades (conexión OAuth y recepción de
+mensajes) usan exactamente el mismo shape de credenciales
+(`pageAccessToken`, `pageId`, `instagramBusinessAccountId`) y el mismo
+`provider`/`external_mapping_key` — sin discrepancias.
+
+Se armó un script descartable (`server/scratch/verify_meta_pipeline.js`,
+borrado al terminar) que levantó un servidor Express real montando
+**el router real de producción** (`routes/webhooks-multi.js`, sin
+mocks de Express/rutas), insertó 2 filas reales de
+`whatsapp_sessions` (una `messenger`, una `instagram`) para un tenant
+Enterprise descartable con credenciales falsas pero encriptadas con el
+mismo `encryptionHelper.js` real, y mandó webhooks firmados de verdad
+(HMAC-SHA256 real, mismo algoritmo que usa Meta) contra ese servidor.
+Solo se interceptó la llamada saliente a `graph.facebook.com` (para no
+pegarle a la Graph API real con un token falso) — todo lo demás
+(firma, resolución de instancia, IA real generando la respuesta, el
+adapter armando el payload) corrió sin mocks.
+
+**12/12 checks pasaron:**
+- Messenger e Instagram devuelven `200 EVENT_RECEIVED` con firma válida.
+- El adapter correspondiente intenta mandar la respuesta real por Graph
+  API, con el `pageAccessToken` exacto de la sesión de ese tenant (no
+  otro).
+- El texto de la respuesta es real, generado por la IA (no un stub).
+- Los mensajes `is_echo` de Instagram (el propio bot respondiéndose) se
+  ignoran correctamente, sin generar una llamada nueva.
+- Una firma inválida se rechaza con `403` y no dispara ningún
+  procesamiento ni llamada a Graph API.
+- Un `pageId`/`igId` desconocido (que no matchea ninguna sesión real)
+  cae al fallback genérico (`multi_messenger_default`) en vez de
+  resolver por error a la sesión de otro tenant — confirma aislamiento.
+
+### 🔴 Bug real encontrado durante la verificación (corregido, no bloqueante)
+
+`server/services/webhookBroker.js` → `resolveInstanceId()`: el primer
+intento contra `channel_instances` (la tabla unificada "Enterprise V5",
+todavía no completada) fallaba con el código Postgres `42703` (columna
+`external_mapping_key` no existe en esa tabla en este entorno) — el
+código solo silenciaba `PGRST116` (sin filas) y `42P01` (tabla no
+existe), así que **cada webhook entrante de CUALQUIER canal** (WhatsApp
+Cloud, Messenger, Instagram — todos pasan por esta misma función)
+logueaba un `ERROR` falso antes de caer correctamente al fallback real
+(`whatsapp_sessions`, que sí funciona). No rompía nada (confirmado en
+los 12 checks — la resolución real siempre funcionó vía el fallback),
+solo ensuciaba los logs de producción en cada mensaje de cada tenant.
+Corregido agregando `42703` a la lista de códigos silenciados, mismo
+criterio defensivo que ya usaba el código para los otros 2 casos.
+
+### Verificado (evidencia real)
+
+- `node -c services/webhookBroker.js` limpio.
+- Test suite completo: 19/19 reales, tras el fix.
+- Commit `b6ba986`, pusheado a `origin/main`.
+- Tenant/sesiones de prueba borrados al terminar el script (no queda
+  ningún dato descartable en producción).
+
+### Pendiente — del lado del dueño, no ejecutable desde código
+
+Esto confirma que **el código está listo y probado** para procesar
+mensajes reales de Messenger/Instagram apenas exista una fila real en
+`whatsapp_sessions` con credenciales reales. Lo que falta es
+exactamente lo que ya señalaba la sección 67 — no cambia con esta
+verificación:
+1. Conectar la Página real "Alex IO" desde **nuestro** botón
+   `MetaConnect.jsx` (no desde el panel de developers de Meta) para que
+   se cree la fila real en `whatsapp_sessions` con el token de página
+   verdadero.
+2. Mandar un mensaje real de prueba por Messenger/Instagram y confirmar
+   en los logs de Render que el bot responde de verdad.
+3. Telnyx sigue pendiente aparte (mencionado por el dueño, sin detalle
+   todavía).
