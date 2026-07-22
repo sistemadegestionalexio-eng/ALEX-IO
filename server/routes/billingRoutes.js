@@ -53,6 +53,31 @@ router.get('/status', authenticateTenant, async (req, res) => {
     try {
         const tenantId = req.tenant.id;
 
+        // 22 julio 2026: req.tenant.id para SUPERADMIN es el literal
+        // 'tenant_superadmin' (ver middleware/auth.js), no un UUID real de
+        // `users` -- la query de abajo fallaba en silencio (supabase-js no
+        // tira excepción, solo deja `user` en null) y esto devolvía
+        // `plan: 'starter'` por default, dejando a cualquier panel que
+        // dependa de este endpoint (ej. MetaConnect.jsx) creyendo que el
+        // SuperAdmin no tiene plan Enterprise. Mismo criterio que ya usa
+        // planResolver.js: SUPERADMIN siempre es ENTERPRISE, sin consultar
+        // una fila que no existe.
+        if (req.tenant.role === 'SUPERADMIN') {
+            return res.json({
+                plan: 'enterprise',
+                message_limit: null,
+                messages_used: 0,
+                campaign_credits: 0,
+                webchat_enabled: true,
+                subscription_status: 'active',
+                subscription_ends_at: null,
+                last_payment_at: null,
+                payment_provider: null,
+                subscription: null,
+                recent_payments: []
+            });
+        }
+
         const { data: user } = await supabaseAdmin
             .from('users')
             .select('plan, campaign_credits_balance, monthly_message_limit, monthly_messages_used, webchat_enabled, subscription_status, subscription_ends_at, last_payment_at, payment_provider')

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Smartphone, Instagram, RefreshCw, Unplug, Clock } from 'lucide-react';
 import api from '../../api';
+import MetaConnect from '../MetaConnect';
 
 export default function EnterpriseMeta({ tenants }) {
     // Filtrar solo tenants enterprise o los que tienen meta conectado
@@ -21,7 +22,18 @@ export default function EnterpriseMeta({ tenants }) {
     return (
         <div className="space-y-6">
             <h2 className="text-xl font-bold text-white mb-4">Gestión Enterprise / Meta Cloud</h2>
-            
+
+            {/* 22 julio 2026: conexión real de TU PROPIA cuenta de Meta (para
+                pruebas/demo), sin tener que loguearte como un tenant común en
+                /dashboard -- reusa el mismo MetaConnect.jsx ya verificado de
+                punta a punta, con un instanceId fijo propio del SuperAdmin. */}
+            <div className="bg-slate-900 border border-blue-900/40 rounded-xl p-2">
+                <h3 className="text-sm font-bold text-slate-300 px-4 pt-3 pb-1">
+                    Tu cuenta de Meta (demo / pruebas internas)
+                </h3>
+                <MetaConnect instanceId="alexio_demo_meta" companyName="ALEX IO (Demo)" />
+            </div>
+
             <div className="bg-slate-900 border border-slate-700 rounded-xl overflow-hidden">
                 <table className="w-full text-left text-sm text-slate-400">
                     <thead className="bg-slate-800/80 text-slate-300">
