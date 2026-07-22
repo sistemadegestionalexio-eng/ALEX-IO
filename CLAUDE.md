@@ -7815,6 +7815,15 @@ de uso único; hubo que crear una app nueva desde cero con "Otro").
 7. **Página de Facebook "Alex IO" (ID `1110787782116549`) conectada y
    suscripta al campo `messages`** -- "2. Generar tokens de acceso"
    también con tilde verde.
+8. **✅ Webhook de Instagram DM también configurado y suscripto** (mismo
+   día, sesión continuada): `https://whatsapp-fullstack-ylsx.onrender.com/api/webhooks/instagram`
+   + mismo `META_VERIFY_TOKEN` -- verificado desde "Configuración de
+   Instagram" (dentro del caso de uso de Messenger, no en el de
+   Instagram directamente -- ambos comparten esa pantalla). Página
+   "Alex IO" conectada ahí también (mismo flujo: elegir Página + cuenta
+   de Instagram vinculada, alcance acotado a "solo actuales") y
+   suscripta al campo `messages` -- confirmado en pantalla: "Alex IO |
+   1 campo | messages".
 
 ### 🔴 Pendiente real para que el bot responda de verdad (no solo
 infraestructura de Meta)
@@ -7834,10 +7843,10 @@ prueba del panel de developers.
    el `config_id` nuevo).
 2. Mandar un mensaje real de prueba a la Página por Messenger.
 3. Confirmar en los logs de Render que el webhook llega y que el bot
-   responde de verdad -- recién ahí queda cerrado el ciclo completo.
-4. Repetir el mismo patrón para Instagram DM (falta hacer el webhook de
-   Instagram -- solo se hizo el de Messenger hoy).
-5. **Telnyx** -- pendiente aparte, mencionado por el dueño como el otro
+   responde de verdad -- recién ahí queda cerrado el ciclo completo
+   (aplica tanto a Messenger como a Instagram, los 2 webhooks ya están
+   configurados del lado de Meta).
+4. **Telnyx** -- pendiente aparte, mencionado por el dueño como el otro
    bloqueante antes de quedar "live" (sin detalle todavía de qué falta
    puntualmente ahí -- retomar mañana).
 
