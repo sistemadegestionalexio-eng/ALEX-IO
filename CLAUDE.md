@@ -8283,22 +8283,58 @@ corregido** (podría, en teoría, haber sido intencional en algún punto,
 aunque no hay evidencia de eso en el código ni en el historial de esta
 sesión).
 
+### ✅ Fix del bug de axios aplicado (commit `4468978`, confirmado por el dueño en chat)
+
+`const axios = require('axios');` agregado a `campaignRoutes.js`.
+Verificado con `axios.head()` real contra una URL pública (200 OK, sin
+`ReferenceError`) + `node -c` + test suite (19/19) + boot real. Ver
+detalle completo arriba.
+
+### ✅ Track A.8 — `connectionRoutes.js` (commit `51ca318`, parcial)
+
+`POST /disconnect`, `POST /config/:instanceId`, `POST
+/instance/:instanceId/pause`, `GET /health`, `GET /status`, `GET
+/status/:instanceId`, `POST /status/:instanceId/sync` →
+`server/routes/saas/connectionRoutes.js`.
+
+**`POST /connect`, `POST /instance/:instanceId/restart` y `POST
+/action/:instanceId` se quedan en `whatsappSaas.js` a propósito** --
+los 3 llaman a `connectToWhatsApp`/`startBotInstance`, que todavía no
+están extraídos ni exportados (mismo bloqueo de require circular que
+`POST /superadmin/bot-action`, sección A.4). Se moverán juntos con la
+extracción del motor de conexión (próxima fase, la de mayor riesgo).
+
+**Resultado medible: `whatsappSaas.js` 3209→1385 líneas (-56.8%, más de
+la mitad).** Verificado con `node -c` + `npm test` (19/19) + boot real +
+curl a las 10 rutas de conexión (7 movidas + 3 que quedaron) -- las 10
+responden exactamente igual que antes (401 sin token).
+
+### 🛑 Punto de pausa del refactor -- lo que queda requiere prueba manual con WhatsApp real
+
+Lo único que le falta a `whatsappSaas.js` para terminar de dividirse es
+exactamente lo que el plan original marcó como "lo más riesgoso, al
+final": `handleQRMessage` (531 líneas, el handler real de cada mensaje
+entrante de Baileys) y `connectToWhatsApp`/`startBotInstance`/
+`restoreSessions` (el motor de conexión). A diferencia de las 14 fases
+anteriores (todas verificadas con `node -c` + test suite + boot real +
+curl), el propio plan aprobado dice explícitamente que esta fase
+**"requiere una pasada manual real con un número de WhatsApp de
+prueba, no solo curl"** -- conectar, mandar/recibir un mensaje real,
+desconectar, reiniciar el servidor y confirmar que la sesión se
+restaura. Eso necesita un teléfono real escaneando un QR, algo que no
+puedo hacer sin el dueño presente. **No se avanzó a esta fase sin
+coordinarlo primero.**
+
 ### Pendiente (siguientes fases del plan aprobado, en orden)
 
-1. Fix del bug de `axios` en `campaignRoutes.js` (arriba) -- pendiente
-   de confirmación del dueño antes de aplicar.
-2. Track A.8 -- `connectionRoutes.js` (cluster de mayor tráfico de
-   `whatsappSaas.js`: `/connect`, `/disconnect`, `/config`, `/restart`,
-   `/action`, `/pause`, `/health`, `/status*`).
-3. Clusters de rutas restantes de `index.js`: `authRoutes.js`
-   (`POST /api/auth/register`, ~178 líneas), `accountRoutes.js`,
-   `aiRoutes.js`, `opsRoutes.js`.
-4. **Lo de mayor riesgo, al final, solo una vez probado el patrón
-   muchas veces:** `handleQRMessage` (531 líneas, el handler real de
-   cada mensaje entrante de Baileys) y
-   `connectToWhatsApp`/`startBotInstance`/`restoreSessions` — requieren
-   una pasada manual real con un número de WhatsApp de prueba, no solo
-   curl, según el propio plan aprobado.
-5. Mover `POST /superadmin/bot-action` una vez que las funciones de
-   conexión/lifecycle de las que depende estén disponibles desde afuera
-   de `whatsappSaas.js` (ver decisión de diseño arriba).
+1. Clusters de rutas restantes de `index.js` (curl-testables, sin
+   bloqueo): `authRoutes.js` (`POST /api/auth/register`, ~178 líneas),
+   `accountRoutes.js`, `aiRoutes.js`, `opsRoutes.js`.
+2. **Lo de mayor riesgo, requiere coordinación con el dueño (ver arriba):**
+   `handleQRMessage` → `messageHandler.js`, y
+   `connectToWhatsApp`/`startBotInstance`/`restoreSessions` →
+   `connectionEngine.js`.
+3. Mover `POST /connect`, `POST /instance/:instanceId/restart`, `POST
+   /action/:instanceId` (connectionRoutes.js) y `POST
+   /superadmin/bot-action` (superadminRoutes.js) una vez que el punto 2
+   esté hecho y probado.
