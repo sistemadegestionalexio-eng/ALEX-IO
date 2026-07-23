@@ -8033,3 +8033,77 @@ Review de los permisos de mensajería), y por separado, resolver el bug
 inmediato de que el login OAuth no muestra la pantalla de autorización
 (probablemente la cuenta de Facebook usada no figura en "Roles de la
 app" como Administrador -- pendiente de confirmar).
+
+---
+
+## 70. GAP CERRADO: Prompt Wizard sin preguntas por industria en 6 de los 10 nichos del contenido de marketing (22 julio 2026)
+
+El dueño pidió un informe técnico crítico (loop de autocrítica + abogado
+del diablo) sobre código pendiente, estrategia y nichos, con instrucción
+explícita de resolver antes de salir a producción cualquier brecha real
+encontrada -- no dejarla solo documentada.
+
+### Hallazgo (parte del informe)
+
+Los 25 reels de marketing de esta sesión (secciones previas, "R1-R10")
+cubren 10 rubros: gimnasio, pizzería, peluquería/spa, taller mecánico,
+tienda de ropa, bar, veterinaria, inmobiliaria, academia de idiomas,
+heladería. El Prompt Wizard (`client/src/components/PromptWizard.jsx`,
+`INDUSTRY_STEPS`, ver sección 52) solo tenía preguntas específicas para
+4 industrias: Clínica/Salud, Restaurante/Gastronomía, E-commerce,
+Inmobiliaria. Riesgo real: un cliente de gimnasio o peluquería llega,
+prueba un wizard genérico, y no siente que "entiende su negocio" como
+prometen los videos.
+
+### Fix
+
+Agregadas 3 preguntas específicas para 4 industrias nuevas en
+`INDUSTRY_STEPS`:
+- **Fitness/Gym**: tipos de planes, clases destacadas, política de
+  pausas/bajas (el dolor real #1 de cualquier gimnasio).
+- **Belleza/Estética**: menú de servicios, política de reserva (con
+  seña/depósito condicional vía `showIf`), política de cancelación.
+- **Educación/Cursos**: catálogo de cursos, modalidad de cursada,
+  inscripción y pago.
+- **Taller Mecánico/Reparación** (opción nueva, no existía en el
+  dropdown de `business_type` -- se agregó ahí también): tipo de
+  servicios, política de presupuesto, qué necesita el bot para armar
+  un presupuesto.
+
+**Bar y Heladería no suman bloque propio, a propósito**: sus
+necesidades reales (delivery, reservas, productos destacados) ya las
+cubre `Restaurante/Gastronomía` tal cual está -- agregar un bloque
+idéntico solo por el nombre habría sido trabajo sin valor real.
+
+Sin cambios de backend: `POST /generate-prompt`
+(`server/services/whatsappSaas.js`) ya captura cualquier campo de
+industria no reconocido de forma genérica vía `industryExtras` (ver
+comentario de la sección 52) -- las 12 respuestas nuevas (4 industrias
+× 3 campos) llegan solas al prompt generado sin tocar ese archivo.
+
+### Verificado (evidencia real, navegador real, no solo build)
+
+- `npx vite build` limpio.
+- **Prueba end-to-end en navegador real** contra el backend real de
+  producción (usuario de prueba descartable creado y borrado al
+  terminar): login real -> Inicializar Agente -> paso "Estrategia" ->
+  "Abrir Asistente de Prompt" -> confirmado que "Fitness/Gym" y "Taller
+  Mecánico/Reparación" aparecen en la lista de tipos de negocio ->
+  seleccionado "Fitness/Gym" -> confirmadas las 3 preguntas nuevas
+  renderizando con el texto exacto escrito ("¿Qué tipos de planes
+  ofrecés?", "Ej: Yoga, CrossFit, Spinning...", "Ej: Se puede pausar
+  hasta 30 días..."), "Paso 2 de 10" (7 base + 3 nuevas, mismo patrón
+  que las otras industrias).
+- Nota de proceso: la verificación requirió levantar el backend local
+  además del frontend (el proxy de Vite en `vite.config.js` apunta a
+  `localhost:3000`, no a `VITE_API_URL`) -- ambos servidores y el
+  usuario de prueba se dieron de baja al terminar, sin dejar nada
+  descartable en producción ni cambios de configuración local.
+- Commit `fe8b161`, pusheado a `origin/main`.
+
+### Pendiente
+
+Los otros 2 puntos del informe crítico (probar un pago real de punta a
+punta, y el desalineamiento entre el plan Pro con Discord/Telegram y
+los rubros de negocios físicos del contenido) siguen sin resolver --
+priorizados en ese orden para la próxima sesión.
