@@ -371,23 +371,9 @@ hydrateSessionStatus().catch((error) => {
     console.warn('⚠️ Session hydration bootstrap error:', error.message);
 });
 
-const isOwnerTenant = (req, instanceId) => {
-    const tenantId = req.tenant?.id;
-    const configTenant = clientConfigs.get(instanceId)?.tenantId;
-    const statusTenant = sessionStatus.get(instanceId)?.tenantId;
-    const ownerId = configTenant || statusTenant;
-
-    if (!tenantId || !ownerId) return false;
-    return ownerId === tenantId;
-};
-
-const forbidIfNotOwner = (req, res, instanceId) => {
-    if (!isOwnerTenant(req, instanceId)) {
-        res.status(403).json({ error: 'Forbidden: instance does not belong to tenant' });
-        return true;
-    }
-    return false;
-};
+// Instance-ownership guard — extracted to whatsapp/ownershipGuard.js
+// (refactor: task #35, no behavior change).
+const { isOwnerTenant, forbidIfNotOwner } = require('./whatsapp/ownershipGuard');
 
 // --- HANDLER: QR MODE (Baileys) ---
 async function handleQRMessage(sock, msg, instanceId) {

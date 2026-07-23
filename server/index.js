@@ -153,7 +153,7 @@ const botPool = (() => { try { return require('./services/botPoolRouter'); } cat
 // --- BILLING ---
 const billingWebhookRouter = require('./routes/webhooks-billing');
 const billingPortalRouter  = require('./routes/billing-portal');
-const { startCronJobs, cronRouter } = require('./services/cron-billing');
+const { cronRouter } = require('./services/cron-billing');
 
 // --- PARTNERS & AGENCY ---
 const partnersRouter = require('./routes/partners');
@@ -1689,23 +1689,17 @@ app.use((err, req, res, next) => {
     });
 });
 
-const { refreshExpiringTokens } = require('./services/metaTokenRefreshService');
-const cron = require('node-cron');
-const { withLock } = require('./utils/redisLock');
+// ── Background job invocation (crons + processors) ───────────────────────────
+// (extracted to lifecycle/backgroundJobs.js — task #35 refactor, no behavior
+// change; only the invocation moved, not the underlying processor logic)
+const backgroundJobs = require('./lifecycle/backgroundJobs');
 
 // Correr diariamente a las 3am -- solo en la instancia principal (ver
 // PROCESS_ROLE arriba). withLock() ya protege contra duplicación si dos
 // instancias "primary" corrieran a la vez, pero un standby de backup ni
 // siquiera debería registrar el cron.
 if (IS_PRIMARY_PROCESS) {
-    cron.schedule('0 3 * * *', () => {
-        console.log('🔄 [Cron] Verificando tokens de Meta próximos a vencer...');
-        withLock(redis, 'meta_token_refresh', 3500, async () => {
-            await refreshExpiringTokens();
-        }).catch(err =>
-            console.error('[Cron] Error en refreshExpiringTokens:', err.message)
-        );
-    });
+    backgroundJobs.registerMetaTokenRefreshCron();
 }
 
 async function startServer() {
@@ -1729,43 +1723,10 @@ async function startServer() {
                 await botPool.hydratePool().catch(e => console.error(`❌ Bot Pool hydration failed: ${e.message}`));
                 botPool.startHealthMonitor(60000);
 
-                // Start scheduling reminders processor (polling)
-                try {
-                    const { startReminderProcessor } = require('./services/reminderService');
-                    startReminderProcessor(60000);
-                } catch (remErr) {
-                    console.error('❌ Failed to start reminder processor:', remErr.message);
-                }
-
-                // Start follow-up agent processor (Fase 1, upsell pago -- solo
-                // corre para tenants con business_settings.followup_agent_enabled)
-                try {
-                    const { startFollowUpProcessor } = require('./services/followUpAgentService');
-                    startFollowUpProcessor(6 * 60 * 60 * 1000); // cada 6 horas
-                } catch (followUpErr) {
-                    console.error('❌ Failed to start follow-up agent processor:', followUpErr.message);
-                }
-
-                // Fase B del rediseño del wizard de prompts (core, sin gating de
-                // plan/compra) -- chequeo diario barato (solo lee bot_configs), la
-                // cadencia real de 7 días la decide last_prompt_refinement_check_at.
-                try {
-                    const { startPromptRefinementProcessor } = require('./services/promptRefinementService');
-                    startPromptRefinementProcessor(24 * 60 * 60 * 1000); // cada 24 horas
-                } catch (refinementErr) {
-                    console.error('❌ Failed to start prompt refinement processor:', refinementErr.message);
-                }
-
-                // "ALEX IO aprende de las respuestas de los clientes" -- core,
-                // siempre activo, sin toggle de apagado (a pedido explícito del
-                // dueño). Sintetiza patrones cada 6hs, solo para bots con
-                // volumen suficiente.
-                try {
-                    const { startPatternLearningProcessor } = require('./services/patternLearningService');
-                    startPatternLearningProcessor(6 * 60 * 60 * 1000); // cada 6 horas
-                } catch (patternLearningErr) {
-                    console.error('❌ Failed to start pattern learning processor:', patternLearningErr.message);
-                }
+                // Reminders / follow-up agent / prompt refinement / pattern
+                // learning processors — invocation extracted to
+                // lifecycle/backgroundJobs.js (task #35 refactor).
+                backgroundJobs.startBackgroundProcessors();
             } else {
                 console.log('🧭 [PROCESS_ROLE=backup] Sesiones de WhatsApp y processors NO iniciados en esta instancia.');
             }
@@ -1869,19 +1830,12 @@ setInterval(async () => {
     }
 }, 6 * 60 * 60 * 1000); // 6 hours
 
-// ── Start billing cron jobs (expiration + monthly reset) ─────────────────────
+// ── Billing cron jobs (expiration + monthly reset) + session cleanup ─────────
 // Solo en la instancia principal -- ver PROCESS_ROLE. Un backup no debe
-// resetear límites mensuales ni expirar planes por su cuenta.
+// resetear límites mensuales ni expirar planes por su cuenta. Invocation
+// extracted to lifecycle/backgroundJobs.js (task #35 refactor).
 if (IS_PRIMARY_PROCESS) {
-    startCronJobs();
-
-    // ── Start session cleanup cron (marks stale Baileys sessions as offline) ─
-    try {
-        const { startSessionCleanup } = require('./services/sessionCleanup');
-        startSessionCleanup();
-    } catch (e) {
-        console.warn(`⚠️ [BOOT] Session cleanup init failed: ${e.message}`);
-    }
+    backgroundJobs.startBillingAndCleanupCrons();
 }
 
 // ── Error tracking init + process-level shutdown/error handlers ──────────────

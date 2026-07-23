@@ -1,0 +1,91 @@
+// Background job / cron invocation, extracted from index.js
+// (refactor: task #35, no behavior change — pure cut/paste/rewire).
+//
+// This module only moves the INVOCATION of processors already defined in
+// their own service files (reminderService.js, followUpAgentService.js,
+// promptRefinementService.js, patternLearningService.js, cron-billing.js,
+// sessionCleanup.js) — none of their underlying logic lives here.
+
+const cron = require('node-cron');
+const { redis } = require('../services/redisService');
+const { withLock } = require('../utils/redisLock');
+const { refreshExpiringTokens } = require('../services/metaTokenRefreshService');
+const { startCronJobs } = require('../services/cron-billing');
+
+// Correr diariamente a las 3am -- solo en la instancia principal (ver
+// PROCESS_ROLE en index.js). withLock() ya protege contra duplicación si dos
+// instancias "primary" corrieran a la vez, pero un standby de backup ni
+// siquiera debería registrar el cron.
+function registerMetaTokenRefreshCron() {
+    cron.schedule('0 3 * * *', () => {
+        console.log('🔄 [Cron] Verificando tokens de Meta próximos a vencer...');
+        withLock(redis, 'meta_token_refresh', 3500, async () => {
+            await refreshExpiringTokens();
+        }).catch(err =>
+            console.error('[Cron] Error en refreshExpiringTokens:', err.message)
+        );
+    });
+}
+
+// Arranca los 4 processors de polling que corren solo en la instancia
+// principal (reminders, follow-up agent, prompt refinement, pattern
+// learning) — llamado desde dentro del callback de server.listen() en
+// startServer(), igual que antes de esta extracción.
+function startBackgroundProcessors() {
+    // Start scheduling reminders processor (polling)
+    try {
+        const { startReminderProcessor } = require('../services/reminderService');
+        startReminderProcessor(60000);
+    } catch (remErr) {
+        console.error('❌ Failed to start reminder processor:', remErr.message);
+    }
+
+    // Start follow-up agent processor (Fase 1, upsell pago -- solo
+    // corre para tenants con business_settings.followup_agent_enabled)
+    try {
+        const { startFollowUpProcessor } = require('../services/followUpAgentService');
+        startFollowUpProcessor(6 * 60 * 60 * 1000); // cada 6 horas
+    } catch (followUpErr) {
+        console.error('❌ Failed to start follow-up agent processor:', followUpErr.message);
+    }
+
+    // Fase B del rediseño del wizard de prompts (core, sin gating de
+    // plan/compra) -- chequeo diario barato (solo lee bot_configs), la
+    // cadencia real de 7 días la decide last_prompt_refinement_check_at.
+    try {
+        const { startPromptRefinementProcessor } = require('../services/promptRefinementService');
+        startPromptRefinementProcessor(24 * 60 * 60 * 1000); // cada 24 horas
+    } catch (refinementErr) {
+        console.error('❌ Failed to start prompt refinement processor:', refinementErr.message);
+    }
+
+    // "ALEX IO aprende de las respuestas de los clientes" -- core,
+    // siempre activo, sin toggle de apagado (a pedido explícito del
+    // dueño). Sintetiza patrones cada 6hs, solo para bots con
+    // volumen suficiente.
+    try {
+        const { startPatternLearningProcessor } = require('../services/patternLearningService');
+        startPatternLearningProcessor(6 * 60 * 60 * 1000); // cada 6 horas
+    } catch (patternLearningErr) {
+        console.error('❌ Failed to start pattern learning processor:', patternLearningErr.message);
+    }
+}
+
+// Cron de billing (expiración + reset mensual) + limpieza de sesiones stale
+// de Baileys -- solo en la instancia principal, ver PROCESS_ROLE en index.js.
+function startBillingAndCleanupCrons() {
+    startCronJobs();
+
+    try {
+        const { startSessionCleanup } = require('../services/sessionCleanup');
+        startSessionCleanup();
+    } catch (e) {
+        console.warn(`⚠️ [BOOT] Session cleanup init failed: ${e.message}`);
+    }
+}
+
+module.exports = {
+    registerMetaTokenRefreshCron,
+    startBackgroundProcessors,
+    startBillingAndCleanupCrons,
+};
