@@ -8630,3 +8630,120 @@ Commit `c9993fe`, pusheado a `origin/main` (deploy automático de Render).
   pasada de Discord si se decide darle su conector per-tenant.
 - La sección 3 de este documento ("TikTok via ManyChat") queda
   oficialmente obsoleta — el canal real es el conector directo.
+
+---
+
+## 75. LINE REESCRITO DE CERO CON TESTS + KAKAO Y ACTIVACIÓN GRUPO B ARREGLADOS + ESTADOS REALES EN MY-CONNECTORS (23 julio 2026)
+
+El dueño fue confirmando el lado externo de cada canal ("kakao está
+conectado", "line está conectado") y mandó una captura del dashboard
+mostrando LINE/Kakao "Bloqueado" y Discord/TikTok "Próximamente". Se
+verificó cada canal contra el código Y la base real — mismo cuadro que
+Discord/TikTok: nunca probados de punta a punta. Pedido explícito del
+dueño para LINE: "quiero un código que funcione perfecto, renombrá ese y
+creá uno de cero con todos los tests".
+
+### LINE — reescrito de cero (commit `acb7ad1`)
+
+El original quedó como `lineWebhook.legacy.js` (desmontado). Estaba
+muerto pese a figurar "webhook verificado" — el botón Verify de LINE
+daba verde solo porque el handler ackeaba 200 ANTES de parsear. Los 5
+bugs del original, todos confirmados con evidencia:
+1. Asumía `req.body` como Buffer vía un `express.raw()` montado DESPUÉS
+   del `express.json()` global — body-parser saltea parsers posteriores,
+   así que `JSON.parse("[object Object]")` mataba TODO mensaje real en
+   la primera línea (misma clase que Discord/TikTok).
+2. `.single().catch()` / `.upsert().catch()` sobre builders de
+   supabase-js — TypeError inmediato (confirmado empíricamente:
+   `catch is not a function` en la versión instalada).
+3. Seleccionaba `bots.welcome_message` y actualizaba `bots.provider` —
+   columnas inexistentes (probadas contra la base real): el lookup
+   fallaba y `/set-webhook` reportaba éxito sin guardar nada.
+4. Historial y logging con columna `role` inexistente en `messages`.
+5. `trackAIUsage(...).catch()` — esa función es fire-and-forget y
+   devuelve `undefined`, no una Promise (encontrado EN la verificación
+   real, no en la revisión de código: el primer run del script real
+   crasheó ahí; el mock del test ahora replica la forma real para
+   atrapar regresiones).
+
+El nuevo `lineWebhook.js`: `req.rawBody` real, firma HMAC timing-safe
+fail-closed con secreto por bot + fallback env, `maybeSingle()` sin
+`.catch()` en builders, solo columnas reales, esquema real de messages
+(direction/message_type), paridad de features (ALEX Inclusive explícito
+e inferido, quick replies, Redis userId→tenant, saludo de primer turno),
+y `/set-webhook` con 404 genérico de aislamiento + error real si el
+update falla.
+
+**Tests nuevos: `tests/line.webhook.test.js`** — 10 tests node:test,
+offline (mocks vía require.cache, el servidor de prueba replica el
+`express.json({verify})` global de index.js), integrados a `npm test`
+(la suite pasa de 19 a 29). Cubren: firma válida/inválida/faltante,
+mapeo de historial, flujo HTTP completo con logging del esquema real,
+ping de verificación, bot inexistente, accesibilidad explícita,
+set-webhook con aislamiento de tenant y 404/400.
+
+**Verificado además contra servidor local + Supabase real + LLM real**
+(bot descartable, limpiado): 6/6 — INBOUND con tenant correcto, saludo
+enlatado del primer turno (feature deliberado de alexBrain PASO 6 para
+telegram/line/discord con historial vacío — no un bug), segundo turno
+usa el prompt custom real (marcador presente en la respuesta real),
+firma inválida no procesa ni loguea nada.
+
+### 🔴 Activación Grupo B — respondía 500 SIEMPRE, para TODOS los canales (commit `07ec9d2`)
+
+`POST /channels/:channel/activate` (Telegram/LINE/Discord/Kakao/Telnyx)
+upserteaba la tabla `bots` con una columna `provider` que no existe
+(confirmado: `column bots.provider does not exist`) → 500 para todo
+canal, todo tenant, desde siempre. Y aunque pasara, el `.catch()`
+encadenado en el upsert de `tenant_channel_permissions` tiraba TypeError
+igual. **Ningún tenant pudo activar jamás un canal del Grupo B** — esto
+explica el "Bloqueado" perpetuo de la captura del dueño. Fix: la
+activación se registra en `whatsapp_sessions` (instanceId determinístico
+`${channel}_${tenant8}`, mismo patrón que `/channel-credentials`) +
+`tenant_channel_permissions` con chequeo de error normal.
+
+### Kakao — 4 bugs (commit `07ec9d2`)
+
+1. Lookup contra `bots.provider`/`config`/`credentials` (ninguna
+   existe) → todo mensaje real recibía "Bot no configurado". Ahora busca
+   en `whatsapp_sessions`.
+2. `checkMessageLimit` devuelve `{allowed}`; el código miraba
+   `{limitReached}` → el límite nunca se aplicó en Kakao.
+3. Logging con `session_id`/`role` inexistentes → fallaba en silencio
+   (mismo bug que la sección 25). Ahora esquema real.
+4. HMAC sobre `JSON.stringify(req.body)` → `req.rawBody`; y el
+   `trackAIUsage(...).catch()` crasheante.
+
+**Verificado con evidencia real** (servidor local con
+`KAKAO_REST_API_KEY` de prueba inyectada + Supabase real + JWTs
+reales): **11/11 checks** — FREE activate → 403 por plan; ENTERPRISE
+activate → 200 con fila real en `whatsapp_sessions` + permiso
+habilitado; webhook Kakao responde formato Skill 2.0 real (el fallback
+de timeout de 4.5s, comportamiento diseñado); INBOUND logueado con
+tenant correcto; my-connectors correcto por plan.
+
+### my-connectors — estados reales (commit `acb7ad1`)
+
+Discord y TikTok dejan de ser `coming_soon` hardcodeado (ambos
+funcionales y verificados: `f11ec30`/`c9993fe`); QQ pasa a
+`coming_soon` (honesto: sigue sin probarse); LINE/Kakao/Telegram/Telnyx
+muestran "Bloqueado" según la escalera REAL de planes (secciones 58/60)
+y el estado real de activación, no un candado fijo. Un canal ya
+conectado nunca se bloquea retroactivamente.
+
+### Pendiente
+
+1. Para que Kakao reciba mensajes reales: cargar `KAKAO_REST_API_KEY`
+   (+ `KAKAO_ADMIN_KEY` para push, `KAKAO_WEBHOOK_SECRET` opcional) en
+   Render, y registrar la URL del skill en Kakao i Open Builder:
+   `https://whatsapp-fullstack-ylsx.onrender.com/api/kakao/webhook/<instanceId>`
+   (el instanceId sale de activar el canal desde el dashboard).
+2. Para LINE por tenant: guardar credenciales vía `/set-webhook` (ahora
+   funciona de verdad) y pegar la webhook URL con `?botId=` en LINE
+   Developers Console. El camino global (env vars) también sirve.
+3. `lineWebhook.legacy.js` queda como referencia — borrarlo en una
+   limpieza futura una vez que el nuevo tenga tiempo real en producción.
+4. La respuesta de Kakao ante IA lenta usa el fallback de 4.5s
+   ("Estoy procesando...") y la respuesta real sale por push — que
+   requiere `KAKAO_ADMIN_KEY`. Sin esa key, el cliente solo ve el
+   fallback. Documentado, no es un bug.
