@@ -476,15 +476,12 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                         placeholder="Discord Bot Token"
                                     />
                                 </div>
-                                <div>
-                                    <input
-                                        type="text"
-                                        value={configDraft.tiktok_seller_id || configDraft.tiktokSellerId || ''}
-                                        onChange={e => setConfigDraft(p => ({ ...p, tiktokSellerId: e.target.value }))}
-                                        className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs"
-                                        placeholder="TikTok Seller ID"
-                                    />
-                                </div>
+                                {/* 23 julio 2026: se sacó el input de TikTok Seller ID -- este
+                                    campo nunca llegaba al backend (PUT /bots/:id solo lee
+                                    camelCase, el payload mandaba snake_case) y aunque llegara,
+                                    no seteaba external_mapping_key, así que el ruteo de
+                                    webhooks jamás funcionaba por este camino. TikTok se
+                                    conecta desde el Centro de Canales (TikTokConnect). */}
                              </div>
                         </div>
                     </div>
@@ -590,7 +587,6 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                         maxWords: configDraft.maxWords,
                         maxMessages: configDraft.maxMessages,
                         discordToken: configDraft.discordToken,
-                        tiktokAccessToken: configDraft.tiktokAccessToken,
                         manychatToken: configDraft.manychatToken
                     }}
                     onSave={(data) => {
@@ -603,7 +599,6 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                             maxWords: data.maxWords,
                             maxMessages: data.maxMessages,
                             discordToken: data.discordToken,
-                            tiktokAccessToken: data.tiktokAccessToken,
                             manychatToken: data.manychatToken
                         }));
                         setPhase('advanced');

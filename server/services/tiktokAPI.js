@@ -146,9 +146,17 @@ function verifyTikTokSignature(req, appSecretOverride = null) {
         throw Object.assign(new Error('TikTok signature expired (>5min)'), { status: 401 });
     }
 
-    const rawBody = Buffer.isBuffer(req.body)
-        ? req.body.toString('utf8')
-        : JSON.stringify(req.body);
+    // 23 julio 2026 (bug real, mismo patrón que Discord): la firma HMAC se
+    // calcula sobre los BYTES CRUDOS que mandó TikTok. index.js monta un
+    // express.json() global que ya consumió el body para cuando llega acá --
+    // reconstruirlo con JSON.stringify(req.body) NO reproduce los bytes
+    // originales (orden de claves, espacios, unicode), así que la
+    // verificación fallaba con 401 ante cualquier webhook real. Se usa
+    // req.rawBody (capturado por el verify callback global, mismo mecanismo
+    // que Meta/Binance).
+    const rawBody = req.rawBody
+        ? req.rawBody.toString('utf8')
+        : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body));
 
     const expected = crypto
         .createHmac('sha256', appSecret)

@@ -11,6 +11,7 @@ import WebBotConnect from './WebBotConnect';
 import EmailConnect from './EmailConnect';
 import MetaConnect from './MetaConnect';
 import Dialog360Connect from './Dialog360Connect';
+import TikTokConnect from './TikTokConnect';
 
 const CHANNELS = [
   {
@@ -322,11 +323,21 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
     );
   }
 
+  // 23 julio 2026: TikTok salió de esta lista -- ahora tiene su conector
+  // real propio (TikTokConnect, credenciales por tenant), abajo.
+  if (activeChannel === 'tiktok') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <TikTokConnect />
+      </div>
+    );
+  }
+
   const GATED_CHANNELS = {
     kakao:    { name: 'KakaoTalk', icon: '🟡' },
     qq:       { name: 'QQ Chat', icon: '🐧' },
     telnyx:   { name: 'SMS / Telnyx', icon: '📱' },
-    tiktok:   { name: 'TikTok Shop', icon: '🎵' },
   };
 
   if (GATED_CHANNELS[activeChannel]) {

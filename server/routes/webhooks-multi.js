@@ -82,10 +82,44 @@ const handleTikTokWebhook = async (req, res) => {
     const requestId = crypto.randomUUID();
 
     try {
-        // 1. Verify HMAC signature (skipped in dev if no TIKTOK_APP_SECRET)
-        verifyTikTokSignature(req);
+        // 1. Parse body first -- hace falta para saber QUÉ tenant es y con qué
+        //    App Secret verificar la firma (cada tenant tiene su propia app de
+        //    TikTok, no hay un secreto global compartido como en Meta).
+        //    23 julio 2026: antes se verificaba primero con el secreto global
+        //    (TIKTOK_APP_SECRET) únicamente -- cualquier webhook firmado con el
+        //    secreto propio del tenant fallaba con 401.
+        const body = Buffer.isBuffer(req.body)
+            ? JSON.parse(req.body.toString('utf8'))
+            : req.body;
 
-        // --- TAREA 1: Anti-replay y Bloqueo Regional (TikTok) ---
+        if (!body || body.event !== 'message') {
+            return res.status(200).send('OK'); // Ack non-message events silently (no se procesa nada)
+        }
+
+        logInfo(`[TikTok] Webhook received (${requestId})`);
+
+        // 2. Normalize payload with priority-based field mapping
+        const { userId, text, instanceId } = TikTokAdapter.normalizePayload(body, requestId);
+
+        // 3. Resolve instance (use explicit instanceId or resolve from TikTok IDs)
+        const resolvedId = instanceId
+            ? await resolveInstanceId('tiktok', instanceId)
+            : null;
+
+        const finalInstanceId = resolvedId || instanceId || 'multi_tiktok_default';
+
+        // 4. Verify HMAC con el App Secret del tenant resuelto; si no se pudo
+        //    resolver (o no tiene secreto propio), cae al global de env.
+        let tenantAppSecret = null;
+        if (resolvedId) {
+            try {
+                const cfg = await loadInstanceConfig(resolvedId);
+                tenantAppSecret = cfg?.credentials?.tiktokAppSecret || null;
+            } catch (e) { /* fallback al secreto global */ }
+        }
+        verifyTikTokSignature(req, tenantAppSecret);
+
+        // --- Anti-replay (después de validar la firma) ---
         const tsHeader = req.headers['x-tiktok-timestamp'];
         if (tsHeader) {
             const tsSeconds = parseInt(tsHeader, 10);
@@ -111,37 +145,15 @@ const handleTikTokWebhook = async (req, res) => {
         }
         // --------------------------------------------------------
 
-        // 2. Parse raw body to JSON (body arrives as Buffer due to express.raw())
-        const body = Buffer.isBuffer(req.body)
-            ? JSON.parse(req.body.toString('utf8'))
-            : req.body;
-
-        if (!body || body.event !== 'message') {
-            return res.status(200).send('OK'); // Ack non-message events silently
-        }
-
-        logInfo(`[TikTok] Webhook received (${requestId})`);
-
-        // 3. Normalize payload with priority-based field mapping
-        const { userId, text, instanceId } = TikTokAdapter.normalizePayload(body, requestId);
-
         // --- DEEPSEEK MATRIX: Country / Capabilities Check ---
         const countryResolver = require('../services/countryResolver');
-        const senderCountry = body?.sender?.country_code || body?.user?.country || 'UNKNOWN'; 
+        const senderCountry = body?.sender?.country_code || body?.user?.country || 'UNKNOWN';
         const capabilities = await countryResolver.getCapabilities(senderCountry);
 
         if (capabilities.tier === 'blocked') {
             logError(`[TikTok] Blocked by Region (${senderCountry}): ${capabilities.message}`);
             return res.status(200).send('OK'); // Silently drop
         }
-
-
-        // 4. Resolve instance (use explicit instanceId or resolve from TikTok IDs)
-        const resolvedId = instanceId
-            ? await resolveInstanceId('tiktok', instanceId)
-            : null;
-
-        const finalInstanceId = resolvedId || instanceId || 'multi_tiktok_default';
 
         // 5. Route through messageRouter (not alexBrain directly)
         const stdMessage = messageRouterModule.createStandardizedMessage(

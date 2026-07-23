@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Mic, ShieldAlert, CheckCircle2, ArrowRight, ArrowLeft, Save, Info, Globe as GlobeIcon, Smartphone, Zap, Music, Cloud, MessageSquare, Loader, Play, Mail, ChevronDown, ChevronUp } from 'lucide-react';
+import { Bot, Mic, ShieldAlert, CheckCircle2, ArrowRight, ArrowLeft, Save, Info, Globe as GlobeIcon, Smartphone, Zap, Cloud, MessageSquare, Loader, Play, Mail, ChevronDown, ChevronUp } from 'lucide-react';
 import apiClient from '../api/apiClient';
 import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
@@ -53,14 +53,12 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
     discordToken: config?.discordToken || '',
     discordPublicKey: config?.discordPublicKey || '',
     discordAppId: config?.discordAppId || '',
-    tiktokAccessToken: config?.tiktokAccessToken || '',
-    tiktokSellerId: config?.tiktokSellerId || '',
     manychatToken: config?.manychatToken || '',
     targetLanguage: config?.targetLanguage || 'es'
   });
 
   const [validating, setValidating] = useState(null);
-  const [validationStatus, setValidationStatus] = useState({ tiktok: null, discord: null, whatsapp: null });
+  const [validationStatus, setValidationStatus] = useState({ discord: null, whatsapp: null });
   const [expandedCard, setExpandedCard] = useState(null);
   const [copilotInstruction, setCopilotInstruction] = useState('');
   // 17 julio 2026: se saca INDUSTRY_TEMPLATES/applyTemplate/selectedTemplate --
@@ -109,17 +107,14 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
 
   const handleChange = (field, value) => {
     setData(prev => ({ ...prev, [field]: value }));
-    if (field.startsWith('tiktok')) setValidationStatus(s => ({ ...s, tiktok: null }));
     if (field.startsWith('discord')) setValidationStatus(s => ({ ...s, discord: null }));
   };
 
   const handleValidate = async (platform) => {
     setValidating(platform);
     try {
-        const payload = platform === 'tiktok' 
-            ? { tiktokAccessToken: data.tiktokAccessToken, tiktokSellerId: data.tiktokSellerId }
-            : { discordToken: data.discordToken };
-        
+        const payload = { discordToken: data.discordToken };
+
         const res = await fetch(`/api/saas/validate-credentials/${platform}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -384,50 +379,13 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                         </AnimatePresence>
                     </div>
 
-                    {/* TikTok */}
-                    <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">
-                        <button onClick={() => toggleCard('tiktok')} className="w-full flex items-center justify-between p-4 hover:bg-slate-800 transition-colors text-left">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2 rounded-lg bg-black/20 text-pink-500"><Music size={18} /></div>
-                                <div>
-                                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                                        TikTok Shop / Seller
-                                        {validationStatus.tiktok === 'success' || data.tiktokSellerId ? (
-                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Conectado</span>
-                                        ) : validationStatus.tiktok === 'error' ? (
-                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 uppercase tracking-wider">⚠ Inválido</span>
-                                        ) : (
-                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1 h-1 rounded-full border border-slate-500" /> No configurado</span>
-                                        )}
-                                    </h4>
-                                    <p className="text-[10px] text-slate-400 mt-0.5">Sincroniza mensajes de tu tienda TikTok</p>
-                                </div>
-                            </div>
-                            {expandedCard === 'tiktok' ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
-                        </button>
-                        <AnimatePresence>
-                            {expandedCard === 'tiktok' && (
-                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-slate-800 overflow-hidden">
-                                    <div className="p-4 bg-black/20 space-y-3">
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                            <div>
-                                                <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Seller ID</label>
-                                                <input type="text" value={data.tiktokSellerId} onChange={(e) => handleChange('tiktokSellerId', e.target.value)} className="w-full bg-black/40 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs" placeholder="Tu Seller ID..." />
-                                            </div>
-                                            <div>
-                                                <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Access Token</label>
-                                                <input type="password" value={data.tiktokAccessToken} onChange={(e) => handleChange('tiktokAccessToken', e.target.value)} className="w-full bg-black/40 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-pink-500/50 transition-all text-xs font-mono" placeholder="Tu Access Token..." />
-                                            </div>
-                                        </div>
-                                        <button onClick={() => handleValidate('tiktok')} disabled={validating === 'tiktok'} className="px-4 py-2 bg-pink-600 hover:bg-pink-500 text-white text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all flex items-center gap-2">
-                                            {validating === 'tiktok' ? <Loader className="animate-spin" size={14} /> : <CheckCircle2 size={14} />}
-                                            Validar y Guardar
-                                        </button>
-                                    </div>
-                                </motion.div>
-                            )}
-                        </AnimatePresence>
-                    </div>
+                    {/* 23 julio 2026: la tarjeta de TikTok se quitó de acá -- sus
+                        campos (tiktokAccessToken/tiktokSellerId) nunca llegaban al
+                        backend (el PUT los mandaba en snake_case y el backend solo
+                        lee camelCase) y el botón "Validar y Guardar" pegaba a
+                        /api/saas/validate-credentials/tiktok, ruta que no existe.
+                        El conector real de TikTok vive en el Centro de Canales
+                        (ChannelHub -> TikTokConnect, App ID/Secret/Seller ID). */}
 
                     {/* Discord */}
                     <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">

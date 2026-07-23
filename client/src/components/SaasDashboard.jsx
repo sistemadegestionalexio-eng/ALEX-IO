@@ -341,8 +341,11 @@ const SaasDashboard = () => {
                     phone_number_id: saveDraft.phoneNumberId,
                     d360_api_key: saveDraft.d360ApiKey,
                     discord_token: saveDraft.discordToken,
-                    tiktok_access_token: saveDraft.tiktokAccessToken,
-                    tiktok_seller_id: saveDraft.tiktokSellerId,
+                    // 23 julio 2026: se sacaron tiktok_access_token/tiktok_seller_id
+                    // de este payload -- el backend (PUT /bots/:id) solo lee las
+                    // variantes camelCase, así que estas claves snake_case nunca
+                    // hicieron nada. TikTok real se conecta desde el Centro de
+                    // Canales (TikTokConnect -> /channel-credentials).
                     manychat_token: saveDraft.manychatToken,
                     hotLeadCriteria: saveDraft.hotLeadCriteria || null,
                     hubspotAccessToken: saveDraft.hubspotAccessToken,
@@ -616,8 +619,6 @@ const SaasDashboard = () => {
                       metaPhoneNumberId: data.metaPhoneNumberId,
                       d360ApiKey: data.d360ApiKey,
                       discordToken: data.discordToken,
-                      tiktokAccessToken: data.tiktokAccessToken,
-                      tiktokSellerId: data.tiktokSellerId,
                       manychatToken: data.manychatToken,
                       identity: data.botName,
                       strategy: data.salesStyle || 'consultive'

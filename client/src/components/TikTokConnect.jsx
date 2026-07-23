@@ -10,6 +10,7 @@ const getHeaders = () => {
 const TikTokConnect = () => {
   const [appId, setAppId] = useState('');
   const [appSecret, setAppSecret] = useState('');
+  const [sellerId, setSellerId] = useState('');
   const [saving, setSaving] = useState(false);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState(null);
@@ -19,18 +20,22 @@ const TikTokConnect = () => {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch(`${API_URL}/api/saas/channel-credentials?provider=tiktok`, { headers: getHeaders() });
+        const res = await fetch(`${API_URL}/api/saas/channel-credentials/tiktok`, { headers: getHeaders() });
         if (res.ok) {
           const data = await res.json();
-          if (data?.connected) setConnected(true);
+          if (data?.connected) {
+            setConnected(true);
+            if (data.credentials?.tiktokAppId) setAppId(data.credentials.tiktokAppId);
+            if (data.credentials?.tiktokSellerId) setSellerId(data.credentials.tiktokSellerId);
+          }
         }
       } catch (e) { /* ignore */ }
     })();
   }, []);
 
   const handleSave = async () => {
-    if (!appId.trim() || !appSecret.trim()) {
-      setError('Ambos campos son requeridos.');
+    if (!appId.trim() || !appSecret.trim() || !sellerId.trim()) {
+      setError('Los tres campos son requeridos.');
       return;
     }
     setSaving(true);
@@ -39,9 +44,19 @@ const TikTokConnect = () => {
       const res = await fetch(`${API_URL}/api/saas/channel-credentials`, {
         method: 'POST',
         headers: getHeaders(),
-        body: JSON.stringify({ provider: 'tiktok', credentials: { tiktokAppId: appId.trim(), tiktokAppSecret: appSecret.trim() } })
+        body: JSON.stringify({
+          provider: 'tiktok',
+          credentials: {
+            tiktokAppId: appId.trim(),
+            tiktokAppSecret: appSecret.trim(),
+            tiktokSellerId: sellerId.trim()
+          }
+        })
       });
-      if (!res.ok) throw new Error('Error al guardar credenciales');
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Error al guardar credenciales');
+      }
       setConnected(true);
     } catch (e) {
       setError(e.message);
@@ -55,7 +70,7 @@ const TikTokConnect = () => {
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`${API_URL}/api/saas/channel-credentials?provider=tiktok`, {
+      const res = await fetch(`${API_URL}/api/saas/channel-credentials/tiktok`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -63,6 +78,7 @@ const TikTokConnect = () => {
       setConnected(false);
       setAppId('');
       setAppSecret('');
+      setSellerId('');
     } catch (e) {
       setError(e.message);
     } finally {
@@ -144,6 +160,20 @@ const TikTokConnect = () => {
                 value={appSecret}
                 onChange={(e) => setAppSecret(e.target.value)}
               />
+            </div>
+
+            <div style={S.fieldGroup}>
+              <label style={S.label}>Seller ID</label>
+              <input
+                style={S.input}
+                type="text"
+                placeholder="Tu Seller ID de TikTok Shop"
+                value={sellerId}
+                onChange={(e) => setSellerId(e.target.value)}
+              />
+              <span style={{ fontSize: 11, color: 'var(--tm, #8A8880)' }}>
+                Identifica tu tienda: es lo que le dice a ALEX IO que un mensaje entrante es tuyo.
+              </span>
             </div>
 
             <button style={S.btnPink} onClick={handleSave} disabled={saving}>
