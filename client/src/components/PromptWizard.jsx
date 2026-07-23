@@ -14,7 +14,7 @@ const BASE_STEPS = [
         id: 'business_type',
         title: '¿Qué tipo de negocio tenés?',
         subtitle: 'Esto nos ayuda a adaptar el tono y vocabulario del bot.',
-        options: ['Restaurante/Gastronomía', 'Clínica/Salud', 'E-commerce/Tienda Online', 'Inmobiliaria', 'Servicios Profesionales', 'Educación/Cursos', 'Belleza/Estética', 'Agencia de Marketing', 'SaaS/Tech', 'Fitness/Gym', 'Retail/Moda', 'Otro'],
+        options: ['Restaurante/Gastronomía', 'Clínica/Salud', 'E-commerce/Tienda Online', 'Inmobiliaria', 'Servicios Profesionales', 'Educación/Cursos', 'Belleza/Estética', 'Agencia de Marketing', 'SaaS/Tech', 'Fitness/Gym', 'Retail/Moda', 'Taller Mecánico/Reparación', 'Otro'],
         allowCustom: true,
         field: 'businessType'
     },
@@ -211,6 +211,108 @@ const INDUSTRY_STEPS = {
             multiSelect: true,
             field: 'qualificationCriteria'
         }
+    ],
+    // 22 julio 2026: 4 industrias nuevas -- cerrando la brecha detectada
+    // entre el contenido de marketing (gimnasio, peluquería/spa, taller
+    // mecánico, academia) y las únicas 4 industrias que tenían preguntas
+    // reales en el wizard. Bar y Heladería no suman bloque propio a
+    // propósito: sus necesidades reales (delivery, reservas, productos
+    // destacados) ya las cubre 'Restaurante/Gastronomía' tal cual está.
+    'Fitness/Gym': [
+        {
+            id: 'membership_types',
+            title: '¿Qué tipos de planes ofrecés?',
+            options: ['Membresía mensual', 'Trimestral/Semestral/Anual', 'Clases sueltas', 'Bono de clases'],
+            multiSelect: true,
+            field: 'membershipTypes'
+        },
+        {
+            id: 'class_highlights',
+            title: '¿Cuáles son tus clases o actividades más destacadas?',
+            subtitle: 'El bot las va a recomendar activamente.',
+            type: 'key_info',
+            fields: [{ label: 'Clases destacadas', placeholder: 'Ej: Yoga, CrossFit, Spinning, Funcional...', field: 'classHighlights', multiline: true }],
+            field: 'classHighlights'
+        },
+        {
+            id: 'membership_policy',
+            title: '¿Cuál es tu política de pausas y bajas?',
+            subtitle: 'Es la pregunta más frecuente en cualquier gimnasio -- conviene que el bot la sepa bien.',
+            type: 'key_info',
+            fields: [{ label: 'Pausas y bajas', placeholder: 'Ej: Se puede pausar hasta 30 días, baja con 10 días de aviso...', field: 'membershipPolicy', multiline: true }],
+            field: 'membershipPolicy'
+        }
+    ],
+    'Belleza/Estética': [
+        {
+            id: 'service_menu',
+            title: '¿Qué servicios ofrecés?',
+            type: 'key_info',
+            fields: [{ label: 'Servicios', placeholder: 'Ej: Corte, color, manicura, tratamientos faciales...', field: 'serviceMenu', multiline: true }],
+            field: 'serviceMenu'
+        },
+        {
+            id: 'booking_policy',
+            title: '¿Cómo se reserva un turno?',
+            options: ['Turno fijo por servicio', 'Se ofrece franja horaria a elegir', 'Requiere seña/depósito para reservar'],
+            extras: [
+                { label: '¿Cuánto es la seña?', type: 'text', placeholder: 'Ej: $5.000 o 50% del servicio', field: 'depositAmount', showIf: (a) => a.bookingPolicy === 'Requiere seña/depósito para reservar' }
+            ],
+            field: 'bookingPolicy'
+        },
+        {
+            id: 'cancellation_policy',
+            title: '¿Tenés política de cancelación?',
+            type: 'key_info',
+            fields: [{ label: 'Cancelación', placeholder: 'Ej: Cancelar con 24hs de anticipación o se pierde la seña...', field: 'cancellationPolicy', multiline: true }],
+            field: 'cancellationPolicy'
+        }
+    ],
+    'Educación/Cursos': [
+        {
+            id: 'course_catalog',
+            title: '¿Qué cursos o clases ofrecés?',
+            type: 'key_info',
+            fields: [{ label: 'Cursos', placeholder: 'Ej: Inglés, guitarra, piano, portugués...', field: 'courseCatalog', multiline: true }],
+            field: 'courseCatalog'
+        },
+        {
+            id: 'course_modality',
+            title: '¿Cómo es la modalidad de cursada?',
+            options: ['Presencial', 'Online', 'Híbrido'],
+            multiSelect: true,
+            field: 'courseModality'
+        },
+        {
+            id: 'enrollment_policy',
+            title: '¿Cómo funciona la inscripción y el pago?',
+            type: 'key_info',
+            fields: [{ label: 'Inscripción y pago', placeholder: 'Ej: Matrícula inicial + cuota mensual, sin matrícula, clases sueltas...', field: 'enrollmentPolicy', multiline: true }],
+            field: 'enrollmentPolicy'
+        }
+    ],
+    'Taller Mecánico/Reparación': [
+        {
+            id: 'repair_services',
+            title: '¿Qué tipo de servicios ofrecés?',
+            options: ['Mecánica general', 'Chapa y pintura', 'Service/mantenimiento', 'Electricidad del automotor', 'Gomería'],
+            multiSelect: true,
+            field: 'repairServices'
+        },
+        {
+            id: 'quote_policy',
+            title: '¿Cómo funciona el presupuesto?',
+            options: ['Presupuesto gratis, se cobra el service después', 'Se cobra la revisión inicial', 'Depende del trabajo'],
+            field: 'quotePolicy'
+        },
+        {
+            id: 'quote_requirements',
+            title: '¿Qué necesitás del cliente para armar un presupuesto?',
+            subtitle: 'El bot va a pedir esto activamente antes de derivar a un presupuesto real.',
+            options: ['Marca y modelo del vehículo', 'Año', 'Descripción del problema', 'Fotos del daño'],
+            multiSelect: true,
+            field: 'quoteRequirements'
+        }
     ]
 };
 
@@ -247,7 +349,15 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
         // E-commerce/Tienda Online
         catalogChannel: '', catalogLink: '', shippingPolicy: '', paymentMethods: [], returnPolicy: '',
         // Inmobiliaria
-        operationTypes: [], zonesCovered: '', qualificationCriteria: []
+        operationTypes: [], zonesCovered: '', qualificationCriteria: [],
+        // Fitness/Gym
+        membershipTypes: [], classHighlights: '', membershipPolicy: '',
+        // Belleza/Estética
+        serviceMenu: '', bookingPolicy: '', depositAmount: '', cancellationPolicy: '',
+        // Educación/Cursos
+        courseCatalog: '', courseModality: [], enrollmentPolicy: '',
+        // Taller Mecánico/Reparación
+        repairServices: [], quotePolicy: '', quoteRequirements: []
     });
     const [generating, setGenerating] = useState(false);
     const [generatedPrompt, setGeneratedPrompt] = useState('');
