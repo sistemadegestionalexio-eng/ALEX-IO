@@ -8527,3 +8527,106 @@ negocio de prueba ("Panaderia La Espiga"), sin mención de ALEX IO.
   `/api/discord/webhook`.
 - El resto de los pendientes de la sección 72 (Telnyx, Kakao/TikTok, y el
   refactor pausado) siguen igual, sin tocar en esta sesión.
+
+---
+
+## 74. TIKTOK — CONECTOR DIRECTO TERMINADO DE PUNTA A PUNTA (23 julio 2026)
+
+El dueño pidió revisar "TikTok con ManyChat" (el plan viejo de la sección
+3). Al investigar el código real se encontró que ese plan fue abandonado
+sin actualizar este documento: `manychat-bridge.js` es Instagram/Facebook
+únicamente (lo dice su propio docstring), y lo que existe para TikTok es
+un **conector directo a TikTok Business API**
+(`tiktokAdapter.js`/`tiktokAPI.js`) — bien construido en su núcleo
+(token cache por tenant, HMAC con anti-replay, retry de token expirado)
+pero **nunca conectado de verdad**: el backend lo tenía correctamente
+marcado `'coming_soon'` en `/available-channels`, mientras 3 superficies
+de UI incompatibles entre sí sugerían que funcionaba. Decisión del dueño
+(vía AskUserQuestion + confirmación explícita "opción 1 y 2, toma todo
+el control y termina con el deploy"): arreglar el camino directo
+completo Y limpiar los restos, en una sola pasada.
+
+### Los 4 bugs reales encontrados (todos verificados contra código real antes de tocar nada)
+
+1. **Firma del webhook rota** — mismo patrón exacto que el bug de
+   Discord de la sección 73: `verifyTikTokSignature()` reconstruía el
+   body con `JSON.stringify(req.body)` en vez de usar `req.rawBody`
+   (el global `express.json()` de `index.js` ya consumió el body para
+   cuando llega acá). HMAC sobre bytes reconstruidos ≠ HMAC sobre los
+   bytes originales → cualquier webhook real firmado habría fallado con
+   401. Además solo se probaba el secreto global `TIKTOK_APP_SECRET` —
+   pero cada tenant tiene su PROPIA app de TikTok con su propio secreto.
+   Fix: `req.rawBody` + el handler ahora resuelve la instancia primero
+   y verifica con el App Secret del tenant (fallback al global).
+2. **`/channel-credentials` guardaba en el lugar equivocado** — los
+   secretos iban en texto plano a la columna `value`, que
+   `instanceLoader.js` NUNCA lee. El adapter de envío jamás veía las
+   credenciales: el badge "Conectado" de la UI era mentira. Además nunca
+   seteaba `external_mapping_key`, así que
+   `webhookBroker.resolveInstanceId()` jamás podía resolver el tenant de
+   un mensaje entrante (caía al bucket `multi_tiktok_default`). Y el
+   `instanceId` con `Date.now()` duplicaba filas en cada re-guardado.
+   Fix: secretos encriptados a `credentials_encrypted` (lo único que
+   lee el instanceLoader), campos no-sensibles filtrados a `value`
+   (regex `secret|token|password|api_key` — el GET también filtra filas
+   viejas en claro antes de responder), `external_mapping_key` desde el
+   Seller ID, instanceId determinístico
+   (`tiktok_<tenant8>`) con limpieza best-effort de las filas legacy.
+3. **Sin gate de plan** — un tenant FREE podía guardar credenciales de
+   TikTok/Discord/360dialog por este endpoint, esquivando la escalera
+   de la sección 58/60. Fix: `isChannelAllowedForPlan()` en el POST
+   (403 `INSUFFICIENT_PLAN`).
+4. **Frontend triplicado e inconsistente**: (a) `TikTokConnect.jsx` — el
+   componente correcto (App ID + App Secret) estaba **muerto, cero
+   imports**, y encima su GET usaba query param contra una ruta de path
+   param (404 silencioso siempre) y llamaba a un DELETE que no existía;
+   (b) los campos TikTok de `ConfigTab`/`EnterpriseWizard`/`SaasDashboard`
+   mandaban `tiktok_access_token`/`tiktok_seller_id` en snake_case a un
+   backend que solo lee camelCase — **nunca hicieron nada**, y el botón
+   "Validar y Guardar" pegaba a `/api/saas/validate-credentials/tiktok`,
+   ruta que no existe en ningún lado del backend; (c) `ChannelHub.jsx`
+   mandaba TikTok al flujo `GlobalChannelActivate`, cuyo backend responde
+   `400 Canal no válido` para tiktok. Fix: `TikTokConnect.jsx` arreglado
+   (+ campo Seller ID, necesario para el ruteo) y conectado por primera
+   vez en `ChannelHub`; todos los campos muertos eliminados con
+   comentarios explicando por qué; `/available-channels` ahora devuelve
+   una entrada real para tiktok (locked_plan / available / active).
+
+### Verificado (evidencia real — servidor local + Supabase real + JWTs reales, sin mocks)
+
+Script descartable (borrado al terminar, datos limpiados): **15/15
+checks** — FREE + POST → 403 `INSUFFICIENT_PLAN`; ENTERPRISE + POST →
+200; la fila real tiene `external_mapping_key` == Seller ID; `value` NO
+contiene el App Secret; `credentials_encrypted` desencripta al secreto
+correcto; GET devuelve `connected:true` con appId/sellerId visibles y el
+secreto AUSENTE; `loadInstanceConfig()` ve las credenciales (camino real
+del adapter de envío); `resolveInstanceId('tiktok', sellerId)` devuelve
+la instancia del tenant; **un webhook real firmado con el secreto del
+tenant → 200 y el INBOUND queda logueado en `messages` con el
+`tenant_id` correcto** (prueba completa del ruteo multi-tenant); firma
+inválida → 401 Unauthorized; `available-channels` correcto para ambos
+planes; DELETE desconecta y GET refleja `connected:false`. Además:
+`node -c` en los 3 archivos backend, `npm test` 19/19 (antes y después),
+`vite build` limpio.
+
+Commit `c9993fe`, pusheado a `origin/main` (deploy automático de Render).
+
+### Pendiente / honesto
+
+- **No probado contra la API real de TikTok** — requiere una app real de
+  TikTok for Developers con Business Messaging aprobado (proceso de
+  revisión de TikTok, fuera de nuestro control — mismo patrón que
+  templates de Meta). El pipeline completo hasta el borde de la API
+  externa está probado; la primera llamada real a
+  `open.tiktokapis.com` queda para cuando haya una app aprobada.
+- La fila de `/channel-credentials` cuenta para el límite de bots del
+  plan (sección 66) — aceptado: TikTok es Enterprise (5 bots), no
+  ajusta el cupo en la práctica.
+- El campo Discord de "Integraciones Adicionales (Devs)" en
+  `ConfigTab` tiene el MISMO bug de snake_case vs camelCase que tenía
+  TikTok (el `discord_token` del payload de SaasDashboard nunca lo lee
+  el backend) — no se tocó por no ser el alcance de hoy; Discord tiene
+  su camino real por `DiscordConnect`/bot global. Anotado para la
+  pasada de Discord si se decide darle su conector per-tenant.
+- La sección 3 de este documento ("TikTok via ManyChat") queda
+  oficialmente obsoleta — el canal real es el conector directo.
