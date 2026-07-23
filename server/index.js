@@ -787,15 +787,13 @@ if (fs.existsSync(clientPath)) {
 }
 
 // --- API ROUTES ---
-app.get('/api/status', (req, res) => {
-    res.json({
-        status: 'online',
-        version: 'v2.1.0',
-        platform: 'ALEX IO SAAS',
-        features: ['V6 Protocol Hardening', 'V8 Multi-Tenancy', 'TTS Voice', 'Sales Engine V5'],
-        users: 'Optimized for scale'
-    });
-});
+// NOTE (task #35 refactor, Fase 0): this used to be the FIRST of two
+// `GET /api/status` handlers registered in this file. Express matches
+// route registration order and neither called next(), so this static/fake
+// payload always won and the real diagnostics handler further below
+// (redis/uptime/memory) was dead code, unreachable. Removed this one and
+// kept the real one — the only frontend caller (SaasDashboard.jsx:246)
+// only checks res.ok, never reads the body, so this is safe.
 
 // AI Diagnostics + Socket Test — REMOVED (security audit: exposed internal config)
 
@@ -1059,65 +1057,11 @@ app.get('/api/saas/subscription/usage', authenticateTenant, async (req, res) => 
   }
 });
 
-// UPDATE BOT — protected, tenant-isolated
-app.put('/api/saas/bots/:id', authenticateTenant, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const tenantId = req.tenant.id;
-    const { 
-        name, prompt, voice_enabled, industry, objective, voice, provider, target_language,
-        access_token, phone_number_id, d360_api_key, discord_token, tiktok_access_token, tiktok_seller_id, manychat_token
-    } = req.body;
-
-    const { data: existing } = await supabase.from('bots').select('id').eq('id', id).eq('tenant_id', tenantId).single();
-    if (!existing) return res.status(404).json({ error: 'Bot no encontrado o no tienes permisos para modificarlo.' });
-
-    const { data: bot, error } = await supabase
-      .from('bots')
-      .update({
-        name, prompt,
-        voice_enabled: voice_enabled === true || voice_enabled === 'true',
-        industry, objective, voice, provider, target_language,
-        access_token, phone_number_id, d360_api_key,
-        discord_token, tiktok_access_token, tiktok_seller_id, manychat_token
-      })
-      .eq('id', id)
-      .eq('tenant_id', tenantId)
-      .select()
-      .single();
-
-    if (error) throw error;
-    res.json({ success: true, bot });
-  } catch (error) {
-    const isProd = process.env.NODE_ENV === 'production';
-    res.status(500).json({ error: isProd ? 'Error al actualizar bot' : error.message });
-  }
-});
-
-// DELETE BOT — protected, tenant-isolated
-app.delete('/api/saas/bots/:id', authenticateTenant, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const tenantId = req.tenant.id;
-
-    const { data: existing } = await supabase.from('bots').select('id').eq('id', id).eq('tenant_id', tenantId).single();
-    if (!existing) return res.status(404).json({ error: 'Bot no encontrado o no tienes permisos para eliminarlo.' });
-
-    await supabase.from('bot_configs').delete().eq('bot_id', id);
-
-    const { error } = await supabase
-      .from('bots')
-      .delete()
-      .eq('id', id)
-      .eq('tenant_id', tenantId);
-
-    if (error) throw error;
-    res.json({ success: true });
-  } catch (error) {
-    const isProd = process.env.NODE_ENV === 'production';
-    res.status(500).json({ error: isProd ? 'Error al eliminar bot' : error.message });
-  }
-});
+// UPDATE/DELETE BOT — removed (task #35 refactor, Fase 0): these were dead
+// code. `enterpriseRouter` (leadsAndBroadcast.js) is mounted above at
+// `app.use('/api/saas', ...)` and never calls next() anywhere in that file,
+// so its own PUT/DELETE /bots/:id always won — these two never actually
+// ran in production. Confirmed with a real request trace before removal.
 
 // LEADS: Handled by enterpriseRouter (leadsAndBroadcast.js) and saasRouter (saas.js)
 // Removed duplicate routes that referenced non-existent lead_tags table
