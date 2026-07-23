@@ -8107,3 +8107,114 @@ Los otros 2 puntos del informe crítico (probar un pago real de punta a
 punta, y el desalineamiento entre el plan Pro con Discord/Telegram y
 los rubros de negocios físicos del contenido) siguen sin resolver --
 priorizados en ese orden para la próxima sesión.
+
+---
+
+## 71. REFACTOR DE ARCHIVOS GRANDES (task #35) — EN CURSO, 9 fases completadas (22-23 julio 2026)
+
+El dueño aprobó (vía `EnterPlanMode`/`ExitPlanMode`, plan guardado en
+`C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md`) un plan
+incremental de extracción para `server/services/whatsappSaas.js` (3209
+líneas) y `server/index.js` (1938 líneas) — el motor de WhatsApp en
+producción que acumuló ~15 fixes distintos solo en esta sesión de
+trabajo. Regla del plan: un cluster cohesivo por fase, cada fase su
+propio commit, verificación real (`node -c` + `npm test` + boot local +
+curl) antes de pasar a la siguiente, empezando por lo de menor riesgo.
+El dueño dio autorización explícita para seguir trabajando solo mientras
+dormía ("yo me quiero ir a dormir tienes toda mi autorizacion").
+
+### Fase 0 — hallazgos (sin cambio de código todavía)
+
+- **`index.js` define `GET /api/status` DOS VECES** (antes en las líneas
+  999 y 1205) — Express matchea por orden de registro y ninguna de las
+  dos llama a `next()`, así que la primera (payload estático falso:
+  `version/platform/features` hardcodeados) **siempre gana**, y la
+  segunda (diagnóstico real: `redis`/`uptime`/`memory`) es código
+  muerto inalcanzable. Confirmado en vivo con curl contra el server
+  local. El único consumidor real del frontend
+  (`SaasDashboard.jsx:246`) solo mira `res.ok`, no el body — seguro
+  resolver esto quedándose con la versión útil. **Decisión tomada, fix
+  todavía NO aplicado** (queda para una fase B posterior, etiquetada
+  aparte por ser un cambio de comportamiento real, no solo mecánico).
+- **`PUT`/`DELETE /api/saas/bots/:id` en `index.js` (antes 1327-1384)
+  confirmado código muerto** — `leadsAndBroadcast.js`'s `enterpriseRouter`
+  se monta primero (`index.js:1183`) y nunca llama a `next()` en todo
+  el archivo (patrón ya documentado en la sección 12), así que su
+  propio `PUT`/`DELETE /bots/:id` siempre gana. Mismo tratamiento:
+  decisión tomada, fix pendiente de aplicar en fase aparte.
+
+### Las 9 fases ejecutadas (todas con evidencia real, no solo revisión de código)
+
+| # | Commit | Qué se movió |
+|---|---|---|
+| A.1 | `f22ac94` | Maps compartidos (`clientConfigs`, `activeSessions`, `sessionStatus`, `whatsappSockets`, `connectionStates`, `reconnectAttempts`, `conversationMemory`, `botEventLogs`, `botAiUsage`) + accessor de Socket.IO → `server/services/whatsapp/whatsappRuntimeState.js` |
+| B.1 | `6da267b` | SIGTERM/uncaughtException/unhandledRejection + init de error tracking → `server/lifecycle/shutdown.js` |
+| A.2 | `f2152f8` | `isOwnerTenant`/`forbidIfNotOwner` → `server/services/whatsapp/ownershipGuard.js` |
+| B.2 | `f2152f8` | Invocación de los 4 processors (reminders/follow-up/prompt-refinement/pattern-learning) + cron de tokens Meta + cron de billing/limpieza de sesiones → `server/lifecycle/backgroundJobs.js` (solo la invocación, la lógica de cada processor sigue en su propio archivo) |
+| A.3 | `1224e7d` | `persistBotEvent`/`logBotEvent`/`persistAiUsage`/`trackAiUsage`/`getBotHealthScore` → `server/services/whatsapp/botTelemetry.js` |
+| B.3 | `c89eb7c` | Sistema de CORS dinámico (cache de dominios autorizados vía Supabase, `corsOptions`) → `server/middleware/corsConfig.js` |
+| A.4 | `ea1e7a6` | `verifyInstanceOwnership` → `whatsapp/instanceOwnership.js`; rutas RAG/knowledge + upload de media → `routes/saas/knowledgeRoutes.js`; `GET /usage` + `GET /analytics/:instanceId` → `routes/saas/analyticsRoutes.js`; `GET /superadmin/clients` + `GET /superadmin/bot-details/:instanceId` → `routes/saas/superadminRoutes.js` |
+| B.4 | `2c73fdf` | Rutas de WebBot (`webchat-activate`/`webchat-config`/`widget.js`/`webchat`) → `routes/webchatRoutes.js`; rutas legacy/SRE dispersas (`login` deprecado, `bot-initiator`×2, `/save-bot`, `/system-status`, `/api/sre/health`, `/api/sre/logs`, `/api/saas/my-email`) → `routes/miscLegacyRoutes.js` |
+
+**Resultado medible:** `whatsappSaas.js` 3209→2769 líneas (-14%),
+`index.js` 1938→1581 líneas (-18%). Todo módulo nuevo vive en
+`server/services/whatsapp/`, `server/routes/saas/`, `server/lifecycle/`
+o `server/middleware/` según corresponda.
+
+### Decisión de diseño real encontrada en el camino (fase A.4)
+
+`POST /superadmin/bot-action` **deliberadamente NO se movió** con el
+resto de las rutas de SuperAdmin — llama a `connectToWhatsApp`/
+`clearSessionRuntime`/`safeDeletePersistentSession`/`purgeBotData`,
+ninguna de las cuales está todavía extraída ni exportada desde
+`whatsappSaas.js`. Moverla ahora hubiera requerido un require circular
+hacia los internals de `whatsappSaas.js` (que en ese punto ni siquiera
+terminó de cargar sus propios `module.exports`). Queda anotado con un
+comentario en `superadminRoutes.js` explicando por qué, para moverse
+recién cuando las fases de `connectionEngine`/`sessionLifecycle` del
+plan (más adelante, mayor riesgo) hagan esas funciones disponibles
+desde afuera.
+
+### Patrón de verificación aplicado en cada una de las 9 fases
+
+`node -c` en cada archivo tocado → `npm test` (suite real, 19/19 en
+cada fase) → boot local real (`node index.js` vía el preview del
+backend) confirmando cero errores nuevos en el log de arranque → checks
+de HTTP reales contra las rutas movidas (curl, comparando contra el
+comportamiento esperado: 401 sin token en rutas protegidas, 200/410 en
+las públicas, mismo body de respuesta que el baseline capturado en Fase
+0 para `/api/status`/`/health`). Para la fase de CORS (B.3, la más
+sensible a seguridad) se agregó además una prueba real de origen
+permitido vs. no permitido con curl, confirmando headers
+`Access-Control-Allow-Origin` correctos en ambos casos.
+
+### `module.exports` de `whatsappSaas.js` — sin cambios de forma
+
+Sigue siendo exactamente `{ router, restoreSessions, setSocket,
+logBotEvent, updateSessionStatus, trackEvent, __intentUtils }` en las 4
+fases que tocaron ese archivo — ningún caller externo
+(`index.js`, `campaignQueueService.js`, `botConfigService.js`,
+`adminRoutes.js`, `leadsAndBroadcast.js`) se ve afectado.
+
+### Pendiente (siguientes fases del plan aprobado, en orden)
+
+1. Resolver el duplicado de `GET /api/status` y el código muerto de
+   `PUT`/`DELETE /bots/:id` en `index.js` (Fase 0, arriba) — su propio
+   commit etiquetado, no mezclado con una extracción mecánica.
+2. Track A.5 -- `sessionLifecycle.js` (`updateSessionStatus` con sus 13
+   call sites, `hydrateSessionStatus`, `stopAndCleanupInstance`,
+   `safeDeletePersistentSession`, `purgeBotData`, `resolveSessionInfo`).
+3. Clusters de rutas restantes de `whatsappSaas.js`: Prompt Wizard,
+   campañas, mensajería, conexión (`connectionRoutes.js`).
+4. Clusters de rutas restantes de `index.js`: `authRoutes.js`
+   (`POST /api/auth/register`, ~178 líneas), `accountRoutes.js`,
+   `aiRoutes.js`, `opsRoutes.js`.
+5. **Lo de mayor riesgo, al final, solo una vez probado el patrón
+   muchas veces:** `handleQRMessage` (531 líneas, el handler real de
+   cada mensaje entrante de Baileys) y
+   `connectToWhatsApp`/`startBotInstance`/`restoreSessions` — requieren
+   una pasada manual real con un número de WhatsApp de prueba, no solo
+   curl, según el propio plan aprobado.
+6. Mover `POST /superadmin/bot-action` una vez que las funciones de
+   conexión/lifecycle de las que depende estén disponibles desde afuera
+   de `whatsappSaas.js` (ver decisión de diseño arriba).
