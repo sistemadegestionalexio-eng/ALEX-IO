@@ -8338,3 +8338,92 @@ coordinarlo primero.**
    /action/:instanceId` (connectionRoutes.js) y `POST
    /superadmin/bot-action` (superadminRoutes.js) una vez que el punto 2
    esté hecho y probado.
+
+---
+
+## 72. LISTADO DE PRIORIDADES DE CONECTORES + DIAGNÓSTICOS EN VIVO PARA TELEGRAM/DISCORD (23 julio 2026)
+
+A pedido del dueño ("hagamos un listado de importancias así luego
+terminamos con los conectores"), se armó un listado priorizado de todo
+lo pendiente del proyecto agrupado en 4 niveles, con foco en terminar
+los conectores de canal:
+
+- **Grupo 1 (casi listo):** Meta/Instagram/Messenger -- código
+  100% verificado, Business Verification aprobada, solo falta una
+  prueba real con el Facebook del dueño (no delegable).
+- **Grupo 2 (estado real desconocido, había que re-confirmar):**
+  Telnyx, Telegram, Discord.
+- **Grupo 3 (bloqueado por terceros, sin ETA controlable):** Kakao,
+  TikTok vía ManyChat.
+- **Grupo 4 (deprioritizado explícitamente por el dueño):** QQ.
+
+Advertencia dada antes de armar la lista: gran parte de lo que dice
+este documento sobre conectores tiene fecha de principios de julio, y
+hay evidencia de sesiones posteriores que sugiere que algo ya se
+resolvió sin nota explícita -- no aceptar esas secciones viejas como
+estado actual sin re-verificar.
+
+### Diagnósticos en vivo construidos (Grupo 2, mismo patrón para los 3)
+
+No hay acceso al dashboard de Render desde este entorno, y el `.env`
+local está desactualizado (fecha de antes de toda esta sesión) --
+inútil para inferir el estado real de producción. En vez de pedirle al
+dueño que chequee variable por variable a mano, se extendió el mismo
+patrón ya construido para IA (`GET /api/admin/test-ai-providers`,
+sección 52) a los conectores, todo dentro de **Salud del Sistema** en
+SuperAdmin, con un botón "Chequear ahora" por conector -- llamadas
+reales server-side contra la API de cada proveedor, nunca exponen el
+secreto:
+
+- **`GET /api/admin/test-telegram`** (commit `5414eef`): `getMe` (valida
+  el token, devuelve el username real) + `getWebhookInfo` (URL
+  registrada, updates pendientes, último error de entrega si lo hay).
+- **`GET /api/admin/test-discord`** (commit `a43ee57`): `GET
+  /users/@me` con `Authorization: Bot <token>` (valida el token,
+  devuelve username/ID) + reporta si `DISCORD_PUBLIC_KEY` está
+  configurada. A diferencia de Telegram, Discord no tiene un
+  "webhook URL" consultable vía API -- esa URL se configura a mano en
+  el Developer Portal, así que no hay nada más que chequear del lado
+  de las interacciones.
+
+Ambos verificados con boot real + HTTP real con JWT de SUPERADMIN
+(reportan correctamente "no configurada" contra el `.env` local, que no
+tiene estas variables) + una llamada real a cada API con un token
+inválido a propósito, confirmando que la lógica de extracción de error
+parsea la forma real de cada proveedor (`{"description":"Unauthorized"}`
+en Telegram, `{"message":"401: Unauthorized"}` en Discord) sin crashear
+ni filtrar el token.
+
+### 🔴 Bug real encontrado en Discord (NO corregido, pendiente de decisión del dueño)
+
+Investigando Discord antes de construir el diagnóstico, se encontró que
+`server/routes/discordWebhook.js` llama a
+`alexBrain.generateResponse({botId, message, userId, platform:'discord'})`,
+pero la firma real de esa función (`server/services/alexBrain.js:397`)
+es `({message, history, botConfig, isAudio})` -- `botConfig` nunca se
+pasa (queda `{}` por el destructuring). Consecuencia real: **cualquier
+respuesta de Discord usa siempre el guion genérico de ventas de ALEX
+IO, nunca el prompt configurado por el tenant**, y además todo el
+tráfico de Discord de todos los tenants comparte el mismo bucket
+`tenantId: 'default'`/`customerId: 'unknown'` para cache y cuota de IA,
+sin aislamiento real entre tenants. Esto confirma la sospecha de la
+sección anterior de esta misma lista: Discord nunca se probó de punta a
+punta con un mensaje real -- de haberse probado, este bug habría sido
+obvio de inmediato (el bot hubiera hablado de "ALEX IO" en vez del
+negocio real del tenant). **No se corrigió todavía** -- requiere decidir
+primero si vale la pena arreglarlo dado que Discord está marcado como
+"Coming soon" en el resto del proyecto, o si conviene esperar a que
+haya un tenant real interesado en usarlo.
+
+### Pendiente
+
+1. Que el dueño toque "Chequear ahora" en Telegram y Discord desde
+   Salud del Sistema (una vez que el deploy de `a43ee57` propague) y
+   confirme el resultado real contra producción.
+2. Decidir si arreglar el bug de `generateResponse()` en Discord ahora
+   o dejarlo para cuando haya demanda real de ese canal.
+3. Mismo diagnóstico en vivo para Telnyx (`TELNYX_API_KEY`) si hace
+   falta, aunque ese conector ya tiene evidencia de haber funcionado
+   contra la API real en la sección 24.
+4. Seguir bajando por el listado de prioridades (Kakao/TikTok, y
+   después retomar el refactor o lo que el dueño priorice).
