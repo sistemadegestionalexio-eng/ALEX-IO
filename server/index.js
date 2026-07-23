@@ -41,28 +41,6 @@ const app = express();
 const http = require('http');
 const { Server } = require('socket.io');
 
-// --- SECURE CORS CONFIG ---
-const productionOrigins = [
-    'https://whatsapp-fullstack-1-yjao.onrender.com',
-    process.env.RENDER_EXTERNAL_URL // Dynamic from Render
-].filter(Boolean);
-
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-    ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim())
-    : [];
-
-// Always include production defaults
-productionOrigins.forEach(o => {
-    if (!allowedOrigins.includes(o)) allowedOrigins.push(o);
-});
-
-// Localhost only in non-production
-if (process.env.NODE_ENV !== 'production') {
-    allowedOrigins.push('http://localhost:5173', 'http://localhost:3000');
-}
-
-console.log(`🔒 [SECURITY] Allowed Origins: ${allowedOrigins.join(', ')}`);
-
 const server = http.createServer(app);
 // SECURITY FIX (ISSUE-004): Socket.IO CORS now uses the same getAllowedOrigins()
 // function as HTTP CORS to avoid drift. Localhost is excluded in production.
@@ -312,97 +290,17 @@ app.use(globalLimiter);
 app.use(requestLogger);
 
 // --- CORS CONFIGURATION (STRICT) ---
-// --- DYNAMIC CORS SYSTEM (Hardened) ---
+// --- DYNAMIC CORS SYSTEM (Hardened) — extracted to middleware/corsConfig.js
+// (refactor: task #35, no behavior change). supabase/isSupabaseEnabled stay
+// required here too — used by many other handlers throughout this file.
 const { supabase, isSupabaseEnabled } = require('./services/supabaseClient');
-
-// Cache de dominios autorizados (se refresca cada 5 minutos)
-let authorizedDomains = new Set();
-let domainsLastRefreshed = 0;
-
-async function refreshAuthorizedDomains() {
-    const now = Date.now();
-    if (now - domainsLastRefreshed < 5 * 60 * 1000) return; // cache de 5 min
-    
-    try {
-        const { data: partners } = await supabase
-            .from('partners')
-            .select('custom_domain')
-            .eq('status', 'active')
-            .not('custom_domain', 'is', null);
-
-        const domains = new Set();
-        // Add static ones (Legacy/staging and production Render environments)
-        const list = [
-            'https://whatsapp-fullstack-1-yjao.onrender.com',
-            'https://www.whatsapp-fullstack-1-yjao.onrender.com',
-            'https://whatsapp-fullstack-ylsx.onrender.com',
-            'https://whatsapp-fullstack-y1sx.onrender.com'
-        ];
-        // Localhost is only permitted in non-production environments
-        if (process.env.NODE_ENV !== 'production') {
-            list.push('http://localhost:5173', 'http://localhost:3000');
-        }
-        if (process.env.RENDER_EXTERNAL_URL) list.push(process.env.RENDER_EXTERNAL_URL);
-        if (process.env.ALLOWED_ORIGINS) {
-            process.env.ALLOWED_ORIGINS.split(',').forEach(o => list.push(o.trim()));
-        }
-        list.forEach(d => domains.add(d));
-        
-        (partners || []).forEach(p => {
-            if (p.custom_domain) {
-                // Normalizar: quitar https://, www., slash final
-                const normalized = p.custom_domain
-                    .replace(/^https?:\/\//, '')
-                    .replace(/^www\./, '')
-                    .replace(/\/$/, '')
-                    .toLowerCase();
-                domains.add(`https://${normalized}`);
-                domains.add(`https://www.${normalized}`);
-            }
-        });
-
-        authorizedDomains = domains;
-        domainsLastRefreshed = now;
-    } catch (err) {
-        console.error('[CORS] Error al refrescar dominios:', err.message);
-    }
-}
-
-// Llamar al inicio y refrescar periódicamente
-refreshAuthorizedDomains().catch(console.error);
-setInterval(() => refreshAuthorizedDomains().catch(console.error), 5 * 60 * 1000);
-
-const corsOptions = {
-    origin: async (origin, callback) => {
-        // Sin origen = Postman, curl, server-to-server → permitir
-        if (!origin) return callback(null, true);
-        
-        // Localhost solo en desarrollo
-        if (process.env.NODE_ENV !== 'production' && origin && origin.includes('localhost')) {
-            return callback(null, true);
-        }
-
-        // Refrescar cache si es necesario y verificar
-        await refreshAuthorizedDomains();
-        
-        if (authorizedDomains.has(origin) || origin.endsWith('alexio.online')) {
-            return callback(null, true);
-        }
-
-        console.warn(`[SECURITY] Blocked CORS request from: ${origin}`);
-        callback(new Error(`Origen no autorizado: ${origin}`));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-tenant-id', 'X-Requested-With', 'Accept', 'Origin']
-};
+const { corsOptions, invalidateDomainsCache } = require('./middleware/corsConfig');
 app.use(cors(corsOptions));
 
 // Endpoint para refrescar cache de CORS manualmente
 app.post('/api/superadmin/refresh-cors-cache', authenticateTenant, requireRole('SUPERADMIN'), async (req, res) => {
-    domainsLastRefreshed = 0; // forzar refresh en próxima request
-    await refreshAuthorizedDomains();
-    res.json({ success: true, domains: authorizedDomains.size });
+    const domains = await invalidateDomainsCache();
+    res.json({ success: true, domains });
 });
 
 const whiteLabelPublicRouter = require('./routes/whiteLabelPublic');
