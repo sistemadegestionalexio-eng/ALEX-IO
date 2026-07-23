@@ -8208,22 +8208,56 @@ funcionando igual, servidas por `leadsAndBroadcast.js` (confirmado con
 curl: siguen devolviendo `401` sin token, sin cambio de comportamiento
 real). `index.js` queda en 1938→1525 líneas (-21% del original).
 
+### ✅ Backup de seguridad creado antes de seguir (mismo día)
+
+El dueño autorizó seguir trabajando solo mientras dormía, pero pidió
+explícitamente un backup antes de avanzar a las fases de mayor riesgo.
+Se creó un tag anotado real en el commit estable
+(`bb1d442`, cierre de la fase B.5): `backup-pre-refactor-risky-phases`,
+pusheado a `origin` — rollback real disponible con
+`git reset --hard backup-pre-refactor-risky-phases` si algo sale mal
+en las fases siguientes.
+
+### ✅ Track A.5 — `sessionLifecycle.js` (commit `6cce109`)
+
+`updateSessionStatus` (13 call sites en todo el archivo, todos bare
+identifiers sin cambiar), `hydrateSessionStatus` (el bootstrap de
+hidratación al arrancar ahora corre dentro del nuevo módulo, en el
+mismo punto relativo de la secuencia de boot), `clearSessionRuntime`,
+`stopAndCleanupInstance`, `safeDeletePersistentSession`, `purgeBotData`,
+`resolveSessionInfo` -- todo a `server/services/whatsapp/sessionLifecycle.js`.
+`updateSessionStatus` sigue re-exportado desde `whatsappSaas.js` sin
+cambios. Verificado con boot real: el log "Session status hydrated
+from Supabase" aparece dos veces, en los mismos puntos exactos que el
+baseline pre-refactor.
+
+### ✅ Track A.6 — `promptWizardRoutes.js` (commit `fc815ae`, parcial)
+
+`POST /generate-prompt` (generación de prompt con consenso multi-LLM),
+`POST /prompt-copilot`, `POST /prompt-qa`, y las 4 rutas de
+`/prompt-versions*` -- a `server/routes/saas/promptWizardRoutes.js`.
+Cluster completamente autocontenido (solo depende de `alexBrain`,
+`promptService`, `promptConsensusService`, ya requeridos aparte) --
+cero acoplamiento con el motor de conexión/session lifecycle todavía
+sin extraer. Quedan pendientes de esta misma categoría: campañas,
+mensajería, conexión (`connectionRoutes.js`).
+
+**Resultado medible acumulado:** `whatsappSaas.js` 3209→2165 líneas
+(-32.5%), `index.js` 1938→1525 líneas (-21.3%).
+
 ### Pendiente (siguientes fases del plan aprobado, en orden)
 
-1. Track A.5 -- `sessionLifecycle.js` (`updateSessionStatus` con sus 13
-   call sites, `hydrateSessionStatus`, `stopAndCleanupInstance`,
-   `safeDeletePersistentSession`, `purgeBotData`, `resolveSessionInfo`).
-2. Clusters de rutas restantes de `whatsappSaas.js`: Prompt Wizard,
-   campañas, mensajería, conexión (`connectionRoutes.js`).
-3. Clusters de rutas restantes de `index.js`: `authRoutes.js`
+1. Clusters de rutas restantes de `whatsappSaas.js`: campañas,
+   mensajería, conexión (`connectionRoutes.js`).
+2. Clusters de rutas restantes de `index.js`: `authRoutes.js`
    (`POST /api/auth/register`, ~178 líneas), `accountRoutes.js`,
    `aiRoutes.js`, `opsRoutes.js`.
-4. **Lo de mayor riesgo, al final, solo una vez probado el patrón
+3. **Lo de mayor riesgo, al final, solo una vez probado el patrón
    muchas veces:** `handleQRMessage` (531 líneas, el handler real de
    cada mensaje entrante de Baileys) y
    `connectToWhatsApp`/`startBotInstance`/`restoreSessions` — requieren
    una pasada manual real con un número de WhatsApp de prueba, no solo
    curl, según el propio plan aprobado.
-5. Mover `POST /superadmin/bot-action` una vez que las funciones de
+4. Mover `POST /superadmin/bot-action` una vez que las funciones de
    conexión/lifecycle de las que depende estén disponibles desde afuera
    de `whatsappSaas.js` (ver decisión de diseño arriba).
