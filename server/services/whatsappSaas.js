@@ -23,10 +23,21 @@ const { getBotLimit, countTenantBots } = require('../utils/planBotLimit');
 const { trackEvent } = require('./observability');
 const { redis, isRedisEnabled, acquireLock, releaseLock } = require('./redisService');
 
-let ioInstance = null;
-const setSocket = (io) => {
-    ioInstance = io;
-};
+// Shared cross-module runtime state (Maps + socket accessor) — extracted to
+// whatsappRuntimeState.js (refactor: task #35, no behavior change).
+const {
+    activeSessions,
+    clientConfigs,
+    sessionStatus,
+    reconnectAttempts,
+    conversationMemory,
+    whatsappSockets,
+    connectionStates,
+    botEventLogs,
+    botAiUsage,
+    setSocket,
+    getSocket,
+} = require('./whatsapp/whatsappRuntimeState');
 
 const {
     savePromptVersion,
@@ -37,11 +48,6 @@ const {
 } = require('./promptService');
 
 // Session Management
-const activeSessions = new Map();
-const clientConfigs = new Map();
-const sessionStatus = new Map();
-const reconnectAttempts = new Map();
-const conversationMemory = new Map(); // key: instanceId_remoteJid
 const conversationStateService = require('./conversationStateService');
 // Hydrate the conversation states cache on startup
 conversationStateService.hydrateCache().catch(err => console.error('Failed to hydrate conversation states:', err));
@@ -49,13 +55,7 @@ const operationalState = require('./operationalState');
 const sessionsDir = './sessions';
 const sessionsTable = process.env.WHATSAPP_SESSIONS_TABLE || 'whatsapp_sessions';
 const usageTable = 'tenant_usage_metrics';
-const whatsappSockets = new Map(); // Shared map for Baileys sockets
-const connectionStates = new Map(); // State machine: 'idle', 'connecting', 'online', 'failed'
 const maxReconnectAttempts = Number(process.env.WHATSAPP_MAX_RECONNECT_ATTEMPTS || 5);
-
-// --- EVENT LOG SYSTEM (ring buffer per bot, max 100 events) ---
-const botEventLogs = new Map(); // key: instanceId, value: Array<{timestamp, level, message, meta}>
-const botAiUsage = new Map();   // key: instanceId, value: { gemini: {count, tokens}, openai: {count, tokens}, deepseek: {count, tokens} }
 const BOT_LOG_MAX = 100;
 const {
     SALES_INTENT_TERMS,
@@ -89,6 +89,7 @@ const logBotEvent = (instanceId, level, message, meta = {}) => {
     logs.push({ timestamp: new Date().toISOString(), level, message, meta });
     if (logs.length > BOT_LOG_MAX) logs.shift(); // ring buffer
 
+    const ioInstance = getSocket();
     if (ioInstance) {
         // SECURITY FIX: Emit to tenant room only, not globally
         const tenantId = clientConfigs.get(instanceId)?.tenantId;
@@ -203,6 +204,7 @@ const updateSessionStatus = async (instanceId, status, extra = {}) => {
         ownerEmail: clientConfigs.get(instanceId)?.ownerEmail || null
     });
 
+    const ioInstance = getSocket();
     if (ioInstance) {
         // SECURITY FIX: Emit to tenant room only — prevents cross-tenant QR/status leakage
         const tenantId = clientConfigs.get(instanceId)?.tenantId || extra.tenantId;
