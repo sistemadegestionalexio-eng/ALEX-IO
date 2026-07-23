@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle, Send } from 'lucide-react';
+import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle, Send, MessageSquare } from 'lucide-react';
 import api from '../../api';
 
 // 17 julio 2026: chequeo en vivo de las 4 keys de IA configuradas en Render
@@ -50,6 +50,24 @@ export default function SystemHealth() {
             alert('Error chequeando Telegram: ' + (err.response?.data?.error || err.message));
         } finally {
             setCheckingTelegram(false);
+        }
+    };
+
+    // 23 julio 2026: mismo patrón -- confirmar en vivo DISCORD_BOT_TOKEN/
+    // DISCORD_PUBLIC_KEY sin exponerlos (ver server/routes/adminRoutes.js,
+    // GET /api/admin/test-discord).
+    const [discordResult, setDiscordResult] = useState(null);
+    const [checkingDiscord, setCheckingDiscord] = useState(false);
+
+    const checkDiscord = async () => {
+        setCheckingDiscord(true);
+        try {
+            const { data } = await api.get('/api/admin/test-discord');
+            setDiscordResult(data.result);
+        } catch (err) {
+            alert('Error chequeando Discord: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setCheckingDiscord(false);
         }
     };
 
@@ -272,6 +290,50 @@ export default function SystemHealth() {
                                 <span className="text-xs font-bold text-white">No configurado</span>
                             </div>
                             <p className="text-[11px] text-red-400 break-words">{telegramResult.error}</p>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Diagnóstico de Discord */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <MessageSquare size={16} className="text-indigo-400" />
+                        <h3 className="font-bold text-white text-sm">Discord</h3>
+                    </div>
+                    <button
+                        onClick={checkDiscord}
+                        disabled={checkingDiscord}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {checkingDiscord ? <RefreshCw size={12} className="animate-spin" /> : <MessageSquare size={12} />}
+                        Chequear ahora
+                    </button>
+                </div>
+                <div className="p-4">
+                    {!discordResult ? (
+                        <p className="text-xs text-slate-500 italic">Tocá "Chequear ahora" para confirmar si DISCORD_BOT_TOKEN es válido y si DISCORD_PUBLIC_KEY está cargada, sin exponerlos.</p>
+                    ) : discordResult.ok ? (
+                        <div className="p-3 rounded-lg border bg-emerald-950/40 border-emerald-900 space-y-1">
+                            <div className="flex items-center gap-2">
+                                <CheckCircle size={14} className="text-emerald-400" />
+                                <span className="text-xs font-bold text-white">{discordResult.botUsername} (ID {discordResult.botId})</span>
+                            </div>
+                            <p className="text-[11px] text-slate-400">
+                                Public key para verificar firmas: {discordResult.publicKeyConfigured ? 'configurada' : 'NO configurada'}
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="p-3 rounded-lg border bg-red-950/40 border-red-900">
+                            <div className="flex items-center gap-2 mb-1">
+                                <XCircle size={14} className="text-red-400" />
+                                <span className="text-xs font-bold text-white">No configurado</span>
+                            </div>
+                            <p className="text-[11px] text-red-400 break-words">{discordResult.error}</p>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                                Public key: {discordResult.publicKeyConfigured ? 'configurada' : 'NO configurada'}
+                            </p>
                         </div>
                     )}
                 </div>

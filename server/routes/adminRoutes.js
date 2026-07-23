@@ -191,6 +191,54 @@ router.get('/test-telegram', async (req, res) => {
 });
 
 // ==========================================
+// DIAGNÓSTICO DE DISCORD (solo SUPERADMIN)
+// ==========================================
+// 23 julio 2026: mismo patrón que test-telegram -- confirmar en vivo si
+// DISCORD_BOT_TOKEN/DISCORD_PUBLIC_KEY están cargados en Render, sin
+// exponerlos. A diferencia de Telegram, Discord no tiene un "webhook URL"
+// registrado vía API -- la URL de interacciones se configura a mano en el
+// Developer Portal, así que no hay nada que consultar del lado de esa
+// parte; solo se puede confirmar que el bot token es válido (GET
+// /users/@me) y que la public key para verificar firmas está presente.
+router.get('/test-discord', async (req, res) => {
+    const botToken = (process.env.DISCORD_BOT_TOKEN || '').trim();
+    const publicKey = (process.env.DISCORD_PUBLIC_KEY || '').trim();
+
+    if (!botToken) {
+        return res.json({
+            success: true,
+            result: { ok: false, error: 'DISCORD_BOT_TOKEN no configurada', publicKeyConfigured: !!publicKey }
+        });
+    }
+
+    try {
+        const meRes = await axios.get('https://discord.com/api/v10/users/@me', {
+            headers: { Authorization: `Bot ${botToken}` },
+            timeout: 8000
+        });
+        return res.json({
+            success: true,
+            result: {
+                ok: true,
+                botUsername: `${meRes.data.username}${meRes.data.discriminator && meRes.data.discriminator !== '0' ? '#' + meRes.data.discriminator : ''}`,
+                botId: meRes.data.id,
+                publicKeyConfigured: !!publicKey
+            }
+        });
+    } catch (err) {
+        console.error('[test-discord] falló:', err?.response?.status, err?.response?.data || err.message);
+        return res.json({
+            success: true,
+            result: {
+                ok: false,
+                error: err?.response?.data?.message || err.message,
+                publicKeyConfigured: !!publicKey
+            }
+        });
+    }
+});
+
+// ==========================================
 // WORKERS (RENDER SERVERS)
 // ==========================================
 
