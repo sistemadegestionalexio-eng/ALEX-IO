@@ -25,6 +25,20 @@ if (process.env.NODE_ENV !== 'production') {
 
 console.log(`🔒 [SECURITY] Allowed Origins: ${allowedOrigins.join(', ')}`);
 
+// SECURITY FIX: `origin.endsWith('alexio.online')` (the old check) matches
+// ANY string ending in that literal substring — including attacker-controlled
+// domains like "https://evilalexio.online" or "https://notalexio.online".
+// Parse the actual hostname and require an exact match or a real subdomain
+// (with a dot boundary) instead.
+function isAlexioOnlineOrigin(origin) {
+    try {
+        const hostname = new URL(origin).hostname.toLowerCase();
+        return hostname === 'alexio.online' || hostname.endsWith('.alexio.online');
+    } catch {
+        return false;
+    }
+}
+
 // --- Dynamic CORS system (Hardened) ---
 // Cache de dominios autorizados (se refresca cada 5 minutos)
 let authorizedDomains = new Set();
@@ -96,7 +110,7 @@ const corsOptions = {
         // Refrescar cache si es necesario y verificar
         await refreshAuthorizedDomains();
 
-        if (authorizedDomains.has(origin) || origin.endsWith('alexio.online')) {
+        if (authorizedDomains.has(origin) || isAlexioOnlineOrigin(origin)) {
             return callback(null, true);
         }
 
@@ -120,4 +134,5 @@ module.exports = {
     corsOptions,
     refreshAuthorizedDomains,
     invalidateDomainsCache,
+    isAlexioOnlineOrigin,
 };

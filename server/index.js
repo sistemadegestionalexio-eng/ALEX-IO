@@ -60,7 +60,16 @@ const io = new Server(server, {
                 process.env.RENDER_EXTERNAL_URL,
                 ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',').map(o => o.trim()) : [])
             ].filter(Boolean);
-            if (allowedList.includes(origin) || origin.endsWith('alexio.online') || (process.env.NODE_ENV !== 'production' && origin && origin.includes('localhost'))) return callback(null, true);
+            // SECURITY FIX: `origin.endsWith('alexio.online')` matched ANY
+            // string ending in that literal substring, including attacker
+            // domains like "https://evilalexio.online". Parse the real
+            // hostname instead (same fix as middleware/corsConfig.js).
+            let isAlexioHost = false;
+            try {
+                const hostname = new URL(origin).hostname.toLowerCase();
+                isAlexioHost = hostname === 'alexio.online' || hostname.endsWith('.alexio.online');
+            } catch { /* malformed origin, treat as not matching */ }
+            if (allowedList.includes(origin) || isAlexioHost || (process.env.NODE_ENV !== 'production' && origin && origin.includes('localhost'))) return callback(null, true);
             console.warn(`[SECURITY] Socket.IO blocked origin: ${origin}`);
             callback(new Error('Not allowed by CORS'));
         },
