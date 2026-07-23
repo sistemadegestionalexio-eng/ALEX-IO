@@ -1,149 +1,180 @@
+/**
+ * lineWebhook.js — LINE Messaging API webhook (reescrito de cero, 23 julio 2026).
+ *
+ * El original (ahora lineWebhook.legacy.js, desmontado) estaba muerto de punta
+ * a punta pese a figurar como "webhook verificado" en LINE Console:
+ *   1. Asumía req.body como Buffer vía un express.raw() montado DESPUÉS del
+ *      express.json() global de index.js — body-parser saltea el raw si el
+ *      body ya fue parseado, así que JSON.parse("[object Object]") mataba
+ *      TODO mensaje real en la primera línea. (El botón "Verify" de LINE daba
+ *      verde igual porque el handler respondía 200 ANTES de parsear.)
+ *   2. Encadenaba .catch() directo sobre query builders de supabase-js
+ *      (.single().catch(), .upsert().catch()) — TypeError inmediato,
+ *      confirmado empíricamente contra la versión instalada.
+ *   3. Seleccionaba bots.welcome_message y actualizaba bots.provider —
+ *      columnas que NO existen en la base real (confirmado por consulta
+ *      directa): el lookup fallaba y /set-webhook reportaba éxito sin
+ *      guardar nada.
+ *   4. Leía/escribía messages con una columna `role` que no existe — el
+ *      historial siempre vacío y el logging fallando en silencio.
+ *
+ * Este archivo usa req.rawBody (capturado por el verify callback del
+ * express.json() global — mismo mecanismo que Meta/TikTok/Binance/Discord),
+ * maybeSingle() sin .catch() sobre builders, solo columnas reales, y el
+ * esquema real de messages (direction/message_type). Tests:
+ * tests/line.webhook.test.js (corren en npm test, sin red ni env).
+ */
+
 const express = require('express');
-const router  = express.Router();
-const crypto  = require('crypto');
-const axios   = require('axios');
+const router = express.Router();
+const crypto = require('crypto');
+const axios = require('axios');
 const { supabase } = require('../services/supabaseClient');
-const alexBrain    = require('../services/alexBrain');
-const { analyzeAndUpdateProfile, adaptResponse } = require('../services/inclusiveProfileService');
+const alexBrain = require('../services/alexBrain');
+const { analyzeAndUpdateProfile, adaptResponse, setManualProfile } = require('../services/inclusiveProfileService');
+const { detectExplicitAccessibilityIntent, CONFIRMATION_MESSAGES } = require('../services/accessibilityIntent');
 const { trackAIUsage } = require('../services/aiCostTracker');
 const { redis: redisClient } = require('../services/redisService');
+const { logInfo, logError } = require('../utils/logger');
 
-// ── Verificación de firma HMAC-SHA256 ──────────────────────
-// OBLIGATORIA según docs de LINE — sin esto cualquiera puede
-// enviar requests falsos al webhook
-function verifyLineSignature(body, signature, channelSecret) {
-    if (!channelSecret || !signature) return false;
-    const hash = crypto
+const LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply';
+const BOT_COLUMNS = 'id, tenant_id, name, prompt, line_channel_access_token, line_channel_secret';
+
+// ── Firma HMAC-SHA256 sobre los bytes crudos (base64), timing-safe ────────
+function verifyLineSignature(rawBody, signature, channelSecret) {
+    if (!channelSecret || !signature || !rawBody) return false;
+    const expected = crypto
         .createHmac('SHA256', channelSecret)
-        .update(Buffer.isBuffer(body) ? body : Buffer.from(body))
+        .update(rawBody)
         .digest('base64');
-    return crypto.timingSafeEqual(
-        Buffer.from(hash),
-        Buffer.from(signature)
-    );
+    const a = Buffer.from(expected);
+    const b = Buffer.from(String(signature));
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
 }
 
-// ── POST / — recibir webhooks de LINE ──────────────────────
-// IMPORTANTE: necesitamos el body raw (Buffer) para verificar 
-// la firma HMAC. Se debe usar express.raw en index.js antes de registrar esto.
+// ── Historial: messages usa direction (INBOUND/OUTBOUND), no `role` ───────
+function mapHistoryRows(rows) {
+    return (rows || [])
+        .slice()
+        .reverse()
+        .map(m => ({
+            role: m.direction === 'INBOUND' ? 'user' : 'assistant',
+            content: m.content
+        }));
+}
 
+// ── Resolución del bot: botId explícito, o Redis (userId→tenant) ──────────
+async function resolveBotConfig(botId, lineUserId) {
+    if (botId) {
+        const { data, error } = await supabase
+            .from('bots')
+            .select(BOT_COLUMNS)
+            .eq('id', botId)
+            .maybeSingle();
+        if (error) logError('[LINE] Error buscando bot por id:', error.message);
+        if (data) return data;
+    }
+
+    if (lineUserId && redisClient) {
+        const tenantId = await redisClient.get(`line:user:${lineUserId}:tenant`).catch(() => null);
+        if (tenantId) {
+            const { data, error } = await supabase
+                .from('bots')
+                .select(BOT_COLUMNS)
+                .eq('tenant_id', tenantId)
+                .eq('status', 'active')
+                .order('created_at', { ascending: true })
+                .limit(1)
+                .maybeSingle();
+            if (error) logError('[LINE] Error buscando bot por tenant:', error.message);
+            if (data) return data;
+        }
+    }
+    return null;
+}
+
+async function replyToLine(replyToken, messages, accessToken) {
+    return axios.post(LINE_REPLY_URL, { replyToken, messages }, {
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${accessToken}`
+        },
+        timeout: 10000
+    });
+}
+
+// ── POST / — webhook de LINE ──────────────────────────────────────────────
 router.post('/', async (req, res) => {
-    // Responder 200 inmediatamente — LINE suspende webhooks 
-    // si el servidor no responde rápido
+    // LINE suspende webhooks lentos — ack inmediato, procesamiento después.
     res.sendStatus(200);
 
-    const signature = req.headers['x-line-signature'];
-    const rawBody   = req.body; // Buffer (con express.raw)
-    
+    // Bytes crudos reales, capturados por el express.json({verify}) global.
+    const rawBody = req.rawBody
+        || (Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {})));
+
     let payload;
     try {
-        payload = JSON.parse(rawBody.toString());
-    } catch {
-        console.warn('[LINE] Could not parse webhook body');
+        payload = JSON.parse(rawBody.toString('utf8'));
+    } catch (e) {
+        logError('[LINE] Body no parseable, se ignora');
         return;
     }
 
+    const events = Array.isArray(payload.events) ? payload.events : [];
+    if (events.length === 0) return; // El "Verify" de LINE manda events vacíos.
+
     const botId = req.query.botId;
+    const signature = req.headers['x-line-signature'];
 
     try {
-        // PASO 4: Identificar tenant por botId o en Redis por userId
-        let botConfig = null;
-        let tenantId = null;
-
-        if (botId) {
-            const { data: bot } = await supabase
-                .from('bots')
-                .select('id, tenant_id, name, prompt, welcome_message, line_channel_access_token, line_channel_secret')
-                .eq('id', botId)
-                .single()
-                .catch(() => ({ data: null }));
-            botConfig = bot;
-            if (botConfig) tenantId = botConfig.tenant_id;
-        }
-
-        // Si no hay botConfig (porque vino sin botId o no se encontró), buscar en Redis para el userId de LINE
-        const firstEvent = payload.events?.[0];
-        const userId = firstEvent?.source?.userId;
-
-        if (!botConfig && userId && redisClient) {
-            tenantId = await redisClient.get(`line:user:${userId}:tenant`).catch(() => null);
-            if (tenantId) {
-                const { data: bot } = await supabase
-                    .from('bots')
-                    .select('id, tenant_id, name, prompt, welcome_message, line_channel_access_token, line_channel_secret')
-                    .eq('tenant_id', tenantId)
-                    .eq('status', 'active')
-                    .order('created_at', { ascending: true })
-                    .limit(1)
-                    .single()
-                    .catch(() => ({ data: null }));
-                botConfig = bot;
-            }
-        }
+        const firstUserId = events[0]?.source?.userId;
+        const botConfig = await resolveBotConfig(botId, firstUserId);
 
         if (!botConfig) {
-            console.warn(`[LINE] No bot found for botId=${botId} / userId=${userId}`);
+            logError(`[LINE] Bot no encontrado (botId=${botId || 'n/a'} userId=${firstUserId || 'n/a'})`);
             return;
         }
 
-        // Guardar la asociación userId -> tenant en Redis por 30 días
-        if (redisClient && tenantId && userId) {
-            await redisClient.set(`line:user:${userId}:tenant`, tenantId, 'EX', 60 * 60 * 24 * 30).catch(() => {});
+        const tenantId = botConfig.tenant_id;
+        const channelSecret = botConfig.line_channel_secret || process.env.LINE_CHANNEL_SECRET;
+        const accessToken = botConfig.line_channel_access_token || process.env.LINE_CHANNEL_ACCESS_TOKEN;
+
+        // Fail-closed: sin secreto no se procesa nada; firma inválida tampoco.
+        if (!verifyLineSignature(rawBody, signature, channelSecret)) {
+            logError(`[LINE] Firma inválida o secreto ausente para bot ${botConfig.id} — descartado`);
+            return;
         }
 
-        // Verificar firma HMAC — CRÍTICO para seguridad
-        const isValid = verifyLineSignature(
-            rawBody, 
-            signature, 
-            botConfig.line_channel_secret || process.env.LINE_CHANNEL_SECRET
-        );
-        if (!isValid) {
-            console.warn(`[LINE] Invalid signature for bot ${botId}`);
-            return; // Ya respondimos 200, solo ignoramos
+        // Asociación userId→tenant para resolver mensajes futuros sin botId.
+        if (redisClient && tenantId && firstUserId) {
+            await redisClient.set(`line:user:${firstUserId}:tenant`, tenantId, 'EX', 60 * 60 * 24 * 30).catch(() => {});
         }
 
-        if (!tenantId) tenantId = botConfig.tenant_id;
+        for (const event of events) {
+            if (event.type !== 'message' || event.message?.type !== 'text') continue;
 
-        // Procesar cada evento del payload
-        for (const event of (payload.events || [])) {
-            // Solo procesar mensajes de texto
-            if (event.type !== 'message' || event.message?.type !== 'text') {
-                continue;
-            }
-
-            const userId     = event.source?.userId;
-            const text       = event.message?.text;
+            const userId = event.source?.userId;
+            const text = event.message?.text;
             const replyToken = event.replyToken;
+            if (!userId || !text || !replyToken) continue;
 
-            if (!userId || !text) continue;
+            // Sesión de LINE (best-effort, sin .catch sobre el builder).
+            const { error: sessErr } = await supabase.from('line_sessions').upsert({
+                tenant_id: tenantId,
+                bot_id: botConfig.id,
+                user_id: userId,
+                last_message_at: new Date().toISOString()
+            }, { onConflict: 'bot_id,user_id' });
+            if (sessErr) logError('[LINE] line_sessions upsert:', sessErr.message);
 
-            // Upsert sesión de LINE
-            await supabase.from('line_sessions').upsert({
-                tenant_id:       tenantId,
-                bot_id:          botConfig.id,
-                user_id:         userId,
-                last_message_at: new Date().toISOString(),
-            }, { onConflict: 'bot_id,user_id' }).catch(() => {});
-
-            // Detectar perfil de accesibilidad (ALEX Inclusive)
-            // Declaración explícita (ej. "soy sordo") corta el turno acá
-            // mismo, antes de llamar a la IA.
-            const { detectExplicitAccessibilityIntent, CONFIRMATION_MESSAGES } = require('../services/accessibilityIntent');
+            // ALEX Inclusive: declaración explícita corta el turno acá.
             const explicitProfileType = detectExplicitAccessibilityIntent(text);
             if (explicitProfileType) {
-                const { setManualProfile } = require('../services/inclusiveProfileService');
                 await setManualProfile(`line_${userId}`, tenantId, explicitProfileType).catch(() => {});
-                await axios.post(
-                    'https://api.line.me/v2/bot/message/reply',
-                    { replyToken, messages: [{ type: 'text', text: CONFIRMATION_MESSAGES[explicitProfileType] }] },
-                    {
-                        headers: {
-                            'Content-Type':  'application/json',
-                            'Authorization': `Bearer ${botConfig.line_channel_access_token || process.env.LINE_CHANNEL_ACCESS_TOKEN}`
-                        },
-                        timeout: 10000
-                    }
-                ).catch(() => {});
+                await replyToLine(replyToken, [
+                    { type: 'text', text: CONFIRMATION_MESSAGES[explicitProfileType] }
+                ], accessToken).catch(err => logError('[LINE] reply error:', err.response?.data?.message || err.message));
                 continue;
             }
 
@@ -152,169 +183,154 @@ router.post('/', async (req, res) => {
                 accessProfile = await analyzeAndUpdateProfile({
                     userIdentifier: `line_${userId}`,
                     tenantId,
-                    message: text,
+                    message: text
                 }).catch(() => ({ profile_type: 'standard' }));
             }
 
-            // Obtener historial
-            const { data: history } = await supabase
+            // Historial real (direction/content — el esquema que existe).
+            const { data: historyRows, error: histErr } = await supabase
                 .from('messages')
-                .select('role, content')
+                .select('direction, content')
                 .eq('instance_id', botConfig.id)
                 .eq('remote_jid', userId)
                 .eq('platform', 'line')
                 .order('created_at', { ascending: false })
                 .limit(10);
+            if (histErr) logError('[LINE] Error cargando historial:', histErr.message);
 
-            // Llamar a alexBrain
             const result = await alexBrain.generateResponse({
                 message: text,
-                botId:   botConfig.id,
-                tenantId: tenantId,
-                userId:  userId,
-                platform: 'line',
-                history: (history || []).reverse().map(m => ({
-                    role: m.role, content: m.content
-                })),
+                history: mapHistoryRows(historyRows),
                 botConfig: {
-                    bot_name:     botConfig.name,
-                    customPrompt: botConfig.prompt || botConfig.system_prompt,
-                    prompt:       botConfig.prompt || botConfig.system_prompt,
-                    welcome_message: botConfig.welcome_message,
+                    bot_name: botConfig.name,
+                    customPrompt: botConfig.prompt,
+                    prompt: botConfig.prompt,
                     tenantId,
-                    instanceId:   botConfig.id,
-                    customerId:   userId,
-                    platform:     'line',
+                    instanceId: botConfig.id,
+                    customerId: userId,
+                    platform: 'line',
                     personality: {
-                        botName:      botConfig.name,
-                        systemPrompt: botConfig.prompt || botConfig.system_prompt,
+                        botName: botConfig.name,
+                        systemPrompt: botConfig.prompt
                     }
                 }
             });
 
-            const reply = result?.reply || result?.text || 
-                          result?.response || 'Lo siento, no pude procesar tu mensaje.';
+            const reply = result?.text || result?.reply || result?.response
+                || 'Lo siento, no pude procesar tu mensaje.';
 
-            // --- TAREA 7: Track AI Cost ---
-            trackAIUsage({
-                tenantId,
-                instanceId: botConfig.id,
-                provider: 'openai',
-                model: 'gpt-4o-mini',
-                tokensIn: Math.ceil(((botConfig.prompt || '') + text).length / 4),
-                tokensOut: Math.ceil(reply.length / 4)
-            }).catch(() => {});
+            // trackAIUsage es fire-and-forget y devuelve undefined (no una
+            // Promise) — encadenarle .catch() crashea. Confirmado en vivo.
+            try {
+                trackAIUsage({
+                    tenantId,
+                    instanceId: botConfig.id,
+                    provider: 'openai',
+                    model: 'gpt-4o-mini',
+                    tokensIn: Math.ceil(((botConfig.prompt || '') + text).length / 4),
+                    tokensOut: Math.ceil(reply.length / 4)
+                });
+            } catch (e) { /* telemetría, no crítica */ }
 
-            // Adaptar según perfil de accesibilidad
+            // Adaptación por perfil de accesibilidad (paridad con WhatsApp/Telegram).
             let adapted = { text: reply };
             if (adaptResponse) {
                 adapted = adaptResponse(reply, accessProfile) || { text: reply };
             }
-            
-            // --- TAREA 5: LINE Inclusive UI ---
             if (accessProfile?.profile_type === 'senior_dual') {
                 adapted.text = '🔵 ' + adapted.text;
             }
-            const finalText  = adapted.text || reply;
+            const finalText = adapted.text || reply;
 
-            // Guardar en messages
-            await supabase.from('messages').insert([
-                { instance_id: botConfig.id, tenant_id: tenantId,
-                  remote_jid: userId, role: 'user', content: text,
-                  platform: 'line', created_at: new Date().toISOString() },
-                { instance_id: botConfig.id, tenant_id: tenantId,
-                  remote_jid: userId, role: 'assistant', content: finalText,
-                  platform: 'line', created_at: new Date().toISOString() }
-            ]).catch(() => {});
+            // Logging con el esquema REAL de messages.
+            const { error: logErr } = await supabase.from('messages').insert([
+                {
+                    instance_id: botConfig.id, tenant_id: tenantId, remote_jid: userId,
+                    direction: 'INBOUND', message_type: 'text', content: text, platform: 'line'
+                },
+                {
+                    instance_id: botConfig.id, tenant_id: tenantId, remote_jid: userId,
+                    direction: 'OUTBOUND', message_type: 'text', content: finalText, platform: 'line'
+                }
+            ]);
+            if (logErr) logError('[LINE] Error logueando mensajes:', logErr.message);
 
-            // Responder usando replyToken (GRATIS, expira en 30s)
-            // Si hay quick replies de accesibilidad → quick reply de LINE
             const messages = [{
                 type: 'text',
                 text: finalText,
                 ...(adapted.quickReplies?.length > 0 ? {
                     quickReply: {
                         items: adapted.quickReplies.slice(0, 13).map(qr => ({
-                            type:   'action',
+                            type: 'action',
                             action: { type: 'message', label: qr.slice(0, 20), text: qr }
                         }))
                     }
                 } : {})
             }];
 
-            await axios.post(
-                'https://api.line.me/v2/bot/message/reply',
-                { replyToken, messages },
-                {
-                    headers: {
-                        'Content-Type':  'application/json',
-                        'Authorization': `Bearer ${botConfig.line_channel_access_token || process.env.LINE_CHANNEL_ACCESS_TOKEN}`
-                    },
-                    timeout: 10000
-                }
-            ).catch(err => 
-                console.warn('[LINE] reply error:', err.response?.data || err.message)
-            );
+            await replyToLine(replyToken, messages, accessToken)
+                .catch(err => logError('[LINE] reply error:', err.response?.data?.message || err.message));
+
+            logInfo(`[LINE] Respondido a ${userId} (bot ${botConfig.id})`);
         }
     } catch (err) {
-        console.error('[LINE] Error procesando webhook:', err.message);
+        logError('[LINE] Error procesando webhook:', err.message);
     }
 });
 
-// POST /api/line/set-webhook
-// Llamado desde el frontend cuando el cliente guarda sus credenciales
-const { authenticateTenant } = require('../middleware/auth'); // assuming standard auth middleware
+// ── POST /set-webhook — guardar credenciales del canal por bot ────────────
+const { authenticateTenant } = require('../middleware/auth');
 
 router.post('/set-webhook', authenticateTenant, async (req, res) => {
     const { botId, channelAccessToken, channelSecret, channelId } = req.body;
     const tenantId = req.tenant.id;
 
     if (!botId || !channelAccessToken || !channelSecret) {
-        return res.status(400).json({ 
-            error: 'botId, channelAccessToken y channelSecret son requeridos' 
+        return res.status(400).json({
+            error: 'botId, channelAccessToken y channelSecret son requeridos'
         });
     }
 
     try {
-        // Verificar que el token es válido llamando a LINE
-        const profileRes = await axios.get(
-            'https://api.line.me/v2/bot/info',
-            { 
-                headers: { 'Authorization': `Bearer ${channelAccessToken}` },
-                timeout: 8000 
-            }
-        );
+        // Validar el token contra la API real de LINE antes de guardar nada.
+        const profileRes = await axios.get('https://api.line.me/v2/bot/info', {
+            headers: { 'Authorization': `Bearer ${channelAccessToken}` },
+            timeout: 8000
+        });
 
         if (!profileRes.data?.userId) {
             throw new Error('Channel Access Token inválido');
         }
-
         const botInfo = profileRes.data;
 
-        // La URL del webhook incluye botId para identificar el bot
         const webhookUrl = `${process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/api/line/webhook?botId=${botId}`;
 
-        // LINE no tiene un endpoint para registrar el webhook programáticamente
-        // El cliente debe configurarlo manualmente en LINE Developers Console
-        // Pero podemos verificar y guardar las credenciales
-
-        await supabase.from('bots').update({
+        // Solo columnas que EXISTEN en bots (el original incluía `provider`,
+        // que no existe — el UPDATE entero fallaba y se reportaba éxito falso).
+        const { data: updated, error: updErr } = await supabase.from('bots').update({
             line_channel_access_token: channelAccessToken,
-            line_channel_secret:       channelSecret,
-            line_channel_id:           channelId || botInfo.userId,
-            line_webhook_registered:   true,
-            provider:                  'line',
-            updated_at:                new Date().toISOString()
-        }).eq('id', botId).eq('tenant_id', tenantId);
+            line_channel_secret: channelSecret,
+            line_channel_id: channelId || botInfo.userId,
+            line_webhook_registered: true,
+            updated_at: new Date().toISOString()
+        }).eq('id', botId).eq('tenant_id', tenantId).select('id');
 
-        console.log(`✅ [LINE] Credenciales guardadas para bot ${botInfo.displayName}`);
+        if (updErr) {
+            logError('[LINE] Error guardando credenciales:', updErr.message);
+            return res.status(500).json({ error: 'No se pudieron guardar las credenciales' });
+        }
+        if (!updated || updated.length === 0) {
+            // El bot no existe o no pertenece a este tenant — 404 genérico.
+            return res.status(404).json({ error: 'Bot no encontrado' });
+        }
+
+        logInfo(`✅ [LINE] Credenciales guardadas para bot ${botInfo.displayName}`);
 
         res.json({
-            success:      true,
-            bot_name:     botInfo.displayName,
+            success: true,
+            bot_name: botInfo.displayName,
             bot_followers: botInfo.followers || 0,
-            webhook_url:  webhookUrl,
-            // Indicar al frontend que el cliente debe configurar manualmente
+            webhook_url: webhookUrl,
             manual_step_required: true,
             manual_step_url: 'https://developers.line.biz/console/',
             manual_step_instructions: [
@@ -328,9 +344,10 @@ router.post('/set-webhook', authenticateTenant, async (req, res) => {
         });
     } catch (err) {
         const msg = err.response?.data?.message || err.message;
-        console.error('[LINE] set-webhook error:', msg);
+        logError('[LINE] set-webhook error:', msg);
         res.status(500).json({ error: msg });
     }
 });
 
 module.exports = router;
+module.exports._internal = { verifyLineSignature, mapHistoryRows, resolveBotConfig };

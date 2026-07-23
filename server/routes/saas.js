@@ -690,6 +690,12 @@ router.get('/my-connectors', async (req, res) => {
             .eq('tenant_id', tenantId);
         const permissions = permissionsResult.error ? [] : permissionsResult.data;
 
+        // 23 julio 2026: Discord y TikTok dejan de ser 'coming_soon' -- ambos
+        // conectores quedaron funcionales y verificados de punta a punta
+        // (Discord commit f11ec30, TikTok commit c9993fe). QQ pasa a
+        // coming_soon (sí sigue sin probarse). Los estados ahora respetan
+        // la escalera de planes de la sección 58/60 en vez de un "Bloqueado"
+        // fijo por canal.
         const CHANNELS = [
             { id: 'whatsapp',   name: 'WhatsApp',    icon: '💬', docs: true  },
             { id: 'webbot',     name: 'Web Chat',     icon: '🌐', docs: true  },
@@ -700,12 +706,15 @@ router.get('/my-connectors', async (req, res) => {
             { id: 'telnyx',     name: 'SMS/Telnyx',   icon: '📱', docs: true  },
             { id: 'line',       name: 'LINE',         icon: '🟢', docs: true  },
             { id: 'kakao',      name: 'KakaoTalk',    icon: '🟡', docs: true  },
-            { id: 'qq',         name: 'QQ',           icon: '🐧', docs: true  },
-            { id: 'discord',    name: 'Discord',      icon: '🎮', docs: false, coming_soon: true },
-            { id: 'tiktok',     name: 'TikTok',       icon: '🎵', docs: false, coming_soon: true },
+            { id: 'qq',         name: 'QQ',           icon: '🐧', docs: false, coming_soon: true },
+            { id: 'discord',    name: 'Discord',      icon: '🎮', docs: true  },
+            { id: 'tiktok',     name: 'TikTok',       icon: '🎵', docs: true  },
         ];
 
         const alwaysEnabled = ['whatsapp', 'webbot', 'meta', 'manychat', '360dialog'];
+        // Canales con camino de conexión autoservicio por tenant (no requieren
+        // que el SuperAdmin les habilite un permiso previo).
+        const selfServe = ['discord', 'tiktok'];
 
         // 'baileys' (WhatsApp Web/QR) es el provider real que se guarda en
         // whatsapp_sessions para el canal 'whatsapp' -- sin este mapeo, un
@@ -716,14 +725,15 @@ router.get('/my-connectors', async (req, res) => {
             const bot = (bots || []).find(b => (PROVIDER_TO_CHANNEL[b.provider] || b.provider) === ch.id);
             const conn = (connectors || []).find(c => c.channel === ch.id);
             const perm = (permissions || []).find(p => p.channel === ch.id);
-            
-            const is_enabled = alwaysEnabled.includes(ch.id) ? true : (perm ? perm.is_enabled : false);
 
             let status = 'not_configured';
             if (ch.coming_soon) status = 'coming_soon';
-            else if (!is_enabled) status = 'disabled';
-            else if (bot)  status = 'connected';
+            else if (bot) status = 'connected'; // ya conectado: nunca se bloquea retroactivamente
+            else if (!isChannelAllowedForPlan(ch.id, req.tenant.plan)) status = 'disabled'; // candado por plan
+            else if (!alwaysEnabled.includes(ch.id) && !selfServe.includes(ch.id) && !(perm && perm.is_enabled)) status = 'disabled'; // Grupo B sin activar
             else if (conn) status = conn.status;
+
+            const is_enabled = status !== 'disabled' && status !== 'coming_soon';
 
             return {
                 ...ch,

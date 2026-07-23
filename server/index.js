@@ -861,8 +861,11 @@ app.use('/api/telnyx/webhook', telnyxWebhookRouter);
 const telnyxCallWebhookRouter = require('./routes/telnyxCallWebhook');
 app.use('/api/telnyx/call-webhook', telnyxCallWebhookRouter);
 
+// 23 julio 2026: se quitó el express.raw() que estaba acá — nunca corrió
+// (el express.json() global de arriba ya consumía el body; body-parser
+// saltea parsers posteriores). El router usa req.rawBody del verify
+// callback global, mismo mecanismo que Meta/TikTok/Discord.
 const lineWebhookRouter = require('./routes/lineWebhook');
-app.use('/api/line/webhook', express.raw({ type: 'application/json' }));
 app.use('/api/line/webhook', lineWebhookRouter);
 
 const kakaoWebhookRouter = require('./routes/kakaoWebhook');
