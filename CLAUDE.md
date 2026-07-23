@@ -8196,25 +8196,34 @@ fases que tocaron ese archivo — ningún caller externo
 (`index.js`, `campaignQueueService.js`, `botConfigService.js`,
 `adminRoutes.js`, `leadsAndBroadcast.js`) se ve afectado.
 
+### ✅ B.5 — duplicado de `GET /api/status` y rutas muertas de `bots/:id` resueltos (commit `dde7a88`, mismo día)
+
+Se sacó el primer `GET /api/status` (el estático/falso que siempre
+ganaba) y se dejó el real (redis/uptime/memory) — confirmado en vivo con
+curl, `/api/status` ahora devuelve el payload real. Se confirmó con un
+trace real de request (mount de `enterpriseRouter` antes, sin `next()`
+en todo `leadsAndBroadcast.js`) que `PUT`/`DELETE /api/saas/bots/:id` en
+`index.js` nunca corrían, y se borraron — las mismas rutas siguen
+funcionando igual, servidas por `leadsAndBroadcast.js` (confirmado con
+curl: siguen devolviendo `401` sin token, sin cambio de comportamiento
+real). `index.js` queda en 1938→1525 líneas (-21% del original).
+
 ### Pendiente (siguientes fases del plan aprobado, en orden)
 
-1. Resolver el duplicado de `GET /api/status` y el código muerto de
-   `PUT`/`DELETE /bots/:id` en `index.js` (Fase 0, arriba) — su propio
-   commit etiquetado, no mezclado con una extracción mecánica.
-2. Track A.5 -- `sessionLifecycle.js` (`updateSessionStatus` con sus 13
+1. Track A.5 -- `sessionLifecycle.js` (`updateSessionStatus` con sus 13
    call sites, `hydrateSessionStatus`, `stopAndCleanupInstance`,
    `safeDeletePersistentSession`, `purgeBotData`, `resolveSessionInfo`).
-3. Clusters de rutas restantes de `whatsappSaas.js`: Prompt Wizard,
+2. Clusters de rutas restantes de `whatsappSaas.js`: Prompt Wizard,
    campañas, mensajería, conexión (`connectionRoutes.js`).
-4. Clusters de rutas restantes de `index.js`: `authRoutes.js`
+3. Clusters de rutas restantes de `index.js`: `authRoutes.js`
    (`POST /api/auth/register`, ~178 líneas), `accountRoutes.js`,
    `aiRoutes.js`, `opsRoutes.js`.
-5. **Lo de mayor riesgo, al final, solo una vez probado el patrón
+4. **Lo de mayor riesgo, al final, solo una vez probado el patrón
    muchas veces:** `handleQRMessage` (531 líneas, el handler real de
    cada mensaje entrante de Baileys) y
    `connectToWhatsApp`/`startBotInstance`/`restoreSessions` — requieren
    una pasada manual real con un número de WhatsApp de prueba, no solo
    curl, según el propio plan aprobado.
-6. Mover `POST /superadmin/bot-action` una vez que las funciones de
+5. Mover `POST /superadmin/bot-action` una vez que las funciones de
    conexión/lifecycle de las que depende estén disponibles desde afuera
    de `whatsappSaas.js` (ver decisión de diseño arriba).
