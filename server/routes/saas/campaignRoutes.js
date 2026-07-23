@@ -3,17 +3,16 @@
 // behavior change — pure cut/paste/rewire). Mounted under /api/saas by
 // whatsappSaas.js's composed router, same relative paths as before.
 //
-// NOTE (pre-existing bug, NOT introduced/fixed by this extraction): this
-// file uses `axios` at 2 call sites (media URL HEAD/GET checks in
-// /broadcast/preflight) but never requires it — same as the original code
-// in whatsappSaas.js, which also never had `const axios = require('axios')`
-// anywhere in scope. Both call sites are wrapped in try/catch, so the
-// ReferenceError is swallowed silently and /broadcast/preflight always
-// rejects any campaign with a mediaUrl set. Preserved as-is; flagging this
-// for a separate, deliberate fix rather than changing behavior here.
+// FIX (23 julio 2026): /broadcast/preflight's media-URL checks call
+// axios.head()/axios.get() but this file (like the original code in
+// whatsappSaas.js) never required axios — the ReferenceError was
+// swallowed by the surrounding try/catch, so any campaign with a
+// mediaUrl set had always been rejected by preflight since this code was
+// written. Added the missing require.
 const express = require('express');
 const router = express.Router();
 const fs = require('fs');
+const axios = require('axios');
 
 const { supabase, isSupabaseEnabled } = require('../../services/supabaseClient');
 const { activeSessions, clientConfigs } = require('../../services/whatsapp/whatsappRuntimeState');
