@@ -124,7 +124,7 @@ logger.info('✅ Express trust proxy enabled');
 const rateLimit = require('express-rate-limit');
 const RedisStore = require('rate-limit-redis').default;
 const { authenticateTenant, requireRole } = require('./middleware/auth');
-const { getHealthSnapshot, getMetrics } = require('./services/observability');
+const { getMetrics } = require('./services/observability');
 const { requestLogger } = require('./middleware/requestLogger');
 const botPool = (() => { try { return require('./services/botPoolRouter'); } catch(e) { return { getPoolStatus: () => [], hydratePool: async () => {}, startHealthMonitor: () => {} }; } })();
 
@@ -381,82 +381,9 @@ app.use((req, res, next) => {
   next();
 });
 
-// ── WebBot Connector endpoints ────────────────────────────────────────────────
-
-// POST /api/saas/webchat-activate — activate webchat module for tenant
-app.post('/api/saas/webchat-activate', authenticateTenant, async (req, res) => {
-    try {
-        const tenantId = req.tenant.id;
-        const { error } = await supabase
-            .from('users')
-            .update({ webchat_enabled: true, updated_at: new Date().toISOString() })
-            .eq('id', tenantId);
-        if (error) throw error;
-        console.log(`🌐 [WebBot] Activated for tenant ${tenantId}`);
-        res.json({ success: true });
-    } catch (e) {
-        const isProd = process.env.NODE_ENV === 'production';
-        res.status(500).json({ error: isProd ? 'Error activando módulo' : e.message });
-    }
-});
-
-// POST /api/saas/webchat-config — save webchat widget config
-app.post('/api/saas/webchat-config', authenticateTenant, async (req, res) => {
-    try {
-        const tenantId = req.tenant.id;
-        const { config } = req.body;
-        if (!config) return res.status(400).json({ error: 'config requerido' });
-        const { error } = await supabase
-            .from('users')
-            .update({ webchat_config: config, updated_at: new Date().toISOString() })
-            .eq('id', tenantId);
-        if (error) throw error;
-        res.json({ success: true });
-    } catch (e) {
-        const isProd = process.env.NODE_ENV === 'production';
-        res.status(500).json({ error: isProd ? 'Error guardando configuración' : e.message });
-    }
-});
-// Clients embed: <script src="https://tuservidor.onrender.com/widget.js" data-tenant="..."></script>
-app.get('/widget.js', (req, res) => {
-    const widgetPath = path.join(__dirname, '../client/dist/widget.js');
-    const publicPath = path.join(__dirname, '../client/public/widget.js');
-    const filePath   = fs.existsSync(widgetPath) ? widgetPath : publicPath;
-
-    if (!fs.existsSync(filePath)) {
-        return res.status(404).send('// Widget not found');
-    }
-
-    res.setHeader('Content-Type', 'application/javascript');
-    res.setHeader('Cache-Control', 'public, max-age=300'); // 5 min cache
-    res.setHeader('Access-Control-Allow-Origin', '*'); // Required for cross-origin embedding
-    res.sendFile(filePath);
-});
-
-// ── Serve Widget iframe page (optional standalone) ────────────────────────────
-app.get('/webchat', (req, res) => {
-    const { tenant, instance, color } = req.query;
-    res.setHeader('X-Frame-Options', 'ALLOWALL');
-    res.setHeader('Content-Security-Policy', "frame-ancestors *");
-    res.send(`<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ALEX IO Chat</title>
-  <style>body{margin:0;background:#0f172a;height:100vh;display:flex;flex-direction:column}</style>
-</head>
-<body>
-  <script
-    src="/widget.js"
-    data-tenant="${tenant || ''}"
-    data-instance="${instance || ''}"
-    data-color="${color || '#6366f1'}"
-    data-position="right"
-  ></script>
-</body>
-</html>`);
-});
+// ── WebBot Connector endpoints — extracted to routes/webchatRoutes.js
+// (refactor: task #35, no behavior change; same paths as before) ─────────────
+app.use(require('./routes/webchatRoutes'));
 
 // In-Memory Cache Fallback
 const NodeCache = require('node-cache');
@@ -835,14 +762,6 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
     }
 });
 
-// Legacy login removed to enforce Supabase Auth.
-app.post('/api/auth/login', (req, res) => {
-    res.status(410).json({
-        error: 'Este endpoint está obsoletos (AUTH_DEPRECATED). Use Supabase Auth + /api/auth/session-exchange.',
-        code: 'AUTH_DEPRECATED'
-    });
-});
-
 // --- FRONTEND CONFIGURATION (Vite dist support) ---
 const clientPath = path.resolve(__dirname, '../client/dist');
 if (fs.existsSync(clientPath)) {
@@ -867,32 +786,6 @@ if (fs.existsSync(clientPath)) {
     logger.warn(`⚠️ Frontend build NOT found at ${clientPath}.`);
 }
 
-// --- BOT INITIATOR CORE (BIC) ROUTES ---
-const initiatorService = (() => { try { return require('./services/initiatorProfileService'); } catch(e) { return { saveProfile: async () => ({}) }; } })();
-
-app.post('/api/saas/bot-initiator', authenticateTenant, async (req, res) => {
-    try {
-        const tenantId = req.tenant.id;
-        const profile = req.body;
-        const saved = await initiatorService.saveProfile(profile.instance_id || profile.botId, {
-            ...profile,
-            tenant_id: tenantId
-        });
-        res.json({ success: true, profile: saved });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-});
-
-app.get('/api/saas/bot-initiator/:botId', authenticateTenant, async (req, res) => {
-    try {
-        const profile = await initiatorService.getProfile(req.params.botId);
-        res.json({ success: true, profile });
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-});
-
 // --- API ROUTES ---
 app.get('/api/status', (req, res) => {
     res.json({
@@ -909,65 +802,16 @@ app.get('/api/status', (req, res) => {
 
 
 
-// WIZARD + CREACIÓN DE BOT (LEGACY/FALLBACK — PROTECTED)
-app.post("/save-bot", authenticateTenant, async (req, res) => {
-  const { config, prompt } = req.body;
-  const { data, error } = await supabase
-    .from("bots")
-    .insert({ name: config.botName || 'Nuevo Bot', prompt })
-    .select();
-
-  if (error) return res.status(500).json(error);
-  res.json(data);
-});
-
-// GLOBAL CONTROL SYSTEM
-// SECURITY FIX (ISSUE-001): Protected — only SUPERADMIN can see infrastructure status
-app.get("/system-status", authenticateTenant, async (req, res) => {
-  if (req.tenant?.role !== 'SUPERADMIN') {
-    return res.status(403).json({ error: 'Acceso denegado: solo SuperAdmin' });
-  }
-  const bots = await supabase.from("bots").select('id', { count: 'exact', head: true });
-  res.json({
-    ai: "ok",
-    db: "ok",
-    bots: bots.count ?? 0,
-    whatsapp: "ready"
-  });
-});
-
 // ============================================
 // SUPER ADMIN API
 // ============================================
 const superadminRouter = require('./routes/superadmin');
 app.use('/api/superadmin', authenticateTenant, superadminRouter);
 
-app.get('/api/sre/health', authenticateTenant, (req, res) => {
-    if (req.tenant?.role !== 'SUPERADMIN') {
-        return res.status(403).json({ error: 'Acceso denegado: solo SuperAdmin' });
-    }
-    return res.json({ success: true, health: getHealthSnapshot() });
-});
-
-app.get('/api/sre/logs', authenticateTenant, async (req, res) => {
-    if (req.tenant?.role !== 'SUPERADMIN') {
-        return res.status(403).json({ error: 'Acceso denegado: solo SuperAdmin' });
-    }
-    
-    try {
-        const { data, error } = await supabase
-            .from('system_logs')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(100);
-
-        if (error) throw error;
-        return res.json({ success: true, logs: data || [] });
-    } catch (error) {
-        console.error('Error fetching logs:', error.message);
-        return res.status(500).json({ error: 'Error fetching logs' });
-    }
-});
+// Misc legacy/SRE routes (/save-bot, /system-status, /api/sre/health,
+// /api/sre/logs) — extracted to routes/miscLegacyRoutes.js (refactor: task
+// #35, no behavior change; same paths as before).
+app.use(require('./routes/miscLegacyRoutes'));
 
 const webhooksMulti = require('./routes/webhooks-multi');
 app.use('/api/webhooks', webhooksMulti);
@@ -1092,12 +936,6 @@ app.get('/api/saas/meta-pages', authenticateTenant, metaPagesHandler);
 // EMAIL WEBHOOK
 const emailWebhook = require('./routes/webhooks-email');
 app.use('/api/webhooks', emailWebhook);
-
-// GET BOT EMAIL FOR TENANT
-app.get('/api/saas/my-email', authenticateTenant, (req, res) => {
-    const { getBotEmail } = require('./services/emailChannel');
-    res.json({ email: getBotEmail(req.tenant.id) });
-});
 
 // 3. SYSTEM STATUS (NEURAL HEALTH)
 app.get('/api/status', (req, res) => {
