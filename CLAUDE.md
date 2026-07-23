@@ -8427,3 +8427,103 @@ haya un tenant real interesado en usarlo.
    contra la API real en la sección 24.
 4. Seguir bajando por el listado de prioridades (Kakao/TikTok, y
    después retomar el refactor o lo que el dueño priorice).
+
+---
+
+## 73. DISCORD — LOS 2 BUGS DE LA SECCIÓN 72 ARREGLADOS Y VERIFICADOS DE PUNTA A PUNTA (23 julio 2026)
+
+Continuación directa de la sección 72: el dueño confirmó "si arregla bug
+ahora" para el bug de `generateResponse()` encontrado ahí. Al investigar
+para arreglarlo se encontró un SEGUNDO bug independiente, más grave, que
+explica por qué Discord nunca funcionó ni siquiera a nivel de recepción
+del webhook.
+
+### Bug 1 — `generateResponse()` con firma incorrecta (el ya documentado en la sección 72)
+
+`discordWebhook.js` llamaba a
+`generateResponse({botId, message, userId, platform:'discord'})` — firma
+que no existe (la real es `{message, history, botConfig, isAudio}`), así
+que `botConfig` quedaba siempre `{}` y toda respuesta de Discord usaba el
+guion genérico de ventas de ALEX IO. Arreglado adoptando el mismo patrón
+ya usado en Telegram/WebChat: `loadInstanceConfig(botId)` (mismo helper
+compartido de `instanceLoader.js`) para armar un `botConfig` real
+(`bot_name`, `customPrompt`, `personality`, `tenantId`, `instanceId`,
+`customerId`), historial real leído de la tabla `messages` (últimos 10,
+filtrado por `instance_id`+`remote_jid`), y logging fire-and-forget de
+INBOUND/OUTBOUND a `messages` para que la próxima interacción del mismo
+usuario tenga contexto real.
+
+### Bug 2 — descubierto durante la verificación, no conocido antes: el raw body nunca funcionó
+
+`discordWebhook.js` montaba `express.raw({type:'application/json'})` a
+nivel de ruta para poder verificar la firma Ed25519 (que necesita el
+buffer crudo, no un objeto parseado) — pero **ese middleware nunca corría
+de verdad**: `index.js` monta un `express.json({verify: (req,res,buf) =>
+{req.rawBody = buf}})` GLOBAL, sin filtro de path, ANTES que este router
+— para cuando la request llega a `discordWebhook.js`, el body ya está
+consumido y parseado como objeto JS. `verifyKey(req.body, ...)` nunca
+pudo haber validado una firma real (Ed25519 necesita el buffer, no un
+objeto), y `JSON.parse(req.body.toString())` fallaba siempre con
+`"Invalid JSON"` apenas Discord mandara cualquier request real — otra
+confirmación más de que este conector nunca se probó de punta a punta.
+Confirmado con una prueba aislada de Express reproduciendo el mismo
+patrón de mounts (mismo resultado exacto). Arreglado usando `req.rawBody`
+(ya capturado por el `verify` callback global) en vez de `req.body`,
+mismo mecanismo que ya usan Meta/TikTok/Binance en este mismo repo — se
+sacó el `express.raw()` inútil de la ruta.
+
+### Verificación de punta a punta (real, con 2 fallas propias del script descartable en el camino — documentadas, no ocultadas)
+
+Se armó `server/scratch/verify_discord_fix.js` (disposable, borrado al
+terminar): inserta `whatsapp_sessions`+`bot_configs` reales y descartables
+con un prompt marcado (`PANADERIA_LA_ESPIGA_MARCADOR`), simula una
+interacción real de Discord (slash command) contra el servidor local, y
+confirma 6 cosas: HTTP 200, `type:4`, el prompt real del tenant se usa
+(no el genérico), sin texto de error, 2 mensajes logueados, `tenant_id`
+correcto en el inbound, texto outbound coincide con la respuesta real.
+
+**3 problemas encontrados y resueltos en el propio script de verificación
+antes de llegar a 6/6** (ninguno era un bug del fix real, todos eran del
+script de prueba):
+1. `whatsapp_sessions` es una tabla dual-propósito (también guarda el
+   key-value store de auth state de Baileys) — el insert de prueba
+   fallaba en silencio por 3 columnas NOT NULL no contempladas
+   (`key_type`, `key_id`, `value`), confirmado con un script de debug
+   aislado que sí revisaba el error del insert. Con la convención ya
+   usada en otros lados del repo (`key_type:'metadata'`, `key_id:'status'`,
+   `value:'{}'`) el insert pasó a funcionar.
+2. Una vez arreglado el insert, "inbound tiene el tenant_id correcto"
+   seguía fallando — mientras el `whatsapp_sessions` insert fallaba, el
+   `bot_configs` insert (sin esa restricción) SÍ tenía éxito
+   independientemente, así que el prompt/nombre de negocio ya se veían
+   correctos por ese camino aparte — enmascarando que `loadInstanceConfig`
+   seguía cayendo al tenant `tenant_superadmin` por defecto porque la
+   fila de sesión real nunca había existido.
+3. El insert de mensajes en `discordWebhook.js` es fire-and-forget (no
+   se espera antes de responder al request de Discord) — el script
+   consultaba `messages` inmediatamente después del HTTP 200, antes de
+   que el insert asíncrono terminara. Se agregó una espera real de 1.5s
+   antes de consultar.
+
+**Resultado final: 6/6 checks reales.** La respuesta real del bot
+contuvo tanto el marcador de verificación como el nombre real del
+negocio de prueba ("Panaderia La Espiga"), sin mención de ALEX IO.
+
+### Verificado
+
+- `node -c routes/discordWebhook.js` limpio.
+- Test suite completo: 19/19 reales, sin cambios de comportamiento fuera
+  de Discord.
+- Script descartable borrado, tenant/sesión de prueba limpiados de la
+  base real al terminar.
+- Commit `f11ec30`, pusheado a `origin/main`.
+
+### Pendiente
+
+- Confirmar en producción real (no solo local) con una interacción real
+  de Discord una vez que el deploy propague — requiere que el dueño (o
+  quien administre la app de Discord) tenga el bot agregado a un servidor
+  real y configurado con la URL de interacciones apuntando a
+  `/api/discord/webhook`.
+- El resto de los pendientes de la sección 72 (Telnyx, Kakao/TikTok, y el
+  refactor pausado) siguen igual, sin tocar en esta sesión.
