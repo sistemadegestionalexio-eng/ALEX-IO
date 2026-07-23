@@ -74,7 +74,19 @@ router.get('/status', authenticateTenant, async (req, res) => {
                 last_payment_at: null,
                 payment_provider: null,
                 subscription: null,
-                recent_payments: []
+                recent_payments: [],
+                // 23 julio 2026: BillingTab.jsx (el componente real montado en
+                // SaasDashboard/WhiteLabelDashboard) lee subscription_ends/
+                // days_left/usage_pct — campos que solo existía en la versión
+                // shadowed de routes/billing-portal.js (mismo mount /api/billing,
+                // pero registrado después, así que nunca corría). En vez de
+                // reordenar los mounts (billing-portal.js's /status no tiene
+                // webchat_enabled/webchat_config, que WebBotConnect.jsx sí
+                // necesita del handler que gana hoy), se agregan acá los 3
+                // campos que le faltaban a este handler.
+                subscription_ends: null,
+                days_left: null,
+                usage_pct: 0
             });
         }
 
@@ -100,14 +112,28 @@ router.get('/status', authenticateTenant, async (req, res) => {
             .order('created_at', { ascending: false })
             .limit(5);
 
+        // 23 julio 2026: subscription_ends/days_left/usage_pct -- BillingTab.jsx
+        // (el componente real montado en SaasDashboard/WhiteLabelDashboard) los
+        // lee para mostrar "X días restantes" y la barra de uso. Antes solo
+        // existían en la versión de este mismo endpoint en routes/billing-portal.js,
+        // que queda shadowed porque este router se monta primero -- ver nota
+        // en la rama SUPERADMIN de arriba.
+        const endsAt = user?.subscription_ends_at ? new Date(user.subscription_ends_at) : null;
+        const daysLeft = endsAt ? Math.max(0, Math.ceil((endsAt - Date.now()) / 86_400_000)) : null;
+        const messageLimit = user?.monthly_message_limit || 1500;
+        const usagePct = messageLimit ? Math.round(((user?.monthly_messages_used || 0) / messageLimit) * 100) : 0;
+
         res.json({
             plan:             user?.plan || 'starter',
-            message_limit:    user?.monthly_message_limit || 1500,
+            message_limit:    messageLimit,
             messages_used:    user?.monthly_messages_used || 0,
             campaign_credits: user?.campaign_credits_balance || 0,
             webchat_enabled:  user?.webchat_enabled || false,
             subscription_status: user?.subscription_status || 'active',
             subscription_ends_at: user?.subscription_ends_at || null,
+            subscription_ends: user?.subscription_ends_at || null,
+            days_left: daysLeft,
+            usage_pct: usagePct,
             last_payment_at:  user?.last_payment_at || null,
             payment_provider: user?.payment_provider || null,
             subscription:     sub || null,
