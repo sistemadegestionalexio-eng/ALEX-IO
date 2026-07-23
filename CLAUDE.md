@@ -8242,22 +8242,63 @@ cero acoplamiento con el motor de conexión/session lifecycle todavía
 sin extraer. Quedan pendientes de esta misma categoría: campañas,
 mensajería, conexión (`connectionRoutes.js`).
 
-**Resultado medible acumulado:** `whatsappSaas.js` 3209→2165 líneas
-(-32.5%), `index.js` 1938→1525 líneas (-21.3%).
+**Resultado medible acumulado (tras A.5/A.6):** `whatsappSaas.js`
+3209→2165 líneas (-32.5%), `index.js` 1938→1525 líneas (-21.3%).
+
+### ✅ Track A.7 — `campaignRoutes.js` + `messagingRoutes.js` (commit `28c5e67`)
+
+`POST /broadcast/preflight`, `POST /broadcast`, `GET
+/broadcast/status/:campaignId` → `server/routes/saas/campaignRoutes.js`.
+`POST /test-sync/:instanceId`, `POST /support-chat`, `POST
+/messages/send` → `server/routes/saas/messagingRoutes.js`. Ambos
+clusters autocontenidos, verificados con `node -c` + `npm test` (19/19)
++ boot real + curl (los 6 endpoints movidos responden 401 sin token,
+igual que antes).
+
+**Resultado medible acumulado:** `whatsappSaas.js` 3209→1678 líneas
+(**-47.7%**, casi la mitad), `index.js` sin cambios en esta fase
+(1938→1525, -21.3%).
+
+### 🔴 Hallazgo real encontrado durante A.7 (bug pre-existente, NO corregido a propósito)
+
+`POST /broadcast/preflight` (validación de campaña antes de mandarla)
+usa `axios.head(mediaUrl, ...)` / `axios.get(mediaUrl, ...)` para
+validar que la URL de un adjunto (imagen/video/audio/documento) sea
+accesible -- pero **`whatsappSaas.js` nunca tuvo `const axios =
+require('axios')` en ningún lado del archivo** (confirmado con grep
+completo del archivo: `axios` se usa en 4 lugares -- líneas ~433/472
+dentro de `handleQRMessage`, y las 2 de preflight -- sin un solo
+`require('axios')` en todo el módulo). Como ambas llamadas están
+envueltas en `try/catch`, el `ReferenceError: axios is not defined` se
+traga en silencio y cae siempre al mensaje genérico "No se puede
+acceder a la URL multimedia provista o está bloqueada." **Esto
+significa que cualquier campaña con `mediaUrl` seteado fue rechazada
+por el preflight desde que se escribió este código -- nunca funcionó.**
+Se preservó tal cual en la extracción (mismo criterio de "no cambiar
+comportamiento como efecto secundario de mover código"), documentado
+con un comentario en `campaignRoutes.js`. **Pendiente de decisión: es
+un fix de una línea (`const axios = require('axios');` al tope del
+archivo) una vez que el dueño confirme que quiere ese comportamiento
+corregido** (podría, en teoría, haber sido intencional en algún punto,
+aunque no hay evidencia de eso en el código ni en el historial de esta
+sesión).
 
 ### Pendiente (siguientes fases del plan aprobado, en orden)
 
-1. Clusters de rutas restantes de `whatsappSaas.js`: campañas,
-   mensajería, conexión (`connectionRoutes.js`).
-2. Clusters de rutas restantes de `index.js`: `authRoutes.js`
+1. Fix del bug de `axios` en `campaignRoutes.js` (arriba) -- pendiente
+   de confirmación del dueño antes de aplicar.
+2. Track A.8 -- `connectionRoutes.js` (cluster de mayor tráfico de
+   `whatsappSaas.js`: `/connect`, `/disconnect`, `/config`, `/restart`,
+   `/action`, `/pause`, `/health`, `/status*`).
+3. Clusters de rutas restantes de `index.js`: `authRoutes.js`
    (`POST /api/auth/register`, ~178 líneas), `accountRoutes.js`,
    `aiRoutes.js`, `opsRoutes.js`.
-3. **Lo de mayor riesgo, al final, solo una vez probado el patrón
+4. **Lo de mayor riesgo, al final, solo una vez probado el patrón
    muchas veces:** `handleQRMessage` (531 líneas, el handler real de
    cada mensaje entrante de Baileys) y
    `connectToWhatsApp`/`startBotInstance`/`restoreSessions` — requieren
    una pasada manual real con un número de WhatsApp de prueba, no solo
    curl, según el propio plan aprobado.
-4. Mover `POST /superadmin/bot-action` una vez que las funciones de
+5. Mover `POST /superadmin/bot-action` una vez que las funciones de
    conexión/lifecycle de las que depende estén disponibles desde afuera
    de `whatsappSaas.js` (ver decisión de diseño arriba).
