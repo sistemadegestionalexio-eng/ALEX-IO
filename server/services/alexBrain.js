@@ -853,8 +853,13 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
                 parts: [{ text: h.content || h.text || "" }] 
             }));
             contents.push({ role: 'user', parts: [{ text: normalizedUserMsg }] });
-            const payload = { contents, generationConfig: { temperature: 0.7, maxOutputTokens: maxTokens }, system_instruction: { parts: [{ text: systemPrompt }] } };
-            const res = await axios.post(url, payload, { timeout: 5000 });
+            // 23 jul 2026: thinkingBudget:0 desactiva el razonamiento de Gemini
+            // 3.5 Flash (viene ON por defecto) -- sin esto la respuesta tardaba
+            // >5s y se cortaba con ECONNABORTED, y además los tokens de thinking
+            // se comían el maxOutputTokens dejando la respuesta vacía. Timeout
+            // subido a 8s como margen; con thinking OFF Flash responde en ~1-2s.
+            const payload = { contents, generationConfig: { temperature: 0.7, maxOutputTokens: maxTokens, thinkingConfig: { thinkingBudget: 0 } }, system_instruction: { parts: [{ text: systemPrompt }] } };
+            const res = await axios.post(url, payload, { timeout: 8000 });
             const text = res.data.candidates?.[0]?.content?.parts?.[0]?.text;
             if (!text) throw new Error('GEMINI_EMPTY_RESPONSE');
             circuitBreaker.recordSuccess('GEMINI');
@@ -1247,8 +1252,10 @@ Extrae la información del usuario en un objeto JSON estricto con esta estructur
                     contents.push({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content || h.text || "" }] });
                 });
                 contents.push({ role: 'user', parts: [{ text: analysisPrompt }] });
-                const payload = { contents, generationConfig: { temperature: 0.1, responseMimeType: "application/json" } };
-                const res = await axios.post(url, payload, { timeout: 8000 });
+                // thinkingBudget:0 -> sin razonamiento (ver nota en tryCallModel);
+                // respuesta rápida y sin consumir tokens en thinking.
+                const payload = { contents, generationConfig: { temperature: 0.1, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } } };
+                const res = await axios.post(url, payload, { timeout: 15000 });
                 if (!res.data.candidates?.[0]?.content?.parts?.[0]?.text) throw new Error('GEMINI_EMPTY_RESPONSE');
                 parsed = JSON.parse(res.data.candidates[0].content.parts[0].text);
                 circuitBreaker.recordSuccess('GEMINI');
@@ -1350,12 +1357,12 @@ async function translateIncomingMessage(text, targetLang = 'es') {
 
         const payload = {
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.1, maxOutputTokens: 800 }
+            generationConfig: { temperature: 0.1, maxOutputTokens: 800, thinkingConfig: { thinkingBudget: 0 } }
         };
 
-        const res = await axios.post(url, payload, { 
+        const res = await axios.post(url, payload, {
             headers: { 'x-goog-api-key': GEMINI_KEY },
-            timeout: 3500 
+            timeout: 8000
         });
         if (res.data.candidates?.[0]?.content?.parts?.[0]?.text) {
             let translated = res.data.candidates[0].content.parts[0].text.trim();
@@ -1547,8 +1554,8 @@ Bot: ${botRes}`;
             try {
                 const res = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_KEY}`, {
                     contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
-                    generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
-                }, { timeout: 8000 });
+                    generationConfig: { temperature: 0.1, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } }
+                }, { timeout: 15000 });
                 facts = JSON.parse(res.data.candidates?.[0]?.content?.parts?.[0]?.text || "[]");
             } catch (geminiErr) {
                 console.warn('⚠️ [Memory] Gemini failed for extraction, trying OpenAI...');

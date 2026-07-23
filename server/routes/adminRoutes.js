@@ -65,8 +65,11 @@ router.get('/test-ai-providers', async (req, res) => {
         try {
             const r = await axios.post(
                 `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${geminiKey}`,
-                { contents: [{ role: 'user', parts: [{ text: 'di ok' }] }] },
-                { timeout: 8000 }
+                // 23 jul 2026: thinkingBudget:0 desactiva el razonamiento de 3.5
+                // Flash (ON por defecto) -- sin esto una respuesta simple tardaba
+                // >8s y daba ECONNABORTED aunque la key y la cuota estén bien.
+                { contents: [{ role: 'user', parts: [{ text: 'di ok' }] }], generationConfig: { thinkingConfig: { thinkingBudget: 0 } } },
+                { timeout: 15000 }
             );
             const text = r.data.candidates?.[0]?.content?.parts?.[0]?.text;
             results.gemini = text
