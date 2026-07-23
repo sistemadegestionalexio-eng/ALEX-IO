@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle } from 'lucide-react';
+import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle, Send } from 'lucide-react';
 import api from '../../api';
 
 // 17 julio 2026: chequeo en vivo de las 4 keys de IA configuradas en Render
@@ -31,6 +31,25 @@ export default function SystemHealth() {
             alert('Error chequeando proveedores de IA: ' + (err.response?.data?.error || err.message));
         } finally {
             setCheckingAi(false);
+        }
+    };
+
+    // 23 julio 2026: mismo patrón que checkAIProviders -- confirmar en vivo
+    // si TELEGRAM_BOT_TOKEN está cargado en Render y si el webhook del bot
+    // compartido sigue registrado, sin exponer el token (ver
+    // server/routes/adminRoutes.js, GET /api/admin/test-telegram).
+    const [telegramResult, setTelegramResult] = useState(null);
+    const [checkingTelegram, setCheckingTelegram] = useState(false);
+
+    const checkTelegram = async () => {
+        setCheckingTelegram(true);
+        try {
+            const { data } = await api.get('/api/admin/test-telegram');
+            setTelegramResult(data.result);
+        } catch (err) {
+            alert('Error chequeando Telegram: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setCheckingTelegram(false);
         }
     };
 
@@ -208,6 +227,51 @@ export default function SystemHealth() {
                                     </p>
                                 </div>
                             ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Diagnóstico de Telegram (bot compartido @Alexio_saas_bot) */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <Send size={16} className="text-sky-400" />
+                        <h3 className="font-bold text-white text-sm">Telegram (bot compartido)</h3>
+                    </div>
+                    <button
+                        onClick={checkTelegram}
+                        disabled={checkingTelegram}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {checkingTelegram ? <RefreshCw size={12} className="animate-spin" /> : <Send size={12} />}
+                        Chequear ahora
+                    </button>
+                </div>
+                <div className="p-4">
+                    {!telegramResult ? (
+                        <p className="text-xs text-slate-500 italic">Tocá "Chequear ahora" para confirmar si TELEGRAM_BOT_TOKEN está cargado y si el webhook sigue registrado, sin exponer el token.</p>
+                    ) : telegramResult.ok ? (
+                        <div className="p-3 rounded-lg border bg-emerald-950/40 border-emerald-900 space-y-1">
+                            <div className="flex items-center gap-2">
+                                <CheckCircle size={14} className="text-emerald-400" />
+                                <span className="text-xs font-bold text-white">@{telegramResult.botUsername}</span>
+                            </div>
+                            <p className="text-[11px] text-emerald-400">
+                                Webhook: {telegramResult.webhookRegistered ? telegramResult.webhookUrl : 'NO registrado'}
+                            </p>
+                            <p className="text-[11px] text-slate-400">Updates pendientes: {telegramResult.pendingUpdateCount}</p>
+                            {telegramResult.lastErrorMessage && (
+                                <p className="text-[11px] text-amber-400">Último error de Telegram ({telegramResult.lastErrorDate}): {telegramResult.lastErrorMessage}</p>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="p-3 rounded-lg border bg-red-950/40 border-red-900">
+                            <div className="flex items-center gap-2 mb-1">
+                                <XCircle size={14} className="text-red-400" />
+                                <span className="text-xs font-bold text-white">No configurado</span>
+                            </div>
+                            <p className="text-[11px] text-red-400 break-words">{telegramResult.error}</p>
                         </div>
                     )}
                 </div>

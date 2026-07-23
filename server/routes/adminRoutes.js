@@ -146,6 +146,51 @@ router.get('/test-ai-providers', async (req, res) => {
 });
 
 // ==========================================
+// DIAGNÓSTICO DE TELEGRAM (bot compartido, solo SUPERADMIN)
+// ==========================================
+// 23 julio 2026: confirmar en vivo si TELEGRAM_BOT_TOKEN está cargado en
+// Render y si el webhook del bot compartido (@Alexio_saas_bot) sigue
+// registrado -- sin exponer el token nunca. Usa getMe (valida el token +
+// devuelve el username real) y getWebhookInfo (URL registrada, updates
+// pendientes, último error si Telegram no pudo entregar un mensaje).
+router.get('/test-telegram', async (req, res) => {
+    const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    if (!token) {
+        return res.json({ success: true, result: { ok: false, error: 'TELEGRAM_BOT_TOKEN no configurada' } });
+    }
+
+    try {
+        const meRes = await axios.get(`https://api.telegram.org/bot${token}/getMe`, { timeout: 8000 });
+        if (!meRes.data?.ok) {
+            return res.json({ success: true, result: { ok: false, error: 'Token inválido según Telegram (getMe falló)' } });
+        }
+        const botUsername = meRes.data.result?.username;
+
+        const whRes = await axios.get(`https://api.telegram.org/bot${token}/getWebhookInfo`, { timeout: 8000 });
+        const wh = whRes.data?.result || {};
+
+        return res.json({
+            success: true,
+            result: {
+                ok: true,
+                botUsername,
+                webhookUrl: wh.url || null,
+                webhookRegistered: !!wh.url,
+                pendingUpdateCount: wh.pending_update_count ?? 0,
+                lastErrorMessage: wh.last_error_message || null,
+                lastErrorDate: wh.last_error_date ? new Date(wh.last_error_date * 1000).toISOString() : null
+            }
+        });
+    } catch (err) {
+        console.error('[test-telegram] falló:', err?.response?.status, err?.response?.data || err.message);
+        return res.json({
+            success: true,
+            result: { ok: false, error: err?.response?.data?.description || err.message }
+        });
+    }
+});
+
+// ==========================================
 // WORKERS (RENDER SERVERS)
 // ==========================================
 
