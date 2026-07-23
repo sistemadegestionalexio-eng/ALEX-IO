@@ -33,9 +33,15 @@ router.post('/:botId?', async (req, res) => {
             console.warn('[Kakao] Firma ausente — rechazando request');
             return res.sendStatus(403);
         }
+        // 23 julio 2026: HMAC sobre los bytes CRUDOS (req.rawBody, capturado
+        // por el express.json global) -- JSON.stringify(req.body) no reproduce
+        // los bytes originales, misma clase de bug que Discord/TikTok/LINE.
+        const rawForHmac = req.rawBody
+            ? req.rawBody
+            : Buffer.from(JSON.stringify(req.body || {}));
         const expected = crypto
             .createHmac('sha256', kakaoSecret)
-            .update(JSON.stringify(req.body))
+            .update(rawForHmac)
             .digest('hex');
         try {
             const safe = crypto.timingSafeEqual(
@@ -64,15 +70,25 @@ router.post('/:botId?', async (req, res) => {
         const userKey = body.userRequest.user.id;
         const text = body.userRequest.utterance || '';
 
-        // Buscar el bot en Supabase.
-        let botQuery = supabase.from('bots').select('tenant_id, id, config, credentials').eq('provider', 'kakao');
+        // 23 julio 2026 (bug real): el lookup original iba a la tabla `bots`
+        // con columnas `provider`/`config`/`credentials` que NO existen en la
+        // base real (confirmado: `column bots.provider does not exist`) --
+        // fallaba SIEMPRE y todo mensaje de Kakao recibía "Bot no
+        // configurado". La activación real del canal (POST
+        // /channels/kakao/activate) escribe en whatsapp_sessions -- se busca
+        // ahí, igual que el resto de los canales.
+        let botQuery = supabase
+            .from('whatsapp_sessions')
+            .select('tenant_id, instance_id')
+            .eq('provider', 'kakao')
+            .in('status', ['online', 'active']);
         if (botId) {
-            botQuery = botQuery.eq('id', botId);
-        } else {
-            botQuery = botQuery.limit(1);
+            botQuery = botQuery.eq('instance_id', botId);
         }
-
-        const { data: botData, error } = await botQuery.single();
+        const { data: botData, error } = await botQuery
+            .order('updated_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
 
         if (error || !botData) {
             logError(`[KAKAO] Bot no encontrado para webhook.`);
@@ -80,13 +96,15 @@ router.post('/:botId?', async (req, res) => {
         }
 
         const tenantId = botData.tenant_id;
-        const instanceId = botData.id;
+        const instanceId = botData.instance_id;
 
         logInfo(`[KAKAO] Recibido mensaje de ${userKey}: ${text}`);
 
-        // Verificar límites
-        const limitCheck = await checkMessageLimit(tenantId);
-        if (limitCheck && limitCheck.limitReached) {
+        // Verificar límites -- checkMessageLimit devuelve {allowed}, no
+        // {limitReached} (el chequeo original miraba un campo inexistente y
+        // el límite nunca se aplicaba en Kakao).
+        const limitCheck = await checkMessageLimit(tenantId, 'kakao');
+        if (limitCheck && limitCheck.allowed === false) {
             logInfo(`[KAKAO] Límite alcanzado para tenant ${tenantId}`);
             return res.json({ version: "2.0", template: { outputs: [{ simpleText: { text: "Límite de mensajes alcanzado." } }] } });
         }
@@ -111,14 +129,18 @@ router.post('/:botId?', async (req, res) => {
         
         const aiPromise = processMessageLocally(normalizedPayload).then(reply => {
             // --- TAREA 7: Track AI Cost ---
-            trackAIUsage({
-                tenantId,
-                instanceId,
-                provider: 'openai', // Default platform provider
-                model: 'gpt-4o-mini',
-                tokensIn: Math.ceil(text.length / 4),
-                tokensOut: Math.ceil((reply || '').length / 4)
-            }).catch(() => {});
+            // trackAIUsage es fire-and-forget y devuelve undefined (no una
+            // Promise) -- el .catch() encadenado original crasheaba.
+            try {
+                trackAIUsage({
+                    tenantId,
+                    instanceId,
+                    provider: 'openai', // Default platform provider
+                    model: 'gpt-4o-mini',
+                    tokensIn: Math.ceil(text.length / 4),
+                    tokensOut: Math.ceil((reply || '').length / 4)
+                });
+            } catch (e) { /* telemetría, no crítica */ }
             return reply;
         });
 
@@ -143,26 +165,24 @@ router.post('/:botId?', async (req, res) => {
             }
         }
 
-        // Registrar en Base de Datos de fondo
-        supabase.from('messages').insert({
-            tenant_id: tenantId,
-            session_id: userKey,
-            content: text,
-            role: 'user',
-            platform: 'kakao',
-            metadata: { type: 'skill_request' }
-        }).then(() => {
+        // Registrar en Base de Datos de fondo -- con el esquema REAL de
+        // messages (instance_id/remote_jid/direction/message_type; las
+        // columnas session_id/role del insert original NO existen y el
+        // logging fallaba en silencio, mismo bug que la sección 25).
+        (async () => {
+            const rows = [{
+                instance_id: instanceId, tenant_id: tenantId, remote_jid: userKey,
+                direction: 'INBOUND', message_type: 'text', content: text, platform: 'kakao'
+            }];
             if (aiResponseText) {
-                supabase.from('messages').insert({
-                    tenant_id: tenantId,
-                    session_id: userKey,
-                    content: aiResponseText,
-                    role: 'assistant',
-                    platform: 'kakao',
-                    metadata: { type: 'skill_response' }
+                rows.push({
+                    instance_id: instanceId, tenant_id: tenantId, remote_jid: userKey,
+                    direction: 'OUTBOUND', message_type: 'text', content: aiResponseText, platform: 'kakao'
                 });
             }
-        });
+            const { error: logErr } = await supabase.from('messages').insert(rows);
+            if (logErr) logError('[KAKAO] Error logueando mensajes:', logErr.message);
+        })().catch(e => logError('[KAKAO] Error logueando mensajes:', e.message));
 
         // Responder en el formato exacto que Kakao Skill requiere
         return res.json({

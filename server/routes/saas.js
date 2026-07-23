@@ -910,26 +910,45 @@ router.post('/channels/:channel/activate', async (req, res) => {
             });
         }
 
-        // Crear el bot en la tabla bots para este tenant
-        const { data: bot, error } = await supabase.from('bots').upsert({
-            tenant_id: tenantId,
-            provider: channel,
-            name: `${channel.charAt(0).toUpperCase() + channel.slice(1)} Bot`,
-            status: 'active',
-            updated_at: new Date().toISOString()
-        }, { onConflict: 'tenant_id,provider' }).select().single();
+        // 23 julio 2026 (bug real): esta ruta respondía 500 SIEMPRE, para
+        // TODOS los canales del Grupo B -- el upsert original iba a la tabla
+        // `bots` con una columna `provider` que NO existe en la base real
+        // (confirmado: `column bots.provider does not exist`), y aunque
+        // hubiera pasado, el `.catch()` encadenado sobre el builder de
+        // tenant_channel_permissions tiraba TypeError igual. Ningún tenant
+        // pudo activar Telegram/LINE/Discord/Kakao/Telnyx jamás por acá.
+        // Se registra la activación donde el resto del código la busca de
+        // verdad: whatsapp_sessions (deterministicamente por tenant+canal,
+        // mismo patrón que /channel-credentials) + tenant_channel_permissions.
+        const instanceId = `${channel}_${tenantId.substring(0, 8)}`;
+        const { error } = await supabase.from('whatsapp_sessions').upsert({
+            instance_id:  instanceId,
+            session_id:   instanceId,
+            key_type:     'metadata',
+            key_id:       'status',
+            value:        '{}',
+            tenant_id:    tenantId,
+            provider:     channel,
+            status:       'online',
+            company_name: `${channel.charAt(0).toUpperCase() + channel.slice(1)} Bot`,
+            updated_at:   new Date().toISOString()
+        }, { onConflict: 'instance_id' });
 
         if (error) {
-            console.error('[ACTIVATE-CHANNEL] Error upserting bot:', error);
+            console.error('[ACTIVATE-CHANNEL] Error activating channel:', error);
             return res.status(500).json({ error: 'Error al activar canal en la base de datos' });
         }
 
-        // También habilitar en tenant_channel_permissions si existe esa tabla
-        await supabase.from('tenant_channel_permissions').upsert({
+        // Habilitar el permiso del canal (sin .catch() sobre el builder --
+        // no existe ese método, tiraba TypeError; se chequea error normal).
+        const { error: permErr } = await supabase.from('tenant_channel_permissions').upsert({
             tenant_id: tenantId,
             channel: channel,
             is_enabled: true
-        }, { onConflict: 'tenant_id,channel' }).catch(() => {});
+        }, { onConflict: 'tenant_id,channel' });
+        if (permErr) console.warn('[ACTIVATE-CHANNEL] permissions upsert (no crítico):', permErr.message);
+
+        const bot = { id: instanceId, instance_id: instanceId, provider: channel, status: 'active' };
 
         let activationPayload = {};
 
