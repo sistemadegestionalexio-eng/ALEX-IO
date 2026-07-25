@@ -315,7 +315,14 @@ router.get('/meta', (req, res) => {
 const crypto = require('crypto');
 const verifyMetaSignature = (req) => {
   const signature = req.headers['x-hub-signature-256'];
-  const appSecret = process.env.META_APP_SECRET || process.env.FB_APP_SECRET;
+  // 25 jul 2026: mismo bug que metaOAuth.js (sección 76) -- sin trim, un
+  // espacio/salto de línea invisible copiado a Render hace que el HMAC
+  // calculado acá NUNCA matchee la firma real que manda Meta, así que
+  // TODO webhook real entrante se rechaza con 403 en silencio (Meta no
+  // reintenta agresivamente, así que esto pasa desapercibido). Confirmado
+  // simulando un webhook real firmado con el secret "limpio" -- production
+  // lo rechazó, lo que probaba que el valor en uso ahí tenía basura.
+  const appSecret = (process.env.META_APP_SECRET || process.env.FB_APP_SECRET || '').replace(/['"]/g, '').trim();
   if (!signature || !appSecret) return false;
 
   const digest = 'sha256=' + crypto
