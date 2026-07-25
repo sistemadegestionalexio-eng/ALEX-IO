@@ -598,4 +598,94 @@ router.post('/test-crm-sync', async (req, res) => {
     }
 });
 
+// ── Diagnóstico + reparación del webhook de Meta (25 jul 2026) ──────────────
+// El panel de webhooks de Meta puede quedar inaccesible por permisos de la
+// cuenta/Business. Esta ruta consulta y (re)suscribe el webhook a nivel de
+// APP directamente por la Graph API, usando el app access token
+// (`{app_id}|{app_secret}`) -- no depende del panel. SUPERADMIN-only (ya
+// gateado por el mount de /api/admin).
+router.post('/meta-webhook-fix', async (req, res) => {
+    const APP_ID = (process.env.META_APP_ID || process.env.FB_APP_ID || '').replace(/['"]/g, '').trim();
+    const APP_SECRET = (process.env.META_APP_SECRET || process.env.FB_APP_SECRET || '').replace(/['"]/g, '').trim();
+    const VERIFY_TOKEN = (process.env.META_VERIFY_TOKEN || process.env.FB_VERIFY_TOKEN || '').replace(/['"]/g, '').trim();
+    const BASE = (process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com').replace(/\/+$/, '');
+    const V = 'v19.0';
+    const out = { appId: APP_ID ? APP_ID.slice(0, 6) + '…' : null, steps: [] };
+
+    if (!APP_ID || !APP_SECRET) {
+        return res.status(500).json({ error: 'META_APP_ID o META_APP_SECRET no configurados' });
+    }
+    if (!VERIFY_TOKEN) {
+        return res.status(500).json({ error: 'META_VERIFY_TOKEN no configurado (hace falta para registrar el webhook)' });
+    }
+    const appToken = `${APP_ID}|${APP_SECRET}`;
+
+    // Config por objeto: page (Messenger) e instagram
+    const targets = [
+        { object: 'page',      callback: `${BASE}/api/webhooks/messenger`, fields: 'messages,messaging_postbacks,message_reactions' },
+        { object: 'instagram', callback: `${BASE}/api/webhooks/instagram`, fields: 'messages,messaging_postbacks' }
+    ];
+
+    try {
+        // 1. Estado actual
+        try {
+            const cur = await axios.get(`https://graph.facebook.com/${V}/${APP_ID}/subscriptions`, {
+                params: { access_token: appToken }, timeout: 10000
+            });
+            out.current = (cur.data.data || []).map(s => ({ object: s.object, callback_url: s.callback_url, active: s.active, fields: (s.fields || []).map(f => f.name || f) }));
+        } catch (e) {
+            out.currentError = e.response?.data?.error?.message || e.message;
+        }
+
+        // 2. (Re)suscribir cada objeto
+        out.applied = [];
+        for (const t of targets) {
+            try {
+                const r = await axios.post(`https://graph.facebook.com/${V}/${APP_ID}/subscriptions`, null, {
+                    params: {
+                        object: t.object,
+                        callback_url: t.callback,
+                        verify_token: VERIFY_TOKEN,
+                        fields: t.fields,
+                        access_token: appToken
+                    },
+                    timeout: 15000
+                });
+                out.applied.push({ object: t.object, callback: t.callback, ok: r.data?.success === true, raw: r.data });
+            } catch (e) {
+                out.applied.push({ object: t.object, callback: t.callback, ok: false, error: e.response?.data?.error?.message || e.message });
+            }
+        }
+
+        // 3. Re-suscribir cada página guardada a su app (page-level)
+        out.pages = [];
+        try {
+            const { decrypt } = require('../utils/encryptionHelper');
+            const { data: sessions } = await supabaseAdmin
+                .from('whatsapp_sessions')
+                .select('external_mapping_key, credentials_encrypted, provider')
+                .eq('provider', 'messenger');
+            for (const s of (sessions || [])) {
+                let pageToken = null;
+                try { pageToken = JSON.parse(decrypt(s.credentials_encrypted)).pageAccessToken; } catch (e) {}
+                if (!pageToken) { out.pages.push({ page: s.external_mapping_key, ok: false, error: 'no page token' }); continue; }
+                try {
+                    const pr = await axios.post(`https://graph.facebook.com/${V}/${s.external_mapping_key}/subscribed_apps`, null, {
+                        params: { access_token: pageToken, subscribed_fields: 'messages,messaging_postbacks,message_reactions' }, timeout: 10000
+                    });
+                    out.pages.push({ page: s.external_mapping_key, ok: pr.data?.success === true });
+                } catch (e) {
+                    out.pages.push({ page: s.external_mapping_key, ok: false, error: e.response?.data?.error?.message || e.message });
+                }
+            }
+        } catch (e) {
+            out.pagesError = e.message;
+        }
+
+        res.json({ success: true, result: out });
+    } catch (err) {
+        res.status(500).json({ error: err.message, result: out });
+    }
+});
+
 module.exports = router;

@@ -71,6 +71,27 @@ export default function SystemHealth() {
         }
     };
 
+    // 25 julio 2026: reparar el webhook de Meta a nivel de app cuando el
+    // panel de Meta queda inaccesible por permisos de cuenta/Business.
+    // (Re)suscribe page+instagram al campo `messages` con la callback URL
+    // via Graph API, usando el app token. Ver server/routes/adminRoutes.js,
+    // POST /api/admin/meta-webhook-fix.
+    const [metaWebhookResult, setMetaWebhookResult] = useState(null);
+    const [fixingMetaWebhook, setFixingMetaWebhook] = useState(false);
+
+    const fixMetaWebhook = async () => {
+        setFixingMetaWebhook(true);
+        setMetaWebhookResult(null);
+        try {
+            const { data } = await api.post('/api/admin/meta-webhook-fix');
+            setMetaWebhookResult(data.result);
+        } catch (err) {
+            alert('Error reparando webhook de Meta: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setFixingMetaWebhook(false);
+        }
+    };
+
     // 18 julio 2026: mismo patrón que checkAIProviders -- confirmar en vivo
     // si el token de HubSpot/GHL que un tenant guardó realmente funciona
     // contra la API real, sin curl/Postman. Crea un contacto de PRUEBA
@@ -335,6 +356,45 @@ export default function SystemHealth() {
                                 Public key: {discordResult.publicKeyConfigured ? 'configurada' : 'NO configurada'}
                             </p>
                         </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Reparar webhook de Meta (Messenger + Instagram) */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <MessageSquare size={16} className="text-blue-400" />
+                        <h3 className="font-bold text-white text-sm">Webhook de Meta (Messenger + Instagram)</h3>
+                    </div>
+                    <button
+                        onClick={fixMetaWebhook}
+                        disabled={fixingMetaWebhook}
+                        className="text-xs bg-blue-800 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {fixingMetaWebhook ? <RefreshCw size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                        Reparar / suscribir webhook
+                    </button>
+                </div>
+                <div className="p-4 space-y-2">
+                    {!metaWebhookResult ? (
+                        <p className="text-xs text-slate-500 italic">Si los mensajes de Messenger/Instagram no le llegan al bot, tocá "Reparar": suscribe la app al campo <code>messages</code> con la URL de callback correcta, directo por la API de Meta (sin depender del panel).</p>
+                    ) : (
+                        <>
+                            <p className="text-[11px] text-slate-400">App: {metaWebhookResult.appId}</p>
+                            {(metaWebhookResult.applied || []).map((a, i) => (
+                                <div key={i} className={`p-2 rounded-lg border text-[11px] ${a.ok ? 'bg-emerald-950/40 border-emerald-900' : 'bg-red-950/40 border-red-900'}`}>
+                                    <span className="font-bold text-white">{a.object}</span> → {a.callback} —{' '}
+                                    {a.ok ? <span className="text-emerald-400">suscripto ✓</span> : <span className="text-red-400">{a.error}</span>}
+                                </div>
+                            ))}
+                            {(metaWebhookResult.pages || []).map((p, i) => (
+                                <div key={'p' + i} className={`p-2 rounded-lg border text-[11px] ${p.ok ? 'bg-emerald-950/40 border-emerald-900' : 'bg-amber-950/40 border-amber-900'}`}>
+                                    Página {p.page}: {p.ok ? <span className="text-emerald-400">suscripta ✓</span> : <span className="text-amber-400">{p.error}</span>}
+                                </div>
+                            ))}
+                            <p className="text-[11px] text-slate-500 mt-1">Después de reparar, mandá un mensaje de prueba de nuevo.</p>
+                        </>
                     )}
                 </div>
             </div>
