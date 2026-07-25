@@ -23,12 +23,20 @@ const META_SCOPES = [
 ].join(',');
 const META_SUBSCRIBED_FIELDS = process.env.META_SUBSCRIBED_FIELDS || 'messages';
 
+// 25 jul 2026 (bug real, causa definitiva del "Error validating client
+// secret"): estas dos funciones NO limpiaban el valor. Al copiar/pegar el
+// App ID o el Secret en Render es facilísimo dejar un espacio o salto de
+// línea invisible al final -- el valor se ve idéntico al de Meta pero se
+// mandaba a Facebook con ese caracter pegado, y el token exchange fallaba
+// con "Error validating client secret" aunque a ojo estuviera bien. Se
+// limpia comillas + espacios, igual que ya hace el diagnóstico de IA en
+// adminRoutes.js.
 function getMetaAppId() {
-    return process.env.META_APP_ID || process.env.FB_APP_ID || '';
+    return (process.env.META_APP_ID || process.env.FB_APP_ID || '').replace(/['"]/g, '').trim();
 }
 
 function getMetaAppSecret() {
-    return process.env.META_APP_SECRET || process.env.FB_APP_SECRET || '';
+    return (process.env.META_APP_SECRET || process.env.FB_APP_SECRET || '').replace(/['"]/g, '').trim();
 }
 
 function safeInstanceId(value) {
@@ -89,7 +97,9 @@ async function metaConfigHandler(req, res) {
         // token), FB.login() debe usar `config_id` en vez de `scope` suelto.
         // Opcional y backward-compatible: sin este env var, el frontend
         // sigue usando `scope` como antes.
-        configId: process.env.META_LOGIN_CONFIG_ID || null
+        // mismo criterio de limpieza que el App ID/Secret -- un espacio
+        // invisible en el config_id rompería el FB.login().
+        configId: (process.env.META_LOGIN_CONFIG_ID || '').replace(/['"]/g, '').trim() || null
     });
 }
 
