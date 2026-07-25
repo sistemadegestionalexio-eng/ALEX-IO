@@ -5844,6 +5844,63 @@ otro caso de "un campo se borra solo" en el futuro.
 
 ---
 
+## 76. META/INSTAGRAM/MESSENGER — CONECTADO DE VERDAD + causa definitiva del "Error validating client secret" (25 julio 2026)
+
+Sesión larga guiando al dueño por el panel de Meta + Render para conectar
+la cuenta real (cierre de Grupo 1). Cadena de bloqueantes reales, cada uno
+resuelto con evidencia:
+
+1. **App de Meta en Modo Desarrollo** → el popup de FB.login daba "La app
+   no está activa". Se publicó la app (ALEXIO SYSTEMS) a Live.
+2. **`META_APP_ID` en Render apuntaba a la app VIEJA** (`836332698995417`)
+   en vez de ALEXIO SYSTEMS (`3219576754895871`) — el popup abría con la
+   app equivocada. Confirmado leyendo el `app_id=` de la URL del popup vs.
+   el App ID real del dashboard. Corregido en Render.
+3. **🔴 Causa definitiva del "Error validating client secret" (commit
+   `cd9fdff`):** `getMetaAppId()`/`getMetaAppSecret()` en `metaOAuth.js`
+   leían `process.env` **sin `.trim()` ni sacar comillas**. Al copiar/pegar
+   el App Secret en Render queda facilísimo un espacio/salto de línea/comilla
+   invisible **pegado desde el propio campo de Meta** — el valor se ve
+   idéntico pero el token exchange (`fb_exchange_token`) se mandaba a
+   Facebook con ese carácter y Meta lo rechazaba. El dueño estaba 100%
+   seguro de haber pegado bien (y probablemente lo hizo — el carácter viene
+   del origen, no del pegado). Fix: `.replace(/['"]/g,'').trim()` en ambos
+   getters + en el `config_id`, mismo criterio que ya usaba el diagnóstico
+   de IA en `adminRoutes.js`. **Apenas deployó, la conexión funcionó.**
+4. **De paso (commit `99a9e50`):** `MetaConnect.jsx` ahora muestra el
+   campo `detail` (mensaje real de Facebook) en el cartel de error, no solo
+   el "Error conectando con Meta" genérico — antes la causa real quedaba
+   oculta y hubo que sacarla de los logs de Render (`[META-CONNECT] Error:
+   Error validating client secret.`).
+
+**Verificado con evidencia real (base de producción):** 2 sesiones
+guardadas y online — `messenger` (ALEX IO Demo, pageId `1110787782116549`)
+e `instagram` (igId `17841454140472656`), ambas con `external_mapping_key`
+seteado (el ruteo de webhooks entrantes va a resolver el tenant
+correctamente). `npm test` 29/29 tras el fix.
+
+### Hallazgo lateral confirmado en los logs: los 2 workers de Render corren como `worker-01`
+Revisando los logs de arranque de ambos servicios de Render:
+`whatsapp-fullstack-ylsx` (srv-d71i9bm...) y `saas-alex-io-v5`
+(srv-d9ajrve...) **los dos reportan `"worker":"worker-01"`** — el
+`WORKER_ID` de `saas-alex-io-v5` no está seteado a `worker-02`. Se pisan
+el contador de bots (mismo riesgo ya advertido en secciones 28/55). No
+afecta Meta. Todo lo demás (Redis compartido, los 4 proveedores de IA,
+Supabase) sí está alineado entre ambos. **Pendiente:** setear
+`WORKER_ID=worker-02` en `saas-alex-io-v5`.
+
+### Pendiente
+1. **Prueba end-to-end:** mandar un mensaje real por Messenger/Instagram a
+   la página "Alex IO" y confirmar en logs+base que el bot responde. El
+   código está 100% verificado (secciones 63/68), solo falta el disparo
+   real desde una cuenta de Facebook externa.
+2. **Regenerar el `META_APP_SECRET`** — quedó expuesto en el chat de esta
+   sesión durante el debug. Restablecer en Meta y actualizar limpio en los
+   dos workers (el `.trim()` nuevo lo maneja igual).
+3. `WORKER_ID=worker-02` en `saas-alex-io-v5` (hallazgo de arriba).
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
