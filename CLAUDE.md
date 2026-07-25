@@ -5889,15 +5889,76 @@ afecta Meta. Todo lo demás (Redis compartido, los 4 proveedores de IA,
 Supabase) sí está alineado entre ambos. **Pendiente:** setear
 `WORKER_ID=worker-02` en `saas-alex-io-v5`.
 
+### 🔴🔴 Segundo bug del mismo carácter invisible — rompía la ENTREGA real de webhooks (25 julio 2026, mismo día, después de conectar)
+
+El dueño conectó Messenger+Instagram (arriba) pero **el bot no respondía a
+mensajes reales** — los DMs sí llegaban al inbox de Meta Business Suite,
+pero cero mensajes se guardaban en nuestra base (`messages` vacía para
+esos remote_jid). El panel de webhooks de Meta estaba además inaccesible
+para el dueño (bloqueo de permisos de cuenta/Business), así que no se
+podía diagnosticar desde ahí.
+
+**Herramienta nueva construida para esto** (commit `b404709`):
+`POST /api/admin/meta-webhook-fix` (SUPERADMIN) — usa el app access token
+(`{app_id}|{app_secret}`) para (re)suscribir `page` e `instagram` al campo
+`messages` con la callback URL correcta, **directo por la Graph API, sin
+depender del panel**. Expuesto como botón "Reparar / suscribir webhook" en
+Salud del Sistema. Confirmó `suscripto ✓` para ambos objetos — la
+suscripción de la app SÍ estaba bien.
+
+**Pero los mensajes reales seguían sin llegar.** Sin poder loguearse en
+Facebook para probar (fuera de lo que un asistente puede hacer — entrar
+credenciales está prohibido), se armó una prueba equivalente y más
+concluyente: un **webhook de Messenger real, con el payload exacto que
+manda Meta, firmado con HMAC-SHA256 usando el App Secret de producción**,
+enviado directo a `/api/webhooks/messenger`. Resultado:
+**`403 Invalid signature`** — la prueba de que algo en el servidor
+rechazaba webhooks reales aunque la suscripción estuviera perfecta.
+
+**Causa: el mismo bug de la sección de arriba (espacio/carácter invisible
+en `META_APP_SECRET`), pero en un ARCHIVO DISTINTO que el fix original no
+tocó.** `verifyMetaSignature()` en `webhooks-multi.js` (la función que
+valida la firma de TODOS los webhooks entrantes de Meta — Messenger,
+Instagram, WhatsApp Cloud) leía `process.env.META_APP_SECRET` sin
+`.trim()`. El intercambio OAuth (`metaOAuth.js`) ya tenía el trim aplicado
+y por eso la conexión inicial funcionó — pero la verificación de firma de
+los mensajes ENTRANTES es una función completamente aparte, con su propia
+lectura sucia de la misma variable. Como Meta no reintenta agresivamente
+un 403, esto pasaba 100% desapercibido: ningún error visible, solo
+silencio total.
+
+**Fix (commit `a8b76e4`):** mismo `.replace(/['"]/g,'').trim()` aplicado
+en `verifyMetaSignature()`.
+
+**Verificado con evidencia real, de punta a punta, sin tocar Facebook:**
+- ANTES del fix: webhook real firmado → producción → `403 Invalid
+  signature`.
+- Deploy del fix confirmado (reinicio de proceso).
+- MISMO webhook real firmado, re-enviado → producción → **`200
+  EVENT_RECEIVED`**.
+- Confirmado en la base que el mensaje se procesó completo: INBOUND
+  logueado, IA generó una respuesta real or ("Hola 😊, soy el asistente de
+  ALEX IO...`"), OUTBOUND logueado. Dato de prueba limpiado después.
+- `npm test` 29/29.
+
+**Lección para el futuro:** cuando la misma variable de entorno se lee en
+múltiples archivos, arreglar el trim en uno no alcanza — hay que grepear
+todos los `process.env.META_APP_SECRET` (y de cualquier secreto que haya
+mostrado este síntoma) para confirmar que ninguna otra lectura quedó sin
+limpiar.
+
 ### Pendiente
-1. **Prueba end-to-end:** mandar un mensaje real por Messenger/Instagram a
-   la página "Alex IO" y confirmar en logs+base que el bot responde. El
-   código está 100% verificado (secciones 63/68), solo falta el disparo
-   real desde una cuenta de Facebook externa.
+1. **Confirmación visual del dueño:** mandar un mensaje real por
+   Messenger/Instagram a la página "Alex IO" y ver la respuesta del bot
+   aparecer en el chat -- la evidencia técnica (arriba) ya prueba que el
+   pipeline completo funciona, esto es solo la confirmación final desde
+   el lado del usuario.
 2. **Regenerar el `META_APP_SECRET`** — quedó expuesto en el chat de esta
    sesión durante el debug. Restablecer en Meta y actualizar limpio en los
-   dos workers (el `.trim()` nuevo lo maneja igual).
-3. `WORKER_ID=worker-02` en `saas-alex-io-v5` (hallazgo de arriba).
+   dos workers (el `.trim()` en ambos archivos lo maneja igual, ya no
+   importa si queda un espacio de más al pegarlo).
+3. `WORKER_ID=worker-02` en `saas-alex-io-v5` (hallazgo de la sección
+   anterior, los dos workers reportaban `worker-01`).
 
 ---
 
