@@ -127,7 +127,12 @@ export default function MetaConnect({ instanceId, companyName }) {
                     }
                     await loadPages();
                 } catch (err) {
-                    setError(err.response?.data?.error || err.message || 'Error conectando con Meta.');
+                    // Mostrar también el `detail` (mensaje real de Facebook) --
+                    // antes solo se veía "Error conectando con Meta" genérico y
+                    // la causa real quedaba oculta en el campo detail.
+                    const base = err.response?.data?.error || err.message || 'Error conectando con Meta.';
+                    const detail = err.response?.data?.detail;
+                    setError(detail && detail !== base ? `${base} — ${detail}` : base);
                 } finally {
                     setConnecting(false);
                 }
