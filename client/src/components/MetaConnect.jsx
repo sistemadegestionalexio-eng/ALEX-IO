@@ -300,7 +300,7 @@ export default function MetaConnect({ instanceId, companyName }) {
                         <p className="text-xs text-slate-400">Podés vincular más páginas de Facebook (y sus Instagram linkeados) cuando quieras.</p>
                     </div>
                     <button
-                        onClick={() => handleConnectOAuth(false)}
+                        onClick={() => handleConnectOAuth(true)}
                         disabled={connecting || !sdkReady}
                         className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg font-bold text-sm flex items-center gap-2 transition-colors"
                     >
