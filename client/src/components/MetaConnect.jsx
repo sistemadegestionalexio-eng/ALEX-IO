@@ -145,11 +145,7 @@ export default function MetaConnect({ instanceId, companyName }) {
                     // la causa real quedaba oculta en el campo detail.
                     const base = err.response?.data?.error || err.message || 'Error conectando con Meta.';
                     const detail = err.response?.data?.detail;
-                    const hint = err.response?.data?.hint;
-                    let fullMsg = base;
-                    if (detail && detail !== base) fullMsg += ` — ${detail}`;
-                    if (hint) fullMsg += ` (${hint})`;
-                    setError(fullMsg);
+                    setError(detail && detail !== base ? `${base} — ${detail}` : base);
                 } finally {
                     setConnecting(false);
                 }
