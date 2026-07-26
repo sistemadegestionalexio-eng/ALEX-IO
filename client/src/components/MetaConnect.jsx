@@ -100,13 +100,26 @@ export default function MetaConnect({ instanceId, companyName }) {
         return () => { cancelled = true; };
     }, [billingData, sdkReady, metaConfig]);
 
-    const handleConnectOAuth = () => {
+    // 26 julio 2026: `forceReauth` agrega `auth_type: 'reauthenticate'` al
+    // FB.login(). Sin esto, si el usuario ya autorizó la app antes,
+    // Facebook devuelve el login instantáneo reusando la autorización
+    // vieja -- sin volver a mostrar el selector de páginas -- y si esa
+    // autorización vieja no tenía ninguna página seleccionada (o quedó
+    // "vacía" tras un reset), el connect falla con "No se pudo conectar
+    // ninguna página" aunque el usuario SÍ tenga páginas reales. Forzar
+    // reautenticación obliga a Facebook a mostrar el flujo completo de
+    // selección de páginas de nuevo.
+    const handleConnectOAuth = (forceReauth = false) => {
         if (!window.FB || !sdkReady) {
             setError('El SDK de Facebook todavía se está cargando. Esperá unos segundos y reintentá.');
             return;
         }
         setError('');
         setConnecting(true);
+
+        const loginOptions = metaConfig?.configId
+            ? { config_id: metaConfig.configId, ...(forceReauth ? { auth_type: 'reauthenticate' } : {}) }
+            : { scope: metaConfig?.scopes, ...(forceReauth ? { auth_type: 'reauthenticate' } : {}) };
 
         window.FB.login((response) => {
             if (!response.authResponse) {
@@ -137,7 +150,7 @@ export default function MetaConnect({ instanceId, companyName }) {
                     setConnecting(false);
                 }
             })();
-        }, metaConfig?.configId ? { config_id: metaConfig.configId } : { scope: metaConfig?.scopes });
+        }, loginOptions);
     };
 
     const handleDisconnect = async (pageInstanceId) => {
@@ -147,6 +160,26 @@ export default function MetaConnect({ instanceId, companyName }) {
             await loadPages();
         } catch (err) {
             setError(err.response?.data?.error || 'Error desconectando el canal.');
+        }
+    };
+
+    // Reset completo: borra las filas de Meta del tenant y fuerza el
+    // login de Facebook de cero (con reautenticación) -- pensado para
+    // el caso "quedó en un estado raro / desconectado y reconectar
+    // normal no funciona", en vez de tener que ir a tocar la base a mano.
+    const [resetting, setResetting] = useState(false);
+    const handleFullReset = async () => {
+        if (!window.confirm('Esto borra por completo la conexión de Meta guardada (Messenger + Instagram) y te va a pedir volver a autorizar todo de cero. ¿Continuar?')) return;
+        setResetting(true);
+        setError('');
+        try {
+            await api.post('/api/saas/meta-reset');
+            await loadPages();
+            handleConnectOAuth(true); // forceReauth=true: que Facebook muestre el selector de páginas de nuevo
+        } catch (err) {
+            setError(err.response?.data?.error || 'Error restableciendo la conexión de Meta.');
+        } finally {
+            setResetting(false);
         }
     };
 
@@ -267,12 +300,32 @@ export default function MetaConnect({ instanceId, companyName }) {
                         <p className="text-xs text-slate-400">Podés vincular más páginas de Facebook (y sus Instagram linkeados) cuando quieras.</p>
                     </div>
                     <button
-                        onClick={handleConnectOAuth}
+                        onClick={() => handleConnectOAuth(false)}
                         disabled={connecting || !sdkReady}
                         className="px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg font-bold text-sm flex items-center gap-2 transition-colors"
                     >
                         {connecting ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
                         {connecting ? 'Conectando...' : 'Conectar con Facebook'}
+                    </button>
+                </div>
+
+                {/* 26 julio 2026: si un canal quedó en un estado raro (ej.
+                    desconectado a medias) y "Conectar con Facebook" no
+                    alcanza para arreglarlo -- Facebook a veces reusa el
+                    login viejo sin volver a mostrar el selector de páginas --
+                    este botón borra todo y fuerza un login de cero. */}
+                <div className="mt-4 bg-slate-900/50 border border-red-900/30 p-4 rounded-xl flex items-center justify-between flex-wrap gap-4">
+                    <div>
+                        <h4 className="font-bold text-red-300 text-sm mb-1">¿Algo quedó mal conectado?</h4>
+                        <p className="text-xs text-slate-500">Borra por completo la conexión de Meta guardada y te hace autorizar todo de cero (elegir páginas de nuevo).</p>
+                    </div>
+                    <button
+                        onClick={handleFullReset}
+                        disabled={resetting || connecting || !sdkReady}
+                        className="px-4 py-2 bg-red-900/40 hover:bg-red-900/60 border border-red-800 disabled:opacity-50 text-red-300 rounded-lg font-bold text-sm flex items-center gap-2 transition-colors"
+                    >
+                        {resetting ? <Loader2 size={16} className="animate-spin" /> : <Unplug size={16} />}
+                        {resetting ? 'Restableciendo...' : 'Restablecer conexión'}
                     </button>
                 </div>
             </div>
@@ -314,7 +367,7 @@ export default function MetaConnect({ instanceId, companyName }) {
                 <div className="w-full md:w-auto flex flex-col items-center p-6 bg-slate-900 rounded-xl border border-slate-700">
                     <Facebook size={48} className="text-blue-500 mb-4" />
                     <button
-                        onClick={handleConnectOAuth}
+                        onClick={() => handleConnectOAuth(true)}
                         disabled={connecting || !sdkReady}
                         className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold py-3 px-8 rounded-xl shadow-lg transition-all flex items-center gap-2 whitespace-nowrap"
                     >

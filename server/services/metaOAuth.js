@@ -318,11 +318,20 @@ async function metaPagesHandler(req, res) {
     const tenantId = req.tenant?.id;
 
     try {
+        // 26 julio 2026 (bug real): antes no filtraba por status -- una
+        // página desconectada (ej. tras metaDisconnectHandler, o
+        // marcada 'disconnected' por cualquier otro motivo) seguía
+        // apareciendo en el panel como "1 CUENTA ACTIVA", aunque
+        // resolveInstanceId() (el que de verdad rutea los webhooks
+        // entrantes) la ignora por completo si no está online/active.
+        // Ese desacople es justo lo que hizo parecer que Instagram
+        // "seguía conectado" cuando en realidad no respondía a nadie.
         const { data, error } = await supabase
             .from('whatsapp_sessions')
             .select('instance_id, company_name, provider, status, external_mapping_key, updated_at')
             .eq('tenant_id', tenantId)
             .in('provider', ['messenger', 'instagram', 'facebook'])
+            .in('status', ['online', 'active'])
             .order('updated_at', { ascending: false });
 
         if (error) throw error;
@@ -332,4 +341,34 @@ async function metaPagesHandler(req, res) {
     }
 }
 
-module.exports = { metaConfigHandler, metaConnectHandler, metaDisconnectHandler, metaPagesHandler };
+// ── Reset completo: borra la(s) fila(s) de Meta del tenant para que la
+// próxima conexión arranque de cero, sin arrastrar estado viejo ────────
+// 26 julio 2026: agregado a pedido explícito -- un canal podía quedar
+// 'disconnected' (por click accidental en "Desconectar", o por cualquier
+// otro motivo) y el botón "Conectar con Facebook" fallaba con "No se pudo
+// conectar ninguna página" porque Facebook, al ver que el usuario YA
+// había autorizado la app antes, devolvía el login instantáneo SIN
+// mostrar de nuevo el selector de páginas (0 páginas seleccionadas). El
+// reset borra las filas viejas Y el frontend fuerza `auth_type:
+// 'reauthenticate'` en el siguiente FB.login() para que Facebook
+// muestre el selector de páginas de cero, no un login cacheado.
+async function metaResetHandler(req, res) {
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'Tenant no autenticado' });
+
+    try {
+        const { data, error } = await supabase
+            .from('whatsapp_sessions')
+            .delete()
+            .eq('tenant_id', tenantId)
+            .in('provider', ['messenger', 'instagram', 'facebook'])
+            .select('instance_id');
+
+        if (error) throw error;
+        res.json({ success: true, deleted: (data || []).length });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+}
+
+module.exports = { metaConfigHandler, metaConnectHandler, metaDisconnectHandler, metaPagesHandler, metaResetHandler };
