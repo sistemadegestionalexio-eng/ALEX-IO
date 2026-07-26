@@ -150,8 +150,7 @@ async function metaConnectHandler(req, res) {
         if (pages.length === 0) {
             return res.status(400).json({
                 error: 'No se encontraron páginas de Facebook asociadas a esta cuenta.',
-                code: 'META_NO_PAGES_SELECTED',
-                hint: 'Asegurate de tener al menos una Página de Facebook, administrarla con esta cuenta y haberla seleccionado en el popup de login. Si la app de Meta está en modo Desarrollo, esta cuenta también debe estar agregada como Admin/Developer/Tester en Meta Developers.'
+                hint: 'Asegurate de tener al menos una Página de Facebook y haberla seleccionado en el popup de login.'
             });
         }
 
@@ -266,8 +265,6 @@ async function metaConnectHandler(req, res) {
         if (connected.length === 0) {
             return res.status(400).json({
                 error: 'No se pudo conectar ninguna página de Meta.',
-                code: 'META_ALL_PAGES_FAILED',
-                hint: 'Meta devolvió páginas, pero ninguna pudo guardarse o suscribirse a webhooks. Revisá el detalle por página; suele ser permisos faltantes, app en modo Desarrollo sin rol asignado, o una Fanpage sin permisos suficientes.',
                 failed
             });
         }
@@ -287,27 +284,13 @@ async function metaConnectHandler(req, res) {
         const fbMsg  = err.response?.data?.error?.message;
         console.error('[META-CONNECT] Error:', fbMsg || err.message);
 
-        if (status === 400) {
-            return res.status(400).json({
-                error: 'Meta rechazó la solicitud de conexión.',
-                code: 'META_GRAPH_BAD_REQUEST',
-                detail: fbMsg || err.message,
-                hint: 'Revisá que META_APP_ID, META_APP_SECRET y META_LOGIN_CONFIG_ID no tengan espacios/saltos invisibles, que pertenezcan a la misma app y que el usuario haya otorgado permisos y páginas.'
-            });
-        }
-
         if (status === 401 || fbMsg?.includes('token')) {
             return res.status(401).json({
                 error: 'Token de Facebook inválido o expirado. Intentá conectar nuevamente.',
-                code: 'META_TOKEN_INVALID',
                 detail: fbMsg
             });
         }
-        res.status(500).json({
-            error: 'Error conectando con Meta',
-            code: 'META_CONNECT_FAILED',
-            detail: fbMsg || err.message
-        });
+        res.status(500).json({ error: 'Error conectando con Meta', detail: fbMsg || err.message });
     }
 }
 
