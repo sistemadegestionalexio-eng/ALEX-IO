@@ -5947,17 +5947,49 @@ todos los `process.env.META_APP_SECRET` (y de cualquier secreto que haya
 mostrado este síntoma) para confirmar que ninguna otra lectura quedó sin
 limpiar.
 
-### Pendiente
-1. **Confirmación visual del dueño:** mandar un mensaje real por
-   Messenger/Instagram a la página "Alex IO" y ver la respuesta del bot
-   aparecer en el chat -- la evidencia técnica (arriba) ya prueba que el
-   pipeline completo funciona, esto es solo la confirmación final desde
-   el lado del usuario.
-2. **Regenerar el `META_APP_SECRET`** — quedó expuesto en el chat de esta
+### ✅✅✅ GRUPO 1 CERRADO — confirmado con mensajes reales de usuarios reales (26 julio 2026)
+
+Facebook oculta el botón "Enviar mensaje" cuando el que mira la página es
+admin de la misma (para evitar auto-mensajes) — eso frenó la primera
+prueba del dueño. Se resolvió pidiendo que otra persona (no-admin) le
+escribiera a la página real. Además se pisó dos veces con perfiles/páginas
+de nombre parecido pero NO relacionadas ("Alexio - Servicio local" id
+`1077717712095091`, un perfil personal "Alex Io" restringido) antes de
+llegar a la página real (`facebook.com/1110787782116549`, la correcta,
+confirmada por el panel "Administrar página" con el logo real) — dato
+para el futuro: buscar por nombre en Messenger es poco confiable, usar
+siempre el link directo `facebook.com/<pageId>`.
+
+**Confirmado en la base de producción con la conversación real, íntegra:**
+```
+INBOUND:  "quiero que me pases con un humano"
+OUTBOUND: "Entiendo perfectamente tu frustración. Voy a transferir esta
+           conversación a un asesor humano de inmediato..."
+```
+(el primer query de verificación filtró por `platform IN ('messenger',
+'instagram')` y dio vacío -- el logueo real usa `platform:'whatsapp'`
+con el canal real prefijado en el contenido, `[messenger] ...` -- una
+segunda consulta sin ese filtro mostró todo.)
+
+**Bonus inesperado:** la misma consulta reveló que el dueño ya había
+probado el bot varias veces ese mismo día sin decírnoslo ("si conectame",
+"quiero viajar a Brasil", pasajes) — todas con respuesta real del bot. Y
+más importante: **había una conversación de Instagram del 22 de julio**
+("Hola, cuánto sale la consulta?" → respuesta real) -- prueba de que
+Instagram viene funcionando de punta a punta desde ANTES de esta sesión
+de debugging, no fue necesario ningún fix adicional para ese canal
+específico más allá de los ya aplicados.
+
+**Grupo 1 (Meta: WhatsApp Cloud/360dialog, Messenger, Instagram) queda
+100% cerrado con evidencia real de usuarios reales**, no solo simulaciones
+técnicas.
+
+### Pendiente (housekeeping, no bloqueante)
+1. **Regenerar el `META_APP_SECRET`** — quedó expuesto en el chat de esta
    sesión durante el debug. Restablecer en Meta y actualizar limpio en los
    dos workers (el `.trim()` en ambos archivos lo maneja igual, ya no
    importa si queda un espacio de más al pegarlo).
-3. `WORKER_ID=worker-02` en `saas-alex-io-v5` (hallazgo de la sección
+2. `WORKER_ID=worker-02` en `saas-alex-io-v5` (hallazgo de la sección
    anterior, los dos workers reportaban `worker-01`).
 
 ---
