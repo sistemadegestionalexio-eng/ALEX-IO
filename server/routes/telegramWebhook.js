@@ -128,10 +128,10 @@ router.post('/', async (req, res) => {
             if (!botConfig && tenantId) {
                 const { data: bot } = await supabase
                     .from('bots')
-                    .select('*, users!inner(id, plan, monthly_messages_used, monthly_message_limit)')
+                    .select('*')
                     .eq('tenant_id', tenantId)
                     .eq('provider', 'telegram')
-                    .eq('status', 'active')
+                    .limit(1)
                     .single()
                     .catch(() => ({ data: null }));
 
@@ -139,15 +139,33 @@ router.post('/', async (req, res) => {
                 if (!activeBot) {
                     const { data: anyBot } = await supabase
                         .from('bots')
-                        .select('*, users!inner(id, plan, monthly_messages_used, monthly_message_limit)')
+                        .select('*')
                         .eq('tenant_id', tenantId)
-                        .eq('status', 'active')
                         .order('created_at', { ascending: true })
                         .limit(1)
                         .single()
                         .catch(() => ({ data: null }));
                     activeBot = anyBot;
                 }
+
+                if (!activeBot) {
+                    const { data: user } = await supabase
+                        .from('users')
+                        .select('id, plan, monthly_messages_used, monthly_message_limit, custom_prompt')
+                        .eq('id', tenantId)
+                        .single()
+                        .catch(() => ({ data: null }));
+
+                    activeBot = {
+                        id: `telegram_${tenantId.substring(0, 8)}`,
+                        tenant_id: tenantId,
+                        name: 'ALEX IO Bot',
+                        prompt: user?.custom_prompt || null,
+                        system_prompt: user?.custom_prompt || null,
+                        users: user || { id: tenantId, plan: 'enterprise', monthly_messages_used: 0, monthly_message_limit: 10000 }
+                    };
+                }
+
                 botConfig = activeBot;
             }
         }

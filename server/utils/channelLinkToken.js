@@ -5,7 +5,7 @@ function getSecret() {
   if (!secret) {
     throw new Error('CHANNEL_LINK_SECRET or JWT_SECRET is required for channel deep links');
   }
-  return secret;
+  return String(secret).replace(/['"]/g, '').trim();
 }
 
 function base64url(input) {
