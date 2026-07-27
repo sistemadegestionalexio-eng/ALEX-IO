@@ -156,12 +156,23 @@ router.post('/', async (req, res) => {
                         .single()
                         .catch(() => ({ data: null }));
 
+                    const { data: session } = await supabase
+                        .from('whatsapp_sessions')
+                        .select('company_name, custom_prompt')
+                        .eq('tenant_id', tenantId)
+                        .limit(1)
+                        .single()
+                        .catch(() => ({ data: null }));
+
+                    const prompt = session?.custom_prompt || user?.custom_prompt || null;
+                    const companyName = session?.company_name || 'ALEX IO Bot';
+
                     activeBot = {
                         id: `telegram_${tenantId.substring(0, 8)}`,
                         tenant_id: tenantId,
-                        name: 'ALEX IO Bot',
-                        prompt: user?.custom_prompt || null,
-                        system_prompt: user?.custom_prompt || null,
+                        name: companyName,
+                        prompt: prompt,
+                        system_prompt: prompt,
                         users: user || { id: tenantId, plan: 'enterprise', monthly_messages_used: 0, monthly_message_limit: 10000 }
                     };
                 }
