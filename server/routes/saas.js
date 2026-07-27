@@ -953,7 +953,7 @@ router.post('/channels/:channel/activate', async (req, res) => {
         let activationPayload = {};
 
         if (channel === 'telegram') {
-            const botUsername = process.env.TELEGRAM_BOT_USERNAME;
+            const botUsername = (process.env.TELEGRAM_BOT_USERNAME || '').replace(/['"]/g, '').replace(/^@/, '').trim();
             if (!botUsername) {
                 return res.status(503).json({ error: 'TELEGRAM_BOT_USERNAME no configurado' });
             }
