@@ -44,7 +44,7 @@ router.post('/', async (req, res) => {
     res.sendStatus(200);
 
     const secret = req.headers['x-telegram-bot-api-secret-token'];
-    const expected = process.env.TELEGRAM_WEBHOOK_SECRET;
+    const expected = (process.env.TELEGRAM_WEBHOOK_SECRET || '').replace(/['"]/g, '').trim();
     // 14 julio 2026 (auditoría Codex): si el canal está activo (hay bot
     // token) pero no se configuró el secreto de webhook en producción,
     // antes se aceptaba tráfico sin ninguna validación -- fail-open. Ahora
@@ -348,18 +348,27 @@ router.post('/', async (req, res) => {
 // Helper: enviar mensaje simple
 async function sendTelegramMessage(token, chatId, text) {
     if (!token) return;
+    const cleanToken = String(token).replace(/['"]/g, '').trim();
     return axios.post(
-        `https://api.telegram.org/bot${token}/sendMessage`,
+        `https://api.telegram.org/bot${cleanToken}/sendMessage`,
         { chat_id: chatId, text, parse_mode: 'HTML' },
         { timeout: 10000 }
-    ).catch(err => console.warn('[Telegram] sendMessage error:', err.message));
+    ).catch(err => {
+        console.warn('[Telegram] HTML sendMessage falló, reintentando como texto plano:', err.response?.data?.description || err.message);
+        return axios.post(
+            `https://api.telegram.org/bot${cleanToken}/sendMessage`,
+            { chat_id: chatId, text },
+            { timeout: 10000 }
+        ).catch(e => console.warn('[Telegram] sendMessage plain text error:', e.response?.data?.description || e.message));
+    });
 }
 
 // Helper: enviar mensaje con botones (para ALEX Inclusive quick replies)
 async function sendTelegramMessageWithButtons(token, chatId, text, buttons) {
     if (!token) return;
+    const cleanToken = String(token).replace(/['"]/g, '').trim();
     return axios.post(
-        `https://api.telegram.org/bot${token}/sendMessage`,
+        `https://api.telegram.org/bot${cleanToken}/sendMessage`,
         {
             chat_id:      chatId,
             text,
@@ -371,7 +380,22 @@ async function sendTelegramMessageWithButtons(token, chatId, text, buttons) {
             }
         },
         { timeout: 10000 }
-    ).catch(err => console.warn('[Telegram] sendButtons error:', err.message));
+    ).catch(err => {
+        console.warn('[Telegram] HTML sendButtons falló, reintentando como texto plano:', err.response?.data?.description || err.message);
+        return axios.post(
+            `https://api.telegram.org/bot${cleanToken}/sendMessage`,
+            {
+                chat_id:      chatId,
+                text,
+                reply_markup: {
+                    keyboard: [buttons.map(b => ({ text: b }))],
+                    one_time_keyboard: true,
+                    resize_keyboard:   true,
+                }
+            },
+            { timeout: 10000 }
+        ).catch(e => console.warn('[Telegram] sendButtons plain text error:', e.response?.data?.description || e.message));
+    });
 }
 
 // B. Endpoint para registrar webhook de un bot
