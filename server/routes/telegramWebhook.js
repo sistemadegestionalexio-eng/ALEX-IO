@@ -11,7 +11,13 @@ const { verifyChannelStartToken } = require('../utils/channelLinkToken');
 function resolveTenantFromStart(startPayload) {
   if (!startPayload) return null;
 
-  const verified = verifyChannelStartToken(startPayload, 'telegram');
+  let payload = String(startPayload).trim();
+  if (payload.includes('start=')) {
+    payload = payload.split('start=')[1]?.split('&')[0]?.split(' ')[0] || payload;
+  }
+  try { payload = decodeURIComponent(payload); } catch (_) {}
+
+  const verified = verifyChannelStartToken(payload, 'telegram');
   if (verified) return verified.tenantId;
 
   // Legacy: solo se acepta fuera de producción, y nunca se loguea el valor.
@@ -19,13 +25,13 @@ function resolveTenantFromStart(startPayload) {
   // legacy en circulación.
   if (
     process.env.NODE_ENV !== 'production' &&
-    /^[0-9a-fA-F-]{36}$/.test(startPayload)
+    /^[0-9a-fA-F-]{36}$/.test(payload)
   ) {
     console.warn('[telegram] legacy unsigned deep link accepted (non-production only)');
-    return startPayload;
+    return payload;
   }
 
-  if (/^[0-9a-fA-F-]{36}$/.test(startPayload)) {
+  if (/^[0-9a-fA-F-]{36}$/.test(payload)) {
     console.warn('[telegram] legacy unsigned deep link rejected in production policy');
   }
 
@@ -71,10 +77,13 @@ router.post('/', async (req, res) => {
 
         // PASO 2: Detectar el comando /start con el parámetro del tenant (Deep link)
         let tenantId = null;
-        if (text.startsWith('/start')) {
-            const parts = text.split(' ');
-            if (parts[1]) {
-                tenantId = resolveTenantFromStart(parts[1]);
+        if (text.startsWith('/start') || text.includes('start=')) {
+            const rawToken = text.includes('start=')
+                ? text.split('start=')[1]?.split('&')[0]?.split(' ')[0]
+                : text.split(' ')[1];
+
+            if (rawToken) {
+                tenantId = resolveTenantFromStart(rawToken);
                 if (tenantId && redisClient) {
                     await redisClient.set(`telegram:chat:${chatId}:tenant`, tenantId, 'EX', 60 * 60 * 24 * 30).catch(() => {});
                 }
