@@ -27,6 +27,12 @@ function createChannelStartToken({ tenantId, channel }) {
   if (!tenantId) throw new Error('tenantId is required');
   if (!channel) throw new Error('channel is required');
 
+  if (channel === 'telegram') {
+    const cleanUuid = String(tenantId).replace(/-/g, '');
+    const sig = crypto.createHmac('sha256', getSecret()).update(`tg:${cleanUuid}`).digest('hex').slice(0, 16);
+    return `${cleanUuid}_${sig}`;
+  }
+
   const body = JSON.stringify({ t: tenantId, c: channel, v: 1 });
   const encoded = base64url(body);
   const signature = sign(encoded).slice(0, 32);
@@ -35,7 +41,22 @@ function createChannelStartToken({ tenantId, channel }) {
 }
 
 function verifyChannelStartToken(token, expectedChannel) {
-  if (!token || !token.includes('.')) return null;
+  if (!token) return null;
+
+  const tgMatch = String(token).trim().match(/^([0-9a-fA-F]{32})_([0-9a-fA-F]{16})$/);
+  if (tgMatch) {
+    const cleanUuid = tgMatch[1].toLowerCase();
+    const sig = tgMatch[2].toLowerCase();
+    const expectedSig = crypto.createHmac('sha256', getSecret()).update(`tg:${cleanUuid}`).digest('hex').slice(0, 16);
+
+    if (sig === expectedSig) {
+      const formattedUuid = `${cleanUuid.slice(0,8)}-${cleanUuid.slice(8,12)}-${cleanUuid.slice(12,16)}-${cleanUuid.slice(16,20)}-${cleanUuid.slice(20)}`;
+      return { tenantId: formattedUuid, channel: 'telegram' };
+    }
+    return null;
+  }
+
+  if (!token.includes('.')) return null;
 
   const [encoded, signature] = token.split('.');
   if (!encoded || !signature) return null;
