@@ -688,4 +688,57 @@ router.post('/meta-webhook-fix', async (req, res) => {
     }
 });
 
+// ==========================================
+// DIAGNÓSTICO DE DEEP LINKS DE CANALES (solo SUPERADMIN) -- 29 julio 2026
+// ==========================================
+// Un token de Telegram real (formato uuid_hex) dejó de verificar en
+// producción -- en vez de seguir adivinando por qué (secreto rotado
+// entre generación y verificación, JWT_SECRET distinto entre los 2
+// workers de Render, un enlace viejo guardado, etc.), este endpoint
+// corre create+verify DENTRO del mismo proceso que atiende el webhook
+// real, así que confirma con evidencia real y en vivo si el problema es
+// de auto-consistencia del proceso actual o si es un token realmente
+// desactualizado. Nunca expone el secreto en sí.
+router.get('/test-channel-token', async (req, res) => {
+    const { createChannelStartToken, verifyChannelStartToken } = require('../utils/channelLinkToken');
+    const { token, channel = 'telegram', tenantId } = req.query;
+    const out = {};
+
+    // Ronda 1: generar un token AHORA MISMO en este proceso y verificarlo
+    // de inmediato -- si esto falla, el bug es de auto-consistencia
+    // interna (create y verify usando secretos distintos dentro del
+    // MISMO request), no de un secreto rotado entre momentos distintos.
+    try {
+        const testTenantId = tenantId || req.tenant.id;
+        const freshToken = createChannelStartToken({ tenantId: testTenantId, channel });
+        const freshVerified = verifyChannelStartToken(freshToken, channel);
+        out.selfConsistencyCheck = {
+            generated: freshToken,
+            verified: freshVerified,
+            ok: !!freshVerified && freshVerified.tenantId === testTenantId
+        };
+    } catch (err) {
+        out.selfConsistencyCheck = { error: err.message };
+    }
+
+    // Ronda 2: si se pasó un token real (ej. el que un cliente pegó en
+    // Telegram), verificarlo contra el secreto REAL de este proceso, en
+    // vivo -- sin necesitar que el cliente mande otro mensaje real.
+    if (token) {
+        try {
+            const verified = verifyChannelStartToken(token, channel);
+            out.tokenCheck = {
+                token,
+                verified,
+                ok: !!verified
+            };
+        } catch (err) {
+            out.tokenCheck = { token, error: err.message };
+        }
+    }
+
+    out.hostname = require('os').hostname();
+    res.json({ success: true, result: out });
+});
+
 module.exports = router;
