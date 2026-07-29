@@ -137,7 +137,13 @@ async function metaConfigHandler(req, res) {
 async function metaConnectHandler(req, res) {
     const { userAccessToken, companyName, customPrompt, instanceId } = req.body;
     const tenantId = getMetaEffectiveTenantId(req);
+    const rawCallerTenantId = req.tenant?.id;
     const ownerEmail = req.tenant?.email || '';
+    // Una fila existente "es mía" si pertenece al tenant efectivo (ej. el
+    // tenant real del demo) O al tenant crudo del que llama (ej.
+    // tenant_superadmin en llamadas previas antes de este fix, o pruebas
+    // de reset) -- solo se bloquea si pertenece a un tercero real.
+    const isMineTenant = (ownerTenantId) => ownerTenantId === tenantId || ownerTenantId === rawCallerTenantId;
 
     if (!userAccessToken) {
         return res.status(400).json({ error: 'userAccessToken es requerido' });
@@ -229,7 +235,7 @@ async function metaConnectHandler(req, res) {
                 .eq('external_mapping_key', pageId)
                 .maybeSingle();
 
-            if (existingRow && existingRow.tenant_id !== tenantId) {
+            if (existingRow && !isMineTenant(existingRow.tenant_id)) {
                 failed.push({ page_id: pageId, page_name: pageName, error: friendlyMetaSaveError('duplicate key value violates unique constraint "idx_whatsapp_sessions_meta_provider_key"') });
                 continue;
             }
@@ -277,39 +283,53 @@ async function metaConnectHandler(req, res) {
 
             // Si tiene Instagram Business vinculado, crear sesión adicional con el mismo Page token
             if (igAccount?.id) {
-                const igInstanceId = safeInstanceId(`instagram_${tenantId}_${igAccount.id}`);
-                const igCredentials = buildMetaCredentials({ pageAccessToken, pageId, pageName, igAccount });
-                const encryptedIgCredentials = buildEncryptedCredentialPayload(igCredentials);
+                // Mismo criterio que la página de Messenger de arriba -- la
+                // restricción única es global, no por tenant. Reusar el
+                // instance_id real si esta cuenta de Instagram ya existe.
+                const { data: existingIgRow } = await supabase
+                    .from('whatsapp_sessions')
+                    .select('instance_id, tenant_id')
+                    .eq('provider', 'instagram')
+                    .eq('external_mapping_key', igAccount.id)
+                    .maybeSingle();
 
-                const { error: igErr } = await supabase.from('whatsapp_sessions').upsert({
-                    instance_id:          igInstanceId,
-                    session_id:           igInstanceId,
-                    key_type:             'metadata',
-                    key_id:               'status',
-                    value:                JSON.stringify({ pageId, pageName, instagramBusinessAccountId: igAccount.id, subscribedFields: META_SUBSCRIBED_FIELDS }),
-                    tenant_id:            tenantId,
-                    owner_email:          ownerEmail,
-                    company_name:         `${companyName || pageName} (Instagram)`,
-                    provider:             'instagram',
-                    status:               'online',
-                    external_mapping_key: igAccount.id,
-                    meta_business_account_id: pageId,
-                    custom_prompt:        customPrompt || null,
-                    updated_at:           new Date().toISOString(),
-                    ...encryptedIgCredentials
-                }, { onConflict: 'instance_id' });
-
-                if (igErr) {
-                    console.error(`[META-CONNECT] Error guardando Instagram ${igAccount.id}:`, igErr.message);
-                    failed.push({ ig_id: igAccount.id, username: igAccount.username || null, error: friendlyMetaSaveError(igErr.message) });
+                if (existingIgRow && !isMineTenant(existingIgRow.tenant_id)) {
+                    failed.push({ ig_id: igAccount.id, username: igAccount.username || null, error: friendlyMetaSaveError('duplicate key value violates unique constraint "idx_whatsapp_sessions_meta_provider_key"') });
                 } else {
-                    pageResult.instagram = {
-                        instance_id: igInstanceId,
-                        ig_id:       igAccount.id,
-                        username:    igAccount.username || null,
-                        provider:    'instagram',
-                        status:      'online'
-                    };
+                    const igInstanceId = existingIgRow ? existingIgRow.instance_id : safeInstanceId(`instagram_${tenantId}_${igAccount.id}`);
+                    const igCredentials = buildMetaCredentials({ pageAccessToken, pageId, pageName, igAccount });
+                    const encryptedIgCredentials = buildEncryptedCredentialPayload(igCredentials);
+
+                    const { error: igErr } = await supabase.from('whatsapp_sessions').upsert({
+                        instance_id:          igInstanceId,
+                        session_id:           igInstanceId,
+                        key_type:             'metadata',
+                        key_id:               'status',
+                        value:                JSON.stringify({ pageId, pageName, instagramBusinessAccountId: igAccount.id, subscribedFields: META_SUBSCRIBED_FIELDS }),
+                        tenant_id:            tenantId,
+                        owner_email:          ownerEmail,
+                        company_name:         `${companyName || pageName} (Instagram)`,
+                        provider:             'instagram',
+                        status:               'online',
+                        external_mapping_key: igAccount.id,
+                        meta_business_account_id: pageId,
+                        custom_prompt:        customPrompt || null,
+                        updated_at:           new Date().toISOString(),
+                        ...encryptedIgCredentials
+                    }, { onConflict: 'instance_id' });
+
+                    if (igErr) {
+                        console.error(`[META-CONNECT] Error guardando Instagram ${igAccount.id}:`, igErr.message);
+                        failed.push({ ig_id: igAccount.id, username: igAccount.username || null, error: friendlyMetaSaveError(igErr.message) });
+                    } else {
+                        pageResult.instagram = {
+                            instance_id: igInstanceId,
+                            ig_id:       igAccount.id,
+                            username:    igAccount.username || null,
+                            provider:    'instagram',
+                            status:      'online'
+                        };
+                    }
                 }
             }
 
