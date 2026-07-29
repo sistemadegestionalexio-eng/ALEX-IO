@@ -43,6 +43,19 @@ function safeInstanceId(value) {
     return String(value).replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
+// 29 jul 2026: el upsert de whatsapp_sessions solo declara onConflict en
+// instance_id -- si la MISMA página/cuenta de Meta ya está vinculada a OTRO
+// tenant (protección real de aislamiento, no un bug), Postgres rechaza el
+// insert por la restricción única idx_whatsapp_sessions_meta_provider_key,
+// y sin este helper el usuario solo veía el error crudo de SQL en vez de
+// una causa entendible.
+function friendlyMetaSaveError(rawMessage) {
+    if (typeof rawMessage === 'string' && rawMessage.includes('idx_whatsapp_sessions_meta_provider_key')) {
+        return 'Esta página/cuenta de Meta ya está conectada a otra cuenta de ALEX IO. Desconectala de ahí primero, o usá una página distinta.';
+    }
+    return rawMessage;
+}
+
 function buildMetaCredentials({ pageAccessToken, pageId, pageName, igAccount = null }) {
     return {
         pageAccessToken,
@@ -208,7 +221,7 @@ async function metaConnectHandler(req, res) {
 
             if (upsertErr) {
                 console.error(`[META-CONNECT] Error guardando página ${pageId}:`, upsertErr.message);
-                failed.push({ page_id: pageId, page_name: pageName, error: upsertErr.message });
+                failed.push({ page_id: pageId, page_name: pageName, error: friendlyMetaSaveError(upsertErr.message) });
                 continue;
             }
 
@@ -247,7 +260,7 @@ async function metaConnectHandler(req, res) {
 
                 if (igErr) {
                     console.error(`[META-CONNECT] Error guardando Instagram ${igAccount.id}:`, igErr.message);
-                    failed.push({ ig_id: igAccount.id, username: igAccount.username || null, error: igErr.message });
+                    failed.push({ ig_id: igAccount.id, username: igAccount.username || null, error: friendlyMetaSaveError(igErr.message) });
                 } else {
                     pageResult.instagram = {
                         instance_id: igInstanceId,
@@ -265,6 +278,7 @@ async function metaConnectHandler(req, res) {
         if (connected.length === 0) {
             return res.status(400).json({
                 error: 'No se pudo conectar ninguna página de Meta.',
+                detail: failed[0]?.error || null,
                 failed
             });
         }
