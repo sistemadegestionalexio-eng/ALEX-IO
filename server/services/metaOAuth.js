@@ -92,6 +92,23 @@ async function subscribePageToWebhooks(pageId, pageAccessToken) {
     return response.data;
 }
 
+// 29 jul 2026: SuperAdmin necesita un bot de Meta propio ("el bot de demo
+// de ALEX IO"), pero la cuenta real de Facebook del dueño solo administra
+// UNA página, y esa misma página ya está conectada a un tenant real
+// (decisión explícita: no crear una segunda página en Meta para esto).
+// En vez de que SuperAdmin intente crear su PROPIA fila para esa misma
+// página (lo que siempre choca contra la restricción única de
+// aislamiento por tenant), SuperAdmin opera directo sobre el tenant que
+// ya la tiene conectada -- mismo patrón que "ver/gestionar la cuenta
+// real" en vez de duplicarla. Cualquier tenant normal (no superadmin)
+// sigue usando su propio tenantId sin ningún cambio.
+function getMetaEffectiveTenantId(req) {
+    if (req.tenant?.role === 'SUPERADMIN') {
+        return (process.env.META_DEMO_TENANT_ID || '').trim() || req.tenant.id;
+    }
+    return req.tenant?.id;
+}
+
 async function metaConfigHandler(req, res) {
     const appId = getMetaAppId();
     if (!appId) {
@@ -119,7 +136,7 @@ async function metaConfigHandler(req, res) {
 // ── Handler principal ─────────────────────────────────────────
 async function metaConnectHandler(req, res) {
     const { userAccessToken, companyName, customPrompt, instanceId } = req.body;
-    const tenantId = req.tenant?.id;
+    const tenantId = getMetaEffectiveTenantId(req);
     const ownerEmail = req.tenant?.email || '';
 
     if (!userAccessToken) {
@@ -195,9 +212,33 @@ async function metaConnectHandler(req, res) {
 
             const pageCredentials = buildMetaCredentials({ pageAccessToken, pageId, pageName, igAccount });
             const encryptedPageCredentials = buildEncryptedCredentialPayload(pageCredentials);
-            const sessionInstanceId = pages.length === 1 && instanceId
-                ? safeInstanceId(instanceId)
-                : safeInstanceId(`meta_${tenantId}_${pageId}`);
+
+            // 29 jul 2026: la restricción única real (idx_whatsapp_sessions_
+            // meta_provider_key) es GLOBAL sobre (provider, external_mapping_
+            // key) -- confirmado empíricamente, no está scopeada por tenant.
+            // Si esta misma página YA está conectada bajo el mismo tenant
+            // efectivo (ver getMetaEffectiveTenantId, ej. el bot de demo de
+            // SuperAdmin reconectándose), hay que reusar su instance_id real
+            // para que el upsert la actualice -- generar un instance_id
+            // nuevo (`meta_${tenantId}_${pageId}` o el instanceId del wizard)
+            // rompería contra esa restricción con un INSERT en vez de UPDATE.
+            const { data: existingRow } = await supabase
+                .from('whatsapp_sessions')
+                .select('instance_id, tenant_id')
+                .eq('provider', 'messenger')
+                .eq('external_mapping_key', pageId)
+                .maybeSingle();
+
+            if (existingRow && existingRow.tenant_id !== tenantId) {
+                failed.push({ page_id: pageId, page_name: pageName, error: friendlyMetaSaveError('duplicate key value violates unique constraint "idx_whatsapp_sessions_meta_provider_key"') });
+                continue;
+            }
+
+            const sessionInstanceId = existingRow
+                ? existingRow.instance_id
+                : (pages.length === 1 && instanceId
+                    ? safeInstanceId(instanceId)
+                    : safeInstanceId(`meta_${tenantId}_${pageId}`));
 
             const { error: upsertErr } = await supabase
                 .from('whatsapp_sessions')
@@ -311,7 +352,7 @@ async function metaConnectHandler(req, res) {
 // ── Desconectar una página ────────────────────────────────────
 async function metaDisconnectHandler(req, res) {
     const { instanceId } = req.params;
-    const tenantId = req.tenant?.id;
+    const tenantId = getMetaEffectiveTenantId(req);
 
     try {
         const { error } = await supabase
@@ -334,7 +375,7 @@ async function metaDisconnectHandler(req, res) {
 // borrado) que ya usa metaDisconnectHandler para una sola página --
 // reversible, no destruye credenciales ni el mapping_key.
 async function metaDisconnectAllHandler(req, res) {
-    const tenantId = req.tenant?.id;
+    const tenantId = getMetaEffectiveTenantId(req);
     if (!tenantId) return res.status(401).json({ error: 'Tenant no autenticado' });
 
     try {
@@ -354,7 +395,7 @@ async function metaDisconnectAllHandler(req, res) {
 
 // ── Listar páginas conectadas del tenant ──────────────────────
 async function metaPagesHandler(req, res) {
-    const tenantId = req.tenant?.id;
+    const tenantId = getMetaEffectiveTenantId(req);
 
     try {
         // 29 jul 2026: regresión real -- este filtro de status ya se había
