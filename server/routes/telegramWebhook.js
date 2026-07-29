@@ -77,7 +77,9 @@ router.post('/', async (req, res) => {
 
         // PASO 2: Detectar el comando /start con el parámetro del tenant (Deep link)
         let tenantId = null;
+        let isStartCommand = false;
         if (text.startsWith('/start') || text.includes('start=')) {
+            isStartCommand = true;
             const rawToken = text.includes('start=')
                 ? text.split('start=')[1]?.split('&')[0]?.split(' ')[0]
                 : text.split(' ')[1];
@@ -125,44 +127,51 @@ router.post('/', async (req, res) => {
             }
 
             // PASO 3: Obtener la personalidad del tenant
+            // 29 jul 2026: bug real confirmado -- `.catch()` encadenado
+            // directo sobre un query builder de supabase-js no es un método
+            // válido hasta que la consulta se resuelve (mismo bug recurrente
+            // ya visto y corregido varias veces esta sesión, ej. secciones
+            // 37/58/75/77). Acá tiraba un TypeError SÍNCRONO que abortaba
+            // toda la función (atrapado por el catch externo, sin mandar
+            // NINGUNA respuesta) -- la causa real de "el bot no responde
+            // nada" con un /start que sí resolvía el tenant. Además, la
+            // columna `bots.provider` no existe (confirmado con una
+            // consulta real: "column bots.provider does not exist"), así
+            // que esa primera sub-consulta nunca podía funcionar aunque el
+            // .catch() no rompiera nada.
             if (!botConfig && tenantId) {
-                const { data: bot } = await supabase
-                    .from('bots')
-                    .select('*')
-                    .eq('tenant_id', tenantId)
-                    .eq('provider', 'telegram')
-                    .limit(1)
-                    .single()
-                    .catch(() => ({ data: null }));
-
-                let activeBot = bot;
-                if (!activeBot) {
-                    const { data: anyBot } = await supabase
+                let activeBot = null;
+                try {
+                    const anyBotResult = await supabase
                         .from('bots')
                         .select('*')
                         .eq('tenant_id', tenantId)
                         .order('created_at', { ascending: true })
                         .limit(1)
-                        .single()
-                        .catch(() => ({ data: null }));
-                    activeBot = anyBot;
-                }
+                        .single();
+                    if (!anyBotResult.error) activeBot = anyBotResult.data;
+                } catch (_) { /* sin bots para este tenant, se sigue al fallback */ }
 
                 if (!activeBot) {
-                    const { data: user } = await supabase
-                        .from('users')
-                        .select('id, plan, monthly_messages_used, monthly_message_limit, custom_prompt')
-                        .eq('id', tenantId)
-                        .single()
-                        .catch(() => ({ data: null }));
-
-                    const { data: session } = await supabase
-                        .from('whatsapp_sessions')
-                        .select('company_name, custom_prompt')
-                        .eq('tenant_id', tenantId)
-                        .limit(1)
-                        .single()
-                        .catch(() => ({ data: null }));
+                    let user = null;
+                    let session = null;
+                    try {
+                        const userResult = await supabase
+                            .from('users')
+                            .select('id, plan, monthly_messages_used, monthly_message_limit, custom_prompt')
+                            .eq('id', tenantId)
+                            .single();
+                        if (!userResult.error) user = userResult.data;
+                    } catch (_) {}
+                    try {
+                        const sessionResult = await supabase
+                            .from('whatsapp_sessions')
+                            .select('company_name, custom_prompt')
+                            .eq('tenant_id', tenantId)
+                            .limit(1)
+                            .single();
+                        if (!sessionResult.error) session = sessionResult.data;
+                    } catch (_) {}
 
                     const prompt = session?.custom_prompt || user?.custom_prompt || null;
                     const companyName = session?.company_name || 'ALEX IO Bot';
@@ -202,6 +211,17 @@ router.post('/', async (req, res) => {
 
         if (!tenantId) tenantId = botConfig.tenant_id;
 
+        // Si es el comando /start de vinculación y se resolvió el tenant, responder bienvenida directa
+        if (isStartCommand && tenantId && botConfig) {
+            const welcomeText = botConfig.welcome_message || `¡Hola! Tu chat fue vinculado con éxito a ${botConfig.name || 'nuestro negocio'}. ¿En qué te podemos ayudar hoy?`;
+            await sendTelegramMessage(
+                botConfig.telegram_bot_token || process.env.TELEGRAM_BOT_TOKEN,
+                chatId,
+                welcomeText
+            );
+            return;
+        }
+
         // 2. Verificar límite de mensajes del plan
         const user = botConfig.users;
         if (user?.monthly_message_limit > 0 && 
@@ -215,6 +235,12 @@ router.post('/', async (req, res) => {
         }
 
         // 3. Upsert sesión de Telegram
+        // 29 jul 2026: mismo bug que el de arriba -- `.catch()` encadenado
+        // directo sobre el builder de `.rpc(...)` (sin `.then()`/`await`
+        // antes) tira TypeError síncrono, confirmado contra el cliente
+        // real. Esto corría en CADA mensaje (no solo /start), sin importar
+        // el fix de botConfig -- try/catch real en vez de .catch() en el
+        // builder.
         await supabase.from('telegram_sessions').upsert({
             tenant_id:       tenantId,
             bot_id:          botConfig.id,
@@ -225,9 +251,11 @@ router.post('/', async (req, res) => {
             last_name:       message.from?.last_name || null,
             language_code:   langCode,
             last_message_at: new Date().toISOString(),
-        }, { onConflict: 'bot_id,chat_id' })
-        .then(() => supabase.rpc('increment_telegram_messages', { p_bot_id: botConfig.id, p_chat_id: chatId })
-            .catch(() => {}));
+        }, { onConflict: 'bot_id,chat_id' });
+
+        try {
+            await supabase.rpc('increment_telegram_messages', { p_bot_id: botConfig.id, p_chat_id: chatId });
+        } catch (_) { /* contador best-effort, no debe bloquear la respuesta */ }
 
         // 4. Detectar perfil de accesibilidad (ALEX Inclusive)
         // Declaración explícita (ej. "soy sordo") corta el turno acá mismo,
@@ -296,26 +324,31 @@ router.post('/', async (req, res) => {
         const finalText = adapted.text || reply;
 
         // 8. Guardar mensaje en tabla messages
-        await supabase.from('messages').insert([
-            {
-                instance_id: botConfig.id,
-                tenant_id:   tenantId,
-                remote_jid:  chatId,
-                role:        'user',
-                content:     text,
-                platform:    'telegram',
-                created_at:  new Date().toISOString()
-            },
-            {
-                instance_id: botConfig.id,
-                tenant_id:   tenantId,
-                remote_jid:  chatId,
-                role:        'assistant',
-                content:     finalText,
-                platform:    'telegram',
-                created_at:  new Date().toISOString()
-            }
-        ]).catch(() => {});
+        // 29 jul 2026: mismo bug -- .catch() directo sobre .insert(), sin
+        // .then()/await antes, tiraba TypeError síncrono ANTES de mandar
+        // la respuesta al usuario (paso 9, más abajo).
+        try {
+            await supabase.from('messages').insert([
+                {
+                    instance_id: botConfig.id,
+                    tenant_id:   tenantId,
+                    remote_jid:  chatId,
+                    role:        'user',
+                    content:     text,
+                    platform:    'telegram',
+                    created_at:  new Date().toISOString()
+                },
+                {
+                    instance_id: botConfig.id,
+                    tenant_id:   tenantId,
+                    remote_jid:  chatId,
+                    role:        'assistant',
+                    content:     finalText,
+                    platform:    'telegram',
+                    created_at:  new Date().toISOString()
+                }
+            ]);
+        } catch (_) { /* logging best-effort, no debe bloquear la respuesta */ }
 
         // 9. Enviar respuesta a Telegram
         // Si hay quick replies (ALEX Inclusive), enviar como botones
