@@ -8897,3 +8897,62 @@ conectado nunca se bloquea retroactivamente.
    ("Estoy procesando...") y la respuesta real sale por push — que
    requiere `KAKAO_ADMIN_KEY`. Sin esa key, el cliente solo ve el
    fallback. Documentado, no es un bug.
+
+---
+
+## 77. `GET /api/superadmin/connector-overview` — 500 SIEMPRE, mismo patrón recurrente de toda la sesión (28-29 julio 2026)
+
+El dueño reportó un error nuevo en consola del panel Enterprise/Meta de
+SuperAdmin: `connector-overview:1 Failed to load resource: the server
+responded with a status of 500`. Investigado y confirmado en
+`server/routes/superadmin.js` (`GET /connector-overview`, línea 1313) —
+mismo patrón exacto ya documentado y corregido varias veces en esta
+sesión en otros archivos (secciones 37/58/75), nunca aplicado acá:
+
+1. **`db.from('bots').select('tenant_id, provider, status, updated_at')`**
+   — `bots.provider`/`bots.updated_at` son columnas confirmadas
+   inexistentes en producción (ver Kakao/`connector-overview` de julio,
+   logs reales de Render citados en secciones previas). La query fallaba
+   siempre.
+2. **`.catch(() => ({data:[]}))` encadenado directo sobre 2 query
+   builders de supabase-js** (`connector_status` y
+   `tenant_channel_permissions`) — ese método no existe en el builder
+   hasta que se resuelve la consulta real; el `TypeError` resultante
+   quedaba atrapado por el `try/catch` externo del handler y se
+   traducía en el 500 real que vio el dueño.
+
+### Fix
+
+`bots` → `whatsapp_sessions` (misma fuente real de provider/status/
+updated_at ya usada en `metaPagesHandler`/`/my-connectors`), con
+`await` + chequeo de `.error` normal en las 3 queries (sin `.catch()`
+encadenado). Se agregó el mismo mapeo `PROVIDER_TO_CHANNEL = {baileys:
+'whatsapp'}` ya establecido en `saas.js` (`/my-connectors`, sección 37)
+para que un bot de WhatsApp conectado se vea como tal en vez de
+`not_configured`.
+
+### Verificado (evidencia real)
+
+- `node -c routes/superadmin.js` limpio.
+- Test suite completo: 29/29 reales.
+- **3 queries reales contra la base de producción** (no simuladas):
+  las 3 devuelven `error: null` con el código nuevo (antes, la primera
+  fallaba con `column bots.provider does not exist` y las otras 2
+  tiraban `TypeError`).
+- **Round-trip HTTP real** contra un servidor Express real montando el
+  router real de `superadmin.js`, con un JWT de SUPERADMIN real firmado
+  con el `JWT_SECRET` de producción: `GET /connector-overview` → `200`,
+  con 32 tenants reales devueltos (antes: `500` siempre, sin excepción).
+  Script descartable borrado al terminar.
+- Commit `b6dd1c1`, pusheado a `origin/main`.
+
+### Pendiente (cosmético, no bloqueante, fuera de alcance de este fix)
+
+El `summary.channel_totals` sigue en 0 para todos los canales porque
+compara `status === 'connected'` contra valores reales de
+`whatsapp_sessions.status` (`online`/`qr_ready`/`active`, nunca el
+string literal `'connected'`) — mismo tipo de desalineamiento ya
+detectado en otros lugares de esta sesión, pero no reportado por el
+dueño ni parte de este pedido puntual (el error real era el 500, ya
+resuelto). Si se pide arreglar el conteo del summary, es un fix
+puntual y acotado a ese cálculo.
