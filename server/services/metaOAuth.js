@@ -357,11 +357,19 @@ async function metaPagesHandler(req, res) {
     const tenantId = req.tenant?.id;
 
     try {
+        // 29 jul 2026: regresión real -- este filtro de status ya se había
+        // agregado antes en la sesión (fix documentado: "UI mostraba un
+        // canal desconectado como activo"), pero se perdió cuando el
+        // archivo se reescribió por completo el 19 de julio. Sin esto,
+        // "Desconectar todo"/"Desconectar" cambian el status en la base
+        // (confirmado) pero el panel sigue contando esas filas como
+        // conectadas, porque nunca las filtra por status.
         const { data, error } = await supabase
             .from('whatsapp_sessions')
             .select('instance_id, company_name, provider, status, external_mapping_key, updated_at')
             .eq('tenant_id', tenantId)
             .in('provider', ['messenger', 'instagram', 'facebook'])
+            .in('status', ['online', 'active'])
             .order('updated_at', { ascending: false });
 
         if (error) throw error;
