@@ -33,6 +33,7 @@ export default function MetaConnect({ instanceId, companyName }) {
     const [metaConfig, setMetaConfig] = useState(null);
     const [pages, setPages] = useState([]);
     const [error, setError] = useState('');
+    const [disconnectingAll, setDisconnectingAll] = useState(false);
 
     const loadStatus = useCallback(async () => {
         try {
@@ -147,6 +148,19 @@ export default function MetaConnect({ instanceId, companyName }) {
             await loadPages();
         } catch (err) {
             setError(err.response?.data?.error || 'Error desconectando el canal.');
+        }
+    };
+
+    const handleDisconnectAll = async () => {
+        if (!window.confirm('¿Seguro que deseas desconectar TODAS las páginas de Messenger y cuentas de Instagram? Los bots dejarán de responder en todas.')) return;
+        setDisconnectingAll(true);
+        try {
+            await api.delete('/api/saas/meta-disconnect-all');
+            await loadPages();
+        } catch (err) {
+            setError(err.response?.data?.error || 'Error desconectando los canales.');
+        } finally {
+            setDisconnectingAll(false);
         }
     };
 
@@ -273,6 +287,21 @@ export default function MetaConnect({ instanceId, companyName }) {
                     >
                         {connecting ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
                         {connecting ? 'Conectando...' : 'Conectar con Facebook'}
+                    </button>
+                </div>
+
+                <div className="mt-4 bg-red-950/30 border border-red-900/50 p-6 rounded-xl flex items-center justify-between flex-wrap gap-4">
+                    <div>
+                        <h4 className="font-bold text-white mb-1">Desconectar todo Messenger e Instagram</h4>
+                        <p className="text-xs text-slate-400">Desconecta de una sola vez todas las páginas de Facebook y cuentas de Instagram de esta cuenta. Los bots dejan de responder hasta que vuelvas a conectar.</p>
+                    </div>
+                    <button
+                        onClick={handleDisconnectAll}
+                        disabled={disconnectingAll}
+                        className="px-4 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white rounded-lg font-bold text-sm flex items-center gap-2 transition-colors"
+                    >
+                        {disconnectingAll ? <Loader2 size={16} className="animate-spin" /> : <Unplug size={16} />}
+                        {disconnectingAll ? 'Desconectando...' : 'Desconectar todo'}
                     </button>
                 </div>
             </div>

@@ -327,6 +327,31 @@ async function metaDisconnectHandler(req, res) {
     }
 }
 
+// ── Desconectar TODAS las páginas/cuentas de Meta del tenant ──
+// 29 jul 2026: pedido explícito -- un solo botón para desconectar todo
+// Messenger + Instagram de una vez, en vez de tener que tocar
+// "Desconectar" página por página. Mismo soft-disconnect (status, no
+// borrado) que ya usa metaDisconnectHandler para una sola página --
+// reversible, no destruye credenciales ni el mapping_key.
+async function metaDisconnectAllHandler(req, res) {
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'Tenant no autenticado' });
+
+    try {
+        const { data, error } = await supabase
+            .from('whatsapp_sessions')
+            .update({ status: 'disconnected', updated_at: new Date().toISOString() })
+            .eq('tenant_id', tenantId)
+            .in('provider', ['messenger', 'instagram', 'facebook'])
+            .select('instance_id');
+
+        if (error) throw error;
+        res.json({ success: true, disconnected: (data || []).length });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+}
+
 // ── Listar páginas conectadas del tenant ──────────────────────
 async function metaPagesHandler(req, res) {
     const tenantId = req.tenant?.id;
@@ -346,4 +371,4 @@ async function metaPagesHandler(req, res) {
     }
 }
 
-module.exports = { metaConfigHandler, metaConnectHandler, metaDisconnectHandler, metaPagesHandler };
+module.exports = { metaConfigHandler, metaConnectHandler, metaDisconnectHandler, metaDisconnectAllHandler, metaPagesHandler };
