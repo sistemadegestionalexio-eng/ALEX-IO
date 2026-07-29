@@ -1318,29 +1318,39 @@ router.get('/connector-overview', async (req, res) => {
             .select('id, email, company_name, plan')
             .order('created_at', { ascending: false });
 
-        // 2. Obtener bots activos de la tabla bots
-        const { data: bots } = await db
-            .from('bots')
+        // 2. Obtener bots activos -- whatsapp_sessions es la fuente real de
+        // provider/status/updated_at (bots.provider y bots.updated_at no
+        // existen en producción, ver CLAUDE.md secciones 37/58/75).
+        const botsResult = await db
+            .from('whatsapp_sessions')
             .select('tenant_id, provider, status, updated_at');
+        if (botsResult.error) throw botsResult.error;
+        const bots = botsResult.data;
 
-        // 3. Obtener estados de connector_status si existe
-        const { data: connectors } = await db
+        // 3. Obtener estados de connector_status si existe (sin .catch()
+        // encadenado -- el query builder de supabase-js no es una Promise
+        // real hasta que se resuelve, no tiene ese método; ver CLAUDE.md
+        // secciones 37/58/75 para el mismo bug ya visto varias veces).
+        const connectorsResult = await db
             .from('connector_status')
-            .select('*')
-            .catch(() => ({ data: [] }));
+            .select('*');
+        const connectors = connectorsResult.error ? [] : connectorsResult.data;
 
         // 3.5 Obtener permisos de tenant_channel_permissions
-        const { data: permissions } = await db
+        const permissionsResult = await db
             .from('tenant_channel_permissions')
-            .select('*')
-            .catch(() => ({ data: [] }));
+            .select('*');
+        const permissions = permissionsResult.error ? [] : permissionsResult.data;
 
         // 4. Construir mapa por tenant
         const CHANNELS = [
-            'whatsapp', 'meta', 'telegram', 'line', 
-            'kakao', 'qq', 'telnyx', 'webbot', 
+            'whatsapp', 'meta', 'telegram', 'line',
+            'kakao', 'qq', 'telnyx', 'webbot',
             '360dialog', 'manychat'
         ];
+        // whatsapp_sessions.provider guarda 'baileys' para WhatsApp -- mismo
+        // mapeo ya establecido en saas.js (/my-connectors), sección 37.
+        const PROVIDER_TO_CHANNEL = { baileys: 'whatsapp' };
 
         const overview = (tenants || []).map(tenant => {
             const tenantBots = (bots || [])
@@ -1351,7 +1361,7 @@ router.get('/connector-overview', async (req, res) => {
                 .filter(p => p.tenant_id === tenant.id);
 
             const channels = CHANNELS.reduce((acc, channel) => {
-                const bot = tenantBots.find(b => b.provider === channel);
+                const bot = tenantBots.find(b => (PROVIDER_TO_CHANNEL[b.provider] || b.provider) === channel);
                 const conn = tenantConnectors.find(c => c.channel === channel);
                 
                 let status = 'not_configured';
