@@ -8956,3 +8956,149 @@ detectado en otros lugares de esta sesión, pero no reportado por el
 dueño ni parte de este pedido puntual (el error real era el 500, ya
 resuelto). Si se pide arreglar el conteo del summary, es un fix
 puntual y acotado a ese cálculo.
+
+---
+
+## 78. SESIÓN DEL 29 JULIO 2026 — Meta (Messenger/Instagram) + Telegram, misterio sin cerrar
+
+Sesión larga con varios fixes reales encadenados, arrancando del error de
+`connector-overview` reportado por el dueño. Todos verificados con
+evidencia real (scripts descartables contra Supabase real, o pruebas HTTP
+reales contra producción), commits pusheados y deploys confirmados por
+reinicio de `uptime_s`.
+
+### Fixes aplicados (en orden)
+
+1. **`connector-overview` 500 (commit `b6dd1c1`)** — `bots.provider`/
+   `bots.updated_at` no existen + `.catch()` sobre query builders de
+   supabase-js (mismo patrón recurrente de toda la sesión). Reescrito
+   para usar `whatsapp_sessions`, sin `.catch()` encadenado. Verificado
+   200 real con 32 tenants tras el deploy.
+2. **Mensaje de error de Meta más claro (commit `4e54196`)** — cuando
+   una página/cuenta ya está conectada a OTRO tenant (protección real de
+   aislamiento, no bug), el 400 mostraba el error crudo de Postgres.
+   Ahora dice la causa real ("ya está conectada a otra cuenta de ALEX
+   IO...").
+3. **Botón "Desconectar todo" (commit `8cf3f0e`)** — nuevo
+   `DELETE /api/saas/meta-disconnect-all`, soft-disconnect de todas las
+   páginas/cuentas de una vez. Verificado 9/9 contra Supabase real,
+   incluyendo que NO toca filas de otros tenants.
+4. **`meta-pages` sin filtro de status (commit `bc848e6`)** — regresión
+   real: el filtro `.in('status', ['online','active'])` que ya se había
+   agregado antes en la sesión se perdió cuando `metaOAuth.js` se
+   reescribió el 19 de julio. Sin él, desconectar no se reflejaba en el
+   panel (seguía contando páginas desconectadas como activas).
+5. **`META_DEMO_TENANT_ID` -- arquitectura pedida explícitamente por el
+   dueño (commit `56a8365`)** — el bot de demo de SuperAdmin y la única
+   página real de Facebook de su cuenta personal son la MISMA entidad; en
+   vez de que SuperAdmin intente crear su propia fila duplicada (choca
+   con el aislamiento por tenant), sus llamadas a
+   connect/pages/disconnect(-all) ahora operan sobre el tenant real
+   configurado en esta env var. Cualquier tenant normal sigue con su
+   propio flujo, sin cambios.
+6. **Reusar/migrar fila existente en vez de duplicar (commit
+   `3654d9b`)** — la restricción única de Meta es GLOBAL en `(provider,
+   external_mapping_key)`, no por tenant (confirmado empíricamente).
+   `metaConnectHandler` ahora busca si la página/cuenta ya existe antes
+   de generar un `instance_id` nuevo, y la reusa/migra si es del mismo
+   actor (tenant efectivo o el tenant crudo del que llama) -- solo
+   bloquea si es un tercero real. Aplicado a Messenger Y a Instagram (2
+   bugs separados, mismo patrón). Verificado 10/10 + 9/9 + 7/7 contra
+   Supabase real.
+7. **Endpoint de diagnóstico de tokens de canal (commit `b0d5031`)** —
+   `GET /api/admin/test-channel-token` (SUPERADMIN), corre create+verify
+   de un token de Telegram dentro del mismo proceso real, sin necesitar
+   que el usuario mande otro mensaje. Sirvió para descartar con
+   evidencia real la hipótesis de Antigravity sobre el HMAC roto.
+8. **Telegram -- 3 crashes reales de `.catch()` (commit `609dfa4`)** —
+   el informe de Antigravity (6 commits reales, verificados uno por uno
+   contra el repo) tenía razón en el diagnóstico de los primeros 5 bugs,
+   pero la hipótesis del bug pendiente (HMAC roto en producción) resultó
+   **falsa** -- probado en vivo contra producción con el endpoint del
+   punto 7: el token del usuario verificaba perfecto. El bug real estaba
+   más adelante en el pipeline: mismo patrón de `.catch()` sobre query
+   builders (3 instancias en `telegramWebhook.js`, cada una capaz de
+   abortar toda la función sin mandar ninguna respuesta). Se mantuvo el
+   cambio sin commitear de Antigravity (`isStartCommand` + bienvenida
+   directa, correcto). Verificado 4/4 con un webhook simulado real
+   (token firmado localmente, ya que el secreto real de producción
+   difiere del local) contra el tenant/bots reales.
+
+### ✅ Meta (Messenger + Instagram) — reconectado y confirmado con datos reales
+
+Se probó Instagram con 3 cuentas externas reales distintas hoy — el bot
+respondió correctamente a las 3 (confirmado en la tabla `messages`, sin
+conversaciones huérfanas). Messenger, en cambio, mostró un mensaje real
+("Quiero cotratar tus servicios") cayendo en el bucket genérico
+`multi_messenger_default` en vez del tenant real -- señal de que la
+sesión real de Messenger había desaparecido de la base.
+
+### 🔴 MISTERIO SIN RESOLVER — fila de `whatsapp_sessions` de Messenger borrada, causa desconocida
+
+La fila real de Messenger (`v5_c0c6f906-2846-4068-934d-c45fa36195d5`,
+tenant `e07fbe1b`, página `1110787782116549`) desapareció por completo
+de la base -- no solo desconectada, **borrada**, sin dejar rastro ni con
+otros valores de campos. Investigado a fondo, sin encontrar la causa:
+
+- Descartado `DELETE /tenants/:tenantId` (adminRoutes.js) -- los `bots`,
+  `users`, Instagram y Telegram del mismo tenant siguen intactos.
+- Descartado `sessionCleanup.js` (borra solo sesiones `disconnected` con
+  30+ días -- esta se actualizó por última vez 4 días antes, y estaba
+  `online`).
+- Descartado `POST /api/meta/auth/deauthorize` -- solo toca la tabla
+  legacy `meta_accounts`, nunca `whatsapp_sessions`.
+- Ninguno de los fixes de esta misma sesión (disconnect-all, reuse/
+  migrate) hace un DELETE real -- todos son soft-update o upsert.
+- Sin acceso a los logs de Render del momento exacto en que pasó (el
+  dueño no llegó a buscarlos), no se pudo confirmar la causa real.
+
+**Se resolvió el síntoma** (Messenger reconectado con
+`instance_id: alexio_demo_meta`, credenciales reales, status online,
+confirmado en la base) **pero no la causa raíz**. Si vuelve a
+desaparecer, buscar en los logs de Render del momento exacto (Search
+logs, últimos 10-15 min) apenas se note -- es la única forma real de
+atrapar esto la próxima vez.
+
+### ⏸️ Instagram — solo responde a cuentas propias, no a externas (probablemente Meta App Review, no bug de código)
+
+El dueño reportó que Instagram responde a las cuentas de su propio
+Centro de Cuentas pero no a 2 personas externas reales ("JREINO",
+"ESMECRESPPO") que escribieron y nunca recibieron nada. Confirmado con
+evidencia real: cero mensajes huérfanos en toda la tabla `messages` --
+sus mensajes nunca llegaron ni siquiera a quedar registrados como
+entrada, lo que descarta un bug de nuestro código (que no distingue
+remitentes internos de externos en ningún punto del pipeline) y apunta
+a que Meta directamente no entrega el webhook para cuentas sin rol en
+la app mientras el permiso esté en Acceso Estándar.
+
+**Confirmado en el panel real de Meta:** `instagram_manage_messages` →
+estado **"Listo para la prueba"** (Acceso Estándar, nunca pasó por App
+Review) -- coincide exactamente con el síntoma. Guiado al dueño paso a
+paso por la interfaz nueva de Meta (rediseñada, ya no tiene un menú
+separado de "Revisión de la app" -- ahora vive dentro de cada Caso de
+Uso → Permisos y funciones). Se intentó generar la prueba manual vía
+Explorador de la API Graph (`/{ig-id}/conversations`) pero el token de
+Usuario dio error `#3` ("Application does not have the capability") --
+necesita un token de Página, no de usuario. **Decisión: esperar 24hs**,
+dado que el bot ya está usando este permiso en tráfico real de
+producción hoy mismo (las 3 conversaciones reales de Instagram) -- Meta
+debería registrar eso como prueba válida automáticamente sin acción
+manual.
+
+**Pendiente real:** una vez que el estado de prueba se registre,
+solicitar Acceso Avanzado a `instagram_manage_messages` (y el
+equivalente `pages_messaging` para Messenger, en el Caso de Uso
+separado de Messenger) -- requiere video de demostración + descripción
+de caso de uso, ya explicado al dueño paso a paso.
+
+### Pendiente para la próxima sesión
+1. Confirmar con el dueño, con un mensaje REAL desde su teléfono, que
+   Telegram ya responde tras el fix del punto 8 (nunca se confirmó con
+   Telegram real, solo con un webhook simulado).
+2. LINE -- no se tocó en esta sesión, el dueño lo va a probar mañana
+   junto con Telegram.
+3. Enviar a revisión de Meta `instagram_manage_messages` y
+   `pages_messaging` una vez que la prueba de 24hs se registre.
+4. Si Messenger vuelve a desconectarse/borrarse solo, buscar en los
+   logs de Render del momento exacto -- sigue siendo el único pendiente
+   sin causa raíz confirmada de toda la sesión.
