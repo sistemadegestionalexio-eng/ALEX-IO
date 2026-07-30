@@ -38,6 +38,8 @@ const { sendAlert } = (() => { try { return require('./alertService'); } catch(e
 const { salesAgent, optimizerAgent, expansionAgent } = (() => { try { return require('./agentService'); } catch(e) { return { salesAgent: null, optimizerAgent: null, expansionAgent: null }; } })();
 const { triggerAutomation } = (() => { try { return require('./automationService'); } catch(e) { return { triggerAutomation: async () => {} }; } })();
 const { getBookingToolDefinitions, executeBookingTool, tenantHasScheduling } = (() => { try { return require('./bookingTools'); } catch(e) { return { getBookingToolDefinitions: () => [], executeBookingTool: async () => ({ error: 'not_available' }), tenantHasScheduling: async () => false }; } })();
+const { getQuoteToolDefinitions, executeQuoteTool, tenantHasQuotableServices } = (() => { try { return require('./quoteTools'); } catch(e) { return { getQuoteToolDefinitions: () => [], executeQuoteTool: async () => ({ error: 'not_available' }), tenantHasQuotableServices: async () => false }; } })();
+const QUOTE_TOOL_NAMES = new Set(['list_priced_services', 'generate_quote']);
 
 // --- CORE CONSTANTS (Moved to top to prevent ReferenceErrors) ---
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
@@ -343,7 +345,7 @@ console.log(`   - DeepSeek: ${configured(DEEPSEEK_KEY)}`);
 console.log(`   - Anthropic/Claude: ${configured(ANTHROPIC_KEY)} (AUDITORÍA DE COMPLIANCE)`);
 
 /**
- * Agente de agendamiento real (13 julio 2026): en vez de la máquina de
+ * Agente de agendamiento REAL (13 julio 2026): en vez de la máquina de
  * menús numéricos de conversationalBookingService.js, esto le da a la
  * IA -- usando el system prompt real del tenant, con su tono y flujo --
  * herramientas reales (function calling de OpenAI) para consultar
@@ -352,11 +354,24 @@ console.log(`   - Anthropic/Claude: ${configured(ANTHROPIC_KEY)} (AUDITORÍA DE 
  * y solo si OpenAI está disponible -- la máquina de menús sigue existiendo
  * como fallback si no.
  *
+ * Extendido (30 julio 2026) para cotizaciones reales: si el tenant tiene
+ * servicios/productos con precio configurado (tenantHasQuotableServices,
+ * quoteTools.js -- misma tabla `services` que reusa el agendamiento), el
+ * mismo loop también recibe las tools de cotización. La IA nunca hace la
+ * aritmética del total -- eso lo calcula quoteTools.js en JS
+ * determinístico a partir del precio real configurado por el tenant en
+ * ServicesTab.jsx, y genera el PDF ahí mismo (no vía la etiqueta de texto
+ * GENERATE_QUOTE_PDF, que sigue existiendo como fallback para tenants sin
+ * este loop).
+ *
  * Tope de 4 idas y vueltas con el modelo para no colgarse indefinidamente
  * si la IA insiste en llamar tools sin nunca responder texto final.
  */
-async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, tenantId, instanceId, defaultPhone }) {
-    const tools = getBookingToolDefinitions();
+async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, tenantId, instanceId, defaultPhone, botName, includeScheduling = true, includeQuoting = false }) {
+    const tools = [
+        ...(includeScheduling ? getBookingToolDefinitions() : []),
+        ...(includeQuoting ? getQuoteToolDefinitions() : [])
+    ];
     const messages = [
         { role: 'system', content: systemPrompt },
         ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text || '' })),
@@ -364,6 +379,7 @@ async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, t
     ];
 
     let totalTokens = 0;
+    let quotePdfBuffer = null;
     for (let i = 0; i < 4; i++) {
         const completion = await openai.chat.completions.create({
             model: 'gpt-4o-mini',
@@ -376,18 +392,30 @@ async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, t
         messages.push(assistantMsg);
 
         if (!assistantMsg.tool_calls || assistantMsg.tool_calls.length === 0) {
-            return { text: assistantMsg.content || '', tokens: totalTokens };
+            return { text: assistantMsg.content || '', tokens: totalTokens, quotePdfBuffer };
         }
 
         for (const toolCall of assistantMsg.tool_calls) {
             let args = {};
             try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch (_) { /* leave args empty */ }
-            const result = await executeBookingTool(toolCall.function.name, args, { tenantId, instanceId, defaultPhone });
-            messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
+            const isQuoteTool = QUOTE_TOOL_NAMES.has(toolCall.function.name);
+            const result = isQuoteTool
+                ? await executeQuoteTool(toolCall.function.name, args, { tenantId, companyName: botName, clientNameFallback: defaultPhone })
+                : await executeBookingTool(toolCall.function.name, args, { tenantId, instanceId, defaultPhone });
+
+            // El buffer del PDF no se serializa al modelo -- se saca acá y
+            // se guarda aparte para devolverlo con la respuesta final.
+            if (result && result._pdfBuffer) {
+                quotePdfBuffer = result._pdfBuffer;
+                const { _pdfBuffer, ...resultForModel } = result;
+                messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(resultForModel) });
+            } else {
+                messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
+            }
         }
     }
 
-    return { text: 'Dejame confirmar ese detalle y te aviso enseguida.', tokens: totalTokens };
+    return { text: 'Dejame confirmar ese detalle y te aviso enseguida.', tokens: totalTokens, quotePdfBuffer };
 }
 
 /**
@@ -801,7 +829,12 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
     // configurados y OpenAI está disponible. Si no, se sigue usando la
     // máquina de menús (conversationalBookingService.js) como fallback --
     // ver whatsappSaas.js / messageRouter.js.
-    if (openai && circuitBreaker.isAvailable('OPENAI') && await tenantHasScheduling(tenantId)) {
+    if (openai && circuitBreaker.isAvailable('OPENAI')) {
+      const [hasScheduling, hasQuoting] = await Promise.all([
+          tenantHasScheduling(tenantId),
+          tenantHasQuotableServices(tenantId)
+      ]);
+      if (hasScheduling || hasQuoting) {
         try {
             const defaultPhone = String(botConfig.remoteJid || botConfig.customerId || '').split('@')[0] || null;
             const agentResult = await withTrace('brain.bookingAgent', { tenantId }, () => runBookingAgentLoop({
@@ -810,21 +843,26 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
                 normalizedUserMsg,
                 tenantId,
                 instanceId: botConfig.instanceId,
-                defaultPhone
+                defaultPhone,
+                botName,
+                includeScheduling: hasScheduling,
+                includeQuoting: hasQuoting
             }));
             circuitBreaker.recordSuccess('OPENAI');
             trackAIUsage({ tenantId: botConfig.tenantId, instanceId: botConfig.instanceId, provider: 'openai', model: 'gpt-4o-mini-tools', tokensIn: agentResult.tokens, tokensOut: 0 });
             return {
                 text: agentResult.text,
+                quotePdfBuffer: agentResult.quotePdfBuffer || null,
                 trace: { model: 'gpt-4o-mini-tools', tokens: agentResult.tokens, timestamp: new Date().toISOString() },
                 botPaused: false
             };
         } catch (err) {
-            console.error(`⚠️ [${botName}] Booking agent falló, sigue el flujo normal:`, err.message);
+            console.error(`⚠️ [${botName}] Agente de agendamiento/cotización falló, sigue el flujo normal:`, err.message);
             circuitBreaker.recordFailure('OPENAI', err.message);
-            // No relanzar -- si el agente de agendamiento falla, cae al
-            // Smart Router normal en vez de dejar al cliente sin respuesta.
+            // No relanzar -- si el agente falla, cae al Smart Router normal
+            // en vez de dejar al cliente sin respuesta.
         }
+      }
     }
 
     // --- SMART ROUTER DECISION ---

@@ -9195,19 +9195,191 @@ IO cotice de verdad, hace falta cargarle precios/servicios concretos en
 el prompt (pendiente, ver sección de abajo sobre la iteración del
 prompt).
 
-### Pendiente: iteración del prompt de ALEX IO (en curso, sin cerrar)
+### ✅ CERRADO -- iteración del prompt de ALEX IO aplicada al bot real (30 julio 2026)
 
-El dueño pidió mejorar el prompt demo de ALEX IO para generar empatía,
-confianza, y que sin importar la cantidad de mensajes termine
-agendando una llamada. Se armó un primer borrador (v1) con: identidad
-concreta de qué hace ALEX IO (no "Servicios Profesionales" vago),
-prioridad en escuchar el negocio del cliente antes de pitchear, manejo
-de objeciones específico (soy un bot / cuánto cuesta / no sé si sirve
-para mi rubro), y objetivo persistente de agendar una llamada de 15
-minutos sin perder ese objetivo sin importar cuántos turnos tome. **No
-se terminó de probar ni de aplicar** -- un test con conversación
-simulada real quedó corriendo en background sin producir salida
-(posible cuelgue en una de las llamadas del cascade de IA, no
-diagnosticado). Retomar: volver a correr la prueba con conversación
-simulada, ajustar según resultado, y recién ahí actualizar
-`bots.prompt` del bot ALEX IO real (`0aa49c5e-0d8b-4a15-bd9d-89ca08bec25a`).
+Retomando el pendiente de arriba: el test anterior que parecía "colgado
+sin producir salida" en realidad terminó completando de verdad (el
+proceso Node quedó vivo de más, mismo patrón de handle-sin-cerrar ya
+visto otras veces en esta sesión, no un cuelgue real de la llamada de
+IA) -- al matar el proceso viejo (PID confirmado con
+`tasklist`/`wmic process where ProcessId=... get CommandLine`, coincidía
+exacto con el script/argumento del test abandonado) su output se volcó
+igual y se pudo leer completo. Se corrió además una segunda pasada,
+con un script nuevo con logging de progreso por turno (por si hacía
+falta ver dónde se colgaba) -- **no hizo falta**, esta corrida terminó
+en menos de 30 segundos totales, sin ningún cuelgue.
+
+**Las 2 corridas independientes del prompt v1** (conversación simulada
+de 6 turnos, cliente escéptico de peluquería, llamadas reales a
+`alexBrain.generateResponse()` sin mockear, cascade real con fallback a
+OpenAI porque Gemini está inválido -- ver sección 33) dieron resultados
+consistentes y de buena calidad: pregunta por el negocio antes de
+pitchear, identidad concreta y sin vaguedad, honestidad total ante "¿es
+un bot?" con validación de la desconfianza, maneja la objeción de
+precio sin inventar un número y ofreciendo la llamada de 15 minutos, y
+propuso la llamada de forma natural en 4 de los 6 turnos de cada
+corrida (incluso proactivamente en el turno 3, antes de que el cliente
+la pidiera). Único ajuste hecho al prompt tras ver las dos corridas: se
+reforzó la regla 5 (qué hacer cuando el cliente todavía no dice que sí)
+para dejar explícito que la conversación nunca debe cerrarse sin haber
+vuelto a proponer la llamada al menos una vez más de las que el usuario
+rechazó -- el comportamiento observado ya lo hacía razonablemente bien,
+pero la instrucción original dejaba margen para que se diluyera en una
+conversación más larga.
+
+**Aplicado con un script descartable** (`apply_alexio_prompt_v1.js`,
+borrado después de correr, mismo criterio de todo el proyecto):
+`UPDATE bots SET prompt = <v1>` para el bot real
+`0aa49c5e-0d8b-4a15-bd9d-89ca08bec25a` (tenant
+`e07fbe1b-be87-4a7f-a007-640b4fc04ce2`). Confirmado que este bot **no
+tiene fila en `bot_configs`** (`bot_configs.bot_id` sin match) -- no es
+un bug nuevo, es el mismo gap ya documentado en la sección 31 para
+bots creados antes del fix de esa sección; no bloquea nada porque
+`telegramWebhook.js` (verificado leyendo su código real,
+líneas 142-190) resuelve el bot activo de un tenant directo contra
+`bots` (`.eq('tenant_id', tenantId).order('created_at').limit(1)`)
+**antes** de intentar cualquier fallback a `whatsapp_sessions`/`users`
+-- como el tenant ya quedó con un solo bot tras el housekeeping de la
+sección 79 (se habían borrado ADJUSTY BODY y CAMA DE PILATES), esa
+consulta encuentra exactamente el bot ALEX IO actualizado, sin
+ambigüedad.
+
+**Verificado con una query de confirmación real** (no solo el `UPDATE`
+sin revisar el resultado): `bots.name: "ALEX IO"`, `bots.prompt.length:
+3793`, y comparación byte a byte contra el texto v1 completo ->
+`true`. Test suite no aplica (cambio de datos, no de código).
+
+**Pendiente real, ya anotado en la sección anterior y sin cambios:**
+cargar precios/servicios reales en el prompt para que la función de
+cotización PDF (sección 79) pueda generar presupuestos reales en vez de
+negarse por falta de datos confirmados -- decisión de contenido del
+dueño, no técnica.
+
+---
+
+## 80. COTIZACIÓN AUTOMÁTICA REAL, PARAMETRIZABLE POR EL TENANT (30 julio 2026)
+
+Pedido explícito del dueño: en vez de que la IA se niegue a cotizar por
+falta de datos confirmados (el gap que quedaba pendiente arriba), que el
+propio tenant parametrice sus productos/servicios con precio real, y que
+Alex genere presupuestos reales a partir de eso -- mismo patrón ya
+probado con el agendamiento real vía function calling (sección 30).
+
+### Análisis previo (abogado del diablo, antes de tocar código)
+
+Se planteó primero por qué esto es más difícil que el agendamiento
+(precio no es "cantidad × unitario" en la mayoría de los rubros,
+riesgo de que el modelo haga mal la aritmética, riesgo de sumar un
+tercer catálogo estructurado al cementerio ya documentado de campos
+sin usar -- sección 6bis) y se recomendó un alcance acotado: reusar la
+infraestructura de agendamiento en vez de construir un catálogo nuevo.
+El dueño confirmó ("hazlo", "que sea parametrizable") avanzar con ese
+alcance.
+
+### Hallazgo clave antes de escribir código: ya existía todo lo necesario, sin usarse para esto
+
+- `services.price` (`sql/13_APPOINTMENT_SCHEDULING.sql`) ya existe desde
+  el sistema de turnos -- nunca se había leído para cotizar nada.
+- `ServicesTab.jsx` ya es un CRUD completo (crear/editar/borrar
+  nombre+precio+duración+descripción) que el tenant ya usa para
+  parametrizar servicios de agendamiento -- la misma tabla, la misma UI,
+  sin construir nada nuevo del lado del tenant.
+- El mecanismo de PDF de cotización (`GENERATE_QUOTE_PDF`, sección 79)
+  ya existe y ya se entrega en todos los canales -- solo hacía falta que
+  la IA tuviera datos reales para llenarlo en vez de negarse.
+
+### Lo construido
+
+- **`server/services/quoteTools.js`** (nuevo) -- mismo patrón que
+  `bookingTools.js`: 2 tools de function calling (`list_priced_services`,
+  `generate_quote`) + `tenantHasQuotableServices(tenantId)`. Usa
+  `getTenantDb(tenantId)` (mismo helper de `utils/tenantHelper.js` que ya
+  fuerza `tenant_id` en cada query) para el aislamiento por tenant. El
+  total **siempre se calcula en JS determinístico** dentro de
+  `generate_quote` (`Math.round(unitPrice * quantity * 100) / 100`,
+  nunca la aritmética del modelo) a partir del precio real de `services`
+  -- mismo criterio que `create_appointment` nunca deja que la IA invente
+  un horario. El PDF se genera ahí mismo con `pdfService.generateQuotePDF()`
+  ya existente, y el buffer viaja de vuelta vía un campo `_pdfBuffer` que
+  se saca antes de serializar el resultado como mensaje de tool (un
+  Buffer no tiene sentido en ese JSON).
+- **`server/services/alexBrain.js`**: `runBookingAgentLoop()` extendido
+  con `includeScheduling`/`includeQuoting` -- arma la lista de tools
+  combinada según lo que el tenant tenga configurado, despacha cada tool
+  call al executor correcto por nombre, y devuelve `quotePdfBuffer` junto
+  al texto. El gate de entrada al loop pasó de
+  `tenantHasScheduling(tenantId)` a `hasScheduling || hasQuoting` -- un
+  tenant con SOLO servicios cotizables (sin turnos) también entra al
+  loop real, y uno con ambos los tiene disponibles en la misma
+  conversación.
+- **`server/sql/29_QUOTE_GENERATION_CURRENCY.sql`** (nueva, **pendiente
+  de correr en Supabase**): `business_settings.default_currency TEXT
+  DEFAULT 'USD'` -- único campo nuevo de schema en toda la feature,
+  reusando la tabla que ya guarda `timezone`/`cancellation_policy` por
+  tenant en vez de crear una tabla de moneda aparte.
+
+### 🔴 Bug real pre-existente encontrado y corregido de paso (no pedido, encontrado al necesitar el mismo endpoint)
+
+Para exponer `default_currency` hacía falta el endpoint de settings ya
+usado por `AppointmentsTab.jsx` -- al abrirlo se encontró que
+`GET/POST /api/saas/appointments/settings` (`routes/appointments.js`)
+**apuntaba a `tenant_settings`, una tabla que no existe en ningún lado
+del esquema** (confirmado: cero `CREATE TABLE tenant_settings` en todo
+`sql/*.sql`). El GET tiraba 500 siempre; el POST además desestructuraba
+`req.body.reminders`, un campo que el frontend nunca manda (manda
+`reminder_minutes_before`). Esta pantalla de configuración
+(huso horario, recordatorios, política de cancelación) estuvo rota
+desde que se escribió, sin relación con esta feature -- se corrigió
+porque hacía falta la misma ruta funcionando para la moneda. Reescrito
+para usar `business_settings` (la tabla real, ya usada por
+`getTenantTimezone()` en `reminderService.js`) con `upsert(...,
+{onConflict:'tenant_id'})`, y el campo corregido a
+`reminder_minutes_before`.
+
+### Frontend
+
+- **`AppointmentsTab.jsx`**: nuevo selector de moneda (7 monedas de
+  LatAm + USD/EUR) en el mismo form que ya edita timezone/recordatorios/
+  cancelación -- ninguna pantalla nueva.
+- **`ServicesTab.jsx`**: una línea de texto agregada aclarando que estos
+  precios también alimentan la cotización automática -- transparencia
+  para el tenant sobre para qué se usa el campo, sin cambiar el
+  formulario.
+
+### Verificado (evidencia real, no mocks)
+
+- `node -c` en los 3 archivos backend tocados. Test suite completo:
+  29/29 reales.
+- **Script descartable contra la base real de producción** (tenant
+  descartable, borrado al terminar) -- 12/14 checks pasaron en la
+  primera corrida; los 2 que fallaron fueron **el mismo motivo, no un
+  bug de código**: la migración 29 (`default_currency`) todavía no
+  corrió en Supabase (`Could not find the 'default_currency' column`),
+  así que `business_settings.upsert()` con ese campo falló y
+  `generate_quote` cayó correctamente a su default seguro (`'USD'`) en
+  vez de romperse -- comportamiento esperado, mismo patrón de "falla
+  segura ante columna faltante" ya usado en el resto del proyecto.
+  **12 checks que sí probaron la lógica real, todos verdes:**
+  matemática determinística correcta (`1500.50 × 2 + 3200.00 = 6201`,
+  calculado por el código, no por ningún LLM), `list_priced_services`
+  excluye correctamente servicios con `price = 0`, fuzzy-match de
+  nombre de servicio funciona ("Corte" encuentra "Corte de Pelo"), PDF
+  real generado (`_pdfBuffer` empieza con la firma binaria real `%PDF`,
+  no un placeholder), error explícito ante un servicio inexistente (sin
+  inventar un precio), y **aislamiento por tenant confirmado** (un
+  tenant distinto ve 0 servicios del primero).
+
+### Pendiente
+
+1. **El dueño tiene que correr `29_QUOTE_GENERATION_CURRENCY.sql`** en
+   el SQL Editor de Supabase -- sin eso, la moneda queda siempre en
+   `USD` (fallback seguro, no rompe nada, pero no refleja lo que el
+   tenant configure).
+2. No probado en vivo con una conversación real de WhatsApp/Telegram
+   pidiendo una cotización con varios ítems -- solo verificado a nivel
+   de las tools/executor, no del loop completo de `runBookingAgentLoop`
+   con el modelo real decidiendo cuándo llamar `generate_quote` (mismo
+   patrón de verificación ya aceptado para el agendamiento real en la
+   sección 30 -- probar con un tenant real cuando haya oportunidad).
+3. Cambios sin commitear todavía -- pendiente de confirmación explícita
+   antes de `git commit`/`push`, a diferencia del resto de esta sesión.

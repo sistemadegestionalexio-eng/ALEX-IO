@@ -214,28 +214,36 @@ router.delete('/providers/:id', authenticateTenant, async (req, res) => {
 });
 
 // --- SETTINGS CRUD ---
+// 30 jul 2026: bug real encontrado y corregido de paso -- esta ruta
+// apuntaba a `tenant_settings`, una tabla que no existe en ningún lado
+// del esquema (confirmado: cero CREATE TABLE en sql/*.sql). La real es
+// `business_settings` (13_APPOINTMENT_SCHEDULING.sql, ya usada por
+// reminderService.js/getTenantTimezone()). Además el POST desestructuraba
+// `req.body.reminders`, pero AppointmentsTab.jsx siempre manda
+// `reminder_minutes_before` -- ese campo nunca se guardó. Ambos bugs
+// hacían que esta ruta devolviera 500 siempre en el GET (tabla
+// inexistente) y guardara timezone/reminders en null en el POST incluso
+// si por algún motivo no tiraba error. Se corrige acá porque además hace
+// falta esta ruta funcionando para exponer `default_currency` (cotización
+// automática, ver quoteTools.js).
 router.get('/settings', authenticateTenant, async (req, res) => {
     try {
-        const { data, error } = await supabase.from('tenant_settings').select('*').eq('tenant_id', req.tenant.id).single();
-        if (error && error.code !== 'PGRST116') throw error; 
+        const { data, error } = await supabase.from('business_settings').select('*').eq('tenant_id', req.tenant.id).maybeSingle();
+        if (error) throw error;
         res.json({ settings: data || {} });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 router.post('/settings', authenticateTenant, async (req, res) => {
     try {
-        const { timezone, reminders, cancellation_policy } = req.body;
-        const payload = { timezone, reminders, cancellation_policy, updated_at: new Date().toISOString() };
-        
-        const { data: exist } = await supabase.from('tenant_settings').select('id').eq('tenant_id', req.tenant.id).single();
-        let query;
-        if (exist) {
-            query = supabase.from('tenant_settings').update(payload).eq('tenant_id', req.tenant.id);
-        } else {
-            query = supabase.from('tenant_settings').insert({ tenant_id: req.tenant.id, ...payload });
-        }
-        
-        const { data, error } = await query.select().single();
+        const { timezone, reminder_minutes_before, cancellation_policy, default_currency } = req.body;
+        const payload = { timezone, reminder_minutes_before, cancellation_policy, default_currency, updated_at: new Date().toISOString() };
+
+        const { data, error } = await supabase
+            .from('business_settings')
+            .upsert({ tenant_id: req.tenant.id, ...payload }, { onConflict: 'tenant_id' })
+            .select()
+            .single();
         if (error) throw error;
         res.json({ success: true, settings: data });
     } catch (err) { res.status(500).json({ error: err.message }); }

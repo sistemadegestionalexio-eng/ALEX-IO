@@ -87,7 +87,7 @@ export default function ServicesTab() {
                         <List className="text-blue-500" />
                         Catálogo de Servicios
                     </h3>
-                    <p className="text-slate-400 text-sm mt-1">Configura las opciones que tus clientes pueden agendar en línea.</p>
+                    <p className="text-slate-400 text-sm mt-1">Configura las opciones que tus clientes pueden agendar en línea. Los precios acá también los usa Alex para generar cotizaciones en PDF automáticas por chat.</p>
                 </div>
                 {!showNewForm && (
                     <button

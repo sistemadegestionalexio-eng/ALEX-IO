@@ -10,7 +10,7 @@ export default function AppointmentsTab({ instanceId }) {
     const [appointments, setAppointments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
-    const [settingsForm, setSettingsForm] = useState({ timezone: 'America/Mexico_City', reminder_minutes_before: '1440, 60', cancellation_policy: '' });
+    const [settingsForm, setSettingsForm] = useState({ timezone: 'America/Mexico_City', reminder_minutes_before: '1440, 60', cancellation_policy: '', default_currency: 'USD' });
     const [settingsSaved, setSettingsSaved] = useState(false);
 
     useEffect(() => {
@@ -39,10 +39,11 @@ export default function AppointmentsTab({ instanceId }) {
             if (data.settings) {
                 setSettingsForm({
                     timezone: data.settings.timezone || 'America/Mexico_City',
-                    reminder_minutes_before: Array.isArray(data.settings.reminder_minutes_before) 
+                    reminder_minutes_before: Array.isArray(data.settings.reminder_minutes_before)
                         ? data.settings.reminder_minutes_before.join(', ')
                         : '1440, 60',
-                    cancellation_policy: data.settings.cancellation_policy || ''
+                    cancellation_policy: data.settings.cancellation_policy || '',
+                    default_currency: data.settings.default_currency || 'USD'
                 });
             }
         } catch (err) {
@@ -80,7 +81,8 @@ export default function AppointmentsTab({ instanceId }) {
             await apiClient.post('/api/saas/appointments/settings', {
                 timezone: settingsForm.timezone,
                 reminder_minutes_before: minutes,
-                cancellation_policy: settingsForm.cancellation_policy
+                cancellation_policy: settingsForm.cancellation_policy,
+                default_currency: settingsForm.default_currency
             });
             setSettingsSaved(true);
             setTimeout(() => setSettingsSaved(false), 3000);
@@ -310,6 +312,24 @@ export default function AppointmentsTab({ instanceId }) {
                                     rows="3"
                                     className="w-full px-4 py-3 bg-slate-950 border border-white/5 rounded-xl text-white text-sm focus:outline-none focus:border-blue-500"
                                 />
+                            </div>
+
+                            <div>
+                                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block mb-2">Moneda para Cotizaciones</label>
+                                <select
+                                    value={settingsForm.default_currency}
+                                    onChange={e => setSettingsForm({ ...settingsForm, default_currency: e.target.value })}
+                                    className="w-full px-4 py-3 bg-slate-950 border border-white/5 rounded-xl text-white text-sm focus:outline-none focus:border-blue-500"
+                                >
+                                    <option value="USD">Dólar estadounidense (USD)</option>
+                                    <option value="MXN">Peso mexicano (MXN)</option>
+                                    <option value="ARS">Peso argentino (ARS)</option>
+                                    <option value="COP">Peso colombiano (COP)</option>
+                                    <option value="CLP">Peso chileno (CLP)</option>
+                                    <option value="PEN">Sol peruano (PEN)</option>
+                                    <option value="EUR">Euro (EUR)</option>
+                                </select>
+                                <span className="text-[10px] text-slate-500 mt-1 block">Se usa en los PDFs de cotización que Alex genera automáticamente a partir de los precios de tu catálogo de Servicios.</span>
                             </div>
                         </div>
 
