@@ -280,9 +280,18 @@ router.post('/', async (req, res) => {
         }).catch(() => ({ profile_type: 'standard' }));
 
         // 5. Obtener historial de la conversación
+        // 30 jul 2026: bug real confirmado -- `messages.role` NO EXISTE
+        // (la columna real es `direction`, valores 'INBOUND'/'OUTBOUND',
+        // mismo patrón ya usado en messageRouter.js). El insert de abajo
+        // fallaba en cada mensaje (silenciado por el try/catch de ayer,
+        // que evitó el crash pero no arregló la causa real), así que
+        // NUNCA se guardaba historial -- alexBrain siempre veía una
+        // conversación vacía y repetía el saludo inicial en cada turno
+        // (el "loop" reportado). `alexBrain.generateResponse()` sí espera
+        // `{role, content}` en el array de historial -- el mapeo pasa acá.
         const { data: history } = await supabase
             .from('messages')
-            .select('role, content')
+            .select('direction, content')
             .eq('instance_id', botConfig.id)
             .eq('remote_jid', chatId)
             .order('created_at', { ascending: false })
@@ -297,7 +306,7 @@ router.post('/', async (req, res) => {
             platform: 'telegram',
             chatId:  String(chatId),
             history: (history || []).reverse().map(m => ({
-                role:    m.role,
+                role:    m.direction === 'OUTBOUND' ? 'assistant' : 'user',
                 content: m.content
             })),
             botConfig: {
@@ -324,28 +333,34 @@ router.post('/', async (req, res) => {
         const finalText = adapted.text || reply;
 
         // 8. Guardar mensaje en tabla messages
-        // 29 jul 2026: mismo bug -- .catch() directo sobre .insert(), sin
-        // .then()/await antes, tiraba TypeError síncrono ANTES de mandar
-        // la respuesta al usuario (paso 9, más abajo).
+        // 29 jul 2026: .catch() directo sobre .insert(), sin .then()/await
+        // antes, tiraba TypeError síncrono ANTES de mandar la respuesta
+        // al usuario (paso 9, más abajo) -- ya arreglado con try/catch.
+        // 30 jul 2026: pero el insert usaba `role` en vez de `direction`
+        // (columna real, ver nota en el paso 5) -- fallaba SIEMPRE con un
+        // error real de Postgrest, silenciado por el try/catch de ayer.
+        // Nunca se guardó ni un solo mensaje de Telegram hasta este fix.
         try {
             await supabase.from('messages').insert([
                 {
-                    instance_id: botConfig.id,
-                    tenant_id:   tenantId,
-                    remote_jid:  chatId,
-                    role:        'user',
-                    content:     text,
-                    platform:    'telegram',
-                    created_at:  new Date().toISOString()
+                    instance_id:  botConfig.id,
+                    tenant_id:    tenantId,
+                    remote_jid:   chatId,
+                    direction:    'INBOUND',
+                    content:      text,
+                    platform:     'telegram',
+                    message_type: 'text',
+                    created_at:   new Date().toISOString()
                 },
                 {
-                    instance_id: botConfig.id,
-                    tenant_id:   tenantId,
-                    remote_jid:  chatId,
-                    role:        'assistant',
-                    content:     finalText,
-                    platform:    'telegram',
-                    created_at:  new Date().toISOString()
+                    instance_id:  botConfig.id,
+                    tenant_id:    tenantId,
+                    remote_jid:   chatId,
+                    direction:    'OUTBOUND',
+                    content:      finalText,
+                    platform:     'telegram',
+                    message_type: 'text',
+                    created_at:   new Date().toISOString()
                 }
             ]);
         } catch (_) { /* logging best-effort, no debe bloquear la respuesta */ }
