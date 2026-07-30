@@ -129,7 +129,10 @@ function withTimeout(promise, ms, bufferMessage) {
         setTimeout(() => resolve({ timedOut: true, text: bufferMessage }), ms)
     );
     return Promise.race([
-        promise.then((text) => ({ timedOut: false, text })),
+        // 30 jul 2026: processMessageLocally ahora devuelve
+        // {text, quotePdfBuffer} en vez de un string plano -- extraer
+        // .text acá para no romper el shape que ManyChat espera.
+        promise.then((aiResult) => ({ timedOut: false, text: aiResult?.text })),
         timeout,
     ]);
 }

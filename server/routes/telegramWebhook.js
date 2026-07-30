@@ -382,6 +382,22 @@ router.post('/', async (req, res) => {
             );
         }
 
+        // 9.B Entregar la cotización PDF real si alexBrain la generó
+        // (Módulo Premium, `[GENERATE_QUOTE_PDF: ...]` -- ver alexBrain.js).
+        // Antes solo whatsappSaas.js (Baileys) la enviaba.
+        if (result?.quotePdfBuffer) {
+            try {
+                await sendTelegramDocument(
+                    botConfig.telegram_bot_token || process.env.TELEGRAM_BOT_TOKEN,
+                    chatId,
+                    result.quotePdfBuffer,
+                    'Cotizacion.pdf'
+                );
+            } catch (docErr) {
+                console.error('[Telegram] Error enviando cotización PDF:', docErr.message);
+            }
+        }
+
         // 10. Incrementar contador de mensajes del tenant (fire and forget)
         supabase.from('users')
             .update({ monthly_messages_used: (user?.monthly_messages_used || 0) + 1 })
@@ -409,6 +425,21 @@ async function sendTelegramMessage(token, chatId, text) {
             { timeout: 10000 }
         ).catch(e => console.warn('[Telegram] sendMessage plain text error:', e.response?.data?.description || e.message));
     });
+}
+
+// Helper: enviar un documento (ej. PDF de cotización) -- Telegram acepta
+// subir los bytes reales vía multipart/form-data en el campo `document`.
+async function sendTelegramDocument(token, chatId, buffer, filename = 'documento.pdf') {
+    if (!token) return;
+    const cleanToken = String(token).replace(/['"]/g, '').trim();
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    form.append('document', new Blob([buffer], { type: 'application/pdf' }), filename);
+    try {
+        await axios.post(`https://api.telegram.org/bot${cleanToken}/sendDocument`, form, { timeout: 15000 });
+    } catch (err) {
+        console.warn('[Telegram] sendDocument error:', err.response?.data?.description || err.message);
+    }
 }
 
 // Helper: enviar mensaje con botones (para ALEX Inclusive quick replies)

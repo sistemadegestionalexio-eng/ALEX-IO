@@ -203,8 +203,9 @@ const handleWebchatMessage = async (req, res) => {
             ...messageRouterModule.createStandardizedMessage('web', senderId, text, enrichedMetadata),
             history: req.body.history || []
         };
-        const replyText = await messageRouterModule.processMessageLocally(stdMessage);
-        
+        const aiResult = await messageRouterModule.processMessageLocally(stdMessage);
+        const replyText = aiResult?.text;
+
         console.log(`🧠 [Webchat] Respuesta generada:`, replyText);
         
         const responsePayload = { 
@@ -561,7 +562,8 @@ router.post('/webchat/voice', voiceUpload.single('audio'), async (req, res) => {
             ...messageRouterModule.createStandardizedMessage('web', senderId || 'voice_user', transcription, enrichedMetadata),
             history: historyRaw
         };
-        const replyText = await messageRouterModule.processMessageLocally(stdMessage);
+        const aiResult = await messageRouterModule.processMessageLocally(stdMessage);
+        const replyText = aiResult?.text;
 
         const responsePayload = {
             success: true,
@@ -680,8 +682,9 @@ router.post('/discord', async (req, res) => {
             // Process in background and send follow-up
             setImmediate(async () => {
                 try {
-                    const replyText = await messageRouterModule.processMessageLocally(stdMessage);
-                    
+                    const aiResult = await messageRouterModule.processMessageLocally(stdMessage);
+                    const replyText = aiResult?.text;
+
                     if (Date.now() - startTime > DISCORD_TOKEN_TTL) {
                         console.warn('[Discord] Interaction token expiró antes de responder');
                         return; // Discord ya no aceptará el PATCH

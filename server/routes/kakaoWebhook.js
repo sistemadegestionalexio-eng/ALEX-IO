@@ -127,7 +127,11 @@ router.post('/:botId?', async (req, res) => {
         let aiResponseText = '';
         let isTimeout = false;
         
-        const aiPromise = processMessageLocally(normalizedPayload).then(reply => {
+        // 30 jul 2026: processMessageLocally ahora devuelve
+        // {text, quotePdfBuffer} en vez de un string plano -- extraer
+        // .text acá para no romper lo que Kakao espera enviar/loguear.
+        const aiPromise = processMessageLocally(normalizedPayload).then(aiResult => {
+            const reply = aiResult?.text || '';
             // --- TAREA 7: Track AI Cost ---
             // trackAIUsage es fire-and-forget y devuelve undefined (no una
             // Promise) -- el .catch() encadenado original crasheaba.
@@ -138,7 +142,7 @@ router.post('/:botId?', async (req, res) => {
                     provider: 'openai', // Default platform provider
                     model: 'gpt-4o-mini',
                     tokensIn: Math.ceil(text.length / 4),
-                    tokensOut: Math.ceil((reply || '').length / 4)
+                    tokensOut: Math.ceil(reply.length / 4)
                 });
             } catch (e) { /* telemetría, no crítica */ }
             return reply;

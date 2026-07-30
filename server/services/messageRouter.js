@@ -35,13 +35,13 @@ const handleIncomingMessage = async (standardizedMessage) => {
     try {
         logInfo(`[MessageRouter] Mensaje recibido de la plataforma: ${standardizedMessage.platform}`);
         
-        const botResponseText = await processMessageWithAI(standardizedMessage);
-        if (!botResponseText) {
+        const aiResult = await processMessageWithAI(standardizedMessage);
+        if (!aiResult || !aiResult.text) {
             logInfo(`[MessageRouter] Bot response is empty (manual pause or opt-out skipped). Skipping platform routing.`);
             return;
         }
 
-        await routeResponseToPlatform(standardizedMessage.platform, standardizedMessage.senderId, botResponseText, standardizedMessage.metadata);
+        await routeResponseToPlatform(standardizedMessage.platform, standardizedMessage.senderId, aiResult.text, standardizedMessage.metadata, aiResult.quotePdfBuffer);
 
         trackEvent({
             event_id: crypto.randomUUID(),
@@ -143,7 +143,7 @@ const processMessageWithAI = async (msg) => {
             await optOutService.registerNlpOptOut(tenantId, msg.senderId, cleanText);
             const optOutReply = 'Has sido dado de baja de la lista. No recibirás más mensajes promocionales.';
             logToDB('OUTBOUND', optOutReply);
-            return optOutReply;
+            return { text: optOutReply, quotePdfBuffer: null };
         }
 
         // --- Human Handoff / Bot Pause check ---
@@ -166,7 +166,7 @@ const processMessageWithAI = async (msg) => {
                 logInfo(`[MessageRouter] Continuing existing booking session for user ${msg.senderId}.`);
                 const bookingReply = await bookingService.handleBookingMessage(tenantId, instanceId, msg.senderId, cleanText, msg.text, bookingSession);
                 logToDB('OUTBOUND', bookingReply);
-                return bookingReply;
+                return { text: bookingReply, quotePdfBuffer: null };
             }
         } catch (bookingErr) {
             logError('[MessageRouter] Error processing conversational booking flow', bookingErr);
@@ -191,7 +191,7 @@ const processMessageWithAI = async (msg) => {
             }
             const confirmationReply = CONFIRMATION_MESSAGES[explicitProfileType];
             logToDB('OUTBOUND', confirmationReply);
-            return confirmationReply;
+            return { text: confirmationReply, quotePdfBuffer: null };
         }
 
         const accessProfile = await inclusiveService.analyzeAndUpdateProfile({
@@ -233,7 +233,13 @@ const processMessageWithAI = async (msg) => {
         const fullHistoryContext = [...history, { role: 'assistant', content: answer }];
         processLeadAsync(tenantId, instanceId, msg.senderId, fullHistoryContext).catch(e => logError('[MessageRouter] Lead process error', e));
 
-        return answer;
+        // 30 jul 2026: el Módulo Premium de cotizaciones (alexBrain.js,
+        // `[GENERATE_QUOTE_PDF: ...]`) ya generaba el PDF real en
+        // result.quotePdfBuffer, pero solo whatsappSaas.js (Baileys) lo
+        // revisaba y lo mandaba -- WebChat/360dialog/Meta Cloud/Discord/
+        // TikTok (todos los canales que pasan por acá) nunca lo entregaban,
+        // aunque la IA lo generara. Se propaga hasta routeResponseToPlatform.
+        return { text: answer, quotePdfBuffer: result.quotePdfBuffer || null };
     } catch (e) {
         const isTimeout = e.message === 'AI_TIMEOUT';
         if (isTimeout) {
@@ -241,15 +247,15 @@ const processMessageWithAI = async (msg) => {
         } else {
             logError('[MessageRouter] Error en alexBrain', e);
         }
-        const fallback = isTimeout 
+        const fallback = isTimeout
             ? '¡Hola! Te pido mil disculpas por la demora, justo tuve una microinterrupción de señal. Decime, ¿a qué se dedica tu negocio hoy?'
             : '¡Hola! Disculpame la demora, se me cayó un segundo la señal. Contame, ¿a qué se dedica tu negocio hoy?';
         logToDB('OUTBOUND', fallback);
-        return fallback;
+        return { text: fallback, quotePdfBuffer: null };
     }
 };
 
-const routeResponseToPlatform = async (platform, senderId, text, metadata = {}) => {
+const routeResponseToPlatform = async (platform, senderId, text, metadata = {}, quotePdfBuffer = null) => {
     const instanceId = metadata?.instanceId;
     logInfo(`[MessageRouter] Routing response to ${platform} for instance ${instanceId}`);
 
@@ -265,6 +271,19 @@ const routeResponseToPlatform = async (platform, senderId, text, metadata = {}) 
         if (adapter) {
             await adapter.sendMessage(senderId, text);
             logInfo(`[MessageRouter] Response sent via ${platform} [${instanceId}]`);
+
+            // 30 jul 2026: entregar el PDF de cotización real si alexBrain
+            // lo generó -- antes solo whatsappSaas.js (Baileys) lo hacía.
+            if (quotePdfBuffer && typeof adapter.sendDocument === 'function') {
+                try {
+                    await adapter.sendDocument(senderId, quotePdfBuffer, 'Cotizacion.pdf');
+                    logInfo(`[MessageRouter] Cotización PDF enviada via ${platform} [${instanceId}]`);
+                } catch (docErr) {
+                    logError(`[MessageRouter] Error enviando cotización PDF via ${platform} [${instanceId}]:`, docErr.message);
+                }
+            } else if (quotePdfBuffer) {
+                logError(`[MessageRouter] Cotización generada pero el adapter de ${platform} no soporta sendDocument -- no se pudo entregar.`);
+            }
         } else {
             throw new Error(`Failed to get adapter for ${platform} / instance ${instanceId}`);
         }
