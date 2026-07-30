@@ -9102,3 +9102,112 @@ de caso de uso, ya explicado al dueño paso a paso.
 4. Si Messenger vuelve a desconectarse/borrarse solo, buscar en los
    logs de Render del momento exacto -- sigue siendo el único pendiente
    sin causa raíz confirmada de toda la sesión.
+
+---
+
+## 79. TELEGRAM -- BUG REAL DEL "LOOP" + FUNCIÓN DE COTIZACIÓN PDF EN TODOS LOS CANALES (30 julio 2026)
+
+### Bug real de Telegram: `messages.role` no existe -- causaba el "loop"
+
+El dueño confirmó que Telegram ya respondía (fix de la sección 78), pero
+reportó un "loop": el bot repetía el mismo saludo genérico sin importar
+qué le escribieran. Confirmado con evidencia real: **cero mensajes de
+Telegram existían en la tabla `messages`**, pese a que el bot respondía
+-- el insert fallaba en cada turno con un error real de Postgrest
+(`column messages.role does not exist` -- la columna real es
+`direction`, valores `'INBOUND'`/`'OUTBOUND'`, mismo patrón ya usado
+correctamente en `messageRouter.js`), silenciado por el `try/catch` del
+fix anterior (evitó el crash, pero no la causa real). Sin historial
+persistido, `alexBrain.generateResponse()` siempre veía una conversación
+vacía y repetía el saludo inicial -- mismo patrón exacto que el bug de
+la sección 25 (WhatsApp, columna `intent`). Arreglado en
+`telegramWebhook.js` (lectura y escritura), commit `732e75e`. Verificado
+con 2 turnos reales simulados (con mock de Redis, ya que este entorno
+local no tiene Redis pero producción sí) -- 5/5 checks: los mensajes
+ahora persisten con `direction`, y el segundo turno recibe historial
+real.
+
+**Housekeeping de contenido, a pedido explícito del dueño:** el tenant
+demo (`e07fbe1b`) tenía 3 bots (ADJUSTY BODY, ALEX IO, CAMA DE PILATES).
+Como el deep link de Telegram no especifica cuál bot usar y el fallback
+toma el más viejo creado, se borraron los otros 2 y quedó solo **ALEX
+IO** -- sin filas huérfanas en `bot_configs` (confirmado antes de
+borrar).
+
+### Función de cotización PDF -- ya existía, ahora funciona en todos los canales
+
+A pedido del dueño ("que Alex IO pueda generar un presupuesto"): se
+confirmó que la función **ya estaba construida** en `alexBrain.js`
+(Módulo Premium, etiqueta mágica `[GENERATE_QUOTE_PDF: {...}]`) desde
+antes de esta sesión -- cuando el cliente pide explícitamente un
+presupuesto, la IA la emite al final de su respuesta, el sistema la
+detecta con un regex, genera un PDF real vía `pdfService.js` y lo deja
+en `result.quotePdfBuffer`.
+
+**El gap real encontrado:** solo `whatsappSaas.js` (Baileys) revisaba
+`result.quotePdfBuffer` y lo mandaba -- Telegram, Messenger, Instagram,
+WebChat, 360dialog/Meta Cloud, Discord y TikTok (todos los canales que
+pasan por `messageRouter.js`) lo generaban y lo perdían en silencio,
+porque `processMessageWithAI()` devolvía solo un string plano (perdiendo
+el buffer) y ningún adapter de esos canales tenía un método para
+mandar archivos.
+
+**Cómo usarlo hoy (para cualquier bot/tenant, no solo el demo):** el
+cliente le pide al bot, en lenguaje natural, un presupuesto o precios
+detallados (ej. "necesito un presupuesto", "cuánto sale, mandame el
+precio detallado") -- la IA arma el JSON de ítems/precios según lo que
+sepa del negocio (nunca inventa precios que no tenga en su prompt/RAG) y
+el sistema entrega el PDF real como adjunto en el mismo chat, en
+cualquiera de los canales conectados.
+
+**Cambios (commit `34f7ab8`):**
+- `messageRouter.js`: `processMessageWithAI()` ahora devuelve
+  `{text, quotePdfBuffer}` en cada punto de retorno (antes un string
+  plano), y `routeResponseToPlatform()` manda el PDF vía
+  `adapter.sendDocument()` si el adapter lo soporta. Se actualizaron los
+  5 llamadores externos que esperaban el string viejo
+  (`webhooks-multi.js` x3, `manychatAPI.js`, `kakaoWebhook.js`) para no
+  romperlos.
+- `facebookMessengerAPI.js` / `instagramDirectAPI.js`: nuevo
+  `sendDocument()` -- sube los bytes reales del PDF vía multipart
+  (`FormData`/`Blob` nativos de Node, sin el paquete `form-data`;
+  confirmado con una prueba real que axios 1.18.1 lo maneja
+  correctamente) a la Send API de Meta.
+- `telegramWebhook.js`: nuevo `sendTelegramDocument()` -- sube el PDF
+  vía multipart al endpoint `sendDocument` de Telegram.
+
+**Verificado (evidencia real, 2 scripts aislados para evitar
+contaminación de caché de módulos entre mocks de axios):**
+- Telegram (3/3): simulación real del webhook con `alexBrain` mockeado
+  devolviendo un buffer fijo -- confirma que `sendDocument` se llama
+  con el endpoint correcto tras la respuesta normal.
+- Messenger + Instagram (6/6): servidor Express+multer real recibiendo
+  el multipart real -- confirma recipient, bytes del archivo y
+  mimetype correctos en ambos.
+- `node -c` en los 7 archivos tocados, `npm test` 29/29.
+
+**No verificado:** que la IA real, con el prompt actual (genérico, sin
+precios concretos) decida emitir la etiqueta espontáneamente -- probado
+en vivo y no lo hizo (comportamiento correcto de su parte, ya que no
+tiene precios reales para poner; su propia restricción dice "no
+inventes precios que no tengas confirmados"). Para que el demo de ALEX
+IO cotice de verdad, hace falta cargarle precios/servicios concretos en
+el prompt (pendiente, ver sección de abajo sobre la iteración del
+prompt).
+
+### Pendiente: iteración del prompt de ALEX IO (en curso, sin cerrar)
+
+El dueño pidió mejorar el prompt demo de ALEX IO para generar empatía,
+confianza, y que sin importar la cantidad de mensajes termine
+agendando una llamada. Se armó un primer borrador (v1) con: identidad
+concreta de qué hace ALEX IO (no "Servicios Profesionales" vago),
+prioridad en escuchar el negocio del cliente antes de pitchear, manejo
+de objeciones específico (soy un bot / cuánto cuesta / no sé si sirve
+para mi rubro), y objetivo persistente de agendar una llamada de 15
+minutos sin perder ese objetivo sin importar cuántos turnos tome. **No
+se terminó de probar ni de aplicar** -- un test con conversación
+simulada real quedó corriendo en background sin producir salida
+(posible cuelgue en una de las llamadas del cascade de IA, no
+diagnosticado). Retomar: volver a correr la prueba con conversación
+simulada, ajustar según resultado, y recién ahí actualizar
+`bots.prompt` del bot ALEX IO real (`0aa49c5e-0d8b-4a15-bd9d-89ca08bec25a`).
