@@ -9605,3 +9605,66 @@ no uno solo:
 2. Una vez corrida, repetir la verificación real de punta a punta
    (tenant de prueba + whitelist real + confirmación de bloqueo/permiso
    contra la fila real de la base, no solo la lógica aislada).
+
+---
+
+## 84. MIGRACIONES 26 Y 27 -- YA CONFIRMADAS APLICADAS (31 julio 2026)
+
+El dueño pidió correr las migraciones 26 (registro OTP) y 27 (video de
+bienvenida) en Supabase. Antes de pedirle que las corriera, se verificó
+contra la base real si hacía falta -- **las 4 piezas ya existían**:
+tabla `pending_signups`, `users.address`, `users.business_description`
+(migración 26) y `users.onboarding_video_seen_at` (migración 27).
+Ninguna acción necesaria de este lado -- quedan como pendiente real solo
+las 2 acciones externas ya documentadas en la sección 60: aprobar el
+template de WhatsApp para el OTP (`SIGNUP_OTP_TEMPLATE_NAME`) y
+grabar/subir el video de bienvenida (`VITE_ONBOARDING_VIDEO_URL`).
+
+## 85. LOGIN CON GOOGLE -- OCULTO POR DECISIÓN EXPLÍCITA DEL DUEÑO (31 julio 2026)
+
+El dueño preguntó si dejar o sacar el botón "Continuar con Google" del
+login (no estaba configurado en Supabase) y si representaba un riesgo
+de seguridad. Investigado antes de opinar:
+
+- **No es inseguro tal cual estaba.** `handleGoogleLogin()` delega 100%
+  en `supabase.auth.signInWithOAuth({provider:'google'})` -- sin ningún
+  secreto propio en el frontend, y `redirectTo` usa
+  `window.location.origin` (no es controlable por URL externa, sin
+  riesgo de open-redirect). Si el proveedor no está habilitado en el
+  panel de Supabase, el botón simplemente devuelve un error visible al
+  usuario -- no crea ninguna sesión. El único problema real era de UX
+  (un botón que falla), no de seguridad.
+- **Tampoco compite con el registro verificado por WhatsApp** (secciones
+  55-60) -- confirmado leyendo el código: el botón de Google y el
+  registro simple ya estaban condicionados a
+  `whatsappVerificationRequired === false`
+  (`Login.jsx`), y ese flag sale de `isWhatsappVerificationActive()`
+  (`signupVerification.js`), que es simplemente `!!process.env.SIGNUP_OTP_TEMPLATE_NAME`.
+  O sea: el día que se active esa variable (template de WhatsApp
+  aprobado), el sistema YA oculta Google/registro-simple para nuevos
+  usuarios automáticamente y fuerza el flujo de 3 pasos -- sin que haga
+  falta ningún cambio de código adicional. No había ningún bypass real
+  que arreglar.
+
+**Decisión del dueño ("ocultarlo por ahora"):** oculto con un flag
+reversible en un solo lugar, `const GOOGLE_LOGIN_ENABLED = false;`
+al tope de `Login.jsx` -- para reactivarlo en el futuro (cuando se
+configure el proveedor Google en el panel de Supabase), alcanza con
+cambiar esa constante a `true`, sin tocar nada más. Se ocultó también
+el separador "o con email" (sin el botón de Google arriba, no tiene
+sentido visual -- el form de email ya queda como única opción, sin
+separador).
+
+**Verificado (evidencia real, no solo build):**
+- `npx vite build` limpio.
+- **Prueba visual real en navegador** (Vite dev server local, sin
+  mocks): pestaña "Iniciar Sesión" -- confirmado sin botón de Google ni
+  separador, el form de email/contraseña queda directo. Pestaña
+  "Registrarse" -- mismo resultado, con los campos de captación de
+  datos (nombre completo, dirección, WhatsApp, rubro) visibles como
+  siempre. Un error de consola sobre `/api/auth/signup/config`
+  (HTTP 500) es esperado -- no había backend corriendo en esta prueba,
+  solo el frontend; confirma además que el fail-safe ya documentado
+  (cae a `whatsappVerificationRequired: false` si el fetch falla) sigue
+  funcionando, sin relación con este cambio.
+- Test suite del backend (sin cambios de backend en este commit): 29/29.

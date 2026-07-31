@@ -5,6 +5,14 @@ import { Loader2, ArrowLeft, Globe as GlobeIcon, Mail, Key } from 'lucide-react'
 import { motion } from 'framer-motion';
 import SignupVerification from './SignupVerification';
 
+// 31 jul 2026: el proveedor Google todavía no está habilitado en el
+// panel de Supabase (Auth -> Providers -> Google) -- el botón no era
+// inseguro (Supabase rechaza el intento sin filtrar nada), pero fallaba
+// con un error confuso para el usuario. Oculto por decisión explícita
+// del dueño "por ahora" -- para reactivarlo: configurar el proveedor en
+// Supabase y cambiar esta constante a `true`, sin tocar nada más.
+const GOOGLE_LOGIN_ENABLED = false;
+
 function TurnstileWidget({ onVerify }) {
     const containerRef = useRef(null);
     const widgetId     = useRef(null);
@@ -436,8 +444,8 @@ export default function Login() {
                     </div>
                 )}
 
-                {/* Google Button */}
-                {(!isSignUp || whatsappVerificationRequired === false) && !isResetting && !isUpdatingPassword && (
+                {/* Google Button -- oculto por ahora, ver GOOGLE_LOGIN_ENABLED arriba */}
+                {GOOGLE_LOGIN_ENABLED && (!isSignUp || whatsappVerificationRequired === false) && !isResetting && !isUpdatingPassword && (
                 <button
                     onClick={handleGoogleLogin}
                     disabled={loading}
@@ -454,7 +462,10 @@ export default function Login() {
                 </button>
                 )}
 
-                {(!isSignUp || whatsappVerificationRequired === false) && !isResetting && !isUpdatingPassword && (
+                {/* Separador "o con email" -- solo tiene sentido si el botón de
+                    Google (arriba) está visible; si Google está oculto, el
+                    form de email ya es la única opción, no hace falta separar. */}
+                {GOOGLE_LOGIN_ENABLED && (!isSignUp || whatsappVerificationRequired === false) && !isResetting && !isUpdatingPassword && (
                 <div className="flex items-center gap-3 mb-5">
                     <div className="flex-1 h-px" style={{ background: 'rgba(255,255,255,0.06)' }} />
                     <span className="text-white/20 text-xs">o con email</span>
