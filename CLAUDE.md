@@ -9369,17 +9369,26 @@ para usar `business_settings` (la tabla real, ya usada por
   inventar un precio), y **aislamiento por tenant confirmado** (un
   tenant distinto ve 0 servicios del primero).
 
-### Pendiente
+### ✅ CERRADO -- commit, deploy y migración confirmados (30 julio 2026, mismo día)
 
-1. **El dueño tiene que correr `29_QUOTE_GENERATION_CURRENCY.sql`** en
-   el SQL Editor de Supabase -- sin eso, la moneda queda siempre en
-   `USD` (fallback seguro, no rompe nada, pero no refleja lo que el
-   tenant configure).
-2. No probado en vivo con una conversación real de WhatsApp/Telegram
+- Commit `674c1e5`, pusheado a `origin/main`. Deploy en producción
+  confirmado por reset real de `uptime_s` (de ~10.150s a 43s entre dos
+  chequeos de `/health/detailed`).
+- **`29_QUOTE_GENERATION_CURRENCY.sql` corrida por el dueño en Supabase
+  -- confirmada con una segunda prueba real de punta a punta** (no solo
+  chequeando que la columna exista): tenant descartable,
+  `default_currency` seteado a `'ARS'`, `generate_quote()` ejecutado de
+  verdad contra ese tenant -> el PDF resultante trae `currency: "ARS"`
+  (antes del fix caía siempre a `'USD'` por defecto, comportamiento
+  seguro pero no el configurado). Datos de prueba borrados al terminar.
+
+### Pendiente (sin cambios, lo único que queda)
+
+1. No probado en vivo con una conversación real de WhatsApp/Telegram
    pidiendo una cotización con varios ítems -- solo verificado a nivel
    de las tools/executor, no del loop completo de `runBookingAgentLoop`
    con el modelo real decidiendo cuándo llamar `generate_quote` (mismo
    patrón de verificación ya aceptado para el agendamiento real en la
-   sección 30 -- probar con un tenant real cuando haya oportunidad).
-3. Cambios sin commitear todavía -- pendiente de confirmación explícita
-   antes de `git commit`/`push`, a diferencia del resto de esta sesión.
+   sección 30 -- probar con un tenant real cuando haya oportunidad, o
+   cuando algún tenant cargue precios reales en su catálogo de
+   Servicios).
