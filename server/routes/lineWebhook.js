@@ -1,8 +1,9 @@
 /**
  * lineWebhook.js — LINE Messaging API webhook (reescrito de cero, 23 julio 2026).
  *
- * El original (ahora lineWebhook.legacy.js, desmontado) estaba muerto de punta
- * a punta pese a figurar como "webhook verificado" en LINE Console:
+ * El original (lineWebhook.legacy.js, desmontado y borrado 30 jul 2026
+ * tras una semana estable en producción) estaba muerto de punta a punta
+ * pese a figurar como "webhook verificado" en LINE Console:
  *   1. Asumía req.body como Buffer vía un express.raw() montado DESPUÉS del
  *      express.json() global de index.js — body-parser saltea el raw si el
  *      body ya fue parseado, así que JSON.parse("[object Object]") mataba

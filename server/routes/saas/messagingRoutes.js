@@ -112,7 +112,9 @@ router.post('/support-chat', async (req, res) => {
 });
 
 // Se ha eliminado el endpoint legacy /webhook (GET y POST) por razones de seguridad.
-// Los webhooks de Meta se manejan de manera segura en server/routes/metaWebhookRoutes.js
+// Los webhooks de Meta se manejan en server/routes/webhooks-multi.js
+// (metaWebhookRoutes.js, mencionado acá antes, era código muerto y roto
+// -- borrado 30 jul 2026, ver index.js).
 
 // --- LIVE CHAT & MANUAL CONTROL ---
 router.post('/messages/send', async (req, res) => {

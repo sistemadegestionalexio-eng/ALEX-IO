@@ -9392,3 +9392,135 @@ para usar `business_settings` (la tabla real, ya usada por
    sección 30 -- probar con un tenant real cuando haya oportunidad, o
    cuando algún tenant cargue precios reales en su catálogo de
    Servicios).
+
+---
+
+## 81. INCIDENTE REAL: Render suspendió producción por límite de plan Free (30 julio 2026)
+
+El dueño mandó captura del panel de Render: `whatsapp-fullstack` (el
+backend real de producción) estaba **suspendido** ("Free usage limit
+reached... Your service is now suspended until the next billing
+period"), confirmado con evidencia real: `curl /health` → `503` en vivo.
+El badge "Free" en el panel confirma que este backend -- el mismo que
+corrió toda la actividad real documentada en este archivo (WhatsApp,
+Meta, Telegram, LINE, Kakao, TikTok, cotizaciones) -- **nunca estuvo en
+un plan pago de Render**, corría en el tier gratuito, que tiene un tope
+de horas de uso por cuenta (no por servicio).
+
+**No es algo que se pueda resolver por código** -- solo el dueño puede
+actualizar el plan (requiere tarjeta de pago real). Se le explicó la
+situación y las 2 opciones (actualizar plan ahora / esperar al próximo
+período de facturación, inviable para un SaaS con clientes reales), sin
+tocar nada de billing. El dueño resolvió la suspensión por su cuenta
+(confirmado después con un segundo `curl /health` → `200`).
+
+**Refuerza la prioridad de un pendiente ya documentado** (secciones 10,
+17, 55): la migración a DigitalOcean como infraestructura primaria
+sigue sin aplicarse (`infra/` de Terraform listo, nunca corrido) --
+mientras tanto, Render sigue siendo el único proveedor real de
+producción, y ahora con evidencia concreta de que corre en un tier con
+riesgo real de suspensión abrupta sin aviso previo más allá del propio
+panel. No se tocó la infraestructura en esta sesión -- queda anotado
+para cuando se retome esa migración.
+
+---
+
+## 82. LIMPIEZA DE CÓDIGO MUERTO Y `.env.example` DESACTUALIZADO (30-31 julio 2026)
+
+El dueño pidió 3 ítems puntuales de limpieza, cada uno verificado antes
+de tocar nada (no se asumió "código muerto" sin confirmar con evidencia
+real).
+
+### 1. Borrado `server/routes/metaWebhookRoutes.js`
+
+Confirmado código muerto Y roto antes de borrar:
+- Llamaba a `alexBrain.processMessage()` -- función que no existe en
+  `alexBrain.js` (confirmado con grep, la real es `generateResponse`).
+  Cualquier mensaje real que le hubiera llegado habría tirado
+  `TypeError`.
+- El webhook real de Meta (confirmado en producción en sesiones
+  anteriores, secciones 67/68/76) apunta a `/api/webhooks/messenger` y
+  `/api/webhooks/instagram` (`webhooks-multi.js`) -- nunca a
+  `/api/meta/webhook`, la ruta que montaba este archivo.
+- Único otro lugar que lo mencionaba: un comentario desactualizado en
+  `routes/saas/messagingRoutes.js` (corregido para apuntar a
+  `webhooks-multi.js`, la ruta real).
+
+Desmontado de `index.js` (`app.use('/api/meta/webhook', ...)` eliminado)
+y borrado el archivo. `metaAuthRoutes.js` (OAuth connect + `/deauthorize`,
+ya arreglado en la sección 61) **no se tocó** -- es un archivo distinto,
+sigue siendo real y necesario.
+
+### 2. Borrado `server/routes/lineWebhook.legacy.js`
+
+Confirmado con grep: cero `require()` en todo el código real -- solo
+`lineWebhook.js` (el reescrito de cero en la sección 75, con tests
+reales, corriendo en producción hace más de una semana sin problemas)
+está montado en `index.js`. El comentario de `lineWebhook.js` que
+documentaba por qué el legacy había quedado desmontado se actualizó
+para reflejar que también fue borrado.
+
+### 3. `server/.env.example` reescrito para reflejar las ~165 variables reales
+
+Corrido `scripts/list-required-secrets.js` (ya existía, sección 19
+Parte D) para obtener el inventario real: **165 variables detectadas
+por grep sobre `server/**/*.js`**, contra las ~20 que tenía la versión
+vieja del archivo (que en realidad ya había crecido a 144 líneas a
+fuerza de parches puntuales de secciones anteriores de esta sesión,
+pero seguía faltando la mayoría). Reescrito completo, organizado por
+servicio (Core, Supabase, Auth/Seguridad, IA, WhatsApp, Meta, Telegram,
+LINE, Discord, Telnyx, TikTok, Kakao, QQ, 360dialog, GHL, ManyChat,
+registro OTP, Email, Pagos, CRM externo, Observabilidad, Cloudflare,
+arquitectura híbrida).
+
+**Hallazgos reales encontrados al hacer el diff línea por línea contra
+el código** (no solo corrido el script y copiado):
+- 6 variables en el `.env.example` viejo **ya no se usan en ningún
+  lado** (confirmado con grep, cero matches):
+  `BRAIN_TIMEOUT_MS`, `DEEPSEEK_TIMEOUT_MS`, `GEMINI_TIMEOUT_MS`,
+  `OPENAI_TIMEOUT_MS`, `TTS_VOICE`, `WHATSAPP_APP_SECRET` -- sacadas del
+  archivo nuevo.
+- Faltaba la sección completa de **360dialog** (`DIALOG360_API_KEY`,
+  `DIALOG360_API_URL`, `DIALOG360_WEBHOOK_SECRET`) -- agregada.
+- `PATH` aparece en la lista del script porque `index.js` extiende el
+  `PATH` del sistema operativo para que Node encuentre `ffmpeg` -- no es
+  una variable de configuración de la app, se dejó fuera a propósito
+  (no tiene sentido que un usuario "configure" el PATH del proceso).
+- **Bug real encontrado de pasada, no corregido (fuera de alcance de
+  esta limpieza puntual):** `STRIPE_PRICE_PRO` y `STRIPE_PRO_PRICE_ID`
+  coexisten en el código para el mismo concepto (precio del plan Pro)
+  -- `config/plans.js` y `services/paymentService.js` leen la primera,
+  `routes/billingRoutes.js` lee la segunda. Si solo se carga una de las
+  dos en Render, alguna parte del flujo de billing queda mal
+  configurada en silencio. Documentado en el `.env.example` nuevo con
+  una nota explícita de "setear ambas hasta que se unifique en el
+  código" -- no se tocó el código en esta pasada, es un fix de billing
+  aparte que merece su propia verificación cuidadosa.
+- Varios pares de alias legacy confirmados con grep antes de
+  documentarlos como tales (no asumidos): `OPENAI_KEY`↔`OPENAI_API_KEY`,
+  `GENAI_API_KEY`/`GOOGLE_API_KEY`↔`GEMINI_API_KEY`,
+  `FB_APP_ID`/`FB_VERIFY_TOKEN`↔`META_APP_ID`/`META_VERIFY_TOKEN`,
+  `WHATSAPP_CLOUD_TOKEN`/`WHATSAPP_PHONE_ID` (usados por
+  `whatsappCloudClient.js`, un cliente alternativo de Cloud API con su
+  propio naming, distinto de `WHATSAPP_ACCESS_TOKEN`/
+  `WHATSAPP_PHONE_NUMBER_ID`).
+
+### Verificado (evidencia real)
+
+- `node -c` en `index.js`, `routes/saas/messagingRoutes.js`,
+  `routes/lineWebhook.js` tras los 2 borrados -- limpio.
+- **Boot real del servidor local** tras ambos borrados: arrancó sin
+  ningún error nuevo, los 4 processors (`ReminderService`,
+  `FollowUpAgent`, `PromptRefinement`, `PatternLearning`) y la
+  recuperación de sesiones reales corrieron normal.
+- Test suite completo: 29/29 reales, antes y después de los 3 cambios.
+- `.env.example` nuevo parseado con `dotenv.parse()` real -- 164 pares
+  clave/valor (165 variables reales menos `PATH`, excluida a propósito)
+  sin errores de sintaxis.
+- **Diff automatizado, dos veces** (`comm` entre el inventario real del
+  script y las claves del archivo nuevo): la primera pasada reveló 2
+  hallazgos reales (faltaba la sección 360dialog completa, y se habían
+  agregado por error 2 variables de Kakao -- `KAKAO_APP_ID`/
+  `KAKAO_BOT_ID` -- que no existen en ningún lado del código real,
+  inventadas por analogía con QQ). Corregidos ambos y re-verificado: el
+  segundo diff dio 0 variables reales faltantes y 0 de más.

@@ -378,8 +378,11 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use('/api/billing', require('./routes/billingRoutes'));
 
 // --- META CLOUD API & INSTAGRAM ---
+// 30 jul 2026: se desmontó y borró metaWebhookRoutes.js (código muerto y
+// roto -- llamaba a alexBrain.processMessage(), que no existe; el
+// webhook real de Meta apunta a /api/webhooks/messenger y
+// /api/webhooks/instagram, ver routes/webhooks-multi.js).
 app.use('/api/meta/auth', require('./routes/metaAuthRoutes'));
-app.use('/api/meta/webhook', require('./routes/metaWebhookRoutes'));
 
 // --- HEALTH & OBSERVABILITY ---
 app.use('/health', require('./routes/healthRoutes'));
