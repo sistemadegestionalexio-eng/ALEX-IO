@@ -242,6 +242,56 @@ router.get('/test-discord', async (req, res) => {
 });
 
 // ==========================================
+// DIAGNÓSTICO DE TELNYX (solo SUPERADMIN)
+// ==========================================
+// 31 julio 2026: mismo patrón que test-telegram/test-discord -- confirmar
+// en vivo si TELNYX_API_KEY/TELNYX_PHONE_NUMBER/TELNYX_PUBLIC_KEY están
+// cargados en Render y son válidos, sin exponerlos. Se reusa el mismo
+// endpoint de solo-lectura que ya usa telnyxAdapter.js's healthCheck()
+// (GET /v2/phone_numbers) -- ya confirmado como forma real de validar la
+// key sin efectos secundarios.
+router.get('/test-telnyx', async (req, res) => {
+    const apiKey = (process.env.TELNYX_API_KEY || '').trim();
+    const configuredPhone = (process.env.TELNYX_PHONE_NUMBER || '').trim();
+    const publicKeyConfigured = !!(process.env.TELNYX_PUBLIC_KEY || '').trim();
+
+    if (!apiKey) {
+        return res.json({
+            success: true,
+            result: { ok: false, error: 'TELNYX_API_KEY no configurada', publicKeyConfigured }
+        });
+    }
+
+    try {
+        const phonesRes = await axios.get('https://api.telnyx.com/v2/phone_numbers', {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            timeout: 8000
+        });
+        const numbers = (phonesRes.data?.data || []).map(p => p.phone_number);
+        return res.json({
+            success: true,
+            result: {
+                ok: true,
+                numbersOnAccount: numbers,
+                configuredPhoneNumber: configuredPhone || null,
+                configuredPhoneMatchesAccount: configuredPhone ? numbers.includes(configuredPhone) : null,
+                publicKeyConfigured
+            }
+        });
+    } catch (err) {
+        console.error('[test-telnyx] falló:', err?.response?.status, err?.response?.data || err.message);
+        return res.json({
+            success: true,
+            result: {
+                ok: false,
+                error: err?.response?.data?.errors?.[0]?.detail || err.message,
+                publicKeyConfigured
+            }
+        });
+    }
+});
+
+// ==========================================
 // WORKERS (RENDER SERVERS)
 // ==========================================
 

@@ -9668,3 +9668,54 @@ separador).
   (cae a `whatsappVerificationRequired: false` si el fetch falla) sigue
   funcionando, sin relación con este cambio.
 - Test suite del backend (sin cambios de backend en este commit): 29/29.
+
+## 86. DIAGNÓSTICO EN VIVO DE TELNYX + PLAN DE ROLLOUT EN 2 ETAPAS (31 julio 2026)
+
+El dueño preguntó por el estado de Telnyx (mismo Grupo 2 de la lista de
+prioridades de la sección 72: "estado real desconocido, había que
+re-confirmar" -- ya se habían construido diagnósticos para Telegram y
+Discord esa misma sesión, faltaba Telnyx). De paso, el dueño confirmó
+el plan de lanzamiento: **etapa 1** = Meta + WhatsApp + Telegram +
+Discord + Telnyx (los que se están cerrando ahora); **etapa 2** = LINE,
+Kakao, QQ y TikTok (ya construidos y verificados en sesiones anteriores,
+sección 74/75, pero deprioritizados para el lanzamiento real hasta
+después de la etapa 1).
+
+### Construido
+
+Mismo patrón exacto que `test-telegram`/`test-discord` (sección 72):
+**`GET /api/admin/test-telnyx`** (SUPERADMIN, `adminRoutes.js`) -- valida
+`TELNYX_API_KEY` real contra `GET https://api.telnyx.com/v2/phone_numbers`
+(mismo endpoint de solo-lectura que ya usa `telnyxAdapter.js` en su
+propio `healthCheck()`), reporta los números reales de la cuenta, si
+`TELNYX_PHONE_NUMBER` configurado coincide con alguno real (detecta el
+mismo tipo de typo que ya pasó con `DEEPSSEEK_API_KEY` en la sección 52,
+addendum 5), y si `TELNYX_PUBLIC_KEY` (verificación de firma de
+webhooks) está presente -- nunca expone ninguna de las 3. Botón
+"Chequear ahora" agregado a **Salud del Sistema**
+(`SystemHealth.tsx`), mismo layout visual que Telegram/Discord.
+
+### Verificado (evidencia real)
+
+- `node -c routes/adminRoutes.js` limpio. `npx vite build` limpio
+  (bundle de `SuperAdminDashboard` creció, confirma que el panel nuevo
+  quedó incluido).
+- Test suite: 29/29.
+- **Servidor real levantado en local + request HTTP real** (JWT de
+  SUPERADMIN firmado con el `JWT_SECRET` real, sin mocks) -- 2/2
+  checks: con auth y sin `TELNYX_API_KEY` local -> `200` con
+  `{ok:false, error:"TELNYX_API_KEY no configurada"}` (no crashea);
+  sin token -> `401`. No se pudo probar el camino `ok:true` desde este
+  entorno porque el `.env` local no tiene una `TELNYX_API_KEY` real
+  (mismo gap ya documentado para otros proveedores a lo largo de toda
+  la sesión) -- confirmar en producción con "Chequear ahora" una vez
+  que el deploy propague.
+- Servidor y script de prueba detenidos/borrados al terminar.
+
+### Pendiente
+
+El dueño tiene que entrar a Salud del Sistema y tocar "Chequear ahora"
+en la tarjeta de Telnyx una vez que el deploy propague, para confirmar
+el estado real contra la `TELNYX_API_KEY`/`TELNYX_PHONE_NUMBER`/
+`TELNYX_PUBLIC_KEY` cargadas en Render -- no se pudo verificar desde
+este entorno local.

@@ -71,6 +71,24 @@ export default function SystemHealth() {
         }
     };
 
+    // 31 julio 2026: mismo patrón -- confirmar en vivo TELNYX_API_KEY/
+    // TELNYX_PHONE_NUMBER/TELNYX_PUBLIC_KEY sin exponerlos (ver
+    // server/routes/adminRoutes.js, GET /api/admin/test-telnyx).
+    const [telnyxResult, setTelnyxResult] = useState(null);
+    const [checkingTelnyx, setCheckingTelnyx] = useState(false);
+
+    const checkTelnyx = async () => {
+        setCheckingTelnyx(true);
+        try {
+            const { data } = await api.get('/api/admin/test-telnyx');
+            setTelnyxResult(data.result);
+        } catch (err) {
+            alert('Error chequeando Telnyx: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setCheckingTelnyx(false);
+        }
+    };
+
     // 25 julio 2026: reparar el webhook de Meta a nivel de app cuando el
     // panel de Meta queda inaccesible por permisos de cuenta/Business.
     // (Re)suscribe page+instagram al campo `messages` con la callback URL
@@ -354,6 +372,59 @@ export default function SystemHealth() {
                             <p className="text-[11px] text-red-400 break-words">{discordResult.error}</p>
                             <p className="text-[11px] text-slate-500 mt-1">
                                 Public key: {discordResult.publicKeyConfigured ? 'configurada' : 'NO configurada'}
+                            </p>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Diagnóstico de Telnyx */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <Send size={16} className="text-sky-400" />
+                        <h3 className="font-bold text-white text-sm">Telnyx</h3>
+                    </div>
+                    <button
+                        onClick={checkTelnyx}
+                        disabled={checkingTelnyx}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {checkingTelnyx ? <RefreshCw size={12} className="animate-spin" /> : <Send size={12} />}
+                        Chequear ahora
+                    </button>
+                </div>
+                <div className="p-4">
+                    {!telnyxResult ? (
+                        <p className="text-xs text-slate-500 italic">Tocá "Chequear ahora" para confirmar si TELNYX_API_KEY es válida y qué números reales tiene la cuenta, sin exponer la key.</p>
+                    ) : telnyxResult.ok ? (
+                        <div className="p-3 rounded-lg border bg-emerald-950/40 border-emerald-900 space-y-1">
+                            <div className="flex items-center gap-2">
+                                <CheckCircle size={14} className="text-emerald-400" />
+                                <span className="text-xs font-bold text-white">
+                                    {telnyxResult.numbersOnAccount.length} número(s) en la cuenta
+                                </span>
+                            </div>
+                            {telnyxResult.numbersOnAccount.length > 0 && (
+                                <p className="text-[11px] text-slate-400 break-words">{telnyxResult.numbersOnAccount.join(', ')}</p>
+                            )}
+                            <p className="text-[11px] text-slate-400">
+                                TELNYX_PHONE_NUMBER configurado ({telnyxResult.configuredPhoneNumber || 'ninguno'}):{' '}
+                                {telnyxResult.configuredPhoneMatchesAccount === null ? 'no seteado' : telnyxResult.configuredPhoneMatchesAccount ? 'coincide con la cuenta ✅' : 'NO coincide con ningún número real ⚠️'}
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                                Public key para verificar firmas: {telnyxResult.publicKeyConfigured ? 'configurada' : 'NO configurada'}
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="p-3 rounded-lg border bg-red-950/40 border-red-900">
+                            <div className="flex items-center gap-2 mb-1">
+                                <XCircle size={14} className="text-red-400" />
+                                <span className="text-xs font-bold text-white">No configurado</span>
+                            </div>
+                            <p className="text-[11px] text-red-400 break-words">{telnyxResult.error}</p>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                                Public key: {telnyxResult.publicKeyConfigured ? 'configurada' : 'NO configurada'}
                             </p>
                         </div>
                     )}
