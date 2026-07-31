@@ -1145,12 +1145,33 @@ app.post('/api/widget/message', async (req, res) => {
         // Verify tenant exists and has webchat enabled
         const { data: user, error: userErr } = await supabase
             .from('users')
-            .select('id, plan, webchat_enabled, monthly_messages_used, monthly_message_limit')
+            .select('id, plan, webchat_enabled, monthly_messages_used, monthly_message_limit, webchat_allowed_origins')
             .eq('id', tenantId)
             .single();
 
         if (userErr || !user) return res.status(404).json({ error: 'Tenant no encontrado' });
         if (!user.webchat_enabled) return res.status(403).json({ error: 'Módulo WebChat no activado' });
+
+        // 31 jul 2026: whitelist opcional de dominios (sección 62 de
+        // CLAUDE.md) -- sin esto, cualquiera que copie el
+        // data-tenant-id/data-instance del <script> público de un tenant
+        // (visible en el HTML de su propio sitio) puede embeberlo en OTRO
+        // sitio y consumir su cuota de mensajes. NULL/vacío = sin
+        // restricción (default, no rompe a nadie que ya tenga el widget
+        // embebido sin haber configurado esto).
+        if (Array.isArray(user.webchat_allowed_origins) && user.webchat_allowed_origins.length > 0) {
+            const originHeader = req.headers.origin || req.headers.referer || '';
+            let originHost = '';
+            try { originHost = new URL(originHeader).hostname; } catch (_) { originHost = ''; }
+            const allowed = user.webchat_allowed_origins.some(d => {
+                const clean = String(d || '').replace(/^https?:\/\//, '').replace(/\/$/, '').toLowerCase();
+                return clean && (originHost === clean || originHost.endsWith(`.${clean}`));
+            });
+            if (!allowed) {
+                console.warn(`[Widget] Origin no autorizado para tenant ${tenantId}: "${originHeader}"`);
+                return res.status(403).json({ error: 'Este widget no está autorizado para este dominio.' });
+            }
+        }
 
         // Check message limit
         if (user.monthly_message_limit > 0 && user.monthly_messages_used >= user.monthly_message_limit) {

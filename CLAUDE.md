@@ -9524,3 +9524,84 @@ el código** (no solo corrido el script y copiado):
   `KAKAO_BOT_ID` -- que no existen en ningún lado del código real,
   inventadas por analogía con QQ). Corregidos ambos y re-verificado: el
   segundo diff dio 0 variables reales faltantes y 0 de más.
+
+---
+
+## 83. WHITELIST OPCIONAL DE DOMINIOS PARA EL WIDGET WEBCHAT PÚBLICO (31 julio 2026)
+
+Cierre del hallazgo "dudoso" dejado abierto en la sección 62 (auditoría
+de `service_role`, 19 julio): decisión delegada explícitamente al
+asistente ("hazlo, decisión tuya") sobre si mitigar el riesgo de abuso
+de cuota del widget WebChat público.
+
+### Investigación previa (antes de decidir el diseño)
+
+Se encontró que existen **dos endpoints públicos de webchat distintos**,
+no uno solo:
+1. **`POST /api/widget/message`** (`index.js`) -- el widget embebible
+   REAL (`client/public/widget.js`), el que un tenant pega en su propio
+   sitio vía `<script data-tenant-id="...">` (ver `WebChatConfig.tsx`,
+   el panel "WebChat B2B" del dashboard). Acá sí importa una whitelist:
+   el `data-tenant-id` queda visible en el HTML público del sitio del
+   tenant -- cualquiera puede copiarlo y embeberlo en OTRO sitio para
+   consumir la cuota de mensajes de la víctima.
+2. **`POST /api/webhooks/webchat`** (`webhooks-multi.js`, usado por
+   `WebChatWidget.jsx`) -- un componente React distinto, usado SOLO
+   dentro del dashboard propio de ALEX IO (chat de soporte autenticado,
+   sección 34) y en la landing pública (`alexio.online`, demo de
+   ventas). No es el mismo producto que el "WebChat B2B" embebible --
+   su dominio legítimo siempre es un dominio propio de ALEX IO, así que
+   una whitelist ahí no tiene el mismo sentido de producto. **No se
+   tocó este segundo endpoint** -- la decisión se acotó al primero, que
+   es el que realmente corresponde al hallazgo de la sección 62.
+
+### Diseño (opt-in, sin romper nada existente)
+
+- **`server/sql/30_WEBCHAT_ALLOWED_ORIGINS.sql`** (nueva, **pendiente de
+  correr en Supabase**): `users.webchat_allowed_origins TEXT[] DEFAULT
+  NULL`. `NULL`/array vacío = sin restricción -- default, así que
+  ningún tenant que ya tenga el widget embebido hoy se rompe con este
+  cambio.
+- **`server/index.js`**, `POST /api/widget/message`: si
+  `webchat_allowed_origins` tiene 1+ valores, se extrae el hostname del
+  header `Origin` (fallback a `Referer`) y se compara contra la lista
+  (match exacto o subdominio, ej. `www.midominio.com` matchea
+  `midominio.com`). Sin header `Origin`/`Referer` -> bloqueado (un
+  request armado a mano sin ese header no pasa). Si no hay whitelist
+  configurada, comportamiento idéntico a antes.
+- **`server/routes/webchatRoutes.js`**: nuevo `GET
+  /api/saas/webchat-config` (lee `config`+`allowedOrigins` actuales) y
+  `POST /api/saas/webchat-config` extendido para aceptar `allowedOrigins`
+  además de `config` (antes solo aceptaba `config`, ahora cualquiera de
+  los dos por separado). Nuevo `normalizeOrigins()`: saca protocolo/path,
+  minúsculas, dedup, tope de 10 dominios (evita un array gigante por
+  error de tipeo/pegado masivo).
+- **`client/src/components/dashboard/WebChatConfig.tsx`**: nueva sección
+  "Dominios Permitidos (Opcional)" en el mismo panel donde el tenant ya
+  copia su código de integración -- un textarea (un dominio por línea)
+  con explicación honesta de qué protege y que dejarlo vacío no cambia
+  nada del comportamiento actual.
+
+### Verificado (evidencia real)
+
+- `node -c` en `index.js` y `webchatRoutes.js`. `npx vite build` limpio.
+- Test suite completo: 29/29.
+- Script descartable con la lógica real replicada (algoritmo idéntico
+  al de `index.js`, para probarlo aislado sin levantar todo el server)
+  -- **8/8 checks de lógica pura**: sin whitelist permite cualquier
+  origen (default), con whitelist permite el dominio exacto y
+  subdominios, bloquea un dominio no listado, bloquea si falta el
+  header `Origin` por completo, y `normalizeOrigins()` limpia
+  protocolo/mayúsculas/duplicados y respeta el tope de 10.
+- El round-trip real contra Supabase (insertar un tenant descartable
+  con la whitelist ya seteada, releer, y confirmar bloqueo/permiso)
+  **se saltó correctamente** porque la migración 30 todavía no corrió
+  -- comportamiento fail-safe esperado, mismo patrón que el resto de
+  las migraciones pendientes de esta sesión.
+
+### Pendiente
+
+1. Correr `30_WEBCHAT_ALLOWED_ORIGINS.sql` en Supabase.
+2. Una vez corrida, repetir la verificación real de punta a punta
+   (tenant de prueba + whitelist real + confirmación de bloqueo/permiso
+   contra la fila real de la base, no solo la lógica aislada).

@@ -25,18 +25,59 @@ router.post('/api/saas/webchat-activate', authenticateTenant, async (req, res) =
     }
 });
 
-// POST /api/saas/webchat-config — save webchat widget config
+// GET /api/saas/webchat-config — read current widget config + allowed origins
+router.get('/api/saas/webchat-config', authenticateTenant, async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const { data, error } = await supabase
+            .from('users')
+            .select('webchat_config, webchat_allowed_origins')
+            .eq('id', tenantId)
+            .maybeSingle();
+        if (error) throw error;
+        res.json({
+            config: data?.webchat_config || null,
+            allowedOrigins: data?.webchat_allowed_origins || []
+        });
+    } catch (e) {
+        const isProd = process.env.NODE_ENV === 'production';
+        res.status(500).json({ error: isProd ? 'Error leyendo configuración' : e.message });
+    }
+});
+
+// Normaliza una lista de dominios ingresados a mano: sin protocolo, sin
+// path, sin espacios, en minúscula, sin duplicados, tope de 10 (evita un
+// array gigante por error de tipeo/pegado).
+function normalizeOrigins(list) {
+    if (!Array.isArray(list)) return [];
+    const cleaned = list
+        .map(d => String(d || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase())
+        .filter(Boolean);
+    return [...new Set(cleaned)].slice(0, 10);
+}
+
+// POST /api/saas/webchat-config — save webchat widget config y/o dominios permitidos
 router.post('/api/saas/webchat-config', authenticateTenant, async (req, res) => {
     try {
         const tenantId = req.tenant.id;
-        const { config } = req.body;
-        if (!config) return res.status(400).json({ error: 'config requerido' });
+        const { config, allowedOrigins } = req.body;
+        if (config === undefined && allowedOrigins === undefined) {
+            return res.status(400).json({ error: 'config o allowedOrigins requerido' });
+        }
+
+        const payload = { updated_at: new Date().toISOString() };
+        if (config !== undefined) payload.webchat_config = config;
+        // 31 jul 2026: whitelist opcional de dominios para el widget
+        // público (sección 62 de CLAUDE.md) -- array vacío = sin
+        // restricción (comportamiento de siempre).
+        if (allowedOrigins !== undefined) payload.webchat_allowed_origins = normalizeOrigins(allowedOrigins);
+
         const { error } = await supabase
             .from('users')
-            .update({ webchat_config: config, updated_at: new Date().toISOString() })
+            .update(payload)
             .eq('id', tenantId);
         if (error) throw error;
-        res.json({ success: true });
+        res.json({ success: true, allowedOrigins: payload.webchat_allowed_origins });
     } catch (e) {
         const isProd = process.env.NODE_ENV === 'production';
         res.status(500).json({ error: isProd ? 'Error guardando configuración' : e.message });
