@@ -9719,3 +9719,70 @@ en la tarjeta de Telnyx una vez que el deploy propague, para confirmar
 el estado real contra la `TELNYX_API_KEY`/`TELNYX_PHONE_NUMBER`/
 `TELNYX_PUBLIC_KEY` cargadas en Render -- no se pudo verificar desde
 este entorno local.
+
+---
+
+## 87. MESSENGER SE BORRÓ SOLO POR SEGUNDA VEZ + TRIGGER DE AUDITORÍA REAL (31 julio 2026)
+
+El dueño reportó "se cae el messenger". Investigado con evidencia real
+contra la base de producción (no solo el reporte) -- **confirmado: la
+misma fila de `whatsapp_sessions` (`provider='messenger'`) que ya se
+había reconectado en la sección 78 (29 julio) volvió a desaparecer por
+completo.** Segunda vez exacta del mismo misterio.
+
+### Evidencia recolectada
+
+- `whatsapp_sessions` del tenant demo (`e07fbe1b-be87-4a7f-a007-640b4fc04ce2`):
+  solo quedan 2 filas -- Instagram (`status: online`, sin cambios) y
+  Telegram (`status: online`, sin cambios). **Cero filas de Messenger.**
+- Búsqueda por el `pageId` real (`1110787782116549`) en TODA la tabla,
+  cualquier tenant: **cero resultados** -- no se movió a otro tenant ni
+  quedó huérfana con otro `instance_id`, se borró de verdad.
+- `error_logs`: sin ningún registro reciente relacionado (los únicos
+  errores de los últimos días son de Baileys/WhatsApp QR, del 18 de
+  julio, sin relación).
+
+Esto descarta definitivamente que haya sido un error de aplicación con
+excepción capturada -- es un DELETE limpio, sin rastro en los logs de
+error del propio backend. Dado que la investigación de código de la
+sección 78 (revisando cada endpoint que toca `whatsapp_sessions`) ya
+había fallado en encontrar la causa la primera vez, seguir revisando
+código a ciegas por tercera vez no es el camino -- hace falta evidencia
+real del momento exacto en que pasa.
+
+### Fix: trigger de auditoría real (no arregla la causa, la atrapa)
+
+**`server/sql/31_WHATSAPP_SESSIONS_AUDIT_TRIGGER.sql`** (nueva,
+**pendiente de correr en Supabase**): tabla nueva
+`whatsapp_sessions_audit` + un trigger `AFTER DELETE OR UPDATE` en
+`whatsapp_sessions` que graba la fila COMPLETA (`to_jsonb(OLD)`) antes
+de cualquier borrado, o antes de cualquier UPDATE que toque
+`status`/`external_mapping_key`/`credentials_encrypted`, con
+`occurred_at` real. 100% aditivo, sin cambiar ningún comportamiento
+existente -- solo agrega un registro más en la misma transacción. La
+próxima vez que esto pase, alcanza con:
+```sql
+SELECT * FROM whatsapp_sessions_audit
+WHERE provider IN ('messenger', 'instagram') OR instance_id ILIKE '%meta%'
+ORDER BY occurred_at DESC LIMIT 20;
+```
+para tener la fila exacta que se borró y el timestamp exacto -- lo
+único que faltaba en las dos investigaciones anteriores.
+
+### Reconexión (acción manual del dueño, no ejecutable desde acá)
+
+Se le dieron los pasos exactos para reconectar por el camino ya probado
+(SuperAdmin -> pestaña "Enterprise / Meta" -> botón "Conectar con
+Facebook" -> elegir la misma Página real) -- no algo que se pueda hacer
+sin su login real de Facebook.
+
+### Pendiente
+
+1. Correr `31_WHATSAPP_SESSIONS_AUDIT_TRIGGER.sql` en Supabase.
+2. El dueño reconecta Messenger vía el flujo real (SuperAdmin -> Meta ->
+   Conectar con Facebook).
+3. Confirmar que la fila quedó bien creada tras reconectar (verificación
+   pendiente, se hará apenas el dueño confirme que reconectó).
+4. Si Messenger vuelve a desaparecer con el trigger ya activo, la
+   consulta de arriba da la respuesta real -- recién ahí investigar la
+   causa con datos concretos en vez de teorías.
