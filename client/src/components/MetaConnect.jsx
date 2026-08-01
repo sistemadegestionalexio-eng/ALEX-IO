@@ -25,7 +25,16 @@ import api from '../api';
 // lista páginas + cuentas de Instagram vinculadas, suscribe webhooks, y
 // guarda cada una en `whatsapp_sessions` con el `external_mapping_key`
 // correcto. Este componente ahora usa ese backend en vez de reinventar nada.
-export default function MetaConnect({ instanceId, companyName }) {
+// 31 julio 2026: `forceEnterprise` -- este componente se usa tanto en el
+// dashboard de un tenant normal (donde el paywall de Enterprise tiene
+// sentido real) como dentro de SuperAdmin (EnterpriseMeta.tsx, ya
+// gateado por su propia ruta -- no debería depender de una llamada de
+// red aparte a /api/billing/status para decidir si mostrarse). Si esa
+// llamada falla por cualquier motivo transitorio, `billingData` queda
+// `null` y el candado de "necesitás Enterprise" se ve idéntico a un
+// tenant real sin el plan -- indistinguible para quien lo mira. Con
+// `forceEnterprise=true` el candado nunca depende de esa llamada.
+export default function MetaConnect({ instanceId, companyName, forceEnterprise = false }) {
     const [billingData, setBillingData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [connecting, setConnecting] = useState(false);
@@ -64,7 +73,7 @@ export default function MetaConnect({ instanceId, companyName }) {
     // servidor (nunca hardcodeado en el frontend) -- solo cuando el tenant
     // es Enterprise, para no cargar el script de terceros para nadie más.
     useEffect(() => {
-        const isEnterprise = billingData?.plan?.toLowerCase() === 'enterprise' || billingData?.plan?.toLowerCase() === 'superadmin';
+        const isEnterprise = forceEnterprise || billingData?.plan?.toLowerCase() === 'enterprise' || billingData?.plan?.toLowerCase() === 'superadmin';
         if (!isEnterprise || sdkReady || metaConfig) return;
 
         let cancelled = false;
@@ -166,7 +175,7 @@ export default function MetaConnect({ instanceId, companyName }) {
 
     if (loading) return <div className="p-8 text-center text-slate-400">Cargando módulos empresariales...</div>;
 
-    const isEnterprise = billingData?.plan?.toLowerCase() === 'enterprise' || billingData?.plan?.toLowerCase() === 'superadmin';
+    const isEnterprise = forceEnterprise || billingData?.plan?.toLowerCase() === 'enterprise' || billingData?.plan?.toLowerCase() === 'superadmin';
 
     // Paso 1: No tiene plan Enterprise
     if (!isEnterprise) {

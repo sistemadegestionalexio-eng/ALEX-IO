@@ -31,7 +31,11 @@ export default function EnterpriseMeta({ tenants }) {
                 <h3 className="text-sm font-bold text-slate-300 px-4 pt-3 pb-1">
                     Tu cuenta de Meta (demo / pruebas internas)
                 </h3>
-                <MetaConnect instanceId="alexio_demo_meta" companyName="ALEX IO (Demo)" />
+                {/* forceEnterprise: esta pantalla ya está gateada por ser
+                    SuperAdmin-only -- no depender de /api/billing/status
+                    de vuelta para decidir si mostrarse (ver comentario en
+                    MetaConnect.jsx). */}
+                <MetaConnect instanceId="alexio_demo_meta" companyName="ALEX IO (Demo)" forceEnterprise />
             </div>
 
             <div className="bg-slate-900 border border-slate-700 rounded-xl overflow-hidden">

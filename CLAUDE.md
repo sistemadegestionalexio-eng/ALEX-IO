@@ -9776,13 +9776,103 @@ Se le dieron los pasos exactos para reconectar por el camino ya probado
 Facebook" -> elegir la misma Página real) -- no algo que se pueda hacer
 sin su login real de Facebook.
 
+### ✅ Trigger confirmado funcionando con un caso real (no solo prueba sintética)
+
+El dueño corrió la migración 31. Se probó con un insert/delete de
+control (fila descartable, borrada al toque) -- **el trigger capturó
+el DELETE perfectamente**, con la fila completa y el timestamp exacto.
+De yapa, mientras se investigaba, el trigger capturó también un
+borrado REAL de producción sin que se lo pidiera: el dueño borró desde
+el panel el bot "DR MIGUEL ANGEL LOPEZ" (`v5_a415c51e-...`, el que
+tenía `status: failed_max_retries` hacía 13 días, ver hallazgo abajo)
+-- quedó registrado en `whatsapp_sessions_audit` con la fila completa,
+confirmando que el trigger funciona también contra un borrado real,
+no solo contra mi prueba de control.
+
+**Sobre la desaparición de Messenger de esta ronda:** confirmado que
+NO generó ninguna entrada de auditoría -- pero el trigger recién quedó
+activo unos minutos DESPUÉS de que se confirmara la reconexión de
+Messenger (08:58:42), así que lo más probable es que la desaparición
+haya ocurrido en esa ventana angosta, antes de que la red estuviera
+tendida -- no una tercera caída nueva sin explicación, sino la misma
+que ya se había detectado, capturada tarde. Con el trigger ya probado y
+confirmado activo, la próxima reconexión de Messenger sí va a quedar
+bajo vigilancia completa desde el primer segundo.
+
+### Hallazgo aparte: bot "DR MIGUEL ANGEL LOPEZ" con `failed_max_retries` hacía 13 días
+
+Investigado a pedido del dueño ("que es esta falla de un bot", sobre
+una fila visible en el panel de Bots en Vivo). `failed_max_retries`
+(`whatsappSaas.js`, el manejador de reconexión de Baileys) significa:
+la conexión de WhatsApp se cortó, el sistema reintentó automáticamente
+hasta `WHATSAPP_MAX_RECONNECT_ATTEMPTS` veces (default 5, con espera
+exponencial 5s→10s→20s→40s→60s), y ninguna funcionó -- el sistema dejó
+de reintentar solo. Confirmado con la fila real: `updated_at: 18 de
+julio` -- 13 días caído sin que nadie lo notara, `owner_email:
+puentesglobales@gmail.com`.
+
+Se avisó que el botón "Reconectar" de ese panel específico
+(`BotStatus.tsx` → `POST /superadmin/bot-action`) depende de que la
+config del bot siga en la memoria del proceso actual del servidor --
+después de 13 días y reinicios de por medio, casi seguro ya no está
+ahí, y hubiera tirado un 404 "configuración no encontrada" en vez de
+reconectar. El dueño confirmó ser el propio dueño de ese bot (no un
+cliente real) y lo eliminó desde el panel -- capturado con evidencia
+real por el trigger de auditoría (arriba). `purgeBotData()` borra
+`document_chunks`/`messages`/`bot_events`/`bot_ai_usage` de ese
+`instance_id` más la fila de `bots` -- los `leads` generados por ese
+bot NO se tocan (esa tabla no está en la lista de limpieza).
+
+## 88. `MetaConnect.jsx` mostraba el candado de Enterprise sin motivo real dentro de SuperAdmin (31 julio 2026)
+
+Reportado con captura: la pantalla "Enterprise / Meta" del propio
+SuperAdmin mostraba "Módulo Enterprise Requerido" / "Contactar Ventas"
+en vez del botón real "Conectar con Facebook" -- justo donde el dueño
+necesitaba reconectar Messenger.
+
+### Causa real
+
+`MetaConnect.jsx` se reusa en 2 contextos muy distintos: 3 lugares
+tenant-facing donde el paywall de Enterprise es legítimo
+(`EnterpriseWizard.jsx`, `ConfigTab.jsx`, `ChannelHub.jsx`) y 1 lugar
+dentro del propio SuperAdmin (`EnterpriseMeta.tsx`, sección 69) donde
+NO debería depender de nada -- ya es una pantalla exclusiva de
+SuperAdmin por su propia ruta. El candado se decide con
+`billingData?.plan === 'enterprise'`, y `billingData` sale de una
+llamada aparte a `GET /api/billing/status` -- si esa llamada falla por
+cualquier motivo transitorio (backend confirmado correcto, con el
+branch `role === 'SUPERADMIN'` -> `plan: 'enterprise'` de la sección
+69 todavía intacto y verificado en el código actual), `billingData`
+queda `null` y el candado se ve **idéntico** a un tenant real sin el
+plan -- indistinguible para quien lo mira, sin ningún mensaje de error
+visible.
+
+### Fix
+
+Nuevo prop `forceEnterprise` (default `false`) en `MetaConnect.jsx` --
+si es `true`, el candado nunca depende de la llamada a
+`/api/billing/status`. `EnterpriseMeta.tsx` ahora pasa
+`forceEnterprise` (screen ya gateada por ser SuperAdmin-only). Los 3
+usos tenant-facing no se tocaron -- siguen dependiendo del billing real,
+que es el comportamiento correcto ahí.
+
+### Verificado
+
+- Build de client limpio (`✓ built in 7m 46s` -- mucho más lento que
+  lo habitual en esta sesión, sin relación con el cambio; sin errores).
+  Bundle de `SuperAdminDashboard` sin cambio de tamaño relevante,
+  confirma que es un cambio chico y localizado.
+- Confirmado por lectura de código que `billingData` en
+  `MetaConnect.jsx` no se usa para nada más que este candado (2 usos
+  exactos en todo el archivo) -- agregar el bypass no tiene efectos
+  secundarios.
+
 ### Pendiente
 
-1. Correr `31_WHATSAPP_SESSIONS_AUDIT_TRIGGER.sql` en Supabase.
-2. El dueño reconecta Messenger vía el flujo real (SuperAdmin -> Meta ->
-   Conectar con Facebook).
-3. Confirmar que la fila quedó bien creada tras reconectar (verificación
-   pendiente, se hará apenas el dueño confirme que reconectó).
-4. Si Messenger vuelve a desaparecer con el trigger ya activo, la
-   consulta de arriba da la respuesta real -- recién ahí investigar la
-   causa con datos concretos en vez de teorías.
+1. Correr `31_WHATSAPP_SESSIONS_AUDIT_TRIGGER.sql` -- **✅ CERRADO**, ver
+   arriba.
+2. El dueño reconecta Messenger una vez más ahora que el candado ya no
+   bloquea el botón y el trigger de auditoría está confirmado activo.
+3. Si Messenger vuelve a desaparecer, la consulta de la sección 87 da
+   la respuesta real -- recién ahí investigar la causa con datos
+   concretos en vez de teorías.
