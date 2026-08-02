@@ -27,6 +27,36 @@ const ensureVerifyTokenConfigured = (res) => {
     return false;
 };
 
+// 31 jul 2026 (auditoría STRIDE, Denial of Service): /webchat y
+// /webchat/voice son públicos (sin JWT, por diseño -- el widget de
+// soporte del dashboard y la demo de la landing) y llaman al cascade
+// real de IA -- pero no tenían NINGÚN rate limit ni chequeo de cuota, a
+// diferencia de /api/widget/message (index.js) que ya tiene el mismo
+// patrón. Mismo criterio acá: límite en memoria por tenantId+IP.
+const webchatRateLimits = new Map();
+const WEBCHAT_RATE_LIMIT_WINDOW_MS = 60000; // 1 minuto
+const WEBCHAT_RATE_LIMIT_MAX = 20; // 20 requests/minuto por clave
+
+setInterval(() => {
+    const cutoff = Date.now() - WEBCHAT_RATE_LIMIT_WINDOW_MS;
+    for (const [key, bucket] of webchatRateLimits) {
+        if (bucket.windowStart < cutoff) webchatRateLimits.delete(key);
+    }
+}, 30_000).unref();
+
+function checkWebchatRateLimit(req, tenantId) {
+    const key = `${tenantId || 'anon'}:${req.ip}`;
+    const now = Date.now();
+    const bucket = webchatRateLimits.get(key) || { count: 0, windowStart: now };
+    if (now - bucket.windowStart > WEBCHAT_RATE_LIMIT_WINDOW_MS) {
+        bucket.count = 0;
+        bucket.windowStart = now;
+    }
+    bucket.count++;
+    webchatRateLimits.set(key, bucket);
+    return bucket.count <= WEBCHAT_RATE_LIMIT_MAX;
+}
+
 /**
  * Discord Signature Verification (Ed25519)
  */
@@ -180,7 +210,11 @@ const handleWebchatMessage = async (req, res) => {
     try {
         const { senderId, text, metadata = {}, tenantId: bodyTenantId } = req.body;
         const tenantId = bodyTenantId || metadata?.tenantId || 'demo-tenant';
-        
+
+        if (!checkWebchatRateLimit(req, tenantId)) {
+            return res.status(429).json({ success: false, error: 'Demasiadas solicitudes, intentá en un momento.' });
+        }
+
         if (!senderId || !text) {
             console.warn(`⚠️ [Webchat] Payload incompleto:`, req.body);
             return res.status(200).json({ 
@@ -519,6 +553,11 @@ router.post('/webchat/voice', voiceUpload.single('audio'), async (req, res) => {
     const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
     try {
         const { senderId, tenantId } = req.body;
+
+        if (!checkWebchatRateLimit(req, tenantId)) {
+            return res.status(429).json({ success: false, error: 'Demasiadas solicitudes, intentá en un momento.' });
+        }
+
         let historyRaw = [];
         try { historyRaw = JSON.parse(req.body.history || '[]'); } catch (_) {}
 

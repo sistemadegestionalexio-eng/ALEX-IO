@@ -9876,3 +9876,188 @@ que es el comportamiento correcto ahí.
 3. Si Messenger vuelve a desaparecer, la consulta de la sección 87 da
    la respuesta real -- recién ahí investigar la causa con datos
    concretos en vez de teorías.
+
+---
+
+## 89. AUDITORÍA STRIDE COMPLETA (31 julio - 1 agosto 2026)
+
+El dueño evaluó instalar `gstack` (paquete externo de 23 skills para
+Claude Code, incluye binarios/TypeScript/runtime Bun) para un pase de
+seguridad OWASP/STRIDE. Se rechazó instalarlo (bajar y ejecutar código
+de una fuente no verificada, con auto-actualización -- fuera de lo que
+este asistente hace sin importar el pedido) pero se ofreció el mismo
+valor real: un pase STRIDE completo y sistemático hecho a mano, con el
+método ya probado en este proyecto (evidencia real contra código y
+base de datos, no teoría). Las 2 auditorías previas de esta sesión
+(secciones 2sexies/57/61/62) ya habían cubierto Tampering e Information
+Disclosure a fondo (6 vulnerabilidades de aislamiento + 3 webhooks
+fail-open, luego confirmado "0 hallazgos nuevos" en un segundo pase) --
+este pase sistemático por categoría encontró terreno nuevo real en
+Spoofing, Repudiation y Denial of Service, que nunca se habían barrido
+de forma metódica.
+
+### 🔴 S — Spoofing: 5 webhooks con el mismo patrón fail-open que ya se
+había arreglado 2 veces para otros canales, pero nunca para estos
+
+Confirmado con lectura de código canal por canal (JWT ya con algorithm
+pinning HS256 en los 3 puntos reales, `SUPERADMIN_BYPASS_TOKEN` ya
+deshabilitado en producción -- ambos limpios, sin cambios): **QQ,
+Discord, Kakao, Telnyx SMS y Telnyx Voice** tenían
+`if (secretoConfigurado) { verificar }` **sin ningún `else` que
+rechace** -- si la variable de entorno no estaba seteada, la
+verificación de firma se saltaba por completo y CUALQUIERA podía
+mandar un webhook forjado como si fuera la plataforma real. Mismo
+patrón exacto ya corregido para Telegram/360dialog (sección 35) y
+MercadoPago/Email (sección 61) -- pero nunca se aplicó a estos 5.
+Meta, LINE, Stripe y TikTok confirmados ya fail-closed de antes (sin
+bypass branch, o con `throw` explícito en producción -- TikTok es el
+patrón ejemplar que los demás deberían haber seguido).
+
+**Hallazgo extra en QQ:** sin `appId` en la URL, el lookup del bot caía
+a `.limit(1)` -- literalmente cualquier bot con `provider='qq'` que
+existiera en toda la base, cruzando tenants sin ningún control.
+
+**Hallazgo extra en Telnyx (ambos webhooks):** el HMAC se calculaba
+sobre `JSON.stringify(req.body)` en vez de los bytes crudos
+(`req.rawBody`) -- mismo bug ya encontrado y corregido en
+Discord/TikTok/LINE/Kakao, nunca aplicado a Telnyx. Esto significa que
+la verificación **fallaba siempre** ante un webhook real, incluso con
+la key bien configurada -- un bug de confiabilidad además del de
+seguridad.
+
+**Fix aplicado a los 5 archivos** (`qqWebhook.js`, `discordWebhook.js`,
+`kakaoWebhook.js`, `telnyxWebhook.js`, `telnyxCallWebhook.js`): mismo
+criterio fail-closed -- sin secreto/key configurada, se rechaza en
+producción (403/401 según el canal), se sigue permitiendo saltear la
+verificación fuera de producción para poder probar sin credenciales
+reales. QQ además: sin `appId`, se descarta el mensaje en vez de
+adivinar el tenant. Telnyx además: HMAC sobre `req.rawBody` real.
+
+**Verificado (evidencia real):** `node -c` en los 5 archivos, 29/29
+tests, y un **servidor Express real** (no mocks) con `NODE_ENV=production`
+forzado y las 5 variables sin setear -- 5/5 checks: los 5 canales
+rechazan correctamente (401/403 según corresponda) en vez de procesar
+el mensaje sin validar nada.
+
+### ✅ T — Tampering: sin hallazgos nuevos
+
+Spot-check de `appointments.js` completo y `promptRefinementDashboard.js`
+(rutas nuevas de esta sesión) -- todo correctamente scoped por
+`tenant_id`/`assertOwnsBot`. Grep de todo el servidor buscando
+mass-assignment (`.update(req.body)` sin allow-list) -- cero
+resultados. Confirma lo que ya habían cerrado las 2 auditorías previas.
+
+### 🔴 R — Repudiation: borrar un bot destruía su propia evidencia de borrado
+
+`purgeBotData()` (llamada por el flujo de `POST
+/superadmin/bot-action` con `action='delete'`) borraba TODAS las filas
+de `bot_events` para ese `instance_id` -- incluyendo el propio evento
+`"Bot ELIMINADO por SuperAdmin"` que se acababa de insertar unas
+líneas antes. Resultado: no queda ningún rastro durable de quién borró
+un bot, cuándo, ni por qué -- la única evidencia se autodestruye como
+parte del mismo proceso que la generó.
+
+**Fix:** se sacó `bot_events` de la lista de limpieza de
+`purgeBotData()` (`server/services/whatsapp/sessionLifecycle.js`) --
+un `bot_events` huérfano (instance_id sin fila en `bots`) es
+exactamente el rastro de auditoría que hace falta, mismo criterio que
+`whatsapp_sessions_audit` (sección 87) preservando la fila borrada.
+
+**Confirmado por el lado positivo:** `superadmin.js` ya tiene un
+sistema de auditoría real y durable (`admin_audit_logs` vía
+`logAdminAction()`), usado en 9 de sus 23 endpoints mutantes
+(set-plan, set-addon, add-credits, tenant-action, purge-bots,
+delete-partner, password resets). Se investigó `/apply-promo`
+específicamente por no llamar a `logAdminAction` -- **no es un
+hallazgo real**, confirmado que ya inserta en una tabla `promotions`
+separada (existe en producción, verificado con una consulta real) con
+`applied_by`. Quedan sin `logAdminAction` ~14 endpoints de menor
+riesgo (gestión de workers, partners, alertas, tickets de soporte,
+toggle de canales) -- anotado para una pasada futura, no crítico.
+
+### ⚠️ I — Information Disclosure: 80 endpoints con mensajes de error crudos (delegado, no arreglado en esta pasada)
+
+Grep de `error: err.message`/`error: e.message` sin filtro de
+`NODE_ENV` -- **80 ocurrencias en 8 archivos**
+(`superadmin.js` 31, `adminRoutes.js` 12, `appointments.js` 12,
+`saas.js` 10, `leadsAndBroadcast.js` 9, `payments.js` 2,
+`agencyRoutes.js` 3, `saas/superadminRoutes.js` 1), contra el patrón
+correcto (`isProd ? 'genérico' : err.message`) ya usado en
+`webchatRoutes.js`/`billingRoutes.js` de este mismo proyecto. Severidad
+media -- la mayoría de estas rutas ya están detrás de
+`authenticateTenant`/`requireRole('SUPERADMIN')`, así que es fuga de
+detalle de schema/implementación a un usuario ya autenticado, no a un
+atacante anónimo. Demasiado grande para un fix mecánico apurado en 8
+archivos sin revisar cada caso -- se marcó como tarea de seguimiento
+(`spawn_task`, id `task_26602db6`) en vez de apurar 80 ediciones.
+
+También se revisó (y se descartó como hallazgo, no como bug):
+"El usuario ya existe" en `/api/auth/register` -- patrón de UX
+aceptado para signup, no un vector de enumeración de riesgo real en
+este tipo de producto. El login pasa por los mensajes estándar de
+Supabase Auth, no algo custom de este código.
+
+### 🔴 D — Denial of Service: `/webchat` y `/webchat/voice` sin ningún rate limit
+
+`webhooks-multi.js`'s `handleWebchatMessage` (usado por el chat de
+soporte del dashboard y la demo de la landing) y `/webchat/voice`
+(que además llama a Whisper + TTS, dos llamadas de IA por request) son
+públicos, sin JWT, y llaman al cascade real de IA -- pero **cero rate
+limiting y cero chequeo de cuota**, a diferencia de `/api/widget/message`
+(`index.js`), que ya tiene el mismo patrón de protección. Confirmado
+en vivo durante la propia investigación: 2 requests reales de prueba
+(payload con `senderId:'attacker'`) generaron una respuesta real de
+IA y un lead real extraído -- prueba de que el endpoint sí procesa
+tráfico no autenticado sin ningún límite.
+
+**Fix:** mismo patrón que `/api/widget/message` -- límite en memoria
+por `tenantId:IP`, 20 requests/minuto, aplicado a ambos endpoints
+(`webchatRateLimits`, `checkWebchatRateLimit()`).
+
+**Verificado (evidencia real):** servidor Express real, 25 requests
+secuenciales con payload deliberadamente incompleto (para no gastar 25
+llamadas reales a la IA) -- 2/2 checks: las primeras 20 pasan (`200`),
+las 5 siguientes se bloquean con `429`.
+
+### ✅ E — Elevation of Privilege: sin hallazgos nuevos
+
+Confirmado leyendo `middleware/auth.js`: `role` siempre sale de
+`decoded.role` (JWT verificado con algoritmo pinneado) o de
+`isConfiguredAdminEmail(user.email)` (email verificado server-side
+contra `SUPERADMIN_EMAILS`, nunca del cliente) -- nunca de
+`req.body`/query/header. `requireRole()` usa comparación exacta sin
+coerción de tipos. Grep de `req.body.role` en todo el servidor -- cero
+resultados. El bug de `requirePlan()` (comparación rota si el plan no
+es reconocido) ya estaba documentado y corregido preventivamente
+(sección 27) -- sigue sin usarse en ningún lado, confirmado de nuevo.
+
+### Resumen — 4 fixes reales aplicados, 2 categorías sin hallazgos, 1 delegada
+
+| Categoría | Resultado |
+|---|---|
+| Spoofing | 🔴 5 webhooks fail-open corregidos + 2 bugs extra (QQ cross-tenant, Telnyx HMAC roto) |
+| Tampering | ✅ Sin hallazgos nuevos |
+| Repudiation | 🔴 Audit trail de borrado de bots corregido |
+| Information Disclosure | ⚠️ 80 endpoints con error crudo -- delegado (`task_26602db6`) |
+| Denial of Service | 🔴 Rate limit agregado a `/webchat` + `/webchat/voice` |
+| Elevation of Privilege | ✅ Sin hallazgos nuevos |
+
+### Verificado (evidencia real, todo el pase)
+
+- `node -c` en los 7 archivos backend tocados
+  (`qqWebhook.js`, `discordWebhook.js`, `kakaoWebhook.js`,
+  `telnyxWebhook.js`, `telnyxCallWebhook.js`, `sessionLifecycle.js`,
+  `webhooks-multi.js`).
+- Test suite completo: 29/29, verificado después de cada tanda de
+  cambios y una vez más al final con todo junto.
+- 3 servidores Express reales de control (sin mocks) para probar: los
+  5 webhooks fail-closed (5/5), el rate limit de webchat (2/2) --
+  scripts descartables, borrados al terminar cada uno.
+
+### Pendiente
+
+1. Tarea de seguimiento `task_26602db6` (sanear los 80 mensajes de
+   error crudos) -- sin fecha, delegada a una sesión dedicada.
+2. Los ~14 endpoints de `superadmin.js` sin `logAdminAction` (gestión
+   de workers/partners/alertas/tickets) -- riesgo bajo, anotado para
+   una pasada futura, no urgente.

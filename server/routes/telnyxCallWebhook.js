@@ -18,13 +18,25 @@ router.post('/', async (req, res) => {
     const sig = req.headers['telnyx-signature-ed25519'];
     const ts = req.headers['telnyx-timestamp'];
     const pub = process.env.TELNYX_PUBLIC_KEY;
-    if (pub) {
+    // 31 jul 2026 (auditoría STRIDE): mismos 2 fixes que telnyxWebhook.js --
+    // (1) sin TELNYX_PUBLIC_KEY, antes se saltaba la verificación entera en
+    // vez de rechazar; (2) el HMAC se calculaba sobre JSON.stringify(req.body)
+    // en vez de los bytes crudos, así que fallaba siempre ante un webhook
+    // real aunque la key estuviera bien configurada.
+    if (!pub) {
+        if (process.env.NODE_ENV === 'production') {
+            console.warn('[TelnyxCall] TELNYX_PUBLIC_KEY no configurada -- rechazando webhook en producción.');
+            return res.sendStatus(403);
+        }
+        console.warn('[TelnyxCall] TELNYX_PUBLIC_KEY no configurada -- verificación salteada (solo fuera de producción).');
+    } else {
         if (!sig || !ts) {
             console.warn('[TelnyxCall] Firma ausente — rechazando request');
             return res.sendStatus(403);
         }
         try {
-            const msg = `${ts}|${JSON.stringify(req.body)}`;
+            const rawBody = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body);
+            const msg = `${ts}|${rawBody}`;
             const ok = crypto.createVerify('ed25519').update(msg).verify(pub, sig, 'base64');
             if (!ok) {
                 console.warn('[TelnyxCall] Firma inválida — rechazando');

@@ -160,10 +160,18 @@ const purgeBotData = async (instanceId) => {
     if (!isSupabaseEnabled) return;
 
     const db = supabaseAdmin || supabase;
+    // 31 jul 2026 (auditoría STRIDE, Repudiation): `bot_events` se sacó de
+    // esta lista a propósito. Antes, el propio evento "Bot ELIMINADO por
+    // SuperAdmin" (logBotEvent, insertado justo antes de llamar a esta
+    // función) quedaba borrado por esta misma limpieza -- el registro que
+    // probaría quién borró el bot y cuándo se autodestruía junto con el
+    // resto. Un `bot_events` huérfano (instance_id que ya no tiene fila en
+    // `bots`) es exactamente el rastro de auditoría que hace falta, mismo
+    // criterio que `whatsapp_sessions_audit` (sección 87) preservando la
+    // fila borrada.
     const cleanupTargets = [
         { table: 'document_chunks', column: 'instance_id' },
         { table: 'messages', column: 'instance_id' },
-        { table: 'bot_events', column: 'instance_id' },
         { table: 'bot_ai_usage', column: 'instance_id' }
     ];
 

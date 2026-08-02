@@ -35,8 +35,17 @@ router.post('/', async (req, res) => {
     const publicKey = process.env.DISCORD_PUBLIC_KEY;
     const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}));
 
-    // Fail-closed: if public key is configured, signature is mandatory
-    if (publicKey) {
+    // 31 jul 2026 (auditoría STRIDE): antes, sin DISCORD_PUBLIC_KEY
+    // configurada, la verificación se saltaba por completo (mismo patrón
+    // fail-open ya corregido para Telegram/360dialog/MercadoPago/Email).
+    // Fail-closed real: sin key configurada, se rechaza en producción.
+    if (!publicKey) {
+        if (process.env.NODE_ENV === 'production') {
+            console.warn('[Discord] DISCORD_PUBLIC_KEY no configurada -- rechazando webhook en producción.');
+            return res.status(401).send('Signature verification not configured');
+        }
+        console.warn('[Discord] DISCORD_PUBLIC_KEY no configurada -- verificación salteada (solo fuera de producción).');
+    } else {
         if (!signature || !timestamp) {
             console.warn('[Discord] Firma ausente — rechazando request');
             return res.status(401).send('Bad request signature');

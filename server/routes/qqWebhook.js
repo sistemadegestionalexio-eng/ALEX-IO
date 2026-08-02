@@ -37,9 +37,21 @@ router.post('/:appId?', async (req, res) => {
         const body = req.body;
         const signature = req.headers['x-signature-ed25519'];
 
-        // --- TAREA 6: Verificar Firma Ed25519 de Tencent ---
-        const QQ_PUBLIC_KEY = process.env.QQ_APP_PUBLIC_KEY; 
-        if (QQ_PUBLIC_KEY) {
+        // --- Verificar Firma Ed25519 de Tencent ---
+        // 31 jul 2026 (auditoría STRIDE): mismo patrón fail-open ya
+        // corregido para Telegram/360dialog/MercadoPago/Email (secciones
+        // 21/58/61) -- sin QQ_APP_PUBLIC_KEY, la verificación se saltaba
+        // por completo en vez de rechazar. En producción, sin la key
+        // configurada, se rechaza -- no se procesa un mensaje sin poder
+        // confirmar que viene de verdad de Tencent.
+        const QQ_PUBLIC_KEY = process.env.QQ_APP_PUBLIC_KEY;
+        if (!QQ_PUBLIC_KEY) {
+            if (process.env.NODE_ENV === 'production') {
+                console.warn('[QQ] QQ_APP_PUBLIC_KEY no configurada -- rechazando webhook en producción.');
+                return;
+            }
+            console.warn('[QQ] QQ_APP_PUBLIC_KEY no configurada -- verificación salteada (solo fuera de producción).');
+        } else {
             const isValid = verifyQQSignature(req.rawBody || body, signature, QQ_PUBLIC_KEY);
             if (!isValid) {
                 console.warn('[QQ] Invalid Ed25519 Signature. Ignorando mensaje.');
@@ -69,15 +81,22 @@ router.post('/:appId?', async (req, res) => {
 
         logInfo(`[QQ] Recibido evento ${body.t} de ${authorId}: ${text}`);
 
-        // Buscamos el bot en la base de datos por AppId
-        let botQuery = supabase.from('bots').select('tenant_id, id, config').eq('provider', 'qq');
-        if (appId) {
-            botQuery = botQuery.eq('id', appId);
-        } else {
-            botQuery = botQuery.limit(1);
+        // Buscamos el bot en la base de datos por AppId.
+        // 31 jul 2026 (auditoría STRIDE): sin appId en la URL, esto caía a
+        // `.limit(1)` -- literalmente cualquier bot con provider='qq' que
+        // existiera, sin importar el tenant real del mensaje. Cruzaba
+        // tenants sin ningún control. Sin appId real, no hay forma segura
+        // de saber a qué tenant pertenece el mensaje -- se descarta.
+        if (!appId) {
+            logError('[QQ] Webhook sin appId en la URL -- no se puede resolver el tenant de forma segura, descartado.');
+            return;
         }
-
-        const { data: botData, error } = await botQuery.single();
+        const { data: botData, error } = await supabase
+            .from('bots')
+            .select('tenant_id, id, config')
+            .eq('provider', 'qq')
+            .eq('id', appId)
+            .single();
 
         if (error || !botData) {
             logError(`[QQ] Bot no encontrado para webhook.`);

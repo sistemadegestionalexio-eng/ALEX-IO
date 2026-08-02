@@ -27,7 +27,16 @@ router.post('/:botId?', async (req, res) => {
     const crypto = require('crypto');
     const received = req.headers['x-kakao-signature'] || '';
     const kakaoSecret = process.env.KAKAO_WEBHOOK_SECRET;
-    if (kakaoSecret) {
+    // 31 jul 2026 (auditoría STRIDE): antes, sin KAKAO_WEBHOOK_SECRET
+    // configurado, la verificación se saltaba por completo (mismo patrón
+    // fail-open ya corregido para Telegram/360dialog/MercadoPago/Email).
+    if (!kakaoSecret) {
+        if (process.env.NODE_ENV === 'production') {
+            console.warn('[Kakao] KAKAO_WEBHOOK_SECRET no configurado -- rechazando webhook en producción.');
+            return res.sendStatus(403);
+        }
+        console.warn('[Kakao] KAKAO_WEBHOOK_SECRET no configurado -- verificación salteada (solo fuera de producción).');
+    } else {
         // Fail-closed: if secret is configured, signature is MANDATORY
         if (!received) {
             console.warn('[Kakao] Firma ausente — rechazando request');
