@@ -8489,6 +8489,15 @@ coordinarlo primero.**
    /superadmin/bot-action` (superadminRoutes.js) una vez que el punto 2
    esté hecho y probado.
 
+### Secuenciación decidida (2 agosto 2026)
+
+El dueño confirmó explícitamente: retomar el punto 2 (la fase de mayor
+riesgo, que exige una pasada manual real con un número de WhatsApp) recién
+**después** de cerrar Telnyx (diagnóstico de la sección 86, pendiente de
+que el dueño toque "Chequear ahora" en Salud del Sistema). Orden real:
+Telnyx primero, refactor riesgoso después -- no adelantar el punto 2 sin
+esa confirmación previa.
+
 ---
 
 ## 72. LISTADO DE PRIORIDADES DE CONECTORES + DIAGNÓSTICOS EN VIVO PARA TELEGRAM/DISCORD (23 julio 2026)
