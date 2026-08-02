@@ -10058,6 +10058,32 @@ es reconocido) ya estaba documentado y corregido preventivamente
 
 1. Tarea de seguimiento `task_26602db6` (sanear los 80 mensajes de
    error crudos) -- sin fecha, delegada a una sesión dedicada.
-2. Los ~14 endpoints de `superadmin.js` sin `logAdminAction` (gestión
-   de workers/partners/alertas/tickets) -- riesgo bajo, anotado para
-   una pasada futura, no urgente.
+2. ~~Los ~14 endpoints de `superadmin.js` sin `logAdminAction`~~ ✅
+   **RESUELTO (2 agosto 2026)** -- ver sección 90.
+
+---
+
+## 90. AUDIT LOG EN LOS 14 ENDPOINTS DE SUPERADMIN QUE FALTABAN (2 agosto 2026)
+
+Cierre del pendiente de la sección 89 (Repudiation, riesgo bajo).
+Agregado `await logAdminAction(req, ...)` a los 14 endpoints mutantes de
+`superadmin.js` que no lo tenían: `POST/PATCH /workers[/:id]`,
+`POST /move-tenant`, `POST /update-plan-config`, `PATCH /alerts/:id`,
+`POST /partner-action`, `POST /partners/create-full`,
+`POST /partners/create`, `POST /partners/:id/assign-package`,
+`POST /partners/:id/link-tenant`, `PATCH /white-label-partners/:id`,
+`POST /toggle-channel`, `PATCH /support-tickets/:id`,
+`POST /global-connectors/telegram/register-webhook`. Mismo patrón ya
+usado por `set_plan`/`purge_bots`/`delete_partner` -- acción +
+`target_tenant_id` (cuando aplica) + metadata relevante (ids/valores
+nuevos), insertado justo antes del `res.json()` de éxito, nunca antes
+de que la mutación real haya sido confirmada. `/apply-promo` se dejó
+sin tocar a propósito (ya escribe a `promotions` con `applied_by`,
+confirmado no-gap en la sección 89).
+
+**Verificado:** `node -c` limpio, `npm test` 29/29, boot real del
+servidor local confirmado (`GET /health` → 200 en el log de arranque,
+sin errores nuevos relacionados al cambio).
+
+Con esto, los 23 endpoints mutantes de `superadmin.js` quedan con
+audit trail completo (los 9 que ya lo tenían + estos 14).

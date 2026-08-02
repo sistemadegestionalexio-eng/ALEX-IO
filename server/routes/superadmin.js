@@ -767,6 +767,7 @@ router.post('/workers', async (req, res) => {
             created_at:   new Date().toISOString()
         });
         if (error) throw error;
+        await logAdminAction(req, 'create_worker', null, { id, name, url, max_bots, region });
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -782,6 +783,7 @@ router.patch('/workers/:id', async (req, res) => {
             .update({ status, max_bots, name, url, updated_at: new Date().toISOString() })
             .eq('id', id);
         if (error) throw error;
+        await logAdminAction(req, 'update_worker', null, { id, status, max_bots, name, url });
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -818,6 +820,7 @@ router.post('/move-tenant', async (req, res) => {
         if (incErr) console.warn(`⚠️ [SUPERADMIN] No se pudo incrementar current_bots de ${toWorker}:`, incErr.message);
 
         console.log(`🔀 [SUPERADMIN] Tenant ${tid} moved from ${fromWorker} to ${toWorker} by ${req.tenant.email}`);
+        await logAdminAction(req, 'move_tenant', tid, { fromWorker, toWorker });
         res.json({ success: true, message: `Tenant migrado a ${toWorker}` });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -893,6 +896,7 @@ router.post('/update-plan-config', async (req, res) => {
             message_limit: limit,
             updated_at: new Date().toISOString()
         }, { onConflict: 'plan_key' }).catch(() => {}); // Table may not exist yet
+        await logAdminAction(req, 'update_plan_config', null, { plan, price, discount, limit });
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -951,6 +955,7 @@ router.get('/alerts', async (req, res) => {
 // ── PATCH /api/superadmin/alerts/:id ─────────────────────────
 router.patch('/alerts/:id', async (req, res) => {
     // Alerts are computed in real-time — "resolving" just acknowledges
+    await logAdminAction(req, 'acknowledge_alert', null, { alertId: req.params.id });
     res.json({ success: true, message: 'Alerta marcada como resuelta' });
 });
 
@@ -986,6 +991,7 @@ router.post('/partner-action', async (req, res) => {
             if (error) throw error;
         }
 
+        await logAdminAction(req, `partner_action:${action}`, null, { partnerId, value });
         res.json({ success: true, message: `Partner ${partnerId} actualizado.` });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -1066,6 +1072,7 @@ router.post('/partners/create-full', async (req, res) => {
             return res.status(400).json({ error: partnerError.message });
         }
 
+        await logAdminAction(req, 'create_partner_full', userId, { company_name, type, website });
         res.status(201).json({ success: true, partner, user_id: userId });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/create-full error:', e.message);
@@ -1119,6 +1126,7 @@ router.post('/partners/create', async (req, res) => {
             console.warn('[SUPERADMIN] No se pudo actualizar el rol del usuario en auth.users', authErr.message);
         }
 
+        await logAdminAction(req, 'create_partner', user_id, { company_name, type });
         res.status(201).json({ success: true, partner });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/create error:', e.message);
@@ -1177,6 +1185,7 @@ router.post('/partners/:id/assign-package', async (req, res) => {
         if (error) throw error;
         if (!data) return res.status(404).json({ error: 'Partner no encontrado o no es tipo reseller' });
 
+        await logAdminAction(req, 'assign_partner_package', null, { partnerId: id, package: pkg, expires_months });
         res.json({ success: true, partner: data });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/assign-package error:', e.message);
@@ -1233,10 +1242,11 @@ router.post('/partners/:id/link-tenant', async (req, res) => {
 
         if (partnerUpdateError) throw partnerUpdateError;
 
-        res.json({ 
-            success: true, 
+        await logAdminAction(req, 'link_tenant_to_partner', tenant_id, { partnerId: id });
+        res.json({
+            success: true,
             warning: limitReached ? 'El partner superó o alcanzó su límite de paquete con esta asignación.' : null,
-            newCount: activeCount 
+            newCount: activeCount
         });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/link-tenant error:', e.message);
@@ -1300,6 +1310,7 @@ router.patch('/white-label-partners/:id', async (req, res) => {
             .single();
 
         if (error) throw error;
+        await logAdminAction(req, 'toggle_white_label', null, { partnerId: id, is_white_label });
         res.json({ success: true, partner: data });
     } catch (err) {
         console.error('[SuperAdmin] Update White Label Partner Error:', err.message);
@@ -1445,7 +1456,8 @@ router.post('/toggle-channel', async (req, res) => {
             if (error) throw error;
             result = data;
         }
-        
+
+        await logAdminAction(req, 'toggle_channel', tenant_id, { channel, is_enabled });
         res.json({ success: true, permission: result[0] });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -1541,6 +1553,7 @@ router.patch('/support-tickets/:id', async (req, res) => {
             .select()
             .single();
         if (error) return res.status(500).json({ error: error.message });
+        await logAdminAction(req, 'update_support_ticket', null, { ticketId: id, status });
         res.json({ ticket: data });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -1640,6 +1653,7 @@ router.post('/global-connectors/telegram/register-webhook', async (req, res) => 
         );
 
         if (response.data.ok) {
+            await logAdminAction(req, 'register_telegram_webhook', null, { baseUrl });
             res.json({
                 success: true,
                 message: 'Webhook de Telegram registrado correctamente',
