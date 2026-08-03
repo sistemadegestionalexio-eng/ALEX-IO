@@ -638,6 +638,18 @@ function getFunnelSuggestion({ totalLeads, coldCount, hotCount, totalApptCount }
     return null;
 }
 
+// 3 agosto 2026: pedido explícito del dueño -- avisar en el mail a los
+// clientes que usan Baileys (WhatsApp Web/QR) si su bot quedó
+// desconectado. `updateSessionStatus()` (sessionLifecycle.js) usa
+// `'disconnected'` para un logout real y `fatal_error_<code>` cuando
+// Baileys agota los reintentos automáticos (ver CLAUDE.md sección 87,
+// bot "DR MIGUEL ANGEL LOPEZ" que estuvo 13 días caído sin que nadie lo
+// notara) -- `'connecting'`/`'qr_ready'` son estados de transición
+// normales, no ameritan alerta.
+function isBaileysDisconnected(status) {
+    return status === 'disconnected' || (typeof status === 'string' && status.startsWith('fatal_error'));
+}
+
 async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
     // El filtro "todavía no se mandó resumen o ya pasó el gap" se aplica en
     // JS (no en la query) porque el volumen de tenants habilitados en esta
@@ -694,6 +706,23 @@ async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
         const funnelLine = funnelSuggestion ? `\n\n💡 ${funnelSuggestion}` : '';
         const funnelHtml = funnelSuggestion ? `<p>💡 ${funnelSuggestion}</p>` : '';
 
+        // Chequea TODAS las instancias Baileys del tenant (no solo la
+        // primera, dado que un tenant Enterprise puede tener varios bots
+        // -- sección 36, multi-bot real) -- cualquiera desconectada dispara
+        // el aviso.
+        const { data: baileysSessions } = await db()
+            .from('whatsapp_sessions')
+            .select('instance_id, status')
+            .eq('tenant_id', s.tenant_id)
+            .eq('provider', 'baileys');
+        const disconnectedCount = (baileysSessions || []).filter(b => isBaileysDisconnected(b.status)).length;
+        const disconnectedLine = disconnectedCount > 0
+            ? `\n\n⚠️ ${disconnectedCount > 1 ? `${disconnectedCount} de tus bots de WhatsApp están desconectados` : 'Tu bot de WhatsApp está desconectado'} y no está respondiendo a tus clientes -- entrá a tu panel y volvé a escanear el código QR para reconectarlo.`
+            : '';
+        const disconnectedHtml = disconnectedCount > 0
+            ? `<p>⚠️ ${disconnectedCount > 1 ? `<strong>${disconnectedCount}</strong> de tus bots de WhatsApp están desconectados` : '<strong>Tu bot de WhatsApp está desconectado</strong>'} y no está respondiendo a tus clientes -- entrá a tu panel y volvé a escanear el código QR para reconectarlo.</p>`
+            : '';
+
         // "sugiriendo los cambios del prompt maestro" -- si el loop de
         // aprendizaje continuo (Fase B, promptRefinementService.js) ya
         // dejó una sugerencia de prompt esperando revisión para algún bot
@@ -717,9 +746,11 @@ async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
 
         await sendOwnerAlertEmail({
             to: session.owner_email,
-            subject: `📋 Resumen diario de seguimiento -- ${session.company_name || 'tu negocio'}`,
-            text: `Tenés ${hotCount || 0} leads calientes, ${coldCount || 0} leads fríos y ${apptCount || 0} turnos pendientes/no-show que el agente de seguimiento está gestionando.${refinementLine}${funnelLine}`,
-            html: `<p>Tenés <strong>${hotCount || 0}</strong> leads calientes, <strong>${coldCount || 0}</strong> leads fríos y <strong>${apptCount || 0}</strong> turnos pendientes/no-show que el agente de seguimiento está gestionando.</p>${refinementHtml}${funnelHtml}`,
+            subject: disconnectedCount > 0
+                ? `⚠️ Tu bot de WhatsApp está desconectado -- ${session.company_name || 'tu negocio'}`
+                : `📋 Resumen diario de seguimiento -- ${session.company_name || 'tu negocio'}`,
+            text: `${disconnectedCount > 0 ? disconnectedLine.trim() + '\n\n' : ''}Tenés ${hotCount || 0} leads calientes, ${coldCount || 0} leads fríos y ${apptCount || 0} turnos pendientes/no-show que el agente de seguimiento está gestionando.${refinementLine}${funnelLine}`,
+            html: `${disconnectedCount > 0 ? disconnectedHtml : ''}<p>Tenés <strong>${hotCount || 0}</strong> leads calientes, <strong>${coldCount || 0}</strong> leads fríos y <strong>${apptCount || 0}</strong> turnos pendientes/no-show que el agente de seguimiento está gestionando.</p>${refinementHtml}${funnelHtml}`,
             tenantId: s.tenant_id
         }).catch(e => console.error('[FollowUpAgent] Falló email de resumen:', e.message));
 
@@ -1391,6 +1422,6 @@ module.exports = {
         checkChurnIntent, checkPostConsultCheckIn, classifyChurnRisk, enqueueApproval,
         draftFollowUpMessage, sendFollowUp, getTemplateConfig, buildTemplateComponents, RULES,
         getRulesByTenant, rulesFor, loosestBound, OVERRIDABLE_RULE_KEYS,
-        getAllTenantIdsForDailySummary, getFunnelSuggestion
+        getAllTenantIdsForDailySummary, getFunnelSuggestion, isBaileysDisconnected
     }
 };
