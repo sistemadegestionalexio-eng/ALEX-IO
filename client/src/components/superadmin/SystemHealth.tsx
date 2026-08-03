@@ -89,6 +89,27 @@ export default function SystemHealth() {
         }
     };
 
+    // 3 agosto 2026: disparar el Agente de Seguimiento a mano dentro del
+    // proceso real del servidor, sin esperar el cron de 6hs -- el envío
+    // por Baileys necesita el socket WebSocket vivo, que solo existe en
+    // memoria del proceso real (ver server/routes/adminRoutes.js, POST
+    // /api/admin/trigger-followup).
+    const [triggeringFollowUp, setTriggeringFollowUp] = useState(false);
+    const [followUpTriggerResult, setFollowUpTriggerResult] = useState(null);
+
+    const triggerFollowUp = async () => {
+        setTriggeringFollowUp(true);
+        setFollowUpTriggerResult(null);
+        try {
+            const { data } = await api.post('/api/admin/trigger-followup');
+            setFollowUpTriggerResult(data);
+        } catch (err) {
+            setFollowUpTriggerResult({ success: false, error: err.response?.data?.error || err.message });
+        } finally {
+            setTriggeringFollowUp(false);
+        }
+    };
+
     // 25 julio 2026: reparar el webhook de Meta a nivel de app cuando el
     // panel de Meta queda inaccesible por permisos de cuenta/Business.
     // (Re)suscribe page+instagram al campo `messages` con la callback URL
@@ -373,6 +394,45 @@ export default function SystemHealth() {
                             <p className="text-[11px] text-slate-500 mt-1">
                                 Public key: {discordResult.publicKeyConfigured ? 'configurada' : 'NO configurada'}
                             </p>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Disparo manual del Agente de Seguimiento */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <Send size={16} className="text-indigo-400" />
+                        <h3 className="font-bold text-white text-sm">Agente de Seguimiento</h3>
+                    </div>
+                    <button
+                        onClick={triggerFollowUp}
+                        disabled={triggeringFollowUp}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {triggeringFollowUp ? <RefreshCw size={12} className="animate-spin" /> : <Send size={12} />}
+                        Disparar ciclo ahora
+                    </button>
+                </div>
+                <div className="p-4">
+                    {!followUpTriggerResult ? (
+                        <p className="text-xs text-slate-500 italic">Corre processFollowUps() dentro del proceso real en vez de esperar el cron de 6hs -- necesario para probar un envío real por Baileys (necesita el socket vivo en memoria).</p>
+                    ) : followUpTriggerResult.success ? (
+                        <div className="p-3 rounded-lg border bg-emerald-950/40 border-emerald-900">
+                            <div className="flex items-center gap-2">
+                                <CheckCircle size={14} className="text-emerald-400" />
+                                <span className="text-xs font-bold text-white">Ciclo ejecutado</span>
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-1">{followUpTriggerResult.note}</p>
+                        </div>
+                    ) : (
+                        <div className="p-3 rounded-lg border bg-red-950/40 border-red-900">
+                            <div className="flex items-center gap-2 mb-1">
+                                <XCircle size={14} className="text-red-400" />
+                                <span className="text-xs font-bold text-white">Error</span>
+                            </div>
+                            <p className="text-[11px] text-red-400 break-words">{followUpTriggerResult.error}</p>
                         </div>
                     )}
                 </div>
