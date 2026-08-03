@@ -10713,3 +10713,113 @@ rápida, es una extensión futura (hook directo en
 Ninguno técnico. El reporte de salud del sistema para el dueño (sección
 96) sigue sin construir, en espera de que confirme canal de
 entrega/contenido exacto.
+
+---
+
+## 99. 🔴 CAUSA RAÍZ REAL DE LAS DESCONEXIONES DEL BOT DUEÑO -- LOS 2 WORKERS DE RENDER SE PELEAN LA MISMA SESIÓN DE BAILEYS (3 agosto 2026)
+
+El dueño reportó que el bot "Dueño WhatsApp" se desconectó "2 veces" --
+investigado con la tabla de auditoría real (`whatsapp_sessions_audit`,
+sección 87) y confirmado: **no fueron 2 desconexiones, fueron decenas**,
+y la causa es un problema de arquitectura real que afecta potencialmente
+a los 19 bots activos de la plataforma, no solo a este.
+
+### Evidencia real (90 eventos de auditoría reconstruidos)
+
+Reconstruyendo la secuencia completa de transiciones de `status` para
+`v5_5c8b32e1-00df-4d8d-8d1e-5edf3d6b63fd` desde su conexión inicial
+(01:44) hasta ahora (15:01, estado actual: `disconnected`), aparecen
+**decenas de ciclos** `online -> connecting -> fatal_error_440 ->
+disconnected -> online` en ráfagas muy rápidas (segundos entre cada
+transición) -- 2 ráfagas grandes (01:54-02:18 y 14:02-14:58) separadas
+por horas de estabilidad. El código `440` en Baileys es
+`DisconnectReason.connectionReplaced` -- significa literalmente "otra
+conexión tomó esta sesión mientras estabas conectado". La ráfaga final
+(14:45-15:01) degenera en `qr_ready -> disconnected` repetido sin volver
+a `online` -- la sesión terminó necesitando un QR nuevo, que es el
+estado en que quedó.
+
+### Causa raíz confirmada
+
+`GET /health/detailed` en los DOS servicios reales de Render devuelve
+`"process_role":"primary"` **en ambos**:
+- `whatsapp-fullstack-ylsx.onrender.com` -- `uptime_s: 16924` (~4.7hs,
+  siempre corriendo).
+- `saas-alex-io-v5.onrender.com` -- `uptime_s: 20` (recién despertado --
+  el propio hostname de Render (`...-hibernate-...`) confirma que es un
+  servicio que hiberna y se despierta con cualquier tráfico entrante,
+  incluidas mis propias consultas de diagnóstico).
+
+`server/index.js` define `IS_PRIMARY_PROCESS = PROCESS_ROLE !== 'backup'`
+(sección 55) -- por default (sin la variable seteada), **cualquier
+instancia es `primary`** y corre `restoreSessions()` al arrancar.
+Confirmado leyendo `restoreSessions()` (`whatsappSaas.js:1259`): busca
+**todas** las filas de `whatsapp_sessions` con `status IN
+('online','connecting','disconnected')` actualizadas en las últimas
+24hs y trata de reconectar cada una -- **sin ningún filtro por
+`worker_id`/asignación**. Como ninguno de los 2 servicios de Render
+tiene `PROCESS_ROLE=backup` seteado, **los dos corren `restoreSessions()`
+e intentan sostener la MISMA sesión real de WhatsApp al mismo tiempo**
+cada vez que el worker hibernado se despierta -- WhatsApp detecta la
+conexión duplicada y expulsa a uno de los dos con `440`, que se
+reconecta, y vuelve a pelear la sesión en el siguiente ciclo. Esto
+coincide exactamente con el patrón de ráfagas encontrado (calma mientras
+el segundo worker duerme, ráfaga de `440` cuando se despierta).
+
+**Esto no es específico del bot Dueño** -- `restoreSessions()` hace esto
+para CUALQUIER sesión activa de la plataforma (`bots: {active: 19,
+total: 19}` en ambos health checks) -- cualquier tenant puede sufrir el
+mismo patrón si el segundo worker se despierta mientras su bot está
+conectado.
+
+### Fix real -- requiere una acción del dueño en Render, no código
+
+El propio mecanismo `PROCESS_ROLE` ya fue construido para esto
+exactamente (sección 55, 18 julio) pero nunca se aplicó porque
+DigitalOcean todavía no estaba desplegado -- resulta que el mismo riesgo
+existe HOY entre los 2 workers de Render.
+
+**Acción pendiente del dueño**: agregar la variable de entorno
+`PROCESS_ROLE=backup` al servicio `saas-alex-io-v5` en el dashboard de
+Render (Settings → Environment). Esto detiene `restoreSessions()`/cron/
+processors en ese servicio -- sigue sirviendo API/web como standby, pero
+deja de pelear sesiones de WhatsApp con el worker principal.
+
+**Trade-off honesto, no oculto**: esto significa que `saas-alex-io-v5`
+("worker-02", dado de alta en la sección 28 para sumar capacidad de
+bots) deja de sostener CUALQUIER bot mientras esté en `backup` -- pero
+dado que nunca se construyó el ruteo real por tenant→worker (hallazgo de
+fondo ya documentado y sin resolver en la sección 19 Parte D: "esto no
+resuelve... que el backend consulte a qué worker está asignado un
+tenant y proxee el tráfico, lo cual no existe"), tenerlo activo como
+`primary` hoy es directamente inseguro para CUALQUIER bot -- no suma
+capacidad real, solo agrega el riesgo de esta pelea de sesión. Marcarlo
+`backup` es la opción correcta hasta que se construya el ruteo real.
+
+### Verificado (evidencia real, sin especular)
+
+- Consulta completa de `whatsapp_sessions_audit` para el `instance_id`
+  real: 90 eventos, reconstruidos cronológicamente -- confirma el patrón
+  de ráfagas exacto.
+- `error_logs` para este tenant: 0 filas -- confirma que la pelea de
+  sesión no genera ninguna excepción capturada por el error-tracker
+  (Baileys emite el evento `connection.update` con el código, no una
+  excepción), coherente con por qué nadie lo había notado antes.
+- `GET /health/detailed` real contra los 2 servicios de Render,
+  confirmando `process_role: "primary"` en ambos y el `uptime_s` bajo
+  del segundo (recién despertado).
+- Lectura directa de `restoreSessions()` (`whatsappSaas.js:1259-1321`)
+  confirmando que no filtra por worker -- intenta reconectar TODAS las
+  sesiones activas, sin excepción.
+
+### Pendiente
+1. **El dueño tiene que agregar `PROCESS_ROLE=backup` a
+   `saas-alex-io-v5` en Render** -- no ejecutable desde este entorno.
+2. Después de esa acción, reconectar el bot Dueño una vez más (está en
+   `disconnected`, necesita un nuevo QR) y confirmar que ya no vuelve a
+   aparecer el patrón de `fatal_error_440` en ráfagas.
+3. Sigue habiendo un `WORKER_ID` sin setear ("unset") en ambos servicios
+   -- una vez que `saas-alex-io-v5` pase a `backup` esto deja de importar
+   para el problema de sesión, pero conviene setearlo igual para que
+   `current_bots`/`move-tenant` (sección 28) cuenten bien si en el futuro
+   se decide reactivarlo como worker real con ruteo propio.
