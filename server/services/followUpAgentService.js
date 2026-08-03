@@ -612,6 +612,32 @@ async function checkStaleEscalation(tenantIds, sessionCache, rulesByTenant) {
 
 // --- Ítem 18: resumen diario interno para el dueño ---
 
+// 3 agosto 2026: pedido explícito del dueño -- "que no sea solo un bot
+// sino un embudo completo de ventas": una sugerencia de NEGOCIO (no de
+// texto de prompt) basada en la distribución real de temperatura de
+// leads y en si los leads calientes efectivamente llegan a agendar un
+// turno. Versión de reglas simples, sin IA -- con el volumen real de
+// leads todavía bajo por tenant (confirmado contra la base real: la
+// mayoría de los tenants tienen 1-4 leads en total), una sugerencia
+// "inteligente" basada en estadística sería ruido, no señal. Reevaluar
+// con IA cuando haya más volumen real por tenant (ver CLAUDE.md sección
+// 97). Función pura, sin acceso a DB, para poder testearla aislada.
+function getFunnelSuggestion({ totalLeads, coldCount, hotCount, totalApptCount }) {
+    if (totalLeads === 0) {
+        return 'Todavía no te llegó ningún lead. Confirmá que tu canal esté bien conectado y que los clientes tengan forma de encontrar tu bot (link, QR, difusión).';
+    }
+    // Muestra mínima para no sacar conclusiones de 1-2 leads sueltos.
+    const MIN_SAMPLE = 5;
+    const COLD_RATIO_THRESHOLD = 0.7;
+    if (totalLeads >= MIN_SAMPLE && hotCount === 0 && (coldCount / totalLeads) >= COLD_RATIO_THRESHOLD) {
+        return 'La mayoría de tus leads quedan fríos y ninguno se calienta. Podría ser útil revisar cómo comunicás tu oferta o precio -- muchos clientes preguntan y no vuelven a escribir.';
+    }
+    if (hotCount > 0 && totalApptCount === 0) {
+        return `Tenés ${hotCount} lead${hotCount > 1 ? 's' : ''} caliente${hotCount > 1 ? 's' : ''} pero ningún turno agendado todavía. Puede ser el momento de revisar tu proceso de cierre -- ¿el bot está ofreciendo la llamada/turno de forma clara?`;
+    }
+    return null;
+}
+
 async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
     // El filtro "todavía no se mandó resumen o ya pasó el gap" se aplica en
     // JS (no en la query) porque el volumen de tenants habilitados en esta
@@ -646,11 +672,27 @@ async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
         // ningún lead real desde que se escribió (confirmado contra la
         // base real: 0 con 'cold', 23 con 'COLD'). Corregido, y se agrega
         // el conteo de leads calientes -- pedido explícito del dueño.
-        const [{ count: coldCount }, { count: hotCount }, { count: apptCount }] = await Promise.all([
+        const [{ count: coldCount }, { count: hotCount }, { count: apptCount }, { count: totalLeadsCount }, { count: totalApptCount }] = await Promise.all([
             db().from('leads').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id).eq('temperature', 'COLD'),
             db().from('leads').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id).eq('temperature', 'HOT'),
-            db().from('appointments').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id).in('status', ['pending', 'no-show'])
+            db().from('appointments').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id).in('status', ['pending', 'no-show']),
+            db().from('leads').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id),
+            // Sin filtro de status -- a diferencia de `apptCount` de arriba
+            // (pendientes/no-show, para la línea de seguimiento), acá se
+            // necesita saber si ALGUNA VEZ se agendó un turno, sin importar
+            // su estado actual, para juzgar si los leads calientes están
+            // convirtiendo a una llamada real.
+            db().from('appointments').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id)
         ]);
+
+        const funnelSuggestion = getFunnelSuggestion({
+            totalLeads: totalLeadsCount || 0,
+            coldCount: coldCount || 0,
+            hotCount: hotCount || 0,
+            totalApptCount: totalApptCount || 0
+        });
+        const funnelLine = funnelSuggestion ? `\n\n💡 ${funnelSuggestion}` : '';
+        const funnelHtml = funnelSuggestion ? `<p>💡 ${funnelSuggestion}</p>` : '';
 
         // "sugiriendo los cambios del prompt maestro" -- si el loop de
         // aprendizaje continuo (Fase B, promptRefinementService.js) ya
@@ -676,8 +718,8 @@ async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
         await sendOwnerAlertEmail({
             to: session.owner_email,
             subject: `📋 Resumen diario de seguimiento -- ${session.company_name || 'tu negocio'}`,
-            text: `Tenés ${hotCount || 0} leads calientes, ${coldCount || 0} leads fríos y ${apptCount || 0} turnos pendientes/no-show que el agente de seguimiento está gestionando.${refinementLine}`,
-            html: `<p>Tenés <strong>${hotCount || 0}</strong> leads calientes, <strong>${coldCount || 0}</strong> leads fríos y <strong>${apptCount || 0}</strong> turnos pendientes/no-show que el agente de seguimiento está gestionando.</p>${refinementHtml}`,
+            text: `Tenés ${hotCount || 0} leads calientes, ${coldCount || 0} leads fríos y ${apptCount || 0} turnos pendientes/no-show que el agente de seguimiento está gestionando.${refinementLine}${funnelLine}`,
+            html: `<p>Tenés <strong>${hotCount || 0}</strong> leads calientes, <strong>${coldCount || 0}</strong> leads fríos y <strong>${apptCount || 0}</strong> turnos pendientes/no-show que el agente de seguimiento está gestionando.</p>${refinementHtml}${funnelHtml}`,
             tenantId: s.tenant_id
         }).catch(e => console.error('[FollowUpAgent] Falló email de resumen:', e.message));
 
@@ -1349,6 +1391,6 @@ module.exports = {
         checkChurnIntent, checkPostConsultCheckIn, classifyChurnRisk, enqueueApproval,
         draftFollowUpMessage, sendFollowUp, getTemplateConfig, buildTemplateComponents, RULES,
         getRulesByTenant, rulesFor, loosestBound, OVERRIDABLE_RULE_KEYS,
-        getAllTenantIdsForDailySummary
+        getAllTenantIdsForDailySummary, getFunnelSuggestion
     }
 };
