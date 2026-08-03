@@ -10444,3 +10444,135 @@ futura sesión, no bloqueante para el fix de arriba.
 Confirmar con el dueño que la conversación real del bot "Dueño WhatsApp"
 ya no repite la misma respuesta ante mensajes cortos repetidos, una vez
 que el deploy propague.
+
+---
+
+## 95. RESUMEN DIARIO -- AHORA PARA TODOS LOS TENANTS + BUG DE CASING + LEADS CALIENTES + SUGERENCIAS DE PROMPT (3 agosto 2026)
+
+Pedido explícito del dueño: "el resumen funciona bien, aplícalo para
+todos los tenant" -- confirmado vía `AskUserQuestion` que se refería al
+**resumen diario del Agente de Seguimiento** (ítem 18 del catálogo,
+`checkDailySummary()`), no al resumen que ya genera `leadProcessor.js`
+por lead (ese ya corre para todos, sin excepción).
+
+### Decisión de diseño
+
+`checkDailySummary()` es un **email interno al dueño del negocio** --
+nunca le manda nada a un cliente, a diferencia del resto del Agente de
+Seguimiento (que sí es un addon pago, sección 11/22). Se desacopla
+SOLO esta función del gate de `followup_agent_enabled` -- el resto del
+agente (mensajes reales a leads/turnos) sigue siendo exclusivo de quien
+compró el addon, sin cambios.
+
+### Fix 1 -- desacople del addon
+
+`processFollowUps()` ahora corre `checkDailySummary()` para
+**todos los tenants con `owner_email` cargado en `whatsapp_sessions`**
+(nuevo helper `getAllTenantIdsForDailySummary()`), ANTES del early
+return que corta el resto del ciclo si nadie tiene el addon contratado
+-- así el resumen sigue funcionando aunque cero tenants hayan comprado
+el Agente de Seguimiento todavía.
+
+### Fix 2 -- bug real encontrado al extender esto: el contador de leads fríos SIEMPRE dio 0
+
+La query original filtraba `temperature = 'cold'` (minúscula). Confirmado
+contra la base real: `leadProcessor.js` siempre escribe la temperatura en
+MAYÚSCULA (`COLD`/`WARM`/`HOT`) -- 0 leads con `'cold'`, 23 con `'COLD'`
+en producción real. **El conteo de leads fríos estuvo en 0 en cada
+resumen diario enviado hasta ahora**, sin que nadie lo notara (el email
+sigue mandándose igual, solo con el número mal). Corregido.
+
+### Mejora 1 -- leads calientes
+
+Se agrega el conteo de `temperature = 'HOT'` al email, junto al de fríos
+y turnos pendientes -- pedido explícito del dueño ("enviales un mail con
+la cantidad de leads detectando si son fríos o calientes").
+
+### Mejora 2 -- sugerencias de prompt
+
+Si el loop de aprendizaje continuo (`promptRefinementService.js`, Fase B,
+sección 60) ya dejó una fila `pending` en `prompt_refinement_queue` para
+algún bot del tenant, el resumen ahora lo menciona ("🧠 Alex IO detectó N
+sugerencia(s) de mejora para el prompt de tu bot..."). No se manda un
+email aparte -- se consolida en el mismo resumen diario, y el dueño la
+aprueba/rechaza desde el mismo lugar de siempre (panel de refinamiento de
+prompt o el link firmado que ya manda `promptRefinementService.js`).
+
+### Verificado (evidencia real, sin mocks del lado de Supabase)
+
+- `node -c` limpio. Test suite completo: 29/29.
+- **Round-trip real contra Supabase** (tenant descartable, `whatsapp_sessions`
+  con `owner_email`, `business_settings` con `followup_agent_enabled:
+  false`) -- confirmado que el tenant aparece en la lista de
+  `getAllTenantIdsForDailySummary()` y que `last_followup_summary_at` se
+  actualiza igual, **sin el addon activado**.
+- **Verificación del contenido real del email**, interceptando
+  `emailChannel.sendOwnerAlertEmail` vía mock de `require.cache` (mismo
+  patrón ya usado en los tests de LINE, sección 75) -- con 2 leads HOT, 3
+  leads COLD y 1 fila pendiente en `prompt_refinement_queue` insertados
+  de verdad: el texto generado dijo exactamente "2 leads calientes, 3
+  leads fríos... 1 sugerencia de mejora para el prompt" -- los 3 números
+  coinciden con los datos reales insertados.
+- Datos de prueba (tenant, sesión, leads, fila de refinamiento) borrados
+  al terminar cada verificación.
+- Commit `8bbd318`, pusheado a `origin/main`.
+
+### Pendiente
+Ninguno técnico. El próximo ciclo real del cron (cada 6hs, con el
+cooldown interno `DAILY_SUMMARY_MIN_GAP_HOURS` limitándolo a ~1 vez por
+día por tenant) ya debería mandar el resumen ampliado a todos los
+tenants con `owner_email` cargado.
+
+---
+
+## 96. PEDIDO PENDIENTE -- REPORTE DE SALUD DEL SISTEMA PARA EL DUEÑO (3 agosto 2026, SIN CONSTRUIR TODAVÍA)
+
+El dueño pidió, en el mismo mensaje de la sección 95: "Alex Brian fue
+pensado para auto recuperarse y detectar sus errores, ya sean de APIs,
+bugs, seguridad... para el dueño en el resumen diario quiero un reporte
+completo del sistema: APIs, bugs, seguridad y prompt propio."
+
+A diferencia del resumen de la sección 95 (que es POR TENANT, sobre el
+negocio de cada cliente), esto es un reporte de **salud de toda la
+plataforma ALEX IO** -- para el dueño de ALEX IO como negocio, no para
+cada tenant. **No se construyó todavía** -- requiere decisiones de
+diseño antes de escribir código:
+
+1. **Canal de entrega**: ¿email a `SUPERADMIN_EMAILS`? ¿al `owner_email`
+   del tenant "Dueño WhatsApp" (`3c7c45b2-337c-4bb9-9048-6ded5d969238`,
+   ya usado como cuenta personal del dueño en esta sesión)? ¿un panel
+   nuevo dentro de SuperAdmin en vez de (o además de) un email?
+2. **Contenido real disponible para armar esto sin inventar nada**
+   (relevado, no construido):
+   - **APIs**: ya existen 3 diagnósticos reales (`GET
+     /api/admin/test-ai-providers`, `/test-telegram`, `/test-discord`,
+     `/test-telnyx`, secciones 52/72/86) -- se podrían correr los 4 y
+     consolidar el resultado.
+   - **Bugs**: la tabla `error_logs` (usada por el error-tracker,
+     confirmada real en logs de arranque) tiene el historial real de
+     excepciones -- se podría resumir cuántas hubo en las últimas 24hs y
+     los 3-5 mensajes más frecuentes.
+   - **Seguridad**: no hay un chequeo automatizado corriendo hoy (las
+     rondas de seguridad de esta sesión, secciones 2sexies/57/61/89,
+     fueron auditorías manuales puntuales, no un job recurrente) --
+     habría que definir qué chequear en un reporte diario real (¿RLS
+     sigue activo en las 65 tablas? ¿algún webhook volvió a quedar sin
+     secreto configurado?) en vez de prometer "seguridad" en abstracto.
+   - **"Prompt propio"**: ambiguo -- ¿se refiere al comportamiento del
+     propio motor de aprendizaje continuo (`patternLearningService.js`,
+     sección 65, que ya corre para todos los bots) resumido a nivel
+     plataforma? ¿o al prompt de demo/ventas global de ALEX IO
+     (`alexBrain.js`, rama `else` del modo demo)? Necesita aclaración
+     antes de construir.
+3. **Alcance**: ¿es un reporte de texto simple, o se espera que
+   accione algo automáticamente (ej. reintentar una API caída, rotar una
+   key)? El dueño mencionó "auto recuperarse" -- eso ya existe en varios
+   lugares puntuales (fallback entre proveedores de IA, sección 33/34;
+   reconexión automática de Baileys) pero no como un sistema unificado
+   de auto-remediación.
+
+### Siguiente paso
+No se avanzó con código para no adivinar el diseño de algo que toca
+tanto el canal de entrega como el contenido exacto -- pendiente de que
+el dueño confirme estos puntos (o los que considere más importantes)
+antes de construir.
