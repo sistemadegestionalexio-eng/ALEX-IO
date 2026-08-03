@@ -10258,3 +10258,189 @@ sacarlo del panel.
 ### Pendiente
 Ninguno técnico. El panel ahora muestra `"Todavía no hay leads con score
 calculado"` para tenants sin actividad, en vez de datos inventados.
+
+---
+
+## 93. WEBCHAT B2B (WIDGET EMBEBIBLE) -- LAS CONVERSACIONES NUNCA LLEGABAN A NINGÚN LADO (2 agosto 2026)
+
+El dueño preguntó "si hablan por la web, ¿a dónde llegan al dueño?" --
+investigado, y confirmado que la respuesta real era "a ningún lado". Hay
+**dos sistemas de webchat distintos** en el proyecto, y la pregunta
+aplicaba al que estaba roto:
+
+1. **El widget embebible real** ("WebChat B2B" -- `WebChatConfig.tsx` →
+   `<script data-tenant="...">` → `client/public/widget.js` →
+   `POST /api/widget/message` en `server/index.js`). Este es el producto
+   que el dueño vende para que sus clientes lo peguen en su propio sitio.
+2. El otro "webchat" (`POST /webchat` en `webhooks-multi.js` +
+   `WebChatWidget.jsx`) -- el chat de soporte interno del dashboard y el
+   demo de la landing, NO el widget que se embebe en el sitio de un
+   tenant. Este SÍ persiste todo (vía `messageRouter.js`).
+
+### 2 bugs reales confirmados en el sistema #1
+
+**1. Mismatch de atributo -- el widget ni siquiera cargaba.**
+`WebChatConfig.tsx` generaba el snippet con `data-tenant-id="${tenantId}"`,
+pero `widget.js` busca `document.querySelector('script[data-tenant]')` y
+lee `getAttribute('data-tenant')` (sin el `-id`). Confirmado que
+`WebBotConnect.jsx` (otro generador de snippet) y los propios comentarios
+de `widget.js` usan `data-tenant` -- solo `WebChatConfig.tsx` tenía el
+atributo equivocado. Copiando el código exacto que el panel le daba al
+dueño, el widget quedaba sin `tenantId`, tiraba el warning
+`"data-tenant no configurado. El widget no cargará."` y no arrancaba.
+
+**2. Aunque cargara, el mensaje nunca se guardaba en ningún lado.**
+`POST /api/widget/message` llamaba directo a
+`alexBrain.generateResponse()` y contestaba -- **nunca** hacía un insert
+a `messages`, nunca llamaba a `leadProcessor.processLeadAsync()`. A
+diferencia de TODOS los demás canales (WhatsApp, Telegram, Instagram,
+Messenger, Discord, LINE, Kakao, TikTok), estas conversaciones:
+- No aparecían en Live Chat (que lee `messages` vía la RPC
+  `get_conversations`).
+- No generaban ningún lead en el CRM.
+- No disparaban ninguna alerta de lead caliente
+  (`hotLeadAlertService.js`), porque nunca había un lead con score.
+- El dueño no tenía forma de enterarse -- ni activa ni pasiva.
+
+### Fix
+
+- **`WebChatConfig.tsx`**: `data-tenant-id` → `data-tenant` (un carácter,
+  el bug real).
+- **`server/index.js`**, `POST /api/widget/message`: agregado el mismo
+  patrón que ya usa `messageRouter.js`/`whatsappSaas.js` para todos los
+  demás canales -- insert fire-and-forget de INBOUND (antes de llamar a
+  `alexBrain`) y OUTBOUND (después de `adaptResponse()`), con
+  `instance_id`/`tenant_id`/`remote_jid`/`direction`/`content` reales
+  (`[web] <texto>`, mismo tag de plataforma que usa `messageRouter.js`
+  para este mismo canal). Se agrega también la llamada a
+  `leadProcessor.processLeadAsync(tenantId, resolvedInstanceId, senderId,
+  [...safeHistory, {role:'assistant', content: adapted.text}])` --
+  `safeHistory` ya incluye el turno actual del usuario porque `widget.js`
+  lo agrega al array `history` ANTES de mandar el request. No se tocó la
+  detección/adaptación de accesibilidad (`quickReplies`/`accessibility`
+  en la respuesta) -- **a propósito no se migró todo el endpoint a
+  `messageRouterModule.processMessageLocally()`** (que sí tiene esta
+  misma lógica) porque esa función funde los quick replies dentro del
+  texto y no devuelve `accessibility` como campo separado -- hacerlo
+  habría roto la UI de botones de respuesta rápida que `widget.js` ya
+  renderiza (`data.quickReplies.forEach(...)`).
+
+### Verificado (evidencia real, servidor local real, no mocks)
+
+- `node -c index.js` limpio. Test suite completo: 29/29.
+- `npx vite build` limpio tras el fix de `WebChatConfig.tsx`.
+- **Round-trip HTTP real de punta a punta**: servidor local real
+  (`node index.js`, `PORT=3057`) + un tenant descartable insertado en
+  Supabase real (`webchat_enabled: true`, plan Enterprise) + un
+  `POST /api/widget/message` real (sin mocks) → `200` con una respuesta
+  real de la IA. Confirmado después contra la base: **2 mensajes reales
+  logueados** (`INBOUND`/`OUTBOUND`, contenido real) y **1 lead real
+  creado** (`temperature: COLD`, `score: 5`, `last_message_at` seteado
+  correctamente). Sin errores en el log del servidor
+  (`status:200, latency_ms:7615`). Tenant/mensajes/lead de prueba
+  borrados al terminar.
+- Commit `07555f8`, pusheado a `origin/main`.
+
+### Conectado al tenant "Dueño" (a pedido explícito)
+
+`users.webchat_enabled` seteado a `true`
+para el tenant real `3c7c45b2-337c-4bb9-9048-6ded5d969238`
+(`alex.io.systems@gmail.com`, "Dueño WhatsApp"). Para probarlo con el
+mismo bot/prompt que ya usa por WhatsApp real (Baileys,
+`v5_5c8b32e1-00df-4d8d-8d1e-5edf3d6b63fd`), el snippet a embeber es:
+```html
+<script src="https://alexio.online/widget.js"
+        data-tenant="3c7c45b2-337c-4bb9-9048-6ded5d969238"
+        data-instance="v5_5c8b32e1-00df-4d8d-8d1e-5edf3d6b63fd"></script>
+```
+(el panel de WebChat B2B del dashboard ya genera el `data-tenant`
+correcto solo con loguearse como este tenant; el `data-instance` hay que
+agregarlo a mano si se quiere el prompt real del bot de WhatsApp en vez
+del default genérico `webchat_<tenantId>`).
+
+### Pendiente
+- Confirmar visualmente con el dueño embebiendo el snippet en una página
+  real y chateando -- no se pudo hacer desde este entorno (requiere un
+  navegador real apuntando a un HTML servido).
+- Una vez confirmado, las conversaciones deberían aparecer en Live Chat
+  y generar leads reales en el CRM Pro Pipeline del tenant Dueño.
+
+---
+
+## 94. BUG CRÍTICO -- CACHE DE RESPUESTAS DE IA IGNORABA EL HISTORIAL, CAUSABA LOOPS EN TODOS LOS TENANTS (3 agosto 2026)
+
+El dueño reportó que el bot "Dueño WhatsApp" caía en loop. Investigado
+contra la conversación REAL (`instance_id v5_5c8b32e1-...`,
+`remote_jid 68401733042238@lid`) -- confirmado con evidencia: a partir de
+las 09:56, cada vez que el cliente escribía "Si" el bot contestaba
+**el mismo texto casi idéntico**, sin importar el punto real de la
+conversación.
+
+### Causa raíz
+
+`alexBrain.js` → `generateResponse()` tiene un cache de respuestas
+(`global.responseCache`, TTL 30 min, `FIX 2.1` del checklist de
+producción original) para ahorrar llamadas a la IA ante reenvíos
+genuinos del mismo mensaje. La clave del cache era:
+```js
+`${instanceId}:${customerId}:${normalizedUserMsg.substring(0,50)}`
+```
+**Sin el historial.** Si el mismo cliente decía "Si" (o "No"/"Ok"/
+cualquier texto corto común) en DOS puntos distintos de la conversación
+dentro de esos 30 minutos, la segunda vez el cache devolvía la respuesta
+de la PRIMERA vez que dijo "Si" -- ignorando por completo todo lo que
+había pasado en el medio. Confirmado en el log real: de las 09:56 a las
+09:59, 5 "Si" distintos recibieron básicamente la misma respuesta
+enlatada ("¡Entiendo! La gestión de muchos clientes puede ser
+abrumadora...").
+
+Como `generateResponse()` es el núcleo compartido por TODOS los canales
+(Baileys, Telegram, LINE, Discord, WebChat, 360dialog, Meta Cloud,
+TikTok), **este bug afectaba a cualquier tenant**, no solo al Dueño --
+cualquier cliente real que respondiera "Sí"/"No"/"Ok" dos veces en media
+hora podía recibir una respuesta sin relación con lo que acababa de
+preguntar.
+
+### Fix
+
+Se agrega `history.length` a la clave del cache:
+```js
+`${instanceId}:${customerId}:${history.length}:${normalizedUserMsg.substring(0,50)}`
+```
+Así el cache solo pega ante un reenvío genuino del mismo mensaje EN EL
+MISMO PUNTO exacto de la conversación (mismo largo de historial) -- no
+ante una coincidencia de texto en momentos distintos.
+
+### Verificado (evidencia real, llamada real a `generateResponse()`, sin mocks)
+
+- `node -c services/alexBrain.js` limpio. Test suite completo: 29/29.
+- Consulta real contra producción confirmando el patrón de loop exacto
+  en la conversación del bot "Dueño WhatsApp".
+- Script descartable con 2 casos reales (pre-poblando el cache a mano y
+  llamando a `generateResponse()` de verdad, sin mocks del cerebro):
+  - **Mismo `history.length` (2) + mismo mensaje** → cache HIT real
+    (`"[alexBrain] Cache HIT — ahorrando llamada IA"` en el log) --
+    confirma que la deduplicación legítima sigue funcionando.
+  - **`history.length` distinto (6, punto más avanzado de la charla) +
+    mismo mensaje "Si"** → cache MISS, llamada real a `gpt-4o-mini`, **ya
+    no devuelve la respuesta vieja** -- bug confirmado corregido.
+- Commit `420faae`, pusheado a `origin/main`.
+
+### Hallazgo secundario, NO corregido (fuera de alcance de este fix)
+
+En la misma conversación real se ve un mensaje INBOUND duplicado
+("Si" a las 09:56:32.806 y 09:56:33.011, 0.2s de diferencia) seguido de
+DOS respuestas OUTBOUND casi simultáneas y distintas entre sí -- sugiere
+que Baileys entregó el mismo mensaje dos veces y ambas llamadas a
+`generateResponse()` corrieron en paralelo antes de que ninguna
+alcanzara a escribir el cache (condición de carrera, no resuelta por
+este fix). Confirmado con `grep` que `whatsappSaas.js` no tiene ningún
+mecanismo de deduplicación por `messageId` de Baileys en
+`handleQRMessage()`. Es un problema distinto y más raro (depende de que
+WhatsApp entregue el mismo mensaje dos veces), documentado para una
+futura sesión, no bloqueante para el fix de arriba.
+
+### Pendiente
+Confirmar con el dueño que la conversación real del bot "Dueño WhatsApp"
+ya no repite la misma respuesta ante mensajes cortos repetidos, una vez
+que el deploy propague.
