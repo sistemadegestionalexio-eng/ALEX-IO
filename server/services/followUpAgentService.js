@@ -176,6 +176,26 @@ async function getEnabledTenantIds() {
     return [...purchasedIds, ...(enterpriseUsers || []).map(u => u.id)];
 }
 
+// 3 agosto 2026: el resumen diario (ítem 18, checkDailySummary) es un
+// email interno al DUEÑO del negocio -- nunca le manda nada a un cliente
+// -- a diferencia del resto del Agente de Seguimiento. El dueño pidió
+// explícitamente que corra para TODOS los tenants, no solo los que
+// compraron el addon pago (CLAUDE.md sección 95). Se resuelve contra
+// `whatsapp_sessions` (no `business_settings`) porque ahí vive
+// `owner_email` -- checkDailySummary igual se salta cualquier fila sin
+// ese campo, así que no hace falta filtrarlo acá con precisión.
+async function getAllTenantIdsForDailySummary() {
+    const { data, error } = await db()
+        .from('whatsapp_sessions')
+        .select('tenant_id')
+        .not('owner_email', 'is', null);
+    if (error) {
+        console.error('[FollowUpAgent] Error leyendo tenants para el resumen diario:', error.message);
+        return [];
+    }
+    return [...new Set((data || []).map(r => r.tenant_id).filter(Boolean))];
+}
+
 async function draftFollowUpMessage({ reason, leadName, companyName, context, customPrompt }) {
     if (!ANTHROPIC_KEY && !OPENAI_KEY) {
         console.warn('[FollowUpAgent] Ni ANTHROPIC_API_KEY ni OPENAI_API_KEY configuradas, no se puede redactar. Saltando.');
@@ -620,16 +640,44 @@ async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
         const session = instances?.[0];
         if (!session?.owner_email) continue;
 
-        const [{ count: coldCount }, { count: apptCount }] = await Promise.all([
-            db().from('leads').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id).eq('temperature', 'cold'),
+        // 3 agosto 2026: el filtro original usaba 'cold' en minúscula --
+        // `leadProcessor.js` siempre escribe la temperatura en MAYÚSCULA
+        // (`COLD`/`WARM`/`HOT`), así que este contador nunca matcheaba
+        // ningún lead real desde que se escribió (confirmado contra la
+        // base real: 0 con 'cold', 23 con 'COLD'). Corregido, y se agrega
+        // el conteo de leads calientes -- pedido explícito del dueño.
+        const [{ count: coldCount }, { count: hotCount }, { count: apptCount }] = await Promise.all([
+            db().from('leads').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id).eq('temperature', 'COLD'),
+            db().from('leads').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id).eq('temperature', 'HOT'),
             db().from('appointments').select('id', { count: 'exact', head: true }).eq('tenant_id', s.tenant_id).in('status', ['pending', 'no-show'])
         ]);
+
+        // "sugiriendo los cambios del prompt maestro" -- si el loop de
+        // aprendizaje continuo (Fase B, promptRefinementService.js) ya
+        // dejó una sugerencia de prompt esperando revisión para algún bot
+        // de este tenant, se menciona acá en vez de mandar un email
+        // aparte -- el dueño la aprueba/rechaza desde el mismo lugar de
+        // siempre (ConfigTab -> Regenerar Kernel / PromptRefinementPanel,
+        // o el link firmado que ya manda promptRefinementService.js).
+        const { data: pendingRefinements } = await db()
+            .from('prompt_refinement_queue')
+            .select('id')
+            .eq('tenant_id', s.tenant_id)
+            .eq('status', 'pending');
+        const refinementCount = pendingRefinements?.length || 0;
+
+        const refinementLine = refinementCount > 0
+            ? `\n\n🧠 Alex IO detectó ${refinementCount} sugerencia${refinementCount > 1 ? 's' : ''} de mejora para el prompt de tu bot, basada en conversaciones reales -- revisala en tu panel de ALEX IO.`
+            : '';
+        const refinementHtml = refinementCount > 0
+            ? `<p>🧠 Alex IO detectó <strong>${refinementCount}</strong> sugerencia${refinementCount > 1 ? 's' : ''} de mejora para el prompt de tu bot, basada en conversaciones reales -- revisala en tu panel de ALEX IO.</p>`
+            : '';
 
         await sendOwnerAlertEmail({
             to: session.owner_email,
             subject: `📋 Resumen diario de seguimiento -- ${session.company_name || 'tu negocio'}`,
-            text: `Tenés ${coldCount || 0} leads fríos y ${apptCount || 0} turnos pendientes/no-show que el agente de seguimiento está gestionando.`,
-            html: `<p>Tenés <strong>${coldCount || 0}</strong> leads fríos y <strong>${apptCount || 0}</strong> turnos pendientes/no-show que el agente de seguimiento está gestionando.</p>`,
+            text: `Tenés ${hotCount || 0} leads calientes, ${coldCount || 0} leads fríos y ${apptCount || 0} turnos pendientes/no-show que el agente de seguimiento está gestionando.${refinementLine}`,
+            html: `<p>Tenés <strong>${hotCount || 0}</strong> leads calientes, <strong>${coldCount || 0}</strong> leads fríos y <strong>${apptCount || 0}</strong> turnos pendientes/no-show que el agente de seguimiento está gestionando.</p>${refinementHtml}`,
             tenantId: s.tenant_id
         }).catch(e => console.error('[FollowUpAgent] Falló email de resumen:', e.message));
 
@@ -1221,6 +1269,17 @@ async function checkPostConsultCheckIn(tenantIds, sessionCache, templateCache, r
 
 async function processFollowUps() {
     return withLock(redis, 'followup_agent_processor', 300, async () => {
+        // 3 agosto 2026: el resumen diario corre para TODOS los tenants
+        // (email interno al dueño, no addon) -- se ejecuta ANTES del early
+        // return de abajo para que siga corriendo incluso si nadie tiene el
+        // Agente de Seguimiento contratado todavía.
+        const summaryTenantIds = await getAllTenantIdsForDailySummary();
+        if (summaryTenantIds.length > 0) {
+            const summaryRules = await getRulesByTenant(summaryTenantIds);
+            await checkDailySummary(summaryTenantIds, new Map(), summaryRules)
+                .catch(e => console.error('[FollowUpAgent] Error en resumen diario global:', e.message));
+        }
+
         const tenantIds = await getEnabledTenantIds();
         if (tenantIds.length === 0) return; // nadie contrató el upsell todavía
 
@@ -1235,7 +1294,6 @@ async function processFollowUps() {
         await checkLeadEngagement(tenantIds, sessionCache, templateCache, rulesByTenant);
         await checkAppointmentFollowUp(tenantIds, sessionCache, templateCache, rulesByTenant);
         await checkStaleEscalation(tenantIds, sessionCache, rulesByTenant);
-        await checkDailySummary(tenantIds, sessionCache, rulesByTenant);
 
         // Fase 2 (11 julio 2026)
         await checkSpecialDates(tenantIds, sessionCache, templateCache, rulesByTenant);
@@ -1290,6 +1348,7 @@ module.exports = {
         checkSpecialDates, checkPeriodicControls, checkCrossSell, checkReviewRequest, checkRenewalAlert,
         checkChurnIntent, checkPostConsultCheckIn, classifyChurnRisk, enqueueApproval,
         draftFollowUpMessage, sendFollowUp, getTemplateConfig, buildTemplateComponents, RULES,
-        getRulesByTenant, rulesFor, loosestBound, OVERRIDABLE_RULE_KEYS
+        getRulesByTenant, rulesFor, loosestBound, OVERRIDABLE_RULE_KEYS,
+        getAllTenantIdsForDailySummary
     }
 };
