@@ -10576,3 +10576,82 @@ No se avanzó con código para no adivinar el diseño de algo que toca
 tanto el canal de entrega como el contenido exacto -- pendiente de que
 el dueño confirme estos puntos (o los que considere más importantes)
 antes de construir.
+
+---
+
+## 97. SUGERENCIAS DE EMBUDO DE VENTAS EN EL RESUMEN DIARIO (3 agosto 2026)
+
+El dueño pidió, en la misma línea de la sección 95: que ALEX IO no sea
+"solo un bot" sino "un embudo completo de ventas" que le avise a cada
+cliente cuando algo anda mal en su funnel -- ejemplos dados literalmente:
+"te llegan muchos leads fríos", "no te llegan leads", "te llegan
+calientes pero no van a la llamada".
+
+### Diagnóstico previo (consulta real contra producción, antes de diseñar nada)
+
+Se le presentó al dueño el estado real de la plataforma antes de
+construir, para calibrar el alcance:
+- **28 leads en toda la plataforma**: 23 fríos (82%), 2 tibios, 3
+  calientes -- confirma exactamente el patrón que describía.
+- **Cero turnos agendados en TODA la plataforma, en cualquier tenant,
+  nunca** -- el hallazgo más fuerte: ningún lead caliente convirtió a una
+  llamada real todavía, en ningún negocio.
+- El motor de aprendizaje continuo (`patternLearningService`/
+  `promptRefinementService`, secciones 65/60) nunca generó una sola
+  sugerencia -- no por estar roto, sino porque necesita ≥8 conversaciones
+  analizadas por bot y hoy hay 5 en total en toda la plataforma.
+
+Dado el volumen real (la mayoría de los tenants tienen 1-4 leads en
+total), se recomendó explícitamente una versión de **reglas simples, sin
+IA**, en vez de un motor estadístico/IA -- con muestras tan chicas,
+cualquier "sugerencia inteligente" sería ruido, no señal. El dueño
+confirmó ("si arranca") avanzar con esa versión.
+
+### Implementación
+
+Nueva función pura `getFunnelSuggestion({totalLeads, coldCount, hotCount,
+totalApptCount})` en `followUpAgentService.js`, sin acceso a DB (fácil de
+testear aislada) -- cubre las 3 señales pedidas, con guardas explícitas
+contra ruido estadístico:
+
+1. **`totalLeads === 0`** → sugiere revisar que el canal esté bien
+   conectado/difundido (cubre "no te llegan leads").
+2. **`totalLeads >= 5` (muestra mínima) Y `hotCount === 0` Y
+   `coldCount/totalLeads >= 0.7`** → sugiere revisar cómo se comunica la
+   oferta/precio (cubre "muchos leads fríos").
+3. **`hotCount > 0` Y `totalApptCount === 0`** (sin importar cuántos
+   leads fríos haya) → sugiere revisar el proceso de cierre (cubre
+   "calientes pero no van a la llamada").
+
+Se agregaron 2 queries nuevas dentro de `checkDailySummary()`: total de
+leads del tenant (sin filtro de temperatura) y total de turnos **sin
+filtro de status** (a diferencia del `apptCount` ya existente, que solo
+cuenta `pending`/`no-show` para la línea de seguimiento -- acá hace falta
+saber si ALGUNA VEZ se agendó un turno, sin importar su estado actual,
+para juzgar conversión real). La sugerencia se agrega como un párrafo
+extra (`💡 ...`) en el mismo email del resumen diario, sin mandar nada
+aparte.
+
+### Verificado (evidencia real)
+
+- `node -c` limpio. Test suite completo: 29/29.
+- **7/7 casos de lógica pura**, incluyendo los bordes que importan: 3
+  leads todos fríos (muestra chica) → `null` (no saca conclusiones
+  apuradas); 60% frío (bajo el umbral de 70%) → `null`; 1 lead caliente
+  sin turno con 8 fríos → gana la sugerencia de cierre, no la de oferta
+  (`hotCount !== 0` descarta la regla 2 a propósito); 2 calientes con 3
+  turnos ya agendados → `null` (está convirtiendo bien, no hace falta
+  avisar nada).
+- **Round-trip real contra Supabase** (tenant descartable, email
+  interceptado vía mock de `require.cache`): insertados 2 leads HOT sin
+  ningún turno → el email generado incluyó real y textualmente la
+  sugerencia de revisar el proceso de cierre; agregado un turno real
+  confirmado para el mismo tenant → la sugerencia desapareció
+  correctamente en la siguiente corrida. Datos de prueba borrados al
+  terminar.
+- Commit `31dcd7b`, pusheado a `origin/main`.
+
+### Pendiente
+Ninguno técnico. El reporte de salud del sistema para el dueño (sección
+96) sigue sin construir, en espera de que confirme canal de
+entrega/contenido exacto.
