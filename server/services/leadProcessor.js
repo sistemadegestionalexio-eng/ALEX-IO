@@ -99,7 +99,15 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
             score_grade:   scoreResult.grade,
             score_signals: scoreResult.signals,
             summary:     extraction.summary || 'Sin interés claro detectado.',
-            updated_at:  new Date().toISOString()
+            updated_at:  new Date().toISOString(),
+            // 2 agosto 2026: nunca se escribía -- checkLeadEngagement()
+            // (followUpAgentService.js) requiere este campo no-nulo para
+            // encontrar candidatos, así que el agente de seguimiento nunca
+            // pudo detectar un lead frío/caliente/tibio en NINGÚN tenant.
+            // También rompía el chequeo de ventana de 24hs de sendFollowUp()
+            // para 360dialog/Meta Cloud (siempre asumía "afuera"). Ver
+            // CLAUDE.md sección 91/92.
+            last_message_at: new Date().toISOString()
         }, { onConflict: 'tenant_id,remote_jid' });
 
         if (error) {
