@@ -10655,3 +10655,61 @@ aparte.
 Ninguno técnico. El reporte de salud del sistema para el dueño (sección
 96) sigue sin construir, en espera de que confirme canal de
 entrega/contenido exacto.
+
+---
+
+## 98. AVISO DE BOT BAILEYS DESCONECTADO EN EL RESUMEN DIARIO (3 agosto 2026)
+
+Pedido explícito del dueño: "incluye en el mail de los clientes que
+utilicen Baileys avisándoles que se desconectó el bot". Se agregó al
+mismo resumen diario que ya se venía ampliando (secciones 95/97), en vez
+de construir un canal de aviso nuevo -- consistente con el pedido literal
+("incluye en el mail").
+
+### Diseño
+
+`updateSessionStatus()` (`sessionLifecycle.js`) usa `'disconnected'`
+para un logout real y `` `fatal_error_<code>` `` cuando Baileys agota sus
+reintentos automáticos de reconexión -- este último es exactamente el
+patrón que dejó al bot "DR MIGUEL ANGEL LOPEZ" caído 13 días sin que
+nadie lo notara (sección 87, hallazgo real de esta misma sesión).
+`'connecting'`/`'qr_ready'` son estados de transición normales, no
+ameritan alerta -- nueva función pura `isBaileysDisconnected(status)`
+distingue esto.
+
+`checkDailySummary()` ahora consulta **todas** las instancias Baileys
+del tenant (no solo la primera -- un tenant Enterprise puede tener hasta
+5 bots, sección 66) y, si alguna está desconectada, antepone un párrafo
+de alerta (⚠️) al resto del contenido del resumen -- y el **asunto del
+mail** también cambia para reflejar la urgencia
+(`⚠️ Tu bot de WhatsApp está desconectado -- <negocio>` en vez del
+asunto normal de resumen).
+
+### Verificado (evidencia real)
+
+- `node -c` limpio. Test suite completo: 29/29.
+- **8/8 casos de lógica pura**: `online`/`connecting`/`qr_ready`/
+  `undefined`/`null` no disparan la alerta; `disconnected`,
+  `fatal_error_440`, `fatal_error_401` sí.
+- **Round-trip real contra Supabase** (tenant descartable, email
+  interceptado): sesión con `status: fatal_error_440` → el email generado
+  tiene el asunto de urgencia y menciona la desconexión; se cambia la
+  misma fila a `status: online` → en la siguiente corrida el aviso
+  desaparece y el asunto vuelve al normal. Datos de prueba borrados al
+  terminar.
+- Commit `8474cd1`, pusheado a `origin/main`.
+
+### Limitación conocida, aceptada a propósito
+
+Este aviso solo llega una vez por ciclo del resumen diario (cooldown
+`DAILY_SUMMARY_MIN_GAP_HOURS`, ~20hs) -- no es una alerta en tiempo real
+apenas se desconecta. Dado que el pedido explícito fue "incluí en el
+mail" (no "creá un aviso nuevo"), se priorizó esto sobre construir un
+sistema de alertas inmediato aparte -- si el dueño quiere detección más
+rápida, es una extensión futura (hook directo en
+`updateSessionStatus()` cuando pasa a `disconnected`/`fatal_error_*`).
+
+### Pendiente
+Ninguno técnico. El reporte de salud del sistema para el dueño (sección
+96) sigue sin construir, en espera de que confirme canal de
+entrega/contenido exacto.
