@@ -19,8 +19,36 @@ const EnterpriseAnalytics = ({ tenantId }) => {
   const [error, setError] = useState(null);
   const [report, setReport] = useState(null);
   const [loadingReport, setLoadingReport] = useState(true);
+  const [topLeads, setTopLeads] = useState([]);
+  const [loadingLeads, setLoadingLeads] = useState(true);
+
+  const timeAgo = (isoString) => {
+    if (!isoString) return '';
+    const diffMs = Date.now() - new Date(isoString).getTime();
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return 'ahora';
+    if (mins < 60) return `hace ${mins}m`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `hace ${hours}h`;
+    return `hace ${Math.floor(hours / 24)}d`;
+  };
 
   useEffect(() => {
+    const fetchTopLeads = async () => {
+      try {
+        setLoadingLeads(true);
+        const res = await api.get('/api/saas/top-intent-leads');
+        setTopLeads(res.data?.leads || []);
+      } catch (err) {
+        console.error('Error fetching top intent leads:', err);
+        setTopLeads([]);
+      } finally {
+        setLoadingLeads(false);
+      }
+    };
+
+    fetchTopLeads();
+
     const fetchTelemetry = async () => {
       try {
         setLoading(true);
@@ -203,29 +231,34 @@ const EnterpriseAnalytics = ({ tenantId }) => {
             <h3 className="text-lg font-semibold text-white">Top Intent Leads</h3>
           </div>
           <div className="space-y-4 flex-1">
-            {[
-              { name: '+54 11 55...21', score: 0.95, time: '2m ago' },
-              { name: '+34 602...44', score: 0.88, time: '15m ago' },
-              { name: '+1 305...90', score: 0.82, time: '1h ago' },
-            ].map((lead, i) => (
-              <div key={i} className="flex items-center justify-between p-3 bg-white/5 rounded-xl border border-white/5">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-[10px] font-bold">
-                    {lead.name.slice(0, 3)}
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-white">{lead.name}</p>
-                    <p className="text-[10px] text-slate-500">{lead.time}</p>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <p className="text-emerald-400 text-xs font-bold">{safeNumber(lead.score * 100, 0)}%</p>
-                  <div className="w-12 h-1 bg-slate-800 rounded-full mt-1 overflow-hidden">
-                    <div className="h-full bg-emerald-500" style={{ width: `${lead.score * 100}%` }} />
-                  </div>
-                </div>
+            {loadingLeads ? (
+              <p className="text-slate-500 text-sm text-center py-8">Cargando leads...</p>
+            ) : topLeads.length === 0 ? (
+              <div className="text-center py-8 space-y-2">
+                <p className="text-slate-500 text-sm">Todavía no hay leads con score calculado.</p>
+                <p className="text-xs text-slate-600">Aparecerán acá a medida que tus clientes conversen con el bot.</p>
               </div>
-            ))}
+            ) : (
+              topLeads.map((lead, i) => (
+                <div key={i} className="flex items-center justify-between p-3 bg-white/5 rounded-xl border border-white/5">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-[10px] font-bold">
+                      {lead.name.slice(0, 3)}
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-white">{lead.name}</p>
+                      <p className="text-[10px] text-slate-500">{timeAgo(lead.lastMessageAt)}</p>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-emerald-400 text-xs font-bold">{safeNumber(lead.score * 100, 0)}%</p>
+                    <div className="w-12 h-1 bg-slate-800 rounded-full mt-1 overflow-hidden">
+                      <div className="h-full bg-emerald-500" style={{ width: `${lead.score * 100}%` }} />
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
           <button className="mt-6 w-full py-2 bg-white/5 hover:bg-white/10 text-white rounded-xl text-sm transition-colors border border-white/5">
             View All Leads

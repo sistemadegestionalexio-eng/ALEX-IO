@@ -616,6 +616,45 @@ router.get('/conversation-analyses/report', async (req, res) => {
   }
 });
 
+// GET /top-intent-leads -- 2 agosto 2026: reemplaza el panel "Top Intent
+// Leads" de EnterpriseAnalytics.jsx, que hasta ahora tenía 3 leads
+// hardcodeados en el frontend (mismos números/porcentajes/tiempos
+// siempre, nunca tocaba la API). Usa la tabla real `leads` -- score/
+// score_grade ya existen del sistema real de scoring (scoringService.js,
+// ver CLAUDE.md sección 6bis). El teléfono se enmascara acá (no en el
+// frontend) para no mandar el número completo por la red sin necesidad.
+function maskPhone(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 6) return digits || 'Desconocido';
+  return `+${digits.slice(0, digits.length - 6)} ${digits.slice(-6, -2)}...${digits.slice(-2)}`;
+}
+
+router.get('/top-intent-leads', async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('leads')
+      .select('phone, remote_jid, score, last_message_at')
+      .eq('tenant_id', req.tenant.id)
+      .not('score', 'is', null)
+      .order('score', { ascending: false })
+      .limit(5);
+
+    if (error) throw error;
+
+    const leads = (data || []).map(l => ({
+      name: maskPhone(l.phone || (l.remote_jid || '').split('@')[0]),
+      score: (l.score || 0) / 100,
+      lastMessageAt: l.last_message_at
+    }));
+
+    res.json({ leads });
+  } catch (e) {
+    console.error('[Top Intent Leads] Error:', e.message);
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(500).json({ error: isProd ? 'Error cargando leads' : e.message });
+  }
+});
+
 
 // Get hot lead alerts
 router.get('/lead-alerts', async (req, res) => {
