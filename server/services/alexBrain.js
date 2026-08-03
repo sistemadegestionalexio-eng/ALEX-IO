@@ -427,7 +427,17 @@ async function generateResponse({ message, history = [], botConfig = {}, isAudio
     const botName     = botConfig.personality?.botName || botConfig.bot_name || botConfig.companyName || 'Asistente';
     const customerId  = botConfig.customerId || botConfig.remoteJid || 'unknown';
     const normalizedUserMsg = String(message || "").trim();
-    const cacheKey = `${botConfig.instanceId || 'default'}:${customerId}:${normalizedUserMsg.substring(0, 50)}`;
+    // 3 agosto 2026: la key original NO incluía el historial -- si el mismo
+    // cliente decía un mensaje corto y común ("Si", "No", "Ok") dos veces en
+    // dos puntos distintos de la conversación dentro del TTL (30 min), la
+    // segunda vez recibía la respuesta cacheada de la PRIMERA vez, ignorando
+    // por completo el contexto real -- esto es lo que producía el "loop"
+    // (mismo texto repetido una y otra vez ante cada "Si", detectado en la
+    // conversación real del bot "Dueño WhatsApp"). Se agrega history.length
+    // para que el cache solo pegue ante un reenvío genuino del mismo mensaje
+    // en el mismo punto exacto de la charla, no ante una coincidencia de texto
+    // en momentos distintos.
+    const cacheKey = `${botConfig.instanceId || 'default'}:${customerId}:${history.length}:${normalizedUserMsg.substring(0, 50)}`;
     const tenantId = botConfig.tenantId || 'default';
     const quotaStatus = await checkQuota(tenantId);
 
