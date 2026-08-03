@@ -10096,3 +10096,116 @@ sin errores nuevos relacionados al cambio).
 
 Con esto, los 23 endpoints mutantes de `superadmin.js` quedan con
 audit trail completo (los 9 que ya lo tenían + estos 14).
+
+---
+
+## 91. TIMING DEL AGENTE DE SEGUIMIENTO PARAMETRIZABLE POR TENANT (2 agosto 2026)
+
+A raíz de la pregunta del dueño ("¿nuestro bot hace seguimiento?"), se
+investigó el estado real del Agente de Seguimiento contra producción
+(no de memoria) -- ver también la limpieza de un toggle huérfano más
+abajo en esta misma sección. El dueño pidió después, explícitamente,
+poder parametrizar los tiempos por negocio (antes hardcodeados
+globalmente en el objeto `RULES` de `followUpAgentService.js`, iguales
+para todos los tenants).
+
+### Housekeeping previo (mismo pedido)
+`business_settings.followup_agent_enabled` tenía **2 tenants en `true`**
+en toda la base: `puentesglobales@gmail.com` (Enterprise, real, pero su
+bot fue borrado en la sección 87 -- el toggle quedó huérfano, sin bot
+al que aplicarle nada) y un `tenant_id` sin usuario asociado con **74
+mensajes reales de mayo 2026** (no era basura de test -- se confirmó
+antes de tocar nada). Se apagó el segundo (`followup_agent_enabled =
+false`) sin borrar su historial. `leads.last_followup_at` está vacío en
+toda la base -- el agente nunca disparó en producción, ni una vez,
+hasta la fecha.
+
+### Diseño
+`business_settings.followup_rules_overrides JSONB DEFAULT '{}'::jsonb`
+(migración `32_FOLLOWUP_RULES_OVERRIDES.sql`, **pendiente de correr en
+Supabase**) -- overrides PARCIALES: solo las claves presentes pisan el
+default global de `RULES`; el resto sigue usando el valor de siempre.
+16 claves parametrizables (`OVERRIDABLE_RULE_KEYS = Object.keys(RULES)`,
+así que cualquier clave nueva que se agregue a `RULES` en el futuro
+queda automáticamente disponible para override sin tocar la validación).
+
+**El problema real a resolver:** las 11 funciones `checkXxx()` corren en
+**batch** (una sola query SQL cubriendo todos los tenants habilitados a
+la vez, patrón ya establecido en el archivo por el volumen bajo de
+tenants) -- no se puede meter un cutoff de fecha/hora distinto por
+tenant en una única cláusula `WHERE`. Solución: para cada cutoff que SÍ
+viaja al SQL, se calcula el límite **más laxo** entre los tenants del
+lote (`loosestBound()`, con dirección `'min'` o `'max'` según si un
+valor más chico o más grande da la ventana más amplia -- ej.
+`MAX_FOLLOWUP_COUNT` usa `'max'` porque un tope más alto deja pasar más
+filas; `STALE_HUMAN_ESCALATION_HOURS` usa `'min'` porque un cutoff más
+reciente también deja pasar más filas) para no excluir de entrada a
+ningún tenant con una configuración más permisiva -- y después, en el
+loop de JS, se refina con precisión usando la regla REAL de cada fila
+(`rulesFor(rulesByTenant, row.tenant_id)`), descartando los falsos
+positivos que la query laxa dejó pasar. De los campos que solo se usaban
+en el loop de JS (nunca en el `WHERE` de SQL --
+`COLD_LEAD_DAYS`/`HOT_STALLED_DAYS`/`WARM_NURTURE_DAYS`/
+`REACTIVATION_INACTIVE_DAYS`/`DAILY_SUMMARY_MIN_GAP_HOURS`/
+`BIRTHDAY_COOLDOWN_DAYS`) alcanzó con sustituir el valor global por el
+de `rulesFor()` en el punto donde ya se comparaba, sin tocar la query.
+
+De yapa, `APPROVAL_QUEUE_EXPIRY_HOURS` (definida en `RULES` desde
+siempre pero **nunca wireada** -- confirmado con grep, el vencimiento a
+48hs de la cola de aprobación dependía solo del default de la columna
+en la tabla, no de este campo) ahora sí se usa de verdad:
+`enqueueApproval()` recibe `expiresHours` opcional y, si viene, fija
+`expires_at` explícito en el insert en vez de dejarlo al default fijo
+de la tabla.
+
+`checkPeriodicControls()` (controles periódicos, ítem 12) **no se
+tocó** -- su cadencia sale de `services.recurrence_days` (ya
+configurable por servicio desde la pestaña Servicios), no de `RULES`.
+
+### Archivos
+- `server/sql/32_FOLLOWUP_RULES_OVERRIDES.sql` (nueva, pendiente).
+- `server/services/followUpAgentService.js`: `OVERRIDABLE_RULE_KEYS`,
+  `getRulesByTenant()` (una sola lectura por ciclo, fail-safe a los
+  defaults si la migración no corrió -- mismo criterio que el resto del
+  proyecto), `rulesFor()`, `loosestBound()`; las 10 funciones con
+  dependencia de `RULES` refactorizadas para recibir `rulesByTenant` y
+  refinar por tenant; `processFollowUps()` fetch único de
+  `rulesByTenant` pasado a cada check.
+- `server/routes/followupDashboard.js`: `GET /status` ahora devuelve
+  `rules` (mergeadas para el tenant) + `defaultRules`; `POST /settings`
+  acepta `rules: {KEY: number}` además de `prompt`, valida cada clave
+  contra `OVERRIDABLE_RULE_KEYS` (número > 0, `null`/`''` = volver al
+  default) y hace merge contra los overrides ya guardados (no
+  reemplaza el objeto entero).
+- `client/src/components/FollowUpPanel.jsx`: nueva sección "Tiempos del
+  agente" -- 16 inputs numéricos agrupados (Leads / Turnos / Post-venta
+  / Interno), placeholder con el default, botón "Guardar tiempos"
+  independiente del de tono.
+
+### Verificado (evidencia real)
+- `node -c` en los 3 archivos backend. `npx vite build` limpio.
+- Test suite completo: 29/29.
+- Script descartable de lógica pura (`rulesFor`/`loosestBound`): 5/5 --
+  confirmada la dirección correcta (`min` vs `max`) para 3 campos
+  representativos de las dos familias (cutoffs "hacia atrás" y "hacia
+  adelante").
+- `getRulesByTenant()` contra Supabase real: cae a los defaults sin
+  romper el ciclo (columna todavía no existe -- confirmado con el error
+  real de Postgrest).
+- **Round-trip HTTP real** (servidor Express real, tenant Enterprise
+  descartable, sin mocks) -- 5/5: `GET /status` devuelve `rules`==
+  `defaultRules` sin overrides; `POST /settings` con un valor negativo
+  → `400`; con overrides reales → `500` con el error real de columna
+  faltante (comportamiento esperado y correcto hasta que corra la
+  migración -- no se ocultó ni se simuló éxito). Tenant de prueba
+  borrado al terminar.
+
+### Pendiente
+1. **El dueño tiene que correr `32_FOLLOWUP_RULES_OVERRIDES.sql`** en el
+   SQL Editor de Supabase -- sin eso, guardar tiempos personalizados
+   devuelve `500` (fallo seguro, no rompe nada, pero tampoco guarda).
+2. No se probó de punta a punta con overrides REALES persistidos
+   (bloqueado por el punto 1) -- una vez corrida la migración, repetir
+   la verificación con un tenant real guardando `COLD_LEAD_DAYS: 2` y
+   confirmando que `checkLeadEngagement()` lo respeta contra datos
+   reales.

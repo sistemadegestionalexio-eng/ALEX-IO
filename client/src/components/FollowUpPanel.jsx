@@ -1,11 +1,54 @@
 import React, { useState, useEffect } from 'react';
-import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail, Lock, Brain, Save } from 'lucide-react';
+import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail, Lock, Brain, Save, Timer } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 
 const ITEM_TYPE_LABELS = {
     post_consult_checkin: 'Seguimiento post-consulta',
     churn_intent: 'Riesgo de baja',
 };
+
+// Grupos + labels de cada regla parametrizable (2 agosto 2026 -- antes
+// hardcodeadas globalmente, ver CLAUDE.md sección 90/91). `key` tiene que
+// coincidir exacto con OVERRIDABLE_RULE_KEYS en followUpAgentService.js.
+const RULE_GROUPS = [
+    {
+        title: 'Leads',
+        rules: [
+            { key: 'COLD_LEAD_DAYS', label: 'Lead frío tras', unit: 'días sin escribir' },
+            { key: 'HOT_STALLED_DAYS', label: 'Lead caliente estancado tras', unit: 'días' },
+            { key: 'WARM_NURTURE_DAYS', label: 'Nutrir lead tibio tras', unit: 'días' },
+            { key: 'REACTIVATION_INACTIVE_DAYS', label: 'Reactivar cliente convertido tras', unit: 'días inactivo' },
+            { key: 'FOLLOWUP_COOLDOWN_DAYS', label: 'No repetir seguimiento al mismo lead antes de', unit: 'días' },
+            { key: 'MAX_FOLLOWUP_COUNT', label: 'Máximo de seguimientos por lead', unit: 'intentos' },
+        ]
+    },
+    {
+        title: 'Turnos',
+        rules: [
+            { key: 'APPOINTMENT_UNCONFIRMED_HOURS_BEFORE', label: 'Avisar turno sin confirmar', unit: 'horas antes' },
+            { key: 'STALE_HUMAN_ESCALATION_HOURS', label: 'Escalar a humano tras', unit: 'horas sin respuesta' },
+        ]
+    },
+    {
+        title: 'Post-venta',
+        rules: [
+            { key: 'CROSS_SELL_DELAY_HOURS', label: 'Ofrecer cross-sell tras', unit: 'horas del turno' },
+            { key: 'REVIEW_REQUEST_DELAY_HOURS', label: 'Pedir reseña tras', unit: 'horas del turno' },
+            { key: 'RENEWAL_REMINDER_DAYS_BEFORE', label: 'Avisar renovación con', unit: 'días de anticipación' },
+            { key: 'RENEWAL_REMINDER_COOLDOWN_DAYS', label: 'No repetir aviso de renovación antes de', unit: 'días' },
+            { key: 'BIRTHDAY_COOLDOWN_DAYS', label: 'No repetir saludo de cumpleaños antes de', unit: 'días' },
+        ]
+    },
+    {
+        title: 'Interno / sensible',
+        rules: [
+            { key: 'DAILY_SUMMARY_MIN_GAP_HOURS', label: 'Resumen diario, mínimo cada', unit: 'horas' },
+            { key: 'CHURN_ALERT_COOLDOWN_DAYS', label: 'No re-alertar riesgo de baja antes de', unit: 'días' },
+            { key: 'POST_CONSULT_CHECKIN_DELAY_HOURS', label: 'Encolar check-in post-consulta tras', unit: 'horas del turno' },
+            { key: 'APPROVAL_QUEUE_EXPIRY_HOURS', label: 'Vencer pedido de aprobación tras', unit: 'horas sin respuesta' },
+        ]
+    }
+];
 
 export default function FollowUpPanel() {
     const [purchased, setPurchased] = useState(null); // null = todavía no se sabe
@@ -18,6 +61,10 @@ export default function FollowUpPanel() {
     const [prompt, setPrompt] = useState('');
     const [savedPrompt, setSavedPrompt] = useState('');
     const [savingPrompt, setSavingPrompt] = useState(false);
+    const [rules, setRules] = useState({});
+    const [savedRules, setSavedRules] = useState({});
+    const [defaultRules, setDefaultRules] = useState({});
+    const [savingRules, setSavingRules] = useState(false);
 
     const loadStatus = async () => {
         setLoadingStatus(true);
@@ -28,6 +75,9 @@ export default function FollowUpPanel() {
                 setEnabled(!!data.enabled);
                 setPrompt(data.prompt || '');
                 setSavedPrompt(data.prompt || '');
+                setRules(data.rules || {});
+                setSavedRules(data.rules || {});
+                setDefaultRules(data.defaultRules || {});
             }
         } catch (e) {
             console.error('[FollowUpPanel] Error loading status:', e);
@@ -50,6 +100,29 @@ export default function FollowUpPanel() {
             alert(e.message || 'No se pudo guardar el prompt del agente');
         } finally {
             setSavingPrompt(false);
+        }
+    };
+
+    const rulesAreDirty = JSON.stringify(rules) !== JSON.stringify(savedRules);
+
+    const handleRuleChange = (key, value) => {
+        setRules(prev => ({ ...prev, [key]: value === '' ? '' : Number(value) }));
+    };
+
+    const handleSaveRules = async () => {
+        setSavingRules(true);
+        try {
+            const { response, data } = await fetchJsonWithApiFallback('/api/saas/followup/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                body: JSON.stringify({ rules })
+            });
+            if (!response.ok) throw new Error(data?.error || 'No se pudo guardar');
+            setSavedRules(rules);
+        } catch (e) {
+            alert(e.message || 'No se pudieron guardar los tiempos del agente');
+        } finally {
+            setSavingRules(false);
         }
     };
 
@@ -186,6 +259,49 @@ export default function FollowUpPanel() {
                     >
                         <Save size={12} className={savingPrompt ? 'animate-pulse' : ''} />
                         {savingPrompt ? 'Guardando...' : 'Guardar'}
+                    </button>
+                </div>
+            </div>
+
+            <div className="p-6 border-b border-white/5">
+                <div className="flex items-center gap-2 mb-3">
+                    <Timer size={14} className="text-indigo-400" />
+                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tiempos del agente</h3>
+                </div>
+                <p className="text-[10px] text-slate-500 mb-4">
+                    Dejá un campo vacío para usar el valor por defecto (entre paréntesis).
+                </p>
+                <div className="space-y-4">
+                    {RULE_GROUPS.map(group => (
+                        <div key={group.title}>
+                            <h4 className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-2">{group.title}</h4>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                {group.rules.map(({ key, label, unit }) => (
+                                    <div key={key} className="flex items-center justify-between gap-2 bg-black/20 border border-white/5 rounded-xl px-3 py-2">
+                                        <span className="text-[10px] text-slate-400 flex-1">{label}</span>
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            value={rules[key] ?? ''}
+                                            onChange={(e) => handleRuleChange(key, e.target.value)}
+                                            placeholder={String(defaultRules[key] ?? '')}
+                                            className="w-16 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-white text-center focus:outline-none focus:border-indigo-500 transition-all"
+                                        />
+                                        <span className="text-[9px] text-slate-600 w-24 shrink-0">{unit}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+                <div className="flex justify-end mt-4">
+                    <button
+                        onClick={handleSaveRules}
+                        disabled={savingRules || !rulesAreDirty}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-40"
+                    >
+                        <Save size={12} className={savingRules ? 'animate-pulse' : ''} />
+                        {savingRules ? 'Guardando...' : 'Guardar tiempos'}
                     </button>
                 </div>
             </div>

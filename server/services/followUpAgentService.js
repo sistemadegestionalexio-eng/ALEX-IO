@@ -85,6 +85,60 @@ const RULES = {
     APPROVAL_QUEUE_EXPIRY_HOURS: 48       // Fase 3: si el dueño no responde, se descarta (coincide con el default de la tabla)
 };
 
+// Claves de RULES que un tenant puede pisar individualmente vía
+// business_settings.followup_rules_overrides (migración 32, 2 agosto
+// 2026 -- pedido explícito del dueño de poder ajustar el timing por
+// negocio, no solo el tono). MAX_FOLLOWUP_COUNT/DAILY_SUMMARY_MIN_GAP_HOURS
+// incluidas porque también son "reglas de negocio", no solo cutoffs de
+// fecha. Cualquier clave fuera de esta lista se ignora al leer overrides
+// (defensa contra que alguien meta un campo arbitrario en el JSONB).
+const OVERRIDABLE_RULE_KEYS = Object.keys(RULES);
+
+async function getRulesByTenant(tenantIds) {
+    const map = {};
+    for (const id of tenantIds) map[id] = { ...RULES };
+    if (!tenantIds || tenantIds.length === 0) return map;
+
+    try {
+        const { data, error } = await db()
+            .from('business_settings')
+            .select('tenant_id, followup_rules_overrides')
+            .in('tenant_id', tenantIds);
+        if (error) throw error;
+
+        for (const row of data || []) {
+            const overrides = row.followup_rules_overrides || {};
+            for (const key of OVERRIDABLE_RULE_KEYS) {
+                const v = overrides[key];
+                if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+                    map[row.tenant_id][key] = v;
+                }
+            }
+        }
+    } catch (e) {
+        // Migración 32 puede no haber corrido todavía -- fail-safe a
+        // los defaults globales en vez de romper el ciclo entero.
+        console.warn('[FollowUpAgent] No se pudieron leer overrides de reglas, usando defaults:', e.message);
+    }
+    return map;
+}
+
+function rulesFor(rulesByTenant, tenantId) {
+    return (rulesByTenant && rulesByTenant[tenantId]) || RULES;
+}
+
+// Para las queries batch (un solo SELECT cubriendo varios tenants a la
+// vez, patrón ya establecido en este archivo por el volumen bajo de
+// tenants habilitados) no se puede aplicar un cutoff distinto por
+// tenant EN el SQL -- se usa el límite más laxo entre los tenants del
+// lote (así el fetch no excluye de entrada a nadie con un valor propio
+// más permisivo) y se vuelve a filtrar con precisión, por tenant, en el
+// loop de JS de cada función.
+function loosestBound(rulesByTenant, tenantIds, key, direction) {
+    const values = tenantIds.map(id => rulesFor(rulesByTenant, id)[key]);
+    return direction === 'min' ? Math.min(...values) : Math.max(...values);
+}
+
 // --- Helpers compartidos ---
 
 async function getEnabledTenantIds() {
@@ -363,20 +417,20 @@ async function getCompanyName(instanceId, cache) {
 // usa `stage='converted'`, que ya existe en el enum real de
 // crmProService.js, sin necesitar columnas nuevas) ---
 
-async function checkLeadEngagement(tenantIds, sessionCache, templateCache) {
-    const cutoffCold = new Date(Date.now() - RULES.COLD_LEAD_DAYS * 86400000).toISOString();
-    const cutoffHot = new Date(Date.now() - RULES.HOT_STALLED_DAYS * 86400000).toISOString();
-    const cutoffWarm = new Date(Date.now() - RULES.WARM_NURTURE_DAYS * 86400000).toISOString();
-    const cutoffReactivation = new Date(Date.now() - RULES.REACTIVATION_INACTIVE_DAYS * 86400000).toISOString();
-    const cooldownCutoff = new Date(Date.now() - RULES.FOLLOWUP_COOLDOWN_DAYS * 86400000).toISOString();
+async function checkLeadEngagement(tenantIds, sessionCache, templateCache, rulesByTenant) {
+    // Query batch: SQL no puede aplicar un cutoff distinto por tenant, así
+    // que se usa el límite más laxo del lote acá y se refina con precisión
+    // por tenant abajo, en el loop.
+    const looseMaxFollowupCount = loosestBound(rulesByTenant, tenantIds, 'MAX_FOLLOWUP_COUNT', 'max');
+    const looseCooldownCutoff = new Date(Date.now() - loosestBound(rulesByTenant, tenantIds, 'FOLLOWUP_COOLDOWN_DAYS', 'min') * 86400000).toISOString();
 
     const { data: leads, error } = await db()
         .from('leads')
         .select('id, tenant_id, instance_id, remote_jid, phone, name, temperature, stage, last_message_at, last_followup_at, followup_count')
         .in('tenant_id', tenantIds)
         .not('last_message_at', 'is', null)
-        .lt('followup_count', RULES.MAX_FOLLOWUP_COUNT)
-        .or(`last_followup_at.is.null,last_followup_at.lt.${cooldownCutoff}`)
+        .lt('followup_count', looseMaxFollowupCount)
+        .or(`last_followup_at.is.null,last_followup_at.lt.${looseCooldownCutoff}`)
         .limit(200);
 
     if (error) {
@@ -385,15 +439,25 @@ async function checkLeadEngagement(tenantIds, sessionCache, templateCache) {
     }
 
     for (const lead of leads || []) {
+        const tr = rulesFor(rulesByTenant, lead.tenant_id);
+        if ((lead.followup_count || 0) >= tr.MAX_FOLLOWUP_COUNT) continue;
+        if (lead.last_followup_at && new Date(lead.last_followup_at).getTime() >= Date.now() - tr.FOLLOWUP_COOLDOWN_DAYS * 86400000) continue;
+
+        const lastMsgTime = new Date(lead.last_message_at).getTime();
+        const cutoffCold = Date.now() - tr.COLD_LEAD_DAYS * 86400000;
+        const cutoffHot = Date.now() - tr.HOT_STALLED_DAYS * 86400000;
+        const cutoffWarm = Date.now() - tr.WARM_NURTURE_DAYS * 86400000;
+        const cutoffReactivation = Date.now() - tr.REACTIVATION_INACTIVE_DAYS * 86400000;
+
         const temp = (lead.temperature || '').toLowerCase();
         let reason = null;
-        if (lead.stage === 'converted' && lead.last_message_at < cutoffReactivation) {
+        if (lead.stage === 'converted' && lastMsgTime < cutoffReactivation) {
             reason = 'Cliente que ya convirtió antes pero dejó de escribir hace tiempo, reactivar sin sonar a venta forzada';
-        } else if (temp === 'cold' && lead.last_message_at < cutoffCold) {
+        } else if (temp === 'cold' && lastMsgTime < cutoffCold) {
             reason = 'Lead frío hace varios días, re-enganchar con interés genuino';
-        } else if (temp === 'hot' && lead.last_message_at < cutoffHot) {
+        } else if (temp === 'hot' && lastMsgTime < cutoffHot) {
             reason = 'Lead caliente que se estancó sin convertir, insistir con valor sin ser pesado';
-        } else if (temp === 'warm' && lead.last_message_at < cutoffWarm) {
+        } else if (temp === 'warm' && lastMsgTime < cutoffWarm) {
             reason = 'Lead tibio, nutrir con contenido de valor, sin venta directa';
         }
         if (!reason) continue;
@@ -428,15 +492,15 @@ async function checkLeadEngagement(tenantIds, sessionCache, templateCache) {
 
 // --- Ítems 8, 9, 10: seguimiento de citas (sin confirmar / no-show / cancelada) ---
 
-async function checkAppointmentFollowUp(tenantIds, sessionCache, templateCache) {
-    const unconfirmedDeadline = new Date(Date.now() + RULES.APPOINTMENT_UNCONFIRMED_HOURS_BEFORE * 3600000).toISOString();
+async function checkAppointmentFollowUp(tenantIds, sessionCache, templateCache, rulesByTenant) {
+    const looseUnconfirmedDeadline = new Date(Date.now() + loosestBound(rulesByTenant, tenantIds, 'APPOINTMENT_UNCONFIRMED_HOURS_BEFORE', 'max') * 3600000).toISOString();
 
     const { data: appts, error } = await db()
         .from('appointments')
         .select('id, tenant_id, instance_id, customer_name, customer_phone, start_time, status, followup_sent_at, services(name), leads:customer_id(last_message_at)')
         .in('tenant_id', tenantIds)
         .is('followup_sent_at', null)
-        .or(`and(status.eq.pending,start_time.lte.${unconfirmedDeadline}),status.eq.no-show,status.eq.cancelled`)
+        .or(`and(status.eq.pending,start_time.lte.${looseUnconfirmedDeadline}),status.eq.no-show,status.eq.cancelled`)
         .limit(200);
 
     if (error) {
@@ -445,8 +509,12 @@ async function checkAppointmentFollowUp(tenantIds, sessionCache, templateCache) 
     }
 
     for (const apt of appts || []) {
+        const tr = rulesFor(rulesByTenant, apt.tenant_id);
         let reason;
         if (apt.status === 'pending') {
+            // Refina el fetch laxo de arriba con el deadline REAL de este tenant.
+            const trueDeadline = Date.now() + tr.APPOINTMENT_UNCONFIRMED_HOURS_BEFORE * 3600000;
+            if (new Date(apt.start_time).getTime() > trueDeadline) continue;
             reason = `Turno de ${apt.services?.name || 'un servicio'} sin confirmar, próximo a la hora agendada -- pedir confirmación`;
         } else if (apt.status === 'no-show') {
             reason = `El cliente no se presentó a su turno de ${apt.services?.name || 'un servicio'} -- ofrecer reprogramar sin reprochar`;
@@ -483,8 +551,8 @@ async function checkAppointmentFollowUp(tenantIds, sessionCache, templateCache) 
 
 // --- Ítem 19: escalar conversaciones pausadas sin respuesta humana ---
 
-async function checkStaleEscalation(tenantIds, sessionCache) {
-    const staleCutoff = new Date(Date.now() - RULES.STALE_HUMAN_ESCALATION_HOURS * 3600000).toISOString();
+async function checkStaleEscalation(tenantIds, sessionCache, rulesByTenant) {
+    const looseStaleCutoff = new Date(Date.now() - loosestBound(rulesByTenant, tenantIds, 'STALE_HUMAN_ESCALATION_HOURS', 'min') * 3600000).toISOString();
 
     const { data: paused, error } = await db()
         .from('conversation_states')
@@ -492,7 +560,7 @@ async function checkStaleEscalation(tenantIds, sessionCache) {
         .in('tenant_id', tenantIds)
         .eq('is_bot_paused', true)
         .is('escalated_at', null)
-        .lt('paused_at', staleCutoff)
+        .lt('paused_at', looseStaleCutoff)
         .limit(100);
 
     if (error) {
@@ -501,6 +569,9 @@ async function checkStaleEscalation(tenantIds, sessionCache) {
     }
 
     for (const conv of paused || []) {
+        const tr = rulesFor(rulesByTenant, conv.tenant_id);
+        if (new Date(conv.paused_at).getTime() >= Date.now() - tr.STALE_HUMAN_ESCALATION_HOURS * 3600000) continue;
+
         const { companyName, ownerEmail } = await getCompanyName(conv.instance_id, sessionCache);
         if (!ownerEmail) continue;
 
@@ -521,9 +592,7 @@ async function checkStaleEscalation(tenantIds, sessionCache) {
 
 // --- Ítem 18: resumen diario interno para el dueño ---
 
-async function checkDailySummary(tenantIds, sessionCache) {
-    const summaryCutoff = new Date(Date.now() - RULES.DAILY_SUMMARY_MIN_GAP_HOURS * 3600000).toISOString();
-
+async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
     // El filtro "todavía no se mandó resumen o ya pasó el gap" se aplica en
     // JS (no en la query) porque el volumen de tenants habilitados en esta
     // fase es bajo y simplifica evitar un `or()` sobre una columna recién
@@ -539,7 +608,9 @@ async function checkDailySummary(tenantIds, sessionCache) {
     }
 
     for (const s of allSettings || []) {
-        if (s.last_followup_summary_at && s.last_followup_summary_at > summaryCutoff) continue;
+        const tr = rulesFor(rulesByTenant, s.tenant_id);
+        const summaryCutoff = Date.now() - tr.DAILY_SUMMARY_MIN_GAP_HOURS * 3600000;
+        if (s.last_followup_summary_at && new Date(s.last_followup_summary_at).getTime() > summaryCutoff) continue;
 
         const { data: instances } = await db()
             .from('whatsapp_sessions')
@@ -568,7 +639,7 @@ async function checkDailySummary(tenantIds, sessionCache) {
 
 // --- Ítem 6 (Fase 2): fechas especiales (cumpleaños) ---
 
-async function checkSpecialDates(tenantIds, sessionCache, templateCache) {
+async function checkSpecialDates(tenantIds, sessionCache, templateCache, rulesByTenant) {
     const { data: leads, error } = await db()
         .from('leads')
         .select('id, tenant_id, instance_id, remote_jid, phone, name, birthday, last_message_at, last_followup_at')
@@ -584,12 +655,13 @@ async function checkSpecialDates(tenantIds, sessionCache, templateCache) {
     const today = new Date();
     const todayMonth = today.getUTCMonth();
     const todayDate = today.getUTCDate();
-    const cooldownCutoff = new Date(Date.now() - RULES.BIRTHDAY_COOLDOWN_DAYS * 86400000).toISOString();
 
     for (const lead of leads || []) {
         const bday = new Date(lead.birthday);
         if (bday.getUTCMonth() !== todayMonth || bday.getUTCDate() !== todayDate) continue;
-        if (lead.last_followup_at && lead.last_followup_at > cooldownCutoff) continue; // ya se lo saludó hace poco
+        const tr = rulesFor(rulesByTenant, lead.tenant_id);
+        const cooldownCutoff = Date.now() - tr.BIRTHDAY_COOLDOWN_DAYS * 86400000;
+        if (lead.last_followup_at && new Date(lead.last_followup_at).getTime() > cooldownCutoff) continue; // ya se lo saludó hace poco
 
         const phone = String(lead.phone || (lead.remote_jid || '').split('@')[0]).replace(/\D/g, '');
         if (!phone) continue;
@@ -682,15 +754,15 @@ async function checkPeriodicControls(tenantIds, sessionCache, templateCache) {
 
 // --- Ítem 15 (Fase 2): cross-sell / upsell según historial ---
 
-async function checkCrossSell(tenantIds, sessionCache, templateCache) {
-    const delayDeadline = new Date(Date.now() - RULES.CROSS_SELL_DELAY_HOURS * 3600000).toISOString();
+async function checkCrossSell(tenantIds, sessionCache, templateCache, rulesByTenant) {
+    const looseDelayDeadline = new Date(Date.now() - loosestBound(rulesByTenant, tenantIds, 'CROSS_SELL_DELAY_HOURS', 'min') * 3600000).toISOString();
 
     const { data: appts, error } = await db()
         .from('appointments')
         .select('id, tenant_id, instance_id, customer_id, customer_name, customer_phone, service_id, start_time, status, cross_sell_sent_at, services(name, suggested_service_id), leads:customer_id(last_message_at)')
         .in('tenant_id', tenantIds)
         .eq('status', 'confirmed')
-        .lt('start_time', delayDeadline)
+        .lt('start_time', looseDelayDeadline)
         .is('cross_sell_sent_at', null)
         .not('customer_id', 'is', null)
         .limit(500);
@@ -701,6 +773,9 @@ async function checkCrossSell(tenantIds, sessionCache, templateCache) {
     }
 
     for (const apt of appts || []) {
+        const tr = rulesFor(rulesByTenant, apt.tenant_id);
+        if (new Date(apt.start_time).getTime() >= Date.now() - tr.CROSS_SELL_DELAY_HOURS * 3600000) continue;
+
         const suggestedId = apt.services?.suggested_service_id;
         if (!suggestedId) continue;
 
@@ -747,15 +822,15 @@ async function checkCrossSell(tenantIds, sessionCache, templateCache) {
 
 // --- Ítem 16 (Fase 2): pedido de reseña/testimonio ---
 
-async function checkReviewRequest(tenantIds, sessionCache, templateCache) {
-    const delayDeadline = new Date(Date.now() - RULES.REVIEW_REQUEST_DELAY_HOURS * 3600000).toISOString();
+async function checkReviewRequest(tenantIds, sessionCache, templateCache, rulesByTenant) {
+    const looseDelayDeadline = new Date(Date.now() - loosestBound(rulesByTenant, tenantIds, 'REVIEW_REQUEST_DELAY_HOURS', 'min') * 3600000).toISOString();
 
     const { data: appts, error } = await db()
         .from('appointments')
         .select('id, tenant_id, instance_id, customer_id, customer_name, customer_phone, start_time, status, review_requested_at, services(name), leads:customer_id(last_message_at)')
         .in('tenant_id', tenantIds)
         .eq('status', 'confirmed')
-        .lt('start_time', delayDeadline)
+        .lt('start_time', looseDelayDeadline)
         .is('review_requested_at', null)
         .limit(500);
 
@@ -765,6 +840,9 @@ async function checkReviewRequest(tenantIds, sessionCache, templateCache) {
     }
 
     for (const apt of appts || []) {
+        const tr = rulesFor(rulesByTenant, apt.tenant_id);
+        if (new Date(apt.start_time).getTime() >= Date.now() - tr.REVIEW_REQUEST_DELAY_HOURS * 3600000) continue;
+
         const phone = String(apt.customer_phone || '').replace(/\D/g, '');
         if (!phone) continue;
 
@@ -791,17 +869,17 @@ async function checkReviewRequest(tenantIds, sessionCache, templateCache) {
 
 // --- Ítem 17 (Fase 2): alerta de renovación ---
 
-async function checkRenewalAlert(tenantIds, sessionCache, templateCache) {
-    const upcomingDeadline = new Date(Date.now() + RULES.RENEWAL_REMINDER_DAYS_BEFORE * 86400000).toISOString();
-    const reminderCooldownCutoff = new Date(Date.now() - RULES.RENEWAL_REMINDER_COOLDOWN_DAYS * 86400000).toISOString();
+async function checkRenewalAlert(tenantIds, sessionCache, templateCache, rulesByTenant) {
+    const looseUpcomingDeadline = new Date(Date.now() + loosestBound(rulesByTenant, tenantIds, 'RENEWAL_REMINDER_DAYS_BEFORE', 'max') * 86400000).toISOString();
+    const looseReminderCooldownCutoff = new Date(Date.now() - loosestBound(rulesByTenant, tenantIds, 'RENEWAL_REMINDER_COOLDOWN_DAYS', 'min') * 86400000).toISOString();
 
     const { data: subs, error } = await db()
         .from('customer_subscriptions')
         .select('id, tenant_id, lead_id, service_id, renews_at, status, last_renewal_reminder_at, leads:lead_id(instance_id, name, phone, remote_jid, last_message_at), services(name)')
         .in('tenant_id', tenantIds)
         .eq('status', 'active')
-        .lte('renews_at', upcomingDeadline)
-        .or(`last_renewal_reminder_at.is.null,last_renewal_reminder_at.lt.${reminderCooldownCutoff}`)
+        .lte('renews_at', looseUpcomingDeadline)
+        .or(`last_renewal_reminder_at.is.null,last_renewal_reminder_at.lt.${looseReminderCooldownCutoff}`)
         .limit(500);
 
     if (error) {
@@ -812,6 +890,10 @@ async function checkRenewalAlert(tenantIds, sessionCache, templateCache) {
     for (const sub of subs || []) {
         const lead = sub.leads;
         if (!lead) continue;
+
+        const tr = rulesFor(rulesByTenant, sub.tenant_id);
+        if (new Date(sub.renews_at).getTime() > Date.now() + tr.RENEWAL_REMINDER_DAYS_BEFORE * 86400000) continue;
+        if (sub.last_renewal_reminder_at && new Date(sub.last_renewal_reminder_at).getTime() >= Date.now() - tr.RENEWAL_REMINDER_COOLDOWN_DAYS * 86400000) continue;
         const phone = String(lead.phone || (lead.remote_jid || '').split('@')[0]).replace(/\D/g, '');
         if (!phone) continue;
 
@@ -901,8 +983,8 @@ Marcá at_risk=true SOLO ante señales claras (queja explícita, pedido de cance
     }
 }
 
-async function checkChurnIntent(tenantIds, sessionCache) {
-    const churnCooldownCutoff = new Date(Date.now() - RULES.CHURN_ALERT_COOLDOWN_DAYS * 86400000).toISOString();
+async function checkChurnIntent(tenantIds, sessionCache, rulesByTenant) {
+    const looseChurnCooldownCutoff = new Date(Date.now() - loosestBound(rulesByTenant, tenantIds, 'CHURN_ALERT_COOLDOWN_DAYS', 'min') * 86400000).toISOString();
     const recentActivityCutoff = new Date(Date.now() - 3 * 86400000).toISOString();
 
     const { data: leads, error } = await db()
@@ -910,7 +992,7 @@ async function checkChurnIntent(tenantIds, sessionCache) {
         .select('id, tenant_id, instance_id, remote_jid, name, last_message_at, churn_alerted_at')
         .in('tenant_id', tenantIds)
         .gte('last_message_at', recentActivityCutoff)
-        .or(`churn_alerted_at.is.null,churn_alerted_at.lt.${churnCooldownCutoff}`)
+        .or(`churn_alerted_at.is.null,churn_alerted_at.lt.${looseChurnCooldownCutoff}`)
         .limit(100);
 
     if (error) {
@@ -919,6 +1001,9 @@ async function checkChurnIntent(tenantIds, sessionCache) {
     }
 
     for (const lead of leads || []) {
+        const tr = rulesFor(rulesByTenant, lead.tenant_id);
+        if (lead.churn_alerted_at && new Date(lead.churn_alerted_at).getTime() >= Date.now() - tr.CHURN_ALERT_COOLDOWN_DAYS * 86400000) continue;
+
         const { data: recentMessages } = await db()
             .from('messages')
             .select('content')
@@ -960,20 +1045,27 @@ async function checkChurnIntent(tenantIds, sessionCache) {
 // para que el dueño apruebe (server/routes/followupApproval.js) porque
 // toca la experiencia clínica/de satisfacción del cliente. ---
 
-async function enqueueApproval({ tenantId, itemType, leadId, appointmentId, instanceId, phone, draftMessage, templateName, lastMessageAt, ownerEmail, companyName }) {
+async function enqueueApproval({ tenantId, itemType, leadId, appointmentId, instanceId, phone, draftMessage, templateName, lastMessageAt, ownerEmail, companyName, expiresHours }) {
+    const insertPayload = {
+        tenant_id: tenantId,
+        item_type: itemType,
+        lead_id: leadId || null,
+        appointment_id: appointmentId || null,
+        instance_id: instanceId,
+        phone,
+        draft_message: draftMessage || null,
+        template_name: templateName || null,
+        last_message_at: lastMessageAt || null
+    };
+    // Solo se fija explícito si viene un override -- sin esto, se deja
+    // que corra el default de la tabla (48hs), igual que siempre.
+    if (typeof expiresHours === 'number' && expiresHours > 0) {
+        insertPayload.expires_at = new Date(Date.now() + expiresHours * 3600000).toISOString();
+    }
+
     const { data: inserted, error } = await db()
         .from('followup_approval_queue')
-        .insert({
-            tenant_id: tenantId,
-            item_type: itemType,
-            lead_id: leadId || null,
-            appointment_id: appointmentId || null,
-            instance_id: instanceId,
-            phone,
-            draft_message: draftMessage || null,
-            template_name: templateName || null,
-            last_message_at: lastMessageAt || null
-        })
+        .insert(insertPayload)
         .select('id')
         .single();
 
@@ -1072,15 +1164,15 @@ async function resolveApprovalById(queueId, action, { expectedTenantId } = {}) {
     return { ok: true, code: 'sent' };
 }
 
-async function checkPostConsultCheckIn(tenantIds, sessionCache, templateCache) {
-    const delayDeadline = new Date(Date.now() - RULES.POST_CONSULT_CHECKIN_DELAY_HOURS * 3600000).toISOString();
+async function checkPostConsultCheckIn(tenantIds, sessionCache, templateCache, rulesByTenant) {
+    const looseDelayDeadline = new Date(Date.now() - loosestBound(rulesByTenant, tenantIds, 'POST_CONSULT_CHECKIN_DELAY_HOURS', 'min') * 3600000).toISOString();
 
     const { data: appts, error } = await db()
         .from('appointments')
         .select('id, tenant_id, instance_id, customer_id, customer_name, customer_phone, start_time, status, checkin_queued_at, services(name), leads:customer_id(last_message_at)')
         .in('tenant_id', tenantIds)
         .eq('status', 'confirmed')
-        .lt('start_time', delayDeadline)
+        .lt('start_time', looseDelayDeadline)
         .is('checkin_queued_at', null)
         .limit(200);
 
@@ -1090,6 +1182,9 @@ async function checkPostConsultCheckIn(tenantIds, sessionCache, templateCache) {
     }
 
     for (const apt of appts || []) {
+        const tr = rulesFor(rulesByTenant, apt.tenant_id);
+        if (new Date(apt.start_time).getTime() >= Date.now() - tr.POST_CONSULT_CHECKIN_DELAY_HOURS * 3600000) continue;
+
         const phone = String(apt.customer_phone || '').replace(/\D/g, '');
         if (!phone) continue;
 
@@ -1115,7 +1210,8 @@ async function checkPostConsultCheckIn(tenantIds, sessionCache, templateCache) {
                 draftMessage: message,
                 lastMessageAt: apt.leads?.last_message_at || null,
                 ownerEmail,
-                companyName
+                companyName,
+                expiresHours: tr.APPROVAL_QUEUE_EXPIRY_HOURS
             });
         }
 
@@ -1130,23 +1226,27 @@ async function processFollowUps() {
 
         const sessionCache = new Map();
         const templateCache = new Map();
+        // Una sola lectura de overrides por ciclo -- 2 agosto 2026, ver
+        // CLAUDE.md sección 90/91 -- en vez de que cada check() consulte
+        // business_settings.followup_rules_overrides por su cuenta.
+        const rulesByTenant = await getRulesByTenant(tenantIds);
         console.log(`[FollowUpAgent] Procesando ${tenantIds.length} tenant(s) con el agente habilitado...`);
 
-        await checkLeadEngagement(tenantIds, sessionCache, templateCache);
-        await checkAppointmentFollowUp(tenantIds, sessionCache, templateCache);
-        await checkStaleEscalation(tenantIds, sessionCache);
-        await checkDailySummary(tenantIds, sessionCache);
+        await checkLeadEngagement(tenantIds, sessionCache, templateCache, rulesByTenant);
+        await checkAppointmentFollowUp(tenantIds, sessionCache, templateCache, rulesByTenant);
+        await checkStaleEscalation(tenantIds, sessionCache, rulesByTenant);
+        await checkDailySummary(tenantIds, sessionCache, rulesByTenant);
 
         // Fase 2 (11 julio 2026)
-        await checkSpecialDates(tenantIds, sessionCache, templateCache);
+        await checkSpecialDates(tenantIds, sessionCache, templateCache, rulesByTenant);
         await checkPeriodicControls(tenantIds, sessionCache, templateCache);
-        await checkCrossSell(tenantIds, sessionCache, templateCache);
-        await checkReviewRequest(tenantIds, sessionCache, templateCache);
-        await checkRenewalAlert(tenantIds, sessionCache, templateCache);
+        await checkCrossSell(tenantIds, sessionCache, templateCache, rulesByTenant);
+        await checkReviewRequest(tenantIds, sessionCache, templateCache, rulesByTenant);
+        await checkRenewalAlert(tenantIds, sessionCache, templateCache, rulesByTenant);
 
         // Fase 3 (11 julio 2026)
-        await checkChurnIntent(tenantIds, sessionCache);
-        await checkPostConsultCheckIn(tenantIds, sessionCache, templateCache);
+        await checkChurnIntent(tenantIds, sessionCache, rulesByTenant);
+        await checkPostConsultCheckIn(tenantIds, sessionCache, templateCache, rulesByTenant);
     });
 }
 
@@ -1179,11 +1279,17 @@ module.exports = {
     // Compartida entre el flujo público por email (followupApproval.js) y
     // el flujo autenticado del dashboard (followupDashboard.js).
     resolveApprovalById,
+    // Usados por followupDashboard.js para mostrar/guardar los overrides
+    // de timing por tenant (2 agosto 2026).
+    getRulesByTenant,
+    RULES,
+    OVERRIDABLE_RULE_KEYS,
     // Exportado para testing con mocks, no para uso externo normal
     _internal: {
         checkLeadEngagement, checkAppointmentFollowUp, checkStaleEscalation, checkDailySummary,
         checkSpecialDates, checkPeriodicControls, checkCrossSell, checkReviewRequest, checkRenewalAlert,
         checkChurnIntent, checkPostConsultCheckIn, classifyChurnRisk, enqueueApproval,
-        draftFollowUpMessage, sendFollowUp, getTemplateConfig, buildTemplateComponents, RULES
+        draftFollowUpMessage, sendFollowUp, getTemplateConfig, buildTemplateComponents, RULES,
+        getRulesByTenant, rulesFor, loosestBound, OVERRIDABLE_RULE_KEYS
     }
 };

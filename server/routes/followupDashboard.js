@@ -19,7 +19,7 @@
 const express = require('express');
 const router = express.Router();
 const { supabase, supabaseAdmin } = require('../services/supabaseClient');
-const { resolveApprovalById } = require('../services/followUpAgentService');
+const { resolveApprovalById, getRulesByTenant, RULES, OVERRIDABLE_RULE_KEYS } = require('../services/followUpAgentService');
 const { hasAddon } = require('../services/addonAccess');
 
 const db = () => supabaseAdmin || supabase;
@@ -42,21 +42,37 @@ router.get('/status', async (req, res) => {
             .maybeSingle();
 
         if (error) throw error;
+
+        // rulesByTenant ya cae a los defaults si la migración 32 no corrió
+        // todavía o el tenant no tiene overrides guardados -- ver
+        // getRulesByTenant() en followUpAgentService.js.
+        const rulesByTenant = await getRulesByTenant([tenantId]);
+
         res.json({
             purchased,
             enabled: purchased && (data?.followup_agent_enabled || false),
-            prompt: data?.followup_agent_prompt || ''
+            prompt: data?.followup_agent_prompt || '',
+            rules: rulesByTenant[tenantId] || RULES,
+            defaultRules: RULES
         });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e) });
     }
 });
 
-// POST /api/saas/followup/settings  { prompt: string }
+// POST /api/saas/followup/settings  { prompt?: string, rules?: {KEY: number} }
 // 15 julio 2026: instrucciones de tono/estilo personalizables para los
 // mensajes que redacta el agente (ver draftFollowUpMessage en
 // followUpAgentService.js) -- se agregan ENCIMA de las reglas de formato
 // fijas (largo máximo, no inventar datos), nunca las reemplazan.
+//
+// 2 agosto 2026: además de tono, ahora también se puede parametrizar el
+// TIMING (cada cuántos días/horas se dispara cada tipo de seguimiento) --
+// `rules` es un objeto parcial, solo las claves de OVERRIDABLE_RULE_KEYS
+// que vengan con un número positivo se guardan; el resto de las reglas
+// sigue usando el default global (RULES en followUpAgentService.js). Se
+// hace merge contra los overrides ya guardados (no reemplaza el objeto
+// entero) para que guardar solo un campo no borre los demás.
 router.post('/settings', async (req, res) => {
     try {
         if (!(await hasPurchasedAddon(req))) {
@@ -64,14 +80,42 @@ router.post('/settings', async (req, res) => {
         }
 
         const tenantId = req.tenant.id;
-        const prompt = String(req.body?.prompt || '').slice(0, 2000);
+        const update = { tenant_id: tenantId };
+
+        if (req.body?.prompt !== undefined) {
+            update.followup_agent_prompt = String(req.body.prompt || '').slice(0, 2000) || null;
+        }
+
+        if (req.body?.rules && typeof req.body.rules === 'object') {
+            const { data: existing } = await db()
+                .from('business_settings')
+                .select('followup_rules_overrides')
+                .eq('tenant_id', tenantId)
+                .maybeSingle();
+
+            const merged = { ...(existing?.followup_rules_overrides || {}) };
+            for (const key of OVERRIDABLE_RULE_KEYS) {
+                if (!(key in req.body.rules)) continue;
+                const raw = req.body.rules[key];
+                if (raw === null || raw === '') {
+                    delete merged[key]; // volver al default global
+                    continue;
+                }
+                const num = Number(raw);
+                if (!Number.isFinite(num) || num <= 0) {
+                    return res.status(400).json({ error: `Valor inválido para ${key}: debe ser un número mayor a 0` });
+                }
+                merged[key] = num;
+            }
+            update.followup_rules_overrides = merged;
+        }
 
         const { error } = await db()
             .from('business_settings')
-            .upsert({ tenant_id: tenantId, followup_agent_prompt: prompt || null }, { onConflict: 'tenant_id' });
+            .upsert(update, { onConflict: 'tenant_id' });
 
         if (error) throw error;
-        res.json({ success: true, prompt });
+        res.json({ success: true, prompt: update.followup_agent_prompt, rules: update.followup_rules_overrides });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e) });
     }
