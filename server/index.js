@@ -1180,10 +1180,29 @@ app.post('/api/widget/message', async (req, res) => {
 
         // Call alexBrain
         const alexBrain = require('./services/alexBrain');
-        const config = await require('./services/instanceLoader').loadInstanceConfig(instanceId || `webchat_${tenantId}`, tenantId).catch(() => null);
+        const resolvedInstanceId = instanceId || `webchat_${tenantId}`;
+        const config = await require('./services/instanceLoader').loadInstanceConfig(resolvedInstanceId, tenantId).catch(() => null);
 
         // SECURITY: Limit history length to prevent token injection
         const safeHistory = Array.isArray(history) ? history.slice(-WIDGET_MAX_HISTORY_LENGTH) : [];
+
+        // 2 agosto 2026: este endpoint (el widget embebible "WebChat B2B",
+        // distinto del /api/webhooks/webchat interno) le contestaba al
+        // cliente pero nunca guardaba nada en `messages` ni generaba un
+        // lead -- a diferencia de TODOS los demás canales. Insert
+        // fire-and-forget, mismo patrón que messageRouter.js/whatsappSaas.js.
+        if (isSupabaseEnabled) {
+            supabase.from('messages').insert({
+                instance_id: resolvedInstanceId,
+                tenant_id:   tenantId,
+                remote_jid:  senderId || 'web_anon',
+                direction:   'INBOUND',
+                message_type: 'text',
+                content:     `[web] ${text}`
+            }).then(({ error }) => {
+                if (error) console.warn('⚠️ [Widget] Error logueando INBOUND:', error.message);
+            }).catch(() => {});
+        }
 
         // --- ALEX Inclusive: Accessibility Detection ---
         const inclusiveService = require('./services/inclusiveProfileService');
@@ -1204,7 +1223,7 @@ app.post('/api/widget/message', async (req, res) => {
             botConfig: {
                 ...(config || {}),
                 tenantId,
-                instanceId: instanceId || `webchat_${tenantId}`,
+                instanceId: resolvedInstanceId,
                 customerId: senderId || 'web_anon',
                 platform:   'webchat'
             }
@@ -1214,6 +1233,31 @@ app.post('/api/widget/message', async (req, res) => {
 
         // --- ALEX Inclusive: Adapt Response ---
         const adapted = inclusiveService.adaptResponse(reply, accessProfile);
+
+        if (isSupabaseEnabled) {
+            supabase.from('messages').insert({
+                instance_id: resolvedInstanceId,
+                tenant_id:   tenantId,
+                remote_jid:  senderId || 'web_anon',
+                direction:   'OUTBOUND',
+                message_type: 'text',
+                content:     `[web] ${adapted.text}`
+            }).then(({ error }) => {
+                if (error) console.warn('⚠️ [Widget] Error logueando OUTBOUND:', error.message);
+            }).catch(() => {});
+
+            // Mismo patrón que messageRouter.js/whatsappSaas.js: dispara la
+            // extracción de lead en background con el historial completo
+            // (incluye el turno actual, ya que `safeHistory` ya trae el
+            // mensaje del usuario -- ver widget.js, que lo agrega ANTES de
+            // mandar el request).
+            require('./services/leadProcessor').processLeadAsync(
+                tenantId,
+                resolvedInstanceId,
+                senderId || 'web_anon',
+                [...safeHistory, { role: 'assistant', content: adapted.text }]
+            ).catch(e => console.warn('⚠️ [Widget] Lead process error:', e.message));
+        }
 
         // Increment message counter (fire and forget)
         // SECURITY FIX (ISSUE-019): Use atomic RPC to prevent race conditions
@@ -1226,11 +1270,11 @@ app.post('/api/widget/message', async (req, res) => {
             }
         }).catch(() => {});
 
-        res.json({ 
-            reply: adapted.text, 
-            quickReplies: adapted.quickReplies, 
-            accessibility: adapted.accessibility, 
-            senderId 
+        res.json({
+            reply: adapted.text,
+            quickReplies: adapted.quickReplies,
+            accessibility: adapted.accessibility,
+            senderId
         });
     } catch (e) {
         console.error('[Widget] Error:', e.message);

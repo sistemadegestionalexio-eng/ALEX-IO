@@ -75,7 +75,7 @@ export default function WebChatConfig() {
     const isEnabled = billingData?.webchat_enabled;
 
     const embedCode = tenantId
-        ? `<!-- ALEX IO WebChat Widget -->\n<script src="https://alexio.online/widget.js" data-tenant-id="${tenantId}"></script>\n<!-- End ALEX IO -->`
+        ? `<!-- ALEX IO WebChat Widget -->\n<script src="https://alexio.online/widget.js" data-tenant="${tenantId}"></script>\n<!-- End ALEX IO -->`
         : `<!-- ERROR: No se pudo detectar tu Tenant ID.\n     Cerrá sesión y volvé a entrar para regenerar el código. -->`;
 
     const handleCopy = () => {
