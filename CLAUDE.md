@@ -10209,3 +10209,52 @@ configurable por servicio desde la pestaña Servicios), no de `RULES`.
    la verificación con un tenant real guardando `COLD_LEAD_DAYS: 2` y
    confirmando que `checkLeadEngagement()` lo respeta contra datos
    reales.
+
+---
+
+## 92. PANEL "TOP INTENT LEADS" -- CERRADO EL HALLAZGO DE LA SECCIÓN 19 (2 agosto 2026)
+
+Continuación directa del hallazgo ya documentado (sección "PARTE A --
+Mapa de módulos", 7 julio 2026): `client/src/components/EnterpriseAnalytics.jsx`
+tenía un array literal de 3 leads fake (`+54 11 55...21`, `+34 602...44`,
+`+1 305...90`, con `score`/`time` fijos) renderizado directo vía `.map()`
+-- nunca tocaba ninguna API, mostrado en vivo a clientes reales de plan
+Enterprise (el componente se renderiza en `SaasDashboard.jsx` y
+`WhiteLabelDashboard.jsx`). El dueño confirmó explícitamente (opción "2"
+de dos alternativas ofrecidas) conectarlo a datos reales en vez de
+sacarlo del panel.
+
+### Fix
+- **`server/routes/saas.js`**: nuevo `GET /top-intent-leads` -- lee
+  `leads` real filtrado por `tenant_id` (aislamiento por tenant, mismo
+  criterio de todo el proyecto), `score IS NOT NULL`, ordenado
+  descendente, top 5. Nuevo helper `maskPhone()` -- el teléfono se
+  enmascara del lado del servidor (no en el frontend) para no mandar el
+  número completo por la red sin necesidad. Error de servidor sigue el
+  patrón `isProd` ya establecido en `webchatRoutes.js`/`billingRoutes.js`
+  (mensaje genérico en producción, detalle real en dev).
+- **`client/src/components/EnterpriseAnalytics.jsx`**: nuevo estado
+  `topLeads`/`loadingLeads`, helper `timeAgo()` (relativo en español),
+  fetch real a `/api/saas/top-intent-leads` (mismo patrón `api.get()`
+  ya usado en el resto del archivo para telemetry/report). El `.map()`
+  hardcodeado se reemplazó por loading/empty/real-data, con
+  `timeAgo(lead.lastMessageAt)` en vez del `time` fijo de antes.
+
+### Verificado (evidencia real)
+- `node -c` en `saas.js`. Test suite completo: 29/29 reales.
+- `npx vite build` limpio (8.80s, sin warnings nuevos).
+- **Consulta real contra producción** (no simulada): confirmados 5 leads
+  reales con `score` seteado en distintos tenants (incluido el tenant
+  demo `e07fbe1b-...`), `maskPhone()` probado contra esos números reales
+  -- formato correcto en los 5 casos.
+- Confirmado por lectura de código que `services/api.js` (el `api`
+  importado en este archivo específico, distinto del wrapper de
+  `client/src/api.js` documentado en la sección 48) es una instancia real
+  de axios -- `res.data?.leads` es la forma correcta de leer la
+  respuesta, consistente con los otros 2 fetches (`telemetry`/`report`)
+  del mismo archivo.
+- Commit `f1013ab`, pusheado a `origin/main`.
+
+### Pendiente
+Ninguno técnico. El panel ahora muestra `"Todavía no hay leads con score
+calculado"` para tenants sin actividad, en vez de datos inventados.
