@@ -292,6 +292,31 @@ router.get('/test-telnyx', async (req, res) => {
 });
 
 // ==========================================
+// DISPARO MANUAL DEL AGENTE DE SEGUIMIENTO (solo SUPERADMIN)
+// ==========================================
+// 2 agosto 2026: el envío real por Baileys necesita el socket WebSocket
+// vivo, que solo existe en memoria del proceso del servidor real -- un
+// script local o un test aislado nunca lo tiene (confirmado en vivo,
+// error real "Cannot create BaileysAdapter without socketMap"). Este
+// endpoint corre processFollowUps() DENTRO del proceso real en vez de
+// esperar el cron de 6hs, para poder probar un envío real sin esperar.
+// Mismo criterio que test-telegram/test-discord/test-telnyx: solo
+// SUPERADMIN, nunca expone secretos, corre contra producción real.
+router.post('/trigger-followup', async (req, res) => {
+    try {
+        const { processFollowUps } = require('../services/followUpAgentService');
+        await processFollowUps();
+        res.json({
+            success: true,
+            note: 'Ciclo ejecutado. Revisar campaign_jobs / leads.last_followup_at para ver el resultado real.'
+        });
+    } catch (err) {
+        console.error('[trigger-followup] falló:', err.message);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// ==========================================
 // WORKERS (RENDER SERVERS)
 // ==========================================
 
