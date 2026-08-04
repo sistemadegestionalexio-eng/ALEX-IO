@@ -10823,3 +10823,73 @@ capacidad real, solo agrega el riesgo de esta pelea de sesión. Marcarlo
    para el problema de sesión, pero conviene setearlo igual para que
    `current_bots`/`move-tenant` (sección 28) cuenten bien si en el futuro
    se decide reactivarlo como worker real con ruteo propio.
+
+---
+
+## 100. AUDITORÍA DE ARRANQUE DE PROCESO -- server_boot_log + session_restore_log (4 agosto 2026)
+
+Consecuencia directa del incidente de la sección 99: `PROCESS_ROLE=backup`
+terminó puesto en el worker PRINCIPAL (`whatsapp-fullstack`) en vez de en
+el standby, y diagnosticarlo requirió reconstruir a mano el historial de
+`whatsapp_sessions_audit` y curlear los 2 servicios de Render varias
+veces. Render no expone historial de cambios de variables de entorno --
+no hay forma de auditar el cambio en sí, pero sí se puede dejar un
+rastro real de CADA arranque del proceso, para que la próxima vez el
+diagnóstico tome segundos, no horas.
+
+### Lo construido
+
+`server/sql/33_PROCESS_ROLE_BOOT_AUDIT.sql` (nueva, **pendiente de
+correr en Supabase**):
+- `server_boot_log` -- una fila por cada arranque del proceso (cualquier
+  `PROCESS_ROLE`, no solo primary), con `hostname`/`worker_id`/
+  `process_role`/`is_primary`/`booted_at`.
+- `session_restore_log` -- una fila por cada corrida de
+  `restoreSessions()`, con `sessions_found`/`sessions_restored` (o el
+  error si falló antes de llegar a esa parte).
+
+**`server/index.js`**: insert a `server_boot_log` justo después de que
+`supabase` está disponible (fire-and-forget, no bloquea el arranque) --
+se dispara para CUALQUIER `process_role`, para tener el cuadro completo
+de todos los workers en un solo lugar.
+
+**`server/services/whatsappSaas.js`**, `restoreSessions()`: al final de
+la corrida, insert a `session_restore_log` con `restoreable.length`
+(sesiones encontradas) y el conteo real de restauraciones exitosas
+(`restoredCount`, separado de `completedCount` que incluye fallos). Si
+la función entera falla antes de llegar ahí, el `catch` externo también
+deja una fila con el error.
+
+### Consulta para diagnosticar un bot que no reconecta (para el dueño, en el SQL Editor)
+```sql
+SELECT hostname, process_role, is_primary, booted_at
+FROM server_boot_log ORDER BY booted_at DESC LIMIT 10;
+
+SELECT hostname, process_role, sessions_found, sessions_restored, occurred_at
+FROM session_restore_log ORDER BY occurred_at DESC LIMIT 10;
+```
+Con esto, un caso como el de la sección 99 se ve al instante: si el
+`hostname` del worker principal aparece con `process_role: backup`, ya
+está.
+
+### Verificado (evidencia real)
+
+- `node -c` en ambos archivos. Test suite completo: 29/29.
+- **Servidor real levantado en local, con las tablas nuevas
+  deliberadamente sin crear** (para confirmar el comportamiento
+  fail-safe antes de que exista la migración): arrancó sin errores,
+  ambos inserts fallaron con un warning claro (`Could not find the
+  table 'public.server_boot_log'`/`'public.session_restore_log'`) sin
+  interrumpir el arranque ni el resto del flujo -- `restoreSessions()`
+  siguió corriendo normal (`"Encontradas 0 sesiones únicas para
+  restaurar"`, esperado en local sin sesiones de prueba). Servidor
+  detenido al terminar la verificación.
+- Commit `2e8cd73`, pusheado a `origin/main`.
+
+### Pendiente
+1. **El dueño tiene que correr `33_PROCESS_ROLE_BOOT_AUDIT.sql`** en el
+   SQL Editor de Supabase -- sin eso, ambos inserts siguen fallando en
+   silencio (con warning, no rompe nada) y no se junta historial todavía.
+2. Después de correrla, el próximo arranque de cualquiera de los 2
+   workers va a dejar la primera fila real -- confirmar con la consulta
+   de arriba.
