@@ -77,12 +77,9 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
     }, [fetchStatus, stopPolling]);
 
     const fetchDiagnostics = useCallback(async () => {
-        try {
-            const res = await api.get('/api/diagnostics/ai');
-            setDiagnostics(res.data);
-        } catch (e) {
-            console.warn("Could not fetch diagnostics:", e.message);
-        }
+        // Endpoint /api/diagnostics/ai fue removido por auditoría de seguridad.
+        // La función se mantiene como no-op para no romper callers existentes.
+        setDiagnostics(null);
     }, []);
 
     const fetchCloudStatus = useCallback(async (id) => {
