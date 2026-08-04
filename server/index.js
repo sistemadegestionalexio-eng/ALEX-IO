@@ -303,6 +303,24 @@ app.use(requestLogger);
 // (refactor: task #35, no behavior change). supabase/isSupabaseEnabled stay
 // required here too — used by many other handlers throughout this file.
 const { supabase, isSupabaseEnabled } = require('./services/supabaseClient');
+
+// 4 agosto 2026: rastro real de cada arranque -- ver
+// sql/33_PROCESS_ROLE_BOOT_AUDIT.sql. Se dispara para CUALQUIER
+// process_role (primary o backup) para poder ver el cuadro completo de
+// todos los workers. Fire-and-forget, no bloquea el boot.
+if (isSupabaseEnabled) {
+    supabase.from('server_boot_log').insert({
+        hostname: require('os').hostname(),
+        worker_id: process.env.WORKER_ID || 'unset',
+        process_role: PROCESS_ROLE,
+        is_primary: IS_PRIMARY_PROCESS,
+        app_version: process.env.npm_package_version || '5.0.0',
+        node_env: process.env.NODE_ENV || 'production'
+    }).then(({ error }) => {
+        if (error) console.warn('⚠️ [BootAudit] No se pudo registrar el arranque:', error.message);
+    }).catch(() => {});
+}
+
 const { corsOptions, invalidateDomainsCache } = require('./middleware/corsConfig');
 app.use(cors(corsOptions));
 

@@ -1323,10 +1323,11 @@ const restoreSessions = async () => {
         // 4. Concurrency-controlled reconnections (Max 5 concurrent)
         const CONCURRENCY_LIMIT = 5;
         let completedCount = 0;
+        let restoredCount = 0;
 
         for (let i = 0; i < restoreable.length; i += CONCURRENCY_LIMIT) {
             const chunk = restoreable.slice(i, i + CONCURRENCY_LIMIT);
-            
+
             await Promise.all(chunk.map(async (session, index) => {
                 const instanceId = session.instance_id;
                 console.log(`✅ [RECOVERY] Restaurando bot ${i + index + 1}/${restoreable.length}: ${session.company_name} (${instanceId})`);
@@ -1342,10 +1343,11 @@ const restoreSessions = async () => {
                     voiceEnabled: session.voice_enabled === true || session.voice_enabled === 'true',
                     targetLanguage: session.target_language || 'es'
                 };
-                
+
                 try {
                     // Use unified connection engine
                     await startBotInstance(instanceId, config);
+                    restoredCount++;
                 } catch (e) {
                     console.error(`❌ [RECOVERY] Falló restauración de ${instanceId}:`, e.message);
                     logBotEvent(instanceId, 'error', `Auto-restore failed: ${e.message}`);
@@ -1353,7 +1355,7 @@ const restoreSessions = async () => {
                     completedCount++;
                 }
             }));
-            
+
             // Add a small 2-second delay between chunks to let connections settle
             if (i + CONCURRENCY_LIMIT < restoreable.length) {
                 await new Promise(resolve => setTimeout(resolve, 2000));
@@ -1363,8 +1365,31 @@ const restoreSessions = async () => {
         if (restoreable.length > 0) {
             console.log(`⏱️ [RECOVERY] Restauración completada: ${completedCount}/${restoreable.length} bots procesados.`);
         }
+
+        // 4 agosto 2026: rastro real de esta corrida -- ver
+        // sql/33_PROCESS_ROLE_BOOT_AUDIT.sql. Sin esto, no había forma de
+        // confirmar desde afuera si restoreSessions() efectivamente corrió
+        // y cuántas sesiones encontró -- solo quedaba en logs de Render, no
+        // consultables desde acá.
+        if (isSupabaseEnabled) {
+            supabase.from('session_restore_log').insert({
+                hostname: require('os').hostname(),
+                process_role: (process.env.PROCESS_ROLE || 'primary').toLowerCase(),
+                sessions_found: restoreable.length,
+                sessions_restored: restoredCount
+            }).then(({ error }) => {
+                if (error) console.warn('⚠️ [RECOVERY] No se pudo registrar session_restore_log:', error.message);
+            }).catch(() => {});
+        }
     } catch (err) {
         console.error('❌ [RECOVERY] Error crítico en restauración:', err.message);
+        if (isSupabaseEnabled) {
+            supabase.from('session_restore_log').insert({
+                hostname: require('os').hostname(),
+                process_role: (process.env.PROCESS_ROLE || 'primary').toLowerCase(),
+                error: err.message
+            }).then(() => {}).catch(() => {});
+        }
     }
 };
 
