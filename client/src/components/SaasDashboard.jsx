@@ -243,9 +243,11 @@ const SaasDashboard = () => {
   useEffect(() => {
     const checkHealth = async () => {
       try {
-        const res = await fetch('/api/status');
-        if (res.ok) setConnectionStatus('online');
-        else setConnectionStatus('offline');
+        // 4 agosto 2026: era un fetch('/api/status') relativo, inconsistente
+        // con el resto del archivo (que usa apiClient, ya resuelve la base
+        // URL real del backend vía getPreferredApiBase()/VITE_API_URL).
+        await apiClient.get('/api/status');
+        setConnectionStatus('online');
       } catch {
         setConnectionStatus('offline');
       }
