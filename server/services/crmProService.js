@@ -65,6 +65,16 @@ async function getLeads(tenantId, { stage, search, limit = 50, offset = 0 } = {}
         const profile = profilesByJid[l.remote_jid];
         return {
             ...l,
+            // 5 agosto 2026: `leads.last_message` nunca lo escribe ningún
+            // proceso real (confirmado con grep -- solo existe la columna,
+            // ver sql/09_FIX_LEADS_SCHEMA.sql) -- el frontend
+            // (CrmProTab.jsx) espera un campo `lastMsg`, que acá nunca se
+            // armaba (`select('*')` devuelve las columnas crudas), así que
+            // "Último mensaje" mostraba siempre el fallback "Sin mensajes
+            // registrados" para CUALQUIER lead, sin importar el canal.
+            // Mismo fallback que ya usaba correctamente el otro endpoint de
+            // leads (leadsAndBroadcast.js:576).
+            lastMsg: l.last_message || l.summary || null,
             accessibility_profile_type: profile?.profile_type || 'standard',
             accessibility_confidence: profile?.detection_confidence || 0,
             accessibility_manually_set: !!profile?.manually_set
