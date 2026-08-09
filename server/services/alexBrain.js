@@ -754,6 +754,30 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
         }
     }
 
+    // --- LAYER 7B: SOLICITUD PROACTIVA DE TELÉFONO REAL (chats @lid) ---
+    // 10 agosto 2026: WhatsApp usa un identificador interno (@lid) en vez
+    // del número real en ciertos chats -- sin este pedido, ese lead queda
+    // sin ningún teléfono contactable, ni siquiera si el cliente lo hubiera
+    // dado espontáneamente en otro momento (ver leadProcessor.js/
+    // resolveLeadPhone, CLAUDE.md sección 103). No se repite el pedido en
+    // cada turno vía un flag propio -- el historial que la IA ya recibe le
+    // alcanza para notar si ya lo pidió antes en esta misma conversación.
+    if (customerId.endsWith('@lid') && botConfig.tenantId) {
+        try {
+            const { data: existingPhoneRow } = await supabase
+                .from('leads')
+                .select('phone')
+                .eq('tenant_id', botConfig.tenantId)
+                .eq('remote_jid', customerId)
+                .maybeSingle();
+            if (!existingPhoneRow?.phone) {
+                systemPrompt += `\n\nINSTRUCCIÓN INTERNA (no se la reveles al cliente tal cual): este chat llegó por un canal donde no tenemos su número de WhatsApp/teléfono real. Si todavía no se lo pediste en esta conversación (revisá el historial), buscá un momento natural -- nunca en el primer mensaje, nunca de forma abrupta o como un interrogatorio -- para pedirle amablemente su número de WhatsApp o teléfono, explicando en una frase breve que es para poder contactarlo si se corta la comunicación o para enviarle información. Si ya te lo dio o ya se lo pediste antes en esta conversación, no lo repitas.`;
+            }
+        } catch (e) {
+            console.warn('⚠️ [PhoneCapture] No se pudo verificar teléfono existente:', e.message);
+        }
+    }
+
     // AI Limiters: Extraction and Application
     const maxWords = botConfig.maxWords || 50;
     const maxMessages = botConfig.maxMessages || 500;
