@@ -1,15 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Calendar, Clock, BookOpen, Settings, Code, CheckCircle, XCircle, Search, RefreshCw, Users } from 'lucide-react';
 import apiClient from '../api/apiClient';
 import ServicesTab from './ServicesTab';
 import ProvidersTab from './ProvidersTab';
 import BookingWidget from './BookingWidget';
 
+const STATUS_FILTERS = [
+    { id: 'all', label: 'Todas' },
+    { id: 'pending', label: 'Pendientes' },
+    { id: 'confirmed', label: 'Confirmadas' },
+    { id: 'cancelled', label: 'Canceladas' },
+];
+
 export default function AppointmentsTab({ instanceId }) {
     const [activeSubTab, setActiveSubTab] = useState('appointments');
     const [appointments, setAppointments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
     const [settingsForm, setSettingsForm] = useState({ timezone: 'America/Mexico_City', reminder_minutes_before: '1440, 60', cancellation_policy: '', default_currency: 'USD' });
     const [settingsSaved, setSettingsSaved] = useState(false);
 
@@ -91,12 +99,17 @@ export default function AppointmentsTab({ instanceId }) {
         }
     };
 
-    const filteredAppointments = appointments.filter(apt => 
-        apt.customer_name.toLowerCase().includes(search.toLowerCase()) ||
-        apt.customer_phone.includes(search) ||
-        (apt.services?.name && apt.services.name.toLowerCase().includes(search.toLowerCase())) ||
-        (apt.providers?.name && apt.providers.name.toLowerCase().includes(search.toLowerCase()))
-    );
+    const filteredAppointments = useMemo(() => {
+        const term = search.toLowerCase();
+        return appointments.filter(apt => {
+            if (statusFilter !== 'all' && apt.status !== statusFilter) return false;
+            if (!term) return true;
+            return apt.customer_name.toLowerCase().includes(term) ||
+                apt.customer_phone.includes(search) ||
+                (apt.services?.name && apt.services.name.toLowerCase().includes(term)) ||
+                (apt.providers?.name && apt.providers.name.toLowerCase().includes(term));
+        });
+    }, [appointments, search, statusFilter]);
 
     const subTabs = [
         { id: 'appointments', label: 'Citas Reservadas', icon: Calendar },
@@ -107,19 +120,19 @@ export default function AppointmentsTab({ instanceId }) {
     ];
 
     return (
-        <div className="p-6 space-y-8 animate-in fade-in duration-500">
+        <div className="p-6 space-y-8 bg-[#F8FAFC] min-h-full animate-in fade-in duration-500">
             {/* Header */}
             <div className="flex justify-between items-end">
                 <div>
-                    <h2 className="text-3xl font-black bg-gradient-to-r from-blue-400 to-indigo-400 bg-clip-text text-transparent uppercase tracking-tight">
-                        Agenda & Reservas
+                    <h2 className="text-3xl font-extrabold text-[#0F172A] tracking-tight">
+                        Agenda &amp; Reservas
                     </h2>
-                    <p className="text-slate-400 mt-1">Monitorea tus citas reservadas, personaliza los recordatorios y administra servicios.</p>
+                    <p className="text-slate-500 mt-1 text-sm">Monitorea tus citas reservadas, personaliza los recordatorios y administra servicios.</p>
                 </div>
             </div>
 
             {/* Sub Tabs Navigation */}
-            <div className="flex flex-wrap gap-2 border-b border-white/5 pb-2">
+            <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
                 {subTabs.map(t => {
                     const Icon = t.icon;
                     const isActive = activeSubTab === t.id;
@@ -127,10 +140,10 @@ export default function AppointmentsTab({ instanceId }) {
                         <button
                             key={t.id}
                             onClick={() => setActiveSubTab(t.id)}
-                            className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 border transition-all ${
-                                isActive 
-                                    ? 'bg-blue-600 border-blue-500 text-white shadow-lg shadow-blue-500/10' 
-                                    : 'bg-white/5 border-white/5 text-slate-400 hover:text-white hover:bg-white/10'
+                            className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 transition-all ${
+                                isActive
+                                    ? 'bg-[#F97316] text-white'
+                                    : 'bg-white text-slate-500 border border-slate-200 hover:border-slate-300'
                             }`}
                         >
                             <Icon size={14} />
@@ -142,36 +155,53 @@ export default function AppointmentsTab({ instanceId }) {
 
             {/* SUB TAB CONTENTS */}
             <div className="space-y-6">
-                
+
                 {/* 1. APPOINTMENTS CALENDAR LIST */}
                 {activeSubTab === 'appointments' && (
                     <div className="space-y-4">
-                        <div className="flex flex-col sm:flex-row justify-between gap-4 bg-slate-900/40 p-5 rounded-2xl border border-white/5">
-                            <div className="relative flex-1">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
-                                <input
-                                    type="text"
-                                    placeholder="Buscar por cliente, recurso o servicio..."
-                                    value={search}
-                                    onChange={e => setSearch(e.target.value)}
-                                    className="w-full bg-slate-950 border border-white/5 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-                                />
+                        <div className="flex flex-col gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                            <div className="flex flex-col sm:flex-row justify-between gap-4">
+                                <div className="relative flex-1">
+                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                                    <input
+                                        type="text"
+                                        placeholder="Buscar por cliente, recurso o servicio..."
+                                        value={search}
+                                        onChange={e => setSearch(e.target.value)}
+                                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#F97316]"
+                                    />
+                                </div>
+                                <button
+                                    onClick={fetchAppointments}
+                                    className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-500 hover:text-[#0F172A] hover:border-slate-300 flex items-center gap-2 text-xs font-semibold transition-all shrink-0 self-start sm:self-auto"
+                                >
+                                    <RefreshCw size={14} /> Refrescar Citas
+                                </button>
                             </div>
-                            <button
-                                onClick={fetchAppointments}
-                                className="px-4 py-2.5 bg-white/5 border border-white/5 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 flex items-center gap-2 text-xs font-bold transition-all shrink-0 self-start sm:self-auto"
-                            >
-                                <RefreshCw size={14} /> Refrescar Citas
-                            </button>
+                            <div className="flex flex-wrap gap-2">
+                                {STATUS_FILTERS.map(f => (
+                                    <button
+                                        key={f.id}
+                                        onClick={() => setStatusFilter(f.id)}
+                                        className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all ${
+                                            statusFilter === f.id
+                                                ? 'bg-[#F97316] text-white'
+                                                : 'bg-slate-50 text-slate-500 border border-slate-200 hover:border-slate-300'
+                                        }`}
+                                    >
+                                        {f.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
 
-                        <div className="bg-slate-900 border border-white/5 rounded-3xl overflow-hidden">
+                        <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm">
                             {loading ? (
-                                <div className="text-center py-16 text-slate-500 animate-pulse">Cargando agenda de citas...</div>
+                                <div className="text-center py-16 text-slate-400 animate-pulse">Cargando agenda de citas...</div>
                             ) : (
                                 <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-xs text-slate-300">
-                                        <thead className="bg-slate-950/80 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                                    <table className="w-full text-left text-xs text-slate-600">
+                                        <thead className="bg-slate-50 text-[10px] uppercase font-semibold text-slate-500 tracking-wider">
                                             <tr>
                                                 <th className="px-6 py-4">Fecha & Hora</th>
                                                 <th className="px-6 py-4">Cliente</th>
@@ -181,32 +211,32 @@ export default function AppointmentsTab({ instanceId }) {
                                                 <th className="px-6 py-4 text-right">Acciones</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="divide-y divide-white/5">
+                                        <tbody className="divide-y divide-slate-100">
                                             {filteredAppointments.map(apt => {
                                                 const date = new Date(apt.start_time).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
                                                 const time = new Date(apt.start_time).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false });
-                                                
+
                                                 return (
-                                                    <tr key={apt.id} className="hover:bg-white/5 transition-colors">
-                                                        <td className="px-6 py-4 font-mono font-bold text-white flex flex-col">
+                                                    <tr key={apt.id} className="hover:bg-slate-50 transition-colors">
+                                                        <td className="px-6 py-4 font-mono font-semibold text-[#0F172A] flex flex-col">
                                                             <span>{date}</span>
-                                                            <span className="text-slate-500 font-normal text-[10px]">{time} hs</span>
+                                                            <span className="text-slate-400 font-normal text-[10px]">{time} hs</span>
                                                         </td>
                                                         <td className="px-6 py-4">
-                                                            <div className="font-bold text-white">{apt.customer_name}</div>
+                                                            <div className="font-semibold text-[#0F172A]">{apt.customer_name}</div>
                                                             <div className="text-[10px] text-slate-400 font-mono">{apt.customer_phone}</div>
                                                         </td>
                                                         <td className="px-6 py-4 font-semibold">
-                                                            <span className="px-2 py-0.5 rounded text-[10px]" style={{ backgroundColor: apt.services?.color ? `${apt.services.color}20` : '#3B82F620', color: apt.services?.color || '#3B82F6' }}>
+                                                            <span className="px-2 py-0.5 rounded text-[10px]" style={{ backgroundColor: apt.services?.color ? `${apt.services.color}20` : '#F9731620', color: apt.services?.color || '#F97316' }}>
                                                                 {apt.services?.name || 'Servicio'}
                                                             </span>
                                                         </td>
-                                                        <td className="px-6 py-4 text-slate-400 font-semibold">{apt.providers?.name || '—'}</td>
+                                                        <td className="px-6 py-4 text-slate-500 font-semibold">{apt.providers?.name || '—'}</td>
                                                         <td className="px-6 py-4 text-center">
-                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                                                apt.status === 'confirmed' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
-                                                                apt.status === 'cancelled' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' :
-                                                                'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                                                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                                                apt.status === 'confirmed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                                                                apt.status === 'cancelled' ? 'bg-rose-50 text-rose-600 border-rose-200' :
+                                                                'bg-amber-50 text-amber-700 border-amber-200'
                                                             }`}>
                                                                 {apt.status === 'confirmed' ? 'Confirmada' : apt.status === 'cancelled' ? 'Cancelada' : 'Pendiente'}
                                                             </span>
@@ -216,7 +246,7 @@ export default function AppointmentsTab({ instanceId }) {
                                                                 {apt.status === 'pending' && (
                                                                     <button
                                                                         onClick={() => handleConfirm(apt.id)}
-                                                                        className="p-1.5 hover:bg-emerald-500/10 rounded-lg text-slate-400 hover:text-emerald-400 transition-colors"
+                                                                        className="p-1.5 hover:bg-emerald-50 rounded-lg text-slate-400 hover:text-emerald-600 transition-colors"
                                                                         title="Confirmar"
                                                                     >
                                                                         <CheckCircle size={14} />
@@ -225,7 +255,7 @@ export default function AppointmentsTab({ instanceId }) {
                                                                 {apt.status !== 'cancelled' && (
                                                                     <button
                                                                         onClick={() => handleCancel(apt.id)}
-                                                                        className="p-1.5 hover:bg-rose-500/10 rounded-lg text-slate-400 hover:text-rose-400 transition-colors"
+                                                                        className="p-1.5 hover:bg-rose-50 rounded-lg text-slate-400 hover:text-rose-600 transition-colors"
                                                                         title="Cancelar"
                                                                     >
                                                                         <XCircle size={14} />
@@ -238,7 +268,7 @@ export default function AppointmentsTab({ instanceId }) {
                                             })}
                                             {filteredAppointments.length === 0 && (
                                                 <tr>
-                                                    <td colSpan="6" className="px-6 py-12 text-center text-slate-500 italic">No hay citas programadas en la agenda.</td>
+                                                    <td colSpan="6" className="px-6 py-12 text-center text-slate-400 italic">No hay citas programadas en la agenda.</td>
                                                 </tr>
                                             )}
                                         </tbody>
@@ -260,25 +290,25 @@ export default function AppointmentsTab({ instanceId }) {
 
                 {/* 5. SETTINGS FORM */}
                 {activeSubTab === 'settings' && (
-                    <form onSubmit={handleSaveSettings} className="bg-slate-900 border border-white/5 p-8 rounded-3xl max-w-xl space-y-6">
+                    <form onSubmit={handleSaveSettings} className="bg-white border border-slate-200 shadow-sm p-8 rounded-3xl max-w-xl space-y-6">
                         <div>
-                            <h3 className="text-xl font-bold text-white">Configuración del Negocio</h3>
-                            <p className="text-slate-400 text-sm mt-1">Ajusta los husos horarios y las reglas del disparador de recordatorios por WhatsApp.</p>
+                            <h3 className="text-xl font-bold text-[#0F172A]">Configuración del Negocio</h3>
+                            <p className="text-slate-500 text-sm mt-1">Ajusta los husos horarios y las reglas del disparador de recordatorios por WhatsApp.</p>
                         </div>
 
                         {settingsSaved && (
-                            <div className="p-3 bg-emerald-500/15 border border-emerald-500/20 text-emerald-400 text-xs font-bold rounded-xl">
+                            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold rounded-xl">
                                 ✅ Configuración guardada correctamente.
                             </div>
                         )}
 
                         <div className="space-y-4">
                             <div>
-                                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block mb-2">Huso Horario</label>
+                                <label className="text-xs font-semibold text-slate-500 block mb-2">Huso Horario</label>
                                 <select
                                     value={settingsForm.timezone}
                                     onChange={e => setSettingsForm({ ...settingsForm, timezone: e.target.value })}
-                                    className="w-full px-4 py-3 bg-slate-950 border border-white/5 rounded-xl text-white text-sm focus:outline-none focus:border-blue-500"
+                                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-[#0F172A] text-sm focus:outline-none focus:border-[#F97316]"
                                 >
                                     <option value="America/Mexico_City">Ciudad de México (GMT-6)</option>
                                     <option value="America/Bogota">Bogotá (GMT-5)</option>
@@ -291,35 +321,35 @@ export default function AppointmentsTab({ instanceId }) {
                             </div>
 
                             <div>
-                                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block mb-2">Recordatorios (Minutos de Anticipación)</label>
+                                <label className="text-xs font-semibold text-slate-500 block mb-2">Recordatorios (Minutos de Anticipación)</label>
                                 <input
                                     type="text"
                                     required
                                     value={settingsForm.reminder_minutes_before}
                                     onChange={e => setSettingsForm({ ...settingsForm, reminder_minutes_before: e.target.value })}
                                     placeholder="Ej: 1440, 60 (indica 24 horas y 1 hora antes)"
-                                    className="w-full px-4 py-3 bg-slate-950 border border-white/5 rounded-xl text-white text-sm focus:outline-none focus:border-blue-500 font-mono"
+                                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-[#0F172A] text-sm focus:outline-none focus:border-[#F97316] font-mono"
                                 />
-                                <span className="text-[10px] text-slate-500 mt-1 block">Separa por comas los minutos antes de la cita en los que deseas disparar las alertas.</span>
+                                <span className="text-[10px] text-slate-400 mt-1 block">Separa por comas los minutos antes de la cita en los que deseas disparar las alertas.</span>
                             </div>
 
                             <div>
-                                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block mb-2">Política de Cancelación</label>
+                                <label className="text-xs font-semibold text-slate-500 block mb-2">Política de Cancelación</label>
                                 <textarea
                                     value={settingsForm.cancellation_policy}
                                     onChange={e => setSettingsForm({ ...settingsForm, cancellation_policy: e.target.value })}
                                     placeholder="Ej: Las citas canceladas con menos de 2 horas se cobrarán completas."
                                     rows="3"
-                                    className="w-full px-4 py-3 bg-slate-950 border border-white/5 rounded-xl text-white text-sm focus:outline-none focus:border-blue-500"
+                                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-[#0F172A] text-sm focus:outline-none focus:border-[#F97316]"
                                 />
                             </div>
 
                             <div>
-                                <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block mb-2">Moneda para Cotizaciones</label>
+                                <label className="text-xs font-semibold text-slate-500 block mb-2">Moneda para Cotizaciones</label>
                                 <select
                                     value={settingsForm.default_currency}
                                     onChange={e => setSettingsForm({ ...settingsForm, default_currency: e.target.value })}
-                                    className="w-full px-4 py-3 bg-slate-950 border border-white/5 rounded-xl text-white text-sm focus:outline-none focus:border-blue-500"
+                                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-[#0F172A] text-sm focus:outline-none focus:border-[#F97316]"
                                 >
                                     <option value="USD">Dólar estadounidense (USD)</option>
                                     <option value="MXN">Peso mexicano (MXN)</option>
@@ -329,11 +359,11 @@ export default function AppointmentsTab({ instanceId }) {
                                     <option value="PEN">Sol peruano (PEN)</option>
                                     <option value="EUR">Euro (EUR)</option>
                                 </select>
-                                <span className="text-[10px] text-slate-500 mt-1 block">Se usa en los PDFs de cotización que Alex genera automáticamente a partir de los precios de tu catálogo de Servicios.</span>
+                                <span className="text-[10px] text-slate-400 mt-1 block">Se usa en los PDFs de cotización que Alex genera automáticamente a partir de los precios de tu catálogo de Servicios.</span>
                             </div>
                         </div>
 
-                        <button type="submit" className="px-5 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold transition-colors">
+                        <button type="submit" className="px-5 py-3 bg-[#F97316] hover:bg-orange-600 text-white rounded-xl font-semibold transition-colors">
                             Guardar Cambios
                         </button>
                     </form>
