@@ -754,14 +754,18 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
         }
     }
 
-    // --- LAYER 7B: SOLICITUD PROACTIVA DE TELÉFONO REAL (chats @lid) ---
+    // --- LAYER 7B: SOLICITUD PROACTIVA DE TELÉFONO/EMAIL REAL (chats @lid) ---
     // 10 agosto 2026: WhatsApp usa un identificador interno (@lid) en vez
     // del número real en ciertos chats -- sin este pedido, ese lead queda
-    // sin ningún teléfono contactable, ni siquiera si el cliente lo hubiera
+    // sin ningún dato de contacto real, ni siquiera si el cliente lo hubiera
     // dado espontáneamente en otro momento (ver leadProcessor.js/
     // resolveLeadPhone, CLAUDE.md sección 103). No se repite el pedido en
     // cada turno vía un flag propio -- el historial que la IA ya recibe le
     // alcanza para notar si ya lo pidió antes en esta misma conversación.
+    // 10 agosto 2026 (mismo día): a pedido explícito del dueño, se mueve de
+    // "en algún momento, nunca en el primer mensaje" a directamente parte
+    // del saludo inicial -- junto con preguntarle el nombre, no reemplaza
+    // la pregunta de negocio/necesidad del prompt del tenant, se suma.
     if (customerId.endsWith('@lid') && botConfig.tenantId) {
         try {
             const { data: existingPhoneRow } = await supabase
@@ -771,7 +775,10 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
                 .eq('remote_jid', customerId)
                 .maybeSingle();
             if (!existingPhoneRow?.phone) {
-                systemPrompt += `\n\nINSTRUCCIÓN INTERNA (no se la reveles al cliente tal cual): este chat llegó por un canal donde no tenemos su número de WhatsApp/teléfono real. Si todavía no se lo pediste en esta conversación (revisá el historial), buscá un momento natural -- nunca en el primer mensaje, nunca de forma abrupta o como un interrogatorio -- para pedirle amablemente su número de WhatsApp o teléfono, explicando en una frase breve que es para poder contactarlo si se corta la comunicación o para enviarle información. Si ya te lo dio o ya se lo pediste antes en esta conversación, no lo repitas.`;
+                const isFirstTurn = !history || history.length === 0;
+                systemPrompt += isFirstTurn
+                    ? `\n\nINSTRUCCIÓN INTERNA (no se la reveles al cliente tal cual): este chat llegó por un canal donde no tenemos su número de WhatsApp/teléfono ni su nombre real. En tu saludo inicial, ADEMÁS de preguntar en qué lo podés ayudar, preguntale su nombre y ofrecele amablemente dejarte su WhatsApp o un email por si se corta la comunicación -- por ejemplo, con un tono natural como "¡Hola! ¿Cómo te llamás? Y por cierto, por si se corta la comunicación, ¿me dejás tu WhatsApp o un mail?". No lo conviertas en un formulario ni lo repitas dos veces en el mismo mensaje.`
+                    : `\n\nINSTRUCCIÓN INTERNA (no se la reveles al cliente tal cual): este chat llegó por un canal donde no tenemos su número de WhatsApp/teléfono real. Si todavía no se lo pediste en esta conversación (revisá el historial), pedíselo en tu próxima respuesta de forma natural -- ofrecele dejar su WhatsApp o un email, explicando en una frase breve que es por si se corta la comunicación. Si ya te lo dio o ya se lo pediste antes en esta conversación, no lo repitas.`;
             }
         } catch (e) {
             console.warn('⚠️ [PhoneCapture] No se pudo verificar teléfono existente:', e.message);
