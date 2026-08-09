@@ -422,7 +422,7 @@ export default function CrmProTab() {
             </div>
             <div>
               <h4 className="font-bold text-sm">¡Nuevo cliente detectado!</h4>
-              <p className="text-sm">{newLeadAlert.name || 'Desconocido'} (+{newLeadAlert.phone}) ha iniciado un chat.</p>
+              <p className="text-sm">{newLeadAlert.name || 'Desconocido'} ({newLeadAlert.phone ? `+${newLeadAlert.phone}` : 'sin teléfono identificado'}) ha iniciado un chat.</p>
             </div>
           </motion.div>
         )}
@@ -501,7 +501,7 @@ export default function CrmProTab() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <span className="text-sm font-bold text-[#0F172A] truncate block">{lead.name || 'Lead Anónimo'}</span>
-                        <div className="text-[10px] text-slate-400 font-mono">+{lead.phone}</div>
+                        <div className="text-[10px] text-slate-400 font-mono">{lead.phone ? `+${lead.phone}` : 'Sin teléfono identificado'}</div>
                       </div>
                     </div>
 
@@ -784,7 +784,7 @@ function ConversationDrawer({ lead, onClose, onSetTemperature }) {
         <div className="p-5 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold text-[#0F172A]">{lead.name || 'Lead Anónimo'}</h3>
-            <p className="text-xs text-slate-400 font-mono">+{lead.phone}</p>
+            <p className="text-xs text-slate-400 font-mono">{lead.phone ? `+${lead.phone}` : 'Sin teléfono identificado'}</p>
           </div>
           <button onClick={onClose} aria-label="Cerrar conversación" className="text-slate-400 hover:text-[#0F172A]">
             <X size={18} />

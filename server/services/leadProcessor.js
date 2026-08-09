@@ -11,6 +11,27 @@ const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 // faltante. Mismo patrón que el resto del backend: admin con fallback.
 const supabase = supabaseAdmin || supabaseAnon;
 
+// 10 agosto 2026: el dueño reportó en producción real leads llegando por
+// chats @lid (identificador interno que WhatsApp usa en vez del número
+// real en ciertos chats -- multi-dispositivo/privacidad) mostrando ese ID
+// disfrazado de teléfono en el CRM ("no sabemos identificarlos, eso es
+// venta perdida"). Función pura y testeable por separado: si el chat es
+// @lid, solo se guarda un teléfono real si el cliente lo escribió
+// explícitamente en la conversación (capturado por la IA en `extraction.phone`)
+// o si ya se había capturado antes -- nunca los dígitos crudos del LID,
+// que no son un número marcable. Para @s.whatsapp.net (el caso normal) el
+// JID YA es el número real -- sin cambios de comportamiento ahí.
+function resolveLeadPhone(remoteJid, extractedPhone, existingPhone) {
+    const isLidChat = (remoteJid || '').endsWith('@lid');
+    const jidDigits = (remoteJid || '').split('@')[0];
+    if (!isLidChat) return jidDigits;
+
+    const cleanExtracted = String(extractedPhone || '').replace(/\D/g, '');
+    const hasPlausibleExtracted = cleanExtracted.length >= 7 && cleanExtracted.length <= 15;
+    if (hasPlausibleExtracted) return cleanExtracted;
+    return existingPhone || null;
+}
+
 /**
  * Analiza una conversación usando IA para extraer información de contacto e intención de compra.
  * @param {string} tenantId 
@@ -42,6 +63,7 @@ Analiza la siguiente conversación y extrae un JSON con este formato exacto:
   "is_lead": boolean (true si demostró interés real en un servicio o producto, false si solo saludó o es spam),
   "name": string (el nombre del cliente si lo mencionó, o "desconocido"),
   "email": string (el correo si lo mencionó, o null),
+  "phone": string (el número de teléfono o WhatsApp real que el cliente haya escrito explícitamente en el chat, en cualquier formato, o null si nunca lo dio),
   "temperature": string ("HOT" si quiere comprar ya, "WARM" si tiene dudas pero está interesado, "COLD" si solo investiga o se queja),
   "summary": string (un resumen muy breve de 1 frase del interés del cliente)
 }
@@ -103,13 +125,15 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         // -- el gate extra solo generaba la inconsistencia real que
         // reportó el dueño (badge dice "Frío" pero la columna no).
         let autoStage;
+        let existingPhone = null;
         try {
             const { data: existingLead } = await supabase
                 .from('leads')
-                .select('stage, stage_manually_set')
+                .select('stage, stage_manually_set, phone')
                 .eq('tenant_id', tenantId)
                 .eq('remote_jid', remoteJid)
                 .maybeSingle();
+            existingPhone = existingLead?.phone || null;
             const currentStage = existingLead?.stage || 'new';
             const manuallySet = !!existingLead?.stage_manually_set;
             if (!manuallySet && (currentStage === 'new' || currentStage === 'qualified')) {
@@ -131,7 +155,7 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
             is_lead:     extraction.is_lead || false,
             name:        extraction.name    || 'desconocido',
             email:       extraction.email   || null,
-            phone:       (remoteJid || '').split('@')[0],
+            phone:       resolveLeadPhone(remoteJid, extraction.phone, existingPhone),
             temperature: temp,
             score,
             score_grade:   scoreResult.grade,
@@ -252,4 +276,4 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
     }
 }
 
-module.exports = { processLeadAsync };
+module.exports = { processLeadAsync, resolveLeadPhone };

@@ -633,7 +633,7 @@ router.get('/top-intent-leads', async (req, res) => {
   try {
     const { data, error } = await supabase
       .from('leads')
-      .select('phone, remote_jid, score, last_message_at')
+      .select('phone, remote_jid, name, score, last_message_at')
       .eq('tenant_id', req.tenant.id)
       .not('score', 'is', null)
       .order('score', { ascending: false })
@@ -641,11 +641,26 @@ router.get('/top-intent-leads', async (req, res) => {
 
     if (error) throw error;
 
-    const leads = (data || []).map(l => ({
-      name: maskPhone(l.phone || (l.remote_jid || '').split('@')[0]),
-      score: (l.score || 0) / 100,
-      lastMessageAt: l.last_message_at
-    }));
+    // 10 agosto 2026: antes, si `leads.phone` era null, este fallback
+    // igual mostraba los dígitos crudos del remote_jid como si fueran un
+    // teléfono -- para chats @lid (identificador interno de WhatsApp, no
+    // un número real) eso mostraba algo como "+68401733 0422...38", un
+    // prefijo que ni siquiera es un código de país real. El dueño lo vio
+    // en vivo. Ahora, solo se cae al remote_jid cuando NO es un chat @lid
+    // (ahí sí es el número real); sin teléfono real, se muestra un rótulo
+    // honesto en vez de inventar un número marcable que no existe.
+    const leads = (data || []).map(l => {
+      const isLidChat = (l.remote_jid || '').endsWith('@lid');
+      const displayPhone = l.phone || (isLidChat ? null : (l.remote_jid || '').split('@')[0]);
+      return {
+        name: displayPhone
+          ? maskPhone(displayPhone)
+          : (l.name && l.name !== 'desconocido' ? l.name : 'Contacto sin teléfono identificado'),
+        hasPhone: !!displayPhone,
+        score: (l.score || 0) / 100,
+        lastMessageAt: l.last_message_at
+      };
+    });
 
     res.json({ leads });
   } catch (e) {
