@@ -1425,6 +1425,48 @@ router.get('/connector-overview', async (req, res) => {
 });
 
 // ============================================
+// REASSIGN CHANNEL -- consolidación multi-canal al tenant "Dueño" (ver
+// plan de rediseño enterprise del CRM, Fase 2). Reasigna una fila YA
+// conectada de whatsapp_sessions (Instagram/Messenger/Telegram/etc.) de
+// un tenant a otro sin rehacer el OAuth -- las credenciales encriptadas y
+// el external_mapping_key quedan intactos, solo cambia tenant_id.
+// ============================================
+router.post('/reassign-channel', async (req, res) => {
+    try {
+        const { instanceId, toTenantId } = req.body;
+        if (!instanceId || !toTenantId) {
+            return res.status(400).json({ error: 'instanceId y toTenantId son requeridos' });
+        }
+
+        const { data: session, error: fetchErr } = await db
+            .from('whatsapp_sessions')
+            .select('instance_id, tenant_id, provider, company_name')
+            .eq('instance_id', instanceId)
+            .maybeSingle();
+        if (fetchErr) throw fetchErr;
+        if (!session) return res.status(404).json({ error: 'Instancia no encontrada' });
+
+        const { data: toTenant, error: tenantErr } = await db
+            .from('users').select('id, email').eq('id', toTenantId).maybeSingle();
+        if (tenantErr) throw tenantErr;
+        if (!toTenant) return res.status(404).json({ error: 'Tenant de destino no encontrado' });
+
+        const fromTenantId = session.tenant_id;
+        const { error: updateErr } = await db
+            .from('whatsapp_sessions')
+            .update({ tenant_id: toTenantId })
+            .eq('instance_id', instanceId);
+        if (updateErr) throw updateErr;
+
+        console.log(`[SUPERADMIN] Canal ${instanceId} (${session.provider}) reasignado de tenant ${fromTenantId} a ${toTenantId} por ${req.tenant.email}`);
+        await logAdminAction(req, 'reassign_channel', toTenantId, { instanceId, provider: session.provider, fromTenantId, toTenantId });
+        res.json({ success: true, instanceId, provider: session.provider, fromTenantId, toTenantId });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ============================================
 // TOGGLE CHANNEL PERMISSION
 // ============================================
 router.post('/toggle-channel', async (req, res) => {

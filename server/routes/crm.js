@@ -61,6 +61,20 @@ router.patch('/leads/:id/stage', async (req, res) => {
   }
 });
 
+// PATCH /api/crm/leads/:id/temperature — Reclasificación manual
+// (COLD/WARM/HOT), ej. "convertir un lead tibio en caliente" a mano desde
+// el Kanban en vez de esperar a que la IA lo recalcule con el próximo
+// mensaje.
+router.patch('/leads/:id/temperature', async (req, res) => {
+  try {
+    const { temperature } = req.body;
+    const lead = await crm.setLeadTemperature(req.params.id, req.tenant.id, temperature);
+    res.json({ success: true, lead });
+  } catch (e) {
+    res.status(400).json({ error: safeMsg(e) });
+  }
+});
+
 // POST /api/crm/leads/:id/notes — Add a note
 router.post('/leads/:id/notes', async (req, res) => {
   try {

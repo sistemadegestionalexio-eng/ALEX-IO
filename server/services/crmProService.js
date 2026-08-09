@@ -10,6 +10,12 @@ const { Resend } = require('resend');
 const resend = new Resend(process.env.RESEND_API_KEY || 're_dummy_key');
 
 const VALID_STAGES = ['new', 'qualified', 'engaged', 'converted', 'lost'];
+const VALID_TEMPERATURES = ['HOT', 'WARM', 'COLD'];
+
+// Mismo mapeo ya usado en saas.js/superadmin.js -- la única excepción real
+// es baileys→whatsapp; el resto de los providers ya se llaman igual que su
+// canal (messenger, instagram, telegram, line, discord, tiktok, kakao...).
+const PROVIDER_TO_CHANNEL = { baileys: 'whatsapp' };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -61,10 +67,27 @@ async function getLeads(tenantId, { stage, search, limit = 50, offset = 0 } = {}
         profilesByJid = Object.fromEntries((profiles || []).map(p => [p.user_identifier, p]));
     }
 
+    // Rediseño Kanban del CRM (ver plan): ícono de canal por lead, en
+    // batch por instance_id (mismo criterio que la query de accesibilidad
+    // de arriba -- evita N+1). `leads` no guarda el canal directamente;
+    // la fuente real es whatsapp_sessions.provider para ese instance_id.
+    const instanceIds = [...new Set((data || []).map(l => l.instance_id).filter(Boolean))];
+    let channelByInstance = {};
+    if (instanceIds.length > 0) {
+        const { data: sessions } = await supabase
+            .from('whatsapp_sessions')
+            .select('instance_id, provider')
+            .in('instance_id', instanceIds);
+        channelByInstance = Object.fromEntries(
+            (sessions || []).map(s => [s.instance_id, PROVIDER_TO_CHANNEL[s.provider] || s.provider || 'whatsapp'])
+        );
+    }
+
     const leadsWithAccessibility = (data || []).map(l => {
         const profile = profilesByJid[l.remote_jid];
         return {
             ...l,
+            channel: channelByInstance[l.instance_id] || 'whatsapp',
             // 5 agosto 2026: `leads.last_message` nunca lo escribe ningún
             // proceso real (confirmado con grep -- solo existe la columna,
             // ver sql/09_FIX_LEADS_SCHEMA.sql) -- el frontend
@@ -251,15 +274,42 @@ async function upsertLeadPro({ tenant_id, remote_jid, instance_id, name, email, 
 async function moveStage(leadId, stage, tenantId) {
     if (!VALID_STAGES.includes(stage)) throw new Error(`Etapa inválida: ${stage}`);
 
+    // Rediseño Kanban del CRM (ver plan, migración 35): cualquier cambio
+    // de columna que pase por acá (drag & drop del dueño, o el <select>
+    // legacy) marca el lead como movido a mano -- a partir de ahí,
+    // leadProcessor.js deja de auto-mover este lead según la temperature
+    // que calcula la IA. La mano del dueño siempre gana.
     const { data, error } = await supabase
         .from('leads')
-        .update({ stage, updated_at: new Date().toISOString() })
+        .update({ stage, stage_manually_set: true, updated_at: new Date().toISOString() })
         .eq('id', leadId)
         .eq('tenant_id', tenantId)
         .select()
         .single();
 
     if (error) throw new Error(safeError(error));
+    return data;
+}
+
+// ── setLeadTemperature ───────────────────────────────────────────────────────
+// Reclasificación manual de temperature (COLD/WARM/HOT) -- pedido explícito
+// del dueño: "detectar un lead tibio para convertirlo en caliente" a mano,
+// sin esperar a que la IA lo recalcule. No toca `score` (sigue siendo el
+// último valor calculado por scoringService.js) ni el disparador automático
+// -- solo sobreescribe el último valor conocido, igual que ya hace `stage`.
+async function setLeadTemperature(leadId, tenantId, temperature) {
+    if (!VALID_TEMPERATURES.includes(temperature)) throw new Error(`Temperatura inválida: ${temperature}`);
+
+    const { data, error } = await supabase
+        .from('leads')
+        .update({ temperature, updated_at: new Date().toISOString() })
+        .eq('id', leadId)
+        .eq('tenant_id', tenantId)
+        .select('id, temperature')
+        .maybeSingle();
+
+    if (error) throw new Error(safeError(error));
+    if (!data) throw new Error('Lead no encontrado');
     return data;
 }
 
@@ -394,4 +444,4 @@ async function getPipelineSummary(tenantId) {
     return summary;
 }
 
-module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, addNote, addTag, removeTag, setLeadAccessibilityFlag, reviewDetectedAccessibility, setFollowupOptOut, assignLead, getPipelineSummary };
+module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, setLeadTemperature, addNote, addTag, removeTag, setLeadAccessibilityFlag, reviewDetectedAccessibility, setFollowupOptOut, assignLead, getPipelineSummary };

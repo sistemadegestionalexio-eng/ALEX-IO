@@ -1,18 +1,28 @@
 import { safeCurrency } from '../utils/format';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, TrendingUp, Users, Search, Filter, MessageSquare, Phone, Calendar, MoreVertical, Star, ChevronRight, ArrowUpRight, ArrowDownRight, UserPlus, Zap, RefreshCw, CheckCircle2, Circle, BellOff, Bell, Sparkles, X } from 'lucide-react';
+import { Target, TrendingUp, Users, Search, MessageSquare, Phone, UserCheck, CheckCircle2, Circle, BellOff, Bell, Sparkles, X, Snowflake, Flame, ThermometerSun } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 import { supabase } from '../supabaseClient';
 import ConversationInsights from './ConversationInsights';
 import FollowUpPanel from './FollowUpPanel';
+import { getChannelIcon, getChannelLabel } from '../utils/channelIcons';
 
-const STAGES = [
-  { id: 'new', label: 'Nuevos', color: 'bg-blue-500' },
-  { id: 'qualified', label: 'Calificados', color: 'bg-purple-500' },
-  { id: 'engaged', label: 'En Conversación', color: 'bg-amber-500' },
-  { id: 'converted', label: 'Cerrados', color: 'bg-emerald-500' }
+// Rediseño enterprise del CRM (ver plan: C:\Users\Admin2\.claude\plans\
+// elegant-pondering-babbage.md) -- tablero Kanban de 5 columnas, mapeadas
+// al enum real leads.stage (new/qualified/engaged/converted/lost). Todo
+// lead entra a "Bandeja de entrada" sin importar el canal; se mueve por
+// reclasificación automática de la IA (leadProcessor.js) o arrastrando
+// la tarjeta a mano -- la mano del dueño siempre gana
+// (leads.stage_manually_set, ver migración 35).
+const COLUMNS = [
+  { id: 'new',       label: 'Bandeja de entrada', accent: 'bg-slate-400' },
+  { id: 'qualified', label: 'Contactados',        accent: 'bg-blue-500' },
+  { id: 'lost',      label: 'Fríos',              accent: 'bg-red-400' },
+  { id: 'engaged',   label: 'Calientes',          accent: 'bg-emerald-500' },
+  { id: 'converted', label: 'Agendó llamada',     accent: 'bg-[#F97316]' },
 ];
+const VALID_STAGE_IDS = COLUMNS.map(c => c.id);
 
 // Tilde manual por lead — solo visible para tenants de rubro médico/clínica
 // (ver PromptWizard.jsx: opción de tipo de negocio 'Clínica/Salud'). Marca
@@ -21,29 +31,30 @@ const STAGES = [
 // notas de voz — ver services/inclusiveProfileService.js), para cuando la
 // auto-detección por patrones de escritura no lo agarra solo. El
 // consultorio no necesita diagnosticar la causa específica (sordera, edad,
-// etc.) -- un solo tilde genérico activa todo. 16 julio 2026: antes solo
-// bloqueaba el audio (perfil 'deaf_or_hard_of_hearing'), ahora activa el
-// modo accesible completo ('senior_dual') a pedido del dueño.
+// etc.) -- un solo tilde genérico activa todo.
 const MEDICAL_TAG = 'Necesita_Accesibilidad';
 const isMedicalIndustry = (industry = '') =>
   /medic|clinic|salud/i.test(industry || '');
 
+const TEMP_BADGE = {
+  HOT:  { label: 'Caliente', className: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: Flame },
+  WARM: { label: 'Tibio',    className: 'bg-amber-50 text-amber-700 border-amber-200', icon: ThermometerSun },
+  COLD: { label: 'Frío',     className: 'bg-slate-100 text-slate-500 border-slate-200', icon: Snowflake },
+};
+
 export default function CrmProTab() {
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [filter, setFilter] = useState('all');
+  const [tempFilter, setTempFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [selectedLeadForInsights, setSelectedLeadForInsights] = useState(null);
   const [isMedicalTenant, setIsMedicalTenant] = useState(false);
-  // 17 julio 2026: informe general (agregado de TODOS los leads, no uno
-  // por uno como el rayo ⚡ de la fila) -- pedido explícito del dueño tras
-  // ver que el Insights por lead funciona bien. Reusa
-  // GET /api/saas/conversation-analyses/report (ya existía, servido por
-  // conversationAnalysisService.getWeeklyReport() -- ya se usaba en
-  // EnterpriseAnalytics.jsx, solo faltaba un acceso directo desde acá).
   const [showGeneralReport, setShowGeneralReport] = useState(false);
   const [generalReport, setGeneralReport] = useState(null);
   const [loadingReport, setLoadingReport] = useState(false);
+  const [conversationLead, setConversationLead] = useState(null);
+  const [dragOverColumn, setDragOverColumn] = useState(null);
+  const [draggingLeadId, setDraggingLeadId] = useState(null);
 
   const fetchGeneralReport = async () => {
     setShowGeneralReport(true);
@@ -91,13 +102,11 @@ export default function CrmProTab() {
     const flagged = (lead.tags || []).includes(MEDICAL_TAG);
     const enabling = !flagged;
     try {
-      // 1. Guardar el tag (así el checkbox refleja el estado sin joins extra)
       await fetchJsonWithApiFallback(`/api/crm/leads/${lead.id}/tag`, {
         method: flagged ? 'DELETE' : 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({ tag: MEDICAL_TAG })
       });
-      // 2. Activar/desactivar de verdad el modo accesible para ese paciente
       await fetchJsonWithApiFallback(`/api/crm/leads/${lead.id}/accessibility`, {
         method: 'PATCH',
         headers: getAuthHeaders(),
@@ -118,7 +127,6 @@ export default function CrmProTab() {
     fetchLeads();
     fetchTenantIndustry();
 
-    // Realtime listener for NEW clients
     const tenantId = localStorage.getItem('alex_io_tenant') || '';
     if (!tenantId || !supabase) return;
 
@@ -130,18 +138,14 @@ export default function CrmProTab() {
         filter: `tenant_id=eq.${tenantId}`
       }, (payload) => {
         const newLead = payload.new;
-        // Play notification sound
         try {
           const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
           audio.volume = 0.5;
           audio.play().catch(e => console.log('Audio autoplay blocked', e));
         } catch (e) {}
 
-        // Show visual alert
         setNewLeadAlert(newLead);
         setTimeout(() => setNewLeadAlert(null), 5000);
-
-        // Update table immediately
         setLeads(prev => [newLead, ...prev]);
       })
       .subscribe();
@@ -185,58 +189,116 @@ export default function CrmProTab() {
   };
 
   const handleStageChange = async (leadId, newStage) => {
+    // Optimista: mueve la tarjeta ya mismo, revierte si el PATCH falla.
+    const prevLeads = leads;
+    setLeads(prev => prev.map(l => l.id === leadId ? { ...l, stage: newStage, stage_manually_set: true } : l));
     try {
       const res = await fetchJsonWithApiFallback(`/api/crm/leads/${leadId}/stage`, {
         method: 'PATCH',
         headers: getAuthHeaders(),
         body: JSON.stringify({ stage: newStage })
       });
-      if (res.response.ok) {
-        setLeads(prev => prev.map(l => l.id === leadId ? { ...l, stage: newStage } : l));
-      }
+      if (!res.response.ok) throw new Error(res.data?.error || 'No se pudo mover el lead');
     } catch (err) {
       console.error('Error updating stage:', err);
+      setLeads(prevLeads);
     }
   };
 
+  const handleSetTemperature = async (lead, temperature) => {
+    const prevLeads = leads;
+    setLeads(prev => prev.map(l => l.id === lead.id ? { ...l, temperature } : l));
+    try {
+      const res = await fetchJsonWithApiFallback(`/api/crm/leads/${lead.id}/temperature`, {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ temperature })
+      });
+      if (!res.response.ok) throw new Error(res.data?.error || 'No se pudo reclasificar');
+    } catch (err) {
+      console.error('Error setting temperature:', err);
+      setLeads(prevLeads);
+      alert('No se pudo reclasificar el lead: ' + err.message);
+    }
+  };
+
+  const handleEscalateToHuman = async (lead) => {
+    if (!lead.instance_id || !lead.remote_jid) {
+      alert('Este lead no tiene una conversación real asociada todavía.');
+      return;
+    }
+    try {
+      const res = await fetchJsonWithApiFallback(`/api/saas/instance/${lead.instance_id}/pause`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ remoteJid: lead.remote_jid, paused: true })
+      });
+      if (!res.response.ok) throw new Error(res.data?.error || 'No se pudo escalar');
+      alert('Bot pausado para esta conversación — un humano puede responder ahora por Live Chat.');
+    } catch (err) {
+      console.error('Error escalating to human:', err);
+      alert('No se pudo escalar a un humano: ' + err.message);
+    }
+  };
+
+  // Filtros reales (antes eran decorativos -- ver plan, punto 4): por
+  // temperatura (chips) y por nombre/teléfono (buscador), aplicados ANTES
+  // de agrupar por columna.
+  const filteredLeads = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return leads.filter(l => {
+      if (tempFilter !== 'all' && (l.temperature || '').toLowerCase() !== tempFilter) return false;
+      if (term && !(`${l.name || ''} ${l.phone || ''}`.toLowerCase().includes(term))) return false;
+      return true;
+    });
+  }, [leads, tempFilter, search]);
+
+  const leadsByStage = useMemo(() => {
+    const grouped = Object.fromEntries(COLUMNS.map(c => [c.id, []]));
+    for (const lead of filteredLeads) {
+      const stage = VALID_STAGE_IDS.includes(lead.stage) ? lead.stage : 'new';
+      grouped[stage].push(lead);
+    }
+    return grouped;
+  }, [filteredLeads]);
 
   const stats = [
-    { label: 'Leads Totales', value: leads.length.toString(), change: '+0%', icon: Users, color: 'text-blue-400' },
-    { label: 'Tasa de Conversión', value: '18.4%', change: '+0%', icon: Target, color: 'text-emerald-400' },
-    { label: 'Valor Estimado', value: safeCurrency((leads?.length || 0) * 150), change: '+0%', icon: TrendingUp, color: 'text-amber-400' }
+    { label: 'Leads Totales', value: leads.length.toString(), icon: Users },
+    { label: 'Tasa de Conversión', value: leads.length ? `${((leadsByStage.converted.length / leads.length) * 100).toFixed(1)}%` : '0.0%', icon: Target },
+    { label: 'Valor Estimado', value: safeCurrency((leads?.length || 0) * 150), icon: TrendingUp }
   ];
 
+  const handleDrop = (e, columnId) => {
+    e.preventDefault();
+    setDragOverColumn(null);
+    const leadId = e.dataTransfer.getData('text/plain');
+    setDraggingLeadId(null);
+    if (!leadId) return;
+    const lead = leads.find(l => l.id === leadId);
+    if (!lead || lead.stage === columnId) return;
+    handleStageChange(leadId, columnId);
+  };
+
   return (
-    <div className="p-8 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="p-8 space-y-6 bg-[#F8FAFC] min-h-full animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="flex justify-between items-end">
         <div>
-            <h1 className="text-4xl font-black text-white tracking-tight">CRM PRO Pipeline</h1>
-            <p className="text-slate-500 mt-2">Gestión inteligente de leads calificados por IA.</p>
+            <h1 className="text-3xl font-extrabold text-[#0F172A] tracking-tight">CRM Pro Pipeline</h1>
+            <p className="text-slate-500 mt-1 text-sm">Gestión inteligente de leads calificados por IA.</p>
         </div>
-        <button className="flex items-center gap-2 px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs uppercase tracking-widest transition-all">
-            <UserPlus size={16} /> Añadir Lead Manual
-        </button>
       </div>
 
       {/* Stats Header */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {stats.map((stat, i) => (
-          <div key={i} className="p-6 rounded-2xl bg-slate-900 border border-white/5 shadow-xl relative overflow-hidden group">
-            <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:scale-110 transition-all">
-                <stat.icon size={80} />
-            </div>
-            <div className="flex items-center gap-3 mb-4">
-              <div className={`p-2 rounded-lg bg-white/5 ${stat.color}`}>
-                <stat.icon size={20} />
+          <div key={i} className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="p-2 rounded-lg bg-orange-50 text-[#F97316]">
+                <stat.icon size={18} />
               </div>
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">{stat.label}</span>
+              <span className="text-xs font-semibold text-slate-500">{stat.label}</span>
             </div>
-            <div className="flex items-end justify-between">
-              <h3 className="text-3xl font-black text-white">{stat.value}</h3>
-              <span className={`text-[10px] font-bold px-2 py-1 rounded-full bg-white/5 ${stat.change.startsWith('+') ? 'text-emerald-400' : 'text-red-400'}`}>
-                {stat.change}
-              </span>
-            </div>
+            <h3 className="text-2xl font-extrabold text-[#0F172A]">{stat.value}</h3>
           </div>
         ))}
       </div>
@@ -244,215 +306,214 @@ export default function CrmProTab() {
       {/* New Lead Alert Toast */}
       <AnimatePresence>
         {newLeadAlert && (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, y: -50 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -50 }}
-            className="fixed top-10 right-10 bg-gradient-to-r from-emerald-600 to-teal-500 text-white p-6 rounded-2xl shadow-2xl z-50 flex items-center gap-4 border border-emerald-400"
+            className="fixed top-10 right-10 bg-emerald-600 text-white p-5 rounded-2xl shadow-2xl z-50 flex items-center gap-4"
           >
             <div className="bg-white/20 p-3 rounded-full animate-pulse">
-              <UserPlus size={24} />
+              <Users size={22} />
             </div>
             <div>
-              <h4 className="font-black text-lg uppercase tracking-wider">¡Nuevo Cliente Detectado!</h4>
-              <p className="text-sm font-medium">{newLeadAlert.name || 'Desconocido'} (+{newLeadAlert.phone}) ha iniciado un chat.</p>
+              <h4 className="font-bold text-sm">¡Nuevo cliente detectado!</h4>
+              <p className="text-sm">{newLeadAlert.name || 'Desconocido'} (+{newLeadAlert.phone}) ha iniciado un chat.</p>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Agente de Seguimiento -- activar/desactivar y aprobar/rechazar mensajes sensibles */}
+      {/* Agente de Seguimiento -- colapsado por default (ver FollowUpPanel.jsx) */}
       <FollowUpPanel />
 
-      {/* Main Pipeline Area */}
-      <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl overflow-hidden">
-        <div className="p-6 border-b border-white/5 bg-white/5 flex flex-col md:flex-row justify-between gap-4">
-          <div className="flex items-center gap-6">
-            <h2 className="text-xs font-black text-slate-400 uppercase tracking-[0.2em]">Listado de Oportunidades</h2>
-            <div className="flex gap-2">
-              {['all', 'hot', 'warm', 'cold'].map(t => (
-                <button
-                  key={t}
-                  onClick={() => setFilter(t)}
-                  className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${filter === t ? 'bg-indigo-500 text-white shadow-lg shadow-indigo-500/20' : 'bg-white/5 text-slate-400 hover:bg-white/10'}`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
+      {/* Filtros + búsqueda + informe */}
+      <div className="flex flex-col md:flex-row justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {['all', 'hot', 'warm', 'cold'].map(t => (
             <button
-              onClick={fetchGeneralReport}
-              title="Informe general de todos los leads (últimos 7 días)"
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-all"
+              key={t}
+              onClick={() => setTempFilter(t)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold capitalize transition-all ${tempFilter === t ? 'bg-[#F97316] text-white' : 'bg-white text-slate-500 border border-slate-200 hover:border-slate-300'}`}
             >
-              <Sparkles size={12} /> Informe
+              {t === 'all' ? 'Todos' : t === 'hot' ? 'Calientes' : t === 'warm' ? 'Tibios' : 'Fríos'}
             </button>
-          </div>
-          <div className="relative">
-            <Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" />
-            <input 
-              type="text" 
-              placeholder="Buscar por nombre o teléfono..." 
-              className="pl-10 pr-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-indigo-500 transition-all w-full md:w-64"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-          </div>
+          ))}
+          <button
+            onClick={fetchGeneralReport}
+            title="Informe general de todos los leads (últimos 7 días)"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-all"
+          >
+            <Sparkles size={12} /> Informe
+          </button>
         </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="bg-black/20 text-left">
-                <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Lead / Contacto</th>
-                <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Estado AI</th>
-                <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Lead Score</th>
-                <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Último Mensaje</th>
-                {isMedicalTenant && (
-                  <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Accesibilidad</th>
-                )}
-                <th className="px-6 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/5">
-              {loading ? (
-                <tr>
-                  <td colSpan={isMedicalTenant ? 6 : 5} className="px-6 py-20 text-center">
-                    <RefreshCw className="animate-spin text-indigo-500 mx-auto mb-4" size={32} />
-                    <p className="text-slate-500 font-black uppercase tracking-widest text-[10px]">Sincronizando Leads...</p>
-                  </td>
-                </tr>
-              ) : leads.length === 0 ? (
-                <tr>
-                  <td colSpan={isMedicalTenant ? 6 : 5} className="px-6 py-20 text-center text-slate-500 italic text-sm">
-                    No se encontraron leads en la base de datos.
-                  </td>
-                </tr>
-              ) : leads.map((lead, idx) => (
-                <tr key={idx} className="group hover:bg-white/5 transition-all">
-                  <td className="px-6 py-5">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-black text-xs">
-                        {(lead.name || 'C').split(' ').map(n => n[0]).join('')}
-                      </div>
-                      <div>
-                        <div className="text-sm font-bold text-white">{lead.name || 'Lead Anónimo'}</div>
-                        <div className="text-[10px] text-slate-500 font-mono">+{lead.phone}</div>
-                        {lead.last_followup_at && (
-                          <div className="text-[9px] text-indigo-400 mt-0.5" title={new Date(lead.last_followup_at).toLocaleString()}>
-                            📨 Seguimiento x{lead.followup_count || 1}
-                          </div>
-                        )}
-                        {lead.accessibility_profile_type && lead.accessibility_profile_type !== 'standard' && !lead.accessibility_manually_set && (
-                          <div className="flex items-center gap-1.5 mt-1" title="Alex Inclusive detectó automáticamente por patrones de escritura que este lead podría necesitar el modo accesible">
-                            <span className="text-[9px] text-amber-400">
-                              🔎 Posible accesibilidad ({Math.round((lead.accessibility_confidence || 0) * 100)}%)
-                            </span>
-                            <button
-                              onClick={() => handleReviewAccessibility(lead, 'confirm')}
-                              className="text-[9px] text-emerald-400 hover:text-emerald-300 font-black uppercase"
-                              title="Confirmar: activar el modo accesible para este lead"
-                            >
-                              Confirmar
-                            </button>
-                            <button
-                              onClick={() => handleReviewAccessibility(lead, 'reject')}
-                              className="text-[9px] text-slate-500 hover:text-slate-300 font-black uppercase"
-                              title="Descartar: este lead no necesita el modo accesible"
-                            >
-                              Descartar
-                            </button>
-                          </div>
-                        )}
-                        {lead.accessibility_profile_type === 'senior_dual' && lead.accessibility_manually_set && (
-                          <div className="text-[9px] text-emerald-500 mt-0.5">
-                            ♿ Accesibilidad confirmada
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-5">
-                    <div className="flex items-center gap-2">
-                        <div className={`w-2 h-2 rounded-full ${STAGES.find(s => s.id === (lead.stage || 'new'))?.color || 'bg-slate-500'}`} />
-                        <select 
-                          value={lead.stage || 'new'}
-                          onChange={(e) => handleStageChange(lead.id, e.target.value)}
-                          className="bg-transparent text-[10px] font-black text-white uppercase tracking-wider focus:outline-none cursor-pointer hover:text-indigo-400 transition-colors"
-                        >
-                          {STAGES.map(s => (
-                            <option key={s.id} value={s.id} className="bg-slate-900 text-white">
-                              {s.label}
-                            </option>
-                          ))}
-                        </select>
-                    </div>
-                  </td>
-                  <td className="px-6 py-5">
-                    <div className="flex items-center gap-3">
-                        <div className="flex-1 h-1.5 bg-white/5 rounded-full overflow-hidden min-w-[80px]">
-                            <motion.div 
-                                initial={{ width: 0 }}
-                                animate={{ width: `${lead.score || (lead.temp === 'HOT' ? 90 : lead.temp === 'WARM' ? 50 : 20)}%` }}
-                                className={`h-full ${(lead.score || 0) > 80 || lead.temp === 'HOT' ? 'bg-emerald-500' : (lead.score || 0) > 50 || lead.temp === 'WARM' ? 'bg-amber-500' : 'bg-red-500'}`}
-                            />
-                        </div>
-                        <span className="text-xs font-mono font-black text-white">{lead.score || (lead.temp === 'HOT' ? 90 : lead.temp === 'WARM' ? 50 : 20)}</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-5">
-                    <div className="max-w-[200px]">
-                        <div className="text-[11px] text-slate-300 truncate font-medium">"{lead.lastMsg || 'Sin mensajes registrados'}"</div>
-                        <div className="text-[9px] text-slate-600 mt-1 uppercase font-black">{lead.time || 'Reciente'}</div>
-                    </div>
-                  </td>
-                  {isMedicalTenant && (
-                    <td className="px-6 py-5">
-                      <button
-                        onClick={() => toggleMedicalFlag(lead)}
-                        title="Marcar que este paciente necesita el modo accesible completo de ALEX IO (mensajes cortos, alto contraste, sin notas de voz)"
-                        aria-label="Marcar que este paciente necesita el modo accesible completo de ALEX IO (mensajes cortos, alto contraste, sin notas de voz)"
-                        className="transition-colors"
-                      >
-                        {(lead.tags || []).includes(MEDICAL_TAG)
-                          ? <CheckCircle2 size={20} className="text-emerald-500" />
-                          : <Circle size={20} className="text-slate-600 hover:text-slate-400" />}
-                      </button>
-                    </td>
-                  )}
-                  <td className="px-6 py-5">
-                    <div className="flex items-center gap-2">
-                        <button aria-label="Enviar mensaje" className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all">
-                            <MessageSquare size={16} />
-                        </button>
-                        <button
-                          onClick={() => setSelectedLeadForInsights(lead)}
-                          className="p-2 rounded-lg bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500 transition-all"
-                          title="Ver Insights Predictivos"
-                        >
-                            <Zap size={16} className="text-amber-500" />
-                        </button>
-                        <button
-                          onClick={() => handleToggleFollowUpOptOut(lead)}
-                          className={`p-2 rounded-lg transition-all ${lead.followup_opt_out ? 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20' : 'bg-white/5 text-slate-400 hover:text-white hover:bg-indigo-500'}`}
-                          title={lead.followup_opt_out ? 'Reactivar seguimientos automáticos para este lead' : 'Silenciar seguimientos automáticos para este lead'}
-                          aria-label={lead.followup_opt_out ? 'Reactivar seguimientos automáticos para este lead' : 'Silenciar seguimientos automáticos para este lead'}
-                        >
-                            {lead.followup_opt_out ? <BellOff size={16} /> : <Bell size={16} />}
-                        </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="p-6 bg-white/5 border-t border-white/5 flex justify-between items-center">
-            <p className="text-[10px] text-slate-500 font-mono uppercase">Neural Lead Tracking Active • 99.9% Recall</p>
-            <button className="text-[10px] font-black text-indigo-400 hover:text-white uppercase tracking-[0.2em] transition-all">Exportar Datos (.csv)</button>
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Buscar por nombre o teléfono..."
+            className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm text-[#0F172A] focus:outline-none focus:border-[#F97316] transition-all w-full md:w-64"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
         </div>
       </div>
+
+      {/* Tablero Kanban -- 5 columnas, drag & drop */}
+      {loading ? (
+        <div className="py-20 text-center text-slate-400 text-sm">Sincronizando leads...</div>
+      ) : leads.length === 0 ? (
+        <div className="py-20 text-center text-slate-400 text-sm italic">No se encontraron leads en la base de datos.</div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-start">
+          {COLUMNS.map(col => (
+            <div
+              key={col.id}
+              onDragOver={(e) => { e.preventDefault(); setDragOverColumn(col.id); }}
+              onDragLeave={() => setDragOverColumn(prev => prev === col.id ? null : prev)}
+              onDrop={(e) => handleDrop(e, col.id)}
+              className={`rounded-2xl border transition-colors ${dragOverColumn === col.id ? 'border-[#F97316] bg-orange-50/40' : 'border-slate-200 bg-slate-50/60'} min-h-[200px]`}
+            >
+              <div className="p-3 flex items-center justify-between border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <span className={`w-2 h-2 rounded-full ${col.accent}`} />
+                  <span className="text-xs font-bold text-[#0F172A]">{col.label}</span>
+                </div>
+                <span className="text-[10px] font-semibold text-slate-400">{leadsByStage[col.id].length}</span>
+              </div>
+              <div className="p-2 space-y-2">
+                {leadsByStage[col.id].map(lead => (
+                  <motion.div
+                    layout
+                    key={lead.id}
+                    draggable
+                    onDragStart={(e) => { e.dataTransfer.setData('text/plain', lead.id); setDraggingLeadId(lead.id); }}
+                    onDragEnd={() => { setDraggingLeadId(null); setDragOverColumn(null); }}
+                    className={`p-3 rounded-xl bg-white border border-slate-200 shadow-sm cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow ${draggingLeadId === lead.id ? 'opacity-40' : ''}`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className="w-8 h-8 shrink-0 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center font-bold text-[10px]">
+                        {(lead.name || 'C').split(' ').map(n => n[0]).join('').slice(0, 2)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-bold text-[#0F172A] truncate">{lead.name || 'Lead Anónimo'}</span>
+                          <span title={getChannelLabel(lead.channel)} className="text-slate-400 shrink-0">
+                            {getChannelIcon(lead.channel, 12)}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono">+{lead.phone}</div>
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const badge = TEMP_BADGE[lead.temperature] || TEMP_BADGE.COLD;
+                      const BadgeIcon = badge.icon;
+                      return (
+                        <div className={`mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.className}`}>
+                          <BadgeIcon size={10} /> {badge.label} · {lead.score ?? 0}
+                        </div>
+                      );
+                    })()}
+
+                    <p className="mt-2 text-xs text-slate-500 line-clamp-2">"{lead.lastMsg || 'Sin mensajes registrados'}"</p>
+
+                    {lead.last_followup_at && (
+                      <div className="mt-1 text-[9px] text-blue-500">📨 Seguimiento x{lead.followup_count || 1}</div>
+                    )}
+
+                    {lead.accessibility_profile_type && lead.accessibility_profile_type !== 'standard' && !lead.accessibility_manually_set && (
+                      <div className="flex items-center gap-1.5 mt-1.5" title="Alex Inclusive detectó automáticamente por patrones de escritura que este lead podría necesitar el modo accesible">
+                        <span className="text-[9px] text-amber-600">🔎 Posible accesibilidad ({Math.round((lead.accessibility_confidence || 0) * 100)}%)</span>
+                      </div>
+                    )}
+                    {lead.accessibility_profile_type && lead.accessibility_profile_type !== 'standard' && !lead.accessibility_manually_set && (
+                      <div className="flex items-center gap-2 mt-1">
+                        <button onClick={() => handleReviewAccessibility(lead, 'confirm')} className="text-[9px] text-emerald-600 hover:text-emerald-700 font-bold">Confirmar</button>
+                        <button onClick={() => handleReviewAccessibility(lead, 'reject')} className="text-[9px] text-slate-400 hover:text-slate-600 font-bold">Descartar</button>
+                      </div>
+                    )}
+                    {lead.accessibility_profile_type === 'senior_dual' && lead.accessibility_manually_set && (
+                      <div className="text-[9px] text-emerald-600 mt-1">♿ Accesibilidad confirmada</div>
+                    )}
+
+                    {isMedicalTenant && (
+                      <button
+                        onClick={() => toggleMedicalFlag(lead)}
+                        title="Marcar que este paciente necesita el modo accesible completo de ALEX IO"
+                        aria-label="Marcar que este paciente necesita el modo accesible completo de ALEX IO"
+                        className="mt-1.5 flex items-center gap-1 text-[9px] text-slate-500 hover:text-slate-700"
+                      >
+                        {(lead.tags || []).includes(MEDICAL_TAG)
+                          ? <CheckCircle2 size={14} className="text-emerald-500" />
+                          : <Circle size={14} className="text-slate-300" />}
+                        Accesibilidad
+                      </button>
+                    )}
+
+                    <div className="flex items-center gap-1 mt-2.5 pt-2 border-t border-slate-100">
+                      <button
+                        onClick={() => setConversationLead(lead)}
+                        title="Leer conversación / reclasificar"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-[#F97316] hover:bg-orange-50 transition-all"
+                      >
+                        <MessageSquare size={14} />
+                      </button>
+                      <button
+                        onClick={() => setSelectedLeadForInsights(lead)}
+                        title="Ver Insights Predictivos"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition-all"
+                      >
+                        <Sparkles size={14} />
+                      </button>
+                      <a
+                        href={lead.phone ? `tel:+${lead.phone}` : undefined}
+                        title="Llamar"
+                        aria-label="Llamar al lead"
+                        className={`p-1.5 rounded-lg transition-all ${lead.phone ? 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50' : 'text-slate-200 pointer-events-none'}`}
+                      >
+                        <Phone size={14} />
+                      </a>
+                      <button
+                        onClick={() => handleEscalateToHuman(lead)}
+                        title="Escalar a un humano (pausa el bot en esta conversación)"
+                        aria-label="Escalar a un humano"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-all"
+                      >
+                        <UserCheck size={14} />
+                      </button>
+                      <button
+                        onClick={() => handleToggleFollowUpOptOut(lead)}
+                        title={lead.followup_opt_out ? 'Reactivar seguimientos automáticos' : 'Silenciar seguimientos automáticos'}
+                        aria-label={lead.followup_opt_out ? 'Reactivar seguimientos automáticos' : 'Silenciar seguimientos automáticos'}
+                        className={`p-1.5 rounded-lg transition-all ${lead.followup_opt_out ? 'text-amber-500 hover:bg-amber-50' : 'text-slate-400 hover:text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        {lead.followup_opt_out ? <BellOff size={14} /> : <Bell size={14} />}
+                      </button>
+                    </div>
+                  </motion.div>
+                ))}
+                {leadsByStage[col.id].length === 0 && (
+                  <div className="py-8 text-center text-[10px] text-slate-300 italic">Sin leads acá</div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <p className="text-[10px] text-slate-400 text-right">Arrastrá una tarjeta a otra columna para reclasificarla a mano.</p>
+
+      {/* Panel de conversación + reclasificación manual de temperatura */}
+      <AnimatePresence>
+        {conversationLead && (
+          <ConversationDrawer
+            lead={conversationLead}
+            onClose={() => setConversationLead(null)}
+            onSetTemperature={handleSetTemperature}
+          />
+        )}
+      </AnimatePresence>
+
       <AnimatePresence>
         {selectedLeadForInsights && (
           <ConversationInsights
@@ -467,80 +528,78 @@ export default function CrmProTab() {
         {showGeneralReport && (
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4"
+            className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
             onClick={() => setShowGeneralReport(false)}
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}
               onClick={e => e.stopPropagation()}
-              className="bg-slate-900 border border-white/10 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6 space-y-6"
+              className="bg-white border border-slate-200 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6 space-y-6"
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="text-amber-400" size={20} />
-                  <h3 className="text-sm font-black text-white uppercase tracking-widest">Informe General — Últimos 7 días</h3>
+                  <Sparkles className="text-amber-500" size={20} />
+                  <h3 className="text-sm font-bold text-[#0F172A]">Informe General — Últimos 7 días</h3>
                 </div>
-                <button onClick={() => setShowGeneralReport(false)} aria-label="Cerrar informe general" className="text-slate-500 hover:text-white transition-colors">
+                <button onClick={() => setShowGeneralReport(false)} aria-label="Cerrar informe general" className="text-slate-400 hover:text-[#0F172A] transition-colors">
                   <X size={18} />
                 </button>
               </div>
 
               {loadingReport ? (
-                <div className="flex items-center justify-center py-12">
-                  <RefreshCw className="animate-spin text-amber-500" size={28} />
-                </div>
+                <div className="py-12 text-center text-slate-400 text-sm">Cargando...</div>
               ) : !generalReport || generalReport.total === 0 ? (
-                <p className="text-xs text-slate-500 italic text-center py-8">Todavía no hay suficientes conversaciones analizadas en los últimos 7 días.</p>
+                <p className="text-xs text-slate-400 italic text-center py-8">Todavía no hay suficientes conversaciones analizadas en los últimos 7 días.</p>
               ) : (
                 <>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
-                      <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Chats Analizados</span>
-                      <span className="text-2xl font-black text-white mt-1 block">{generalReport.total}</span>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <span className="text-[10px] font-semibold text-slate-500 block">Chats Analizados</span>
+                      <span className="text-2xl font-extrabold text-[#0F172A] mt-1 block">{generalReport.total}</span>
                     </div>
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
-                      <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Prob. Promedio de Cierre</span>
-                      <span className="text-2xl font-black text-emerald-400 mt-1 block">{generalReport.avgCloseProbability}%</span>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <span className="text-[10px] font-semibold text-slate-500 block">Prob. Promedio de Cierre</span>
+                      <span className="text-2xl font-extrabold text-emerald-600 mt-1 block">{generalReport.avgCloseProbability}%</span>
                     </div>
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5">
-                      <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Temperatura</span>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <span className="text-[10px] font-semibold text-slate-500 block">Temperatura</span>
                       <div className="flex gap-3 mt-1.5 text-xs font-bold font-mono">
-                        <span className="text-red-400">🔥 {generalReport.temperatureDistribution?.hot || 0}</span>
-                        <span className="text-amber-400">⚡ {generalReport.temperatureDistribution?.warm || 0}</span>
-                        <span className="text-blue-400">❄️ {generalReport.temperatureDistribution?.cold || 0}</span>
+                        <span className="text-red-500">🔥 {generalReport.temperatureDistribution?.hot || 0}</span>
+                        <span className="text-amber-500">⚡ {generalReport.temperatureDistribution?.warm || 0}</span>
+                        <span className="text-blue-500">❄️ {generalReport.temperatureDistribution?.cold || 0}</span>
                       </div>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-3">
-                      <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Qué preguntan / objeciones más comunes</h4>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                      <h4 className="text-[10px] font-semibold text-slate-500">Qué preguntan / objeciones más comunes</h4>
                       {Object.keys(generalReport.topObjections || {}).length === 0 ? (
-                        <p className="text-xs text-slate-500 italic">No se registraron objeciones en este periodo.</p>
+                        <p className="text-xs text-slate-400 italic">No se registraron objeciones en este periodo.</p>
                       ) : (
                         <div className="space-y-2">
                           {Object.entries(generalReport.topObjections).map(([type, count], idx) => (
                             <div key={idx} className="flex justify-between items-center text-xs">
-                              <span className="text-slate-300 font-medium capitalize">{type === 'price' ? 'precio' : type === 'trust' ? 'confianza' : type === 'shipping' ? 'envío' : type === 'timing' ? 'tiempo' : type}</span>
-                              <span className="px-2 py-0.5 bg-slate-800 text-white rounded font-mono font-bold">{count}</span>
+                              <span className="text-slate-600 font-medium capitalize">{type === 'price' ? 'precio' : type === 'trust' ? 'confianza' : type === 'shipping' ? 'envío' : type === 'timing' ? 'tiempo' : type}</span>
+                              <span className="px-2 py-0.5 bg-white border border-slate-200 text-[#0F172A] rounded font-mono font-bold">{count}</span>
                             </div>
                           ))}
                         </div>
                       )}
                     </div>
 
-                    <div className="p-4 rounded-xl bg-white/5 border border-white/5 space-y-3">
-                      <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Dónde se pierden los clientes</h4>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                      <h4 className="text-[10px] font-semibold text-slate-500">Dónde se pierden los clientes</h4>
                       {Object.keys(generalReport.funnelDropouts || {}).length === 0 ? (
-                        <p className="text-xs text-slate-500 italic">No hay datos de abandono disponibles.</p>
+                        <p className="text-xs text-slate-400 italic">No hay datos de abandono disponibles.</p>
                       ) : (
                         <div className="space-y-2">
                           {Object.entries(generalReport.funnelDropouts).map(([stage, count], idx) => (
                             <div key={idx} className="flex justify-between items-center text-xs">
-                              <span className="text-slate-300 font-medium capitalize">
+                              <span className="text-slate-600 font-medium capitalize">
                                 {stage === 'greeting' ? 'Saludo' : stage === 'price_reveal' ? 'Revelación de Precio' : stage === 'closing' ? 'Cierre de Venta' : stage === 'qualification' ? 'Calificación' : stage === 'product_presentation' ? 'Presentación de Producto' : stage}
                               </span>
-                              <span className="px-2 py-0.5 bg-red-500/10 text-red-400 rounded font-mono font-bold border border-red-500/20">{count}</span>
+                              <span className="px-2 py-0.5 bg-red-50 text-red-600 rounded font-mono font-bold border border-red-200">{count}</span>
                             </div>
                           ))}
                         </div>
@@ -554,5 +613,92 @@ export default function CrmProTab() {
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+// Panel lateral de lectura de conversación real + reclasificación manual
+// de temperatura -- reusa el mismo endpoint que ya usa Live Chat
+// (GET /api/saas/messages?instance_id=X&remote_jid=Y), sin construir un
+// endpoint nuevo. Arregla la queja "no se puede leer los mensajes" (antes
+// el botón de mensaje no tenía onClick).
+function ConversationDrawer({ lead, onClose, onSetTemperature }) {
+  const [messages, setMessages] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      try {
+        if (!lead.instance_id || !lead.remote_jid) {
+          setMessages([]);
+          return;
+        }
+        const { data } = await fetchJsonWithApiFallback(
+          `/api/saas/messages?instance_id=${encodeURIComponent(lead.instance_id)}&remote_jid=${encodeURIComponent(lead.remote_jid)}&limit=100`,
+          { headers: getAuthHeaders() }
+        );
+        // El endpoint devuelve más reciente primero -- se invierte para
+        // mostrar la conversación en orden cronológico (más viejo arriba).
+        const raw = data.messages || data || [];
+        if (!cancelled) setMessages([...raw].reverse());
+      } catch (e) {
+        console.error('Error cargando conversación:', e.message);
+        if (!cancelled) setMessages([]);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [lead.id]);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="fixed inset-0 bg-black/40 z-50 flex items-center justify-end"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ x: 400, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 400, opacity: 0 }}
+        onClick={e => e.stopPropagation()}
+        className="bg-white border-l border-slate-200 shadow-2xl h-full w-full max-w-md flex flex-col"
+      >
+        <div className="p-5 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-[#0F172A]">{lead.name || 'Lead Anónimo'}</h3>
+            <p className="text-xs text-slate-400 font-mono">+{lead.phone}</p>
+          </div>
+          <button onClick={onClose} aria-label="Cerrar conversación" className="text-slate-400 hover:text-[#0F172A]">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="p-4 border-b border-slate-200">
+          <p className="text-[10px] font-semibold text-slate-500 mb-2">Reclasificar manualmente</p>
+          <div className="flex gap-2">
+            <button onClick={() => onSetTemperature(lead, 'COLD')} className="flex-1 px-2 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all">❄️ Frío</button>
+            <button onClick={() => onSetTemperature(lead, 'WARM')} className="flex-1 px-2 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 transition-all">⚡ Tibio</button>
+            <button onClick={() => onSetTemperature(lead, 'HOT')} className="flex-1 px-2 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-all">🔥 Caliente</button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {loading ? (
+            <div className="text-center text-slate-400 text-sm py-8">Cargando conversación...</div>
+          ) : messages.length === 0 ? (
+            <div className="text-center text-slate-400 text-sm py-8 italic">Sin mensajes registrados para esta conversación.</div>
+          ) : (
+            messages.map((m, i) => (
+              <div key={m.id || i} className={`flex ${m.direction === 'OUTBOUND' || m.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-[80%] px-3 py-2 rounded-2xl text-xs ${m.direction === 'OUTBOUND' || m.direction === 'outbound' ? 'bg-[#F97316] text-white' : 'bg-slate-100 text-[#0F172A]'}`}>
+                  {m.content}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }

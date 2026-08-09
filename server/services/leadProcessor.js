@@ -84,7 +84,36 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         console.log(`🏆 [LeadProcessor] Score: ${score}/100 (${scoreResult.grade}) Señales: ${scoreResult.signals.join(', ')}`);
 
         const temp = extraction.temperature || 'COLD';
-        
+
+        // Rediseño Kanban del CRM (ver plan, migración 35): auto-mover el
+        // lead de columna según lo que calculó la IA -- solo mientras
+        // sigue en "Bandeja de entrada"/"Contactados" (new/qualified) y
+        // nadie lo movió a mano todavía (stage_manually_set). Un HOT
+        // pasa directo a "Calientes" (engaged); un COLD sostenido (no en
+        // el primer mensaje, para no marcar "Fríos" a un simple "hola")
+        // pasa a "Fríos" (lost). Un lead ya movido a mano, ya en
+        // "Calientes"/"Fríos"/"Agendó llamada", nunca se toca acá.
+        let autoStage;
+        try {
+            const { data: existingLead } = await supabase
+                .from('leads')
+                .select('stage, stage_manually_set')
+                .eq('tenant_id', tenantId)
+                .eq('remote_jid', remoteJid)
+                .maybeSingle();
+            const currentStage = existingLead?.stage || 'new';
+            const manuallySet = !!existingLead?.stage_manually_set;
+            if (!manuallySet && (currentStage === 'new' || currentStage === 'qualified')) {
+                if (temp === 'HOT') {
+                    autoStage = 'engaged';
+                } else if (temp === 'COLD' && messageHistory.length >= 4) {
+                    autoStage = 'lost';
+                }
+            }
+        } catch (stageErr) {
+            console.warn('⚠️ [LeadProcessor] No se pudo calcular el auto-stage:', stageErr.message);
+        }
+
         // 1. Guardar en Supabase
         const { error } = await supabase.from('leads').upsert({
             tenant_id:   tenantId,
@@ -99,6 +128,7 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
             score_grade:   scoreResult.grade,
             score_signals: scoreResult.signals,
             summary:     extraction.summary || 'Sin interés claro detectado.',
+            ...(autoStage ? { stage: autoStage } : {}),
             updated_at:  new Date().toISOString(),
             // 2 agosto 2026: nunca se escribía -- checkLeadEngagement()
             // (followUpAgentService.js) requiere este campo no-nulo para

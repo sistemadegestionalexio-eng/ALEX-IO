@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail, Lock, Brain, Save, Timer } from 'lucide-react';
+import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail, Lock, Brain, Save, Timer, ChevronDown, ChevronRight, Settings } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 
 const ITEM_TYPE_LABELS = {
@@ -65,6 +65,12 @@ export default function FollowUpPanel() {
     const [savedRules, setSavedRules] = useState({});
     const [defaultRules, setDefaultRules] = useState({});
     const [savingRules, setSavingRules] = useState(false);
+    // Rediseño enterprise del CRM (ver plan) -- pedido explícito del
+    // dueño: este panel "ocupa todo el crm", tiene que quedar compacto.
+    // Colapsado por default: solo el header (toggle + contador de
+    // pendientes) se ve siempre; el resto se expande a demanda.
+    const [expanded, setExpanded] = useState(false);
+    const [openGroup, setOpenGroup] = useState(null);
 
     const loadStatus = async () => {
         setLoadingStatus(true);
@@ -186,25 +192,25 @@ export default function FollowUpPanel() {
 
     if (loadingStatus) {
         return (
-            <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl p-10 text-center">
-                <RefreshCw className="animate-spin text-indigo-500 mx-auto" size={24} />
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-6 text-center">
+                <RefreshCw className="animate-spin text-[#F97316] mx-auto" size={20} />
             </div>
         );
     }
 
     if (!purchased) {
         return (
-            <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl overflow-hidden opacity-80">
-                <div className="p-6 flex items-center gap-4">
-                    <div className="p-3 rounded-2xl bg-white/5 text-slate-500">
-                        <Lock size={20} />
+            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden opacity-80">
+                <div className="p-4 flex items-center gap-4">
+                    <div className="p-2.5 rounded-xl bg-slate-100 text-slate-400">
+                        <Lock size={18} />
                     </div>
                     <div>
                         <div className="flex items-center gap-2">
-                            <h2 className="text-xs font-black text-slate-400 uppercase tracking-[0.2em]">Agente de Seguimiento</h2>
-                            <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-white/5 text-slate-500 border border-white/10">Bloqueado</span>
+                            <h2 className="text-xs font-bold text-slate-500">Agente de Seguimiento</h2>
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">Bloqueado</span>
                         </div>
-                        <p className="text-xs text-slate-500 mt-1">
+                        <p className="text-xs text-slate-400 mt-1">
                             Addon pago. Disponible según tu plan o contactá a soporte para activación.
                         </p>
                     </div>
@@ -214,150 +220,180 @@ export default function FollowUpPanel() {
     }
 
     return (
-        <div className="rounded-3xl bg-slate-900 border border-white/5 shadow-2xl overflow-hidden">
-            <div className="p-6 border-b border-white/5 bg-white/5 flex flex-col md:flex-row justify-between gap-4">
+        <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
+            <div className="p-4 flex flex-col md:flex-row justify-between gap-3">
                 <div className="flex items-center gap-3">
-                    <h2 className="text-xs font-black text-slate-400 uppercase tracking-[0.2em]">Agente de Seguimiento</h2>
+                    <h2 className="text-xs font-bold text-slate-500">Agente de Seguimiento</h2>
                     <button
                         onClick={handleToggle}
                         disabled={togglingStatus}
-                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-50 ${enabled ? 'bg-emerald-900/40 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-500 border border-slate-700'}`}
+                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold transition-all disabled:opacity-50 ${enabled ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}
                     >
-                        {enabled ? <Zap size={14} /> : <ZapOff size={14} />}
+                        {enabled ? <Zap size={12} /> : <ZapOff size={12} />}
                         {enabled ? 'Activado' : 'Desactivado'}
                     </button>
+                    {queue.length > 0 && (
+                        <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                            <Mail size={11} /> {queue.length} pendiente{queue.length === 1 ? '' : 's'}
+                        </span>
+                    )}
                 </div>
                 <button
-                    onClick={() => { loadQueue(); }}
-                    className="flex items-center gap-2 text-[10px] font-black text-slate-500 hover:text-white uppercase tracking-widest transition-all"
+                    onClick={() => setExpanded(v => !v)}
+                    className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#F97316] transition-all"
                 >
-                    <RefreshCw size={12} className={loadingQueue ? 'animate-spin' : ''} /> Actualizar
+                    <Settings size={13} />
+                    {expanded ? 'Ocultar configuración' : 'Configurar'}
+                    {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                 </button>
             </div>
 
-            <div className="p-6 border-b border-white/5">
-                <div className="flex items-center gap-2 mb-3">
-                    <Brain size={14} className="text-indigo-400" />
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">El Cerebro (tono y reglas del agente)</h3>
-                </div>
-                <p className="text-[10px] text-slate-500 mb-3">
-                    Instrucciones adicionales de tono y estilo para los mensajes que redacta el agente. Se suman a las reglas fijas de formato (largo máximo, no inventar datos) -- no las reemplazan.
-                </p>
-                <textarea
-                    value={prompt}
-                    onChange={(e) => setPrompt(e.target.value)}
-                    rows={4}
-                    maxLength={2000}
-                    placeholder="Ej: Usá un tono cercano y familiar, tuteá siempre, evitá emojis de dinero..."
-                    className="w-full bg-black/20 border border-white/10 rounded-2xl px-4 py-3 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500 transition-all resize-none"
-                />
-                <div className="flex justify-end mt-2">
-                    <button
-                        onClick={handleSavePrompt}
-                        disabled={savingPrompt || prompt === savedPrompt}
-                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-40"
-                    >
-                        <Save size={12} className={savingPrompt ? 'animate-pulse' : ''} />
-                        {savingPrompt ? 'Guardando...' : 'Guardar'}
-                    </button>
-                </div>
-            </div>
+            {expanded && (
+                <>
+                    <div className="p-4 border-t border-slate-100">
+                        <div className="flex items-center gap-2 mb-2">
+                            <Brain size={13} className="text-[#F97316]" />
+                            <h3 className="text-[11px] font-bold text-slate-500">El Cerebro (tono y reglas del agente)</h3>
+                        </div>
+                        <p className="text-[10px] text-slate-400 mb-2">
+                            Instrucciones adicionales de tono y estilo para los mensajes que redacta el agente. Se suman a las reglas fijas de formato (largo máximo, no inventar datos) -- no las reemplazan.
+                        </p>
+                        <textarea
+                            value={prompt}
+                            onChange={(e) => setPrompt(e.target.value)}
+                            rows={3}
+                            maxLength={2000}
+                            placeholder="Ej: Usá un tono cercano y familiar, tuteá siempre, evitá emojis de dinero..."
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#F97316] transition-all resize-none"
+                        />
+                        <div className="flex justify-end mt-2">
+                            <button
+                                onClick={handleSavePrompt}
+                                disabled={savingPrompt || prompt === savedPrompt}
+                                className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white text-[10px] font-semibold transition-all disabled:opacity-40"
+                            >
+                                <Save size={11} className={savingPrompt ? 'animate-pulse' : ''} />
+                                {savingPrompt ? 'Guardando...' : 'Guardar'}
+                            </button>
+                        </div>
+                    </div>
 
-            <div className="p-6 border-b border-white/5">
-                <div className="flex items-center gap-2 mb-3">
-                    <Timer size={14} className="text-indigo-400" />
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tiempos del agente</h3>
-                </div>
-                <p className="text-[10px] text-slate-500 mb-4">
-                    Dejá un campo vacío para usar el valor por defecto (entre paréntesis).
-                </p>
-                <div className="space-y-4">
-                    {RULE_GROUPS.map(group => (
-                        <div key={group.title}>
-                            <h4 className="text-[9px] font-black text-slate-600 uppercase tracking-widest mb-2">{group.title}</h4>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                {group.rules.map(({ key, label, unit }) => (
-                                    <div key={key} className="flex items-center justify-between gap-2 bg-black/20 border border-white/5 rounded-xl px-3 py-2">
-                                        <span className="text-[10px] text-slate-400 flex-1">{label}</span>
-                                        <input
-                                            type="number"
-                                            min="1"
-                                            value={rules[key] ?? ''}
-                                            onChange={(e) => handleRuleChange(key, e.target.value)}
-                                            placeholder={String(defaultRules[key] ?? '')}
-                                            className="w-16 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs text-white text-center focus:outline-none focus:border-indigo-500 transition-all"
-                                        />
-                                        <span className="text-[9px] text-slate-600 w-24 shrink-0">{unit}</span>
+                    <div className="p-4 border-t border-slate-100">
+                        <div className="flex items-center gap-2 mb-1">
+                            <Timer size={13} className="text-[#F97316]" />
+                            <h3 className="text-[11px] font-bold text-slate-500">Tiempos del agente</h3>
+                        </div>
+                        <p className="text-[10px] text-slate-400 mb-3">
+                            Dejá un campo vacío para usar el valor por defecto (entre paréntesis).
+                        </p>
+                        <div className="space-y-2">
+                            {RULE_GROUPS.map(group => {
+                                const isOpen = openGroup === group.title;
+                                return (
+                                    <div key={group.title} className="border border-slate-200 rounded-xl overflow-hidden">
+                                        <button
+                                            onClick={() => setOpenGroup(isOpen ? null : group.title)}
+                                            className="w-full flex items-center justify-between px-3 py-2 bg-slate-50 hover:bg-slate-100 transition-all"
+                                        >
+                                            <span className="text-[10px] font-bold text-slate-500">{group.title}</span>
+                                            {isOpen ? <ChevronDown size={13} className="text-slate-400" /> : <ChevronRight size={13} className="text-slate-400" />}
+                                        </button>
+                                        {isOpen && (
+                                            <div className="p-3 grid grid-cols-1 md:grid-cols-2 gap-2">
+                                                {group.rules.map(({ key, label, unit }) => (
+                                                    <div key={key} className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                                                        <span className="text-[10px] text-slate-500 flex-1">{label}</span>
+                                                        <input
+                                                            type="number"
+                                                            min="1"
+                                                            value={rules[key] ?? ''}
+                                                            onChange={(e) => handleRuleChange(key, e.target.value)}
+                                                            placeholder={String(defaultRules[key] ?? '')}
+                                                            className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs text-[#0F172A] text-center focus:outline-none focus:border-[#F97316] transition-all"
+                                                        />
+                                                        <span className="text-[9px] text-slate-400 w-24 shrink-0">{unit}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        <div className="flex justify-end mt-3">
+                            <button
+                                onClick={handleSaveRules}
+                                disabled={savingRules || !rulesAreDirty}
+                                className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white text-[10px] font-semibold transition-all disabled:opacity-40"
+                            >
+                                <Save size={11} className={savingRules ? 'animate-pulse' : ''} />
+                                {savingRules ? 'Guardando...' : 'Guardar tiempos'}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="p-4 border-t border-slate-100">
+                        <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-2">
+                                <Mail size={13} className="text-amber-500" />
+                                <h3 className="text-[11px] font-bold text-slate-500">Pendientes de aprobación ({queue.length})</h3>
+                            </div>
+                            <button
+                                onClick={() => { loadQueue(); }}
+                                className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400 hover:text-[#0F172A] transition-all"
+                            >
+                                <RefreshCw size={11} className={loadingQueue ? 'animate-spin' : ''} /> Actualizar
+                            </button>
+                        </div>
+
+                        {loadingQueue ? (
+                            <p className="text-xs text-slate-400 text-center py-6">Cargando...</p>
+                        ) : queue.length === 0 ? (
+                            <p className="text-xs text-slate-400 italic text-center py-6">No hay mensajes esperando aprobación.</p>
+                        ) : (
+                            <div className="space-y-2">
+                                {queue.map(item => (
+                                    <div key={item.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                                        <div className="flex-1 min-w-0">
+                                            <div className="flex items-center gap-2 mb-1">
+                                                <span className="text-[9px] font-bold text-amber-600">
+                                                    {ITEM_TYPE_LABELS[item.item_type] || item.item_type}
+                                                </span>
+                                                <span className="text-[10px] text-slate-400">
+                                                    {item.leads?.name || item.phone}
+                                                </span>
+                                            </div>
+                                            <p className="text-xs text-slate-600 truncate">
+                                                {item.draft_message || `[template: ${item.template_name}]`}
+                                            </p>
+                                            <div className="flex items-center gap-1 mt-1 text-[9px] text-slate-400">
+                                                <Clock size={10} />
+                                                Expira {new Date(item.expires_at).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <button
+                                                onClick={() => handleResolve(item.id, 'approve')}
+                                                disabled={resolvingId === item.id}
+                                                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold hover:bg-emerald-100 transition-all disabled:opacity-50"
+                                            >
+                                                <Check size={12} /> Aprobar
+                                            </button>
+                                            <button
+                                                onClick={() => handleResolve(item.id, 'reject')}
+                                                disabled={resolvingId === item.id}
+                                                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 text-[10px] font-semibold hover:bg-red-100 transition-all disabled:opacity-50"
+                                            >
+                                                <X size={12} /> Rechazar
+                                            </button>
+                                        </div>
                                     </div>
                                 ))}
                             </div>
-                        </div>
-                    ))}
-                </div>
-                <div className="flex justify-end mt-4">
-                    <button
-                        onClick={handleSaveRules}
-                        disabled={savingRules || !rulesAreDirty}
-                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-widest transition-all disabled:opacity-40"
-                    >
-                        <Save size={12} className={savingRules ? 'animate-pulse' : ''} />
-                        {savingRules ? 'Guardando...' : 'Guardar tiempos'}
-                    </button>
-                </div>
-            </div>
-
-            <div className="p-6">
-                <div className="flex items-center gap-2 mb-4">
-                    <Mail size={14} className="text-amber-400" />
-                    <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Pendientes de aprobación ({queue.length})</h3>
-                </div>
-
-                {loadingQueue ? (
-                    <p className="text-xs text-slate-500 text-center py-8">Cargando...</p>
-                ) : queue.length === 0 ? (
-                    <p className="text-xs text-slate-500 italic text-center py-8">No hay mensajes esperando aprobación.</p>
-                ) : (
-                    <div className="space-y-3">
-                        {queue.map(item => (
-                            <div key={item.id} className="p-4 rounded-2xl bg-black/20 border border-white/5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-1">
-                                        <span className="text-[9px] font-black text-amber-400 uppercase tracking-widest">
-                                            {ITEM_TYPE_LABELS[item.item_type] || item.item_type}
-                                        </span>
-                                        <span className="text-[10px] text-slate-500">
-                                            {item.leads?.name || item.phone}
-                                        </span>
-                                    </div>
-                                    <p className="text-xs text-slate-300 truncate">
-                                        {item.draft_message || `[template: ${item.template_name}]`}
-                                    </p>
-                                    <div className="flex items-center gap-1 mt-1 text-[9px] text-slate-600">
-                                        <Clock size={10} />
-                                        Expira {new Date(item.expires_at).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-2 shrink-0">
-                                    <button
-                                        onClick={() => handleResolve(item.id, 'approve')}
-                                        disabled={resolvingId === item.id}
-                                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-900/40 text-emerald-400 border border-emerald-500/30 text-[10px] font-black uppercase tracking-widest hover:bg-emerald-900/60 transition-all disabled:opacity-50"
-                                    >
-                                        <Check size={12} /> Aprobar
-                                    </button>
-                                    <button
-                                        onClick={() => handleResolve(item.id, 'reject')}
-                                        disabled={resolvingId === item.id}
-                                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-900/40 text-red-400 border border-red-500/30 text-[10px] font-black uppercase tracking-widest hover:bg-red-900/60 transition-all disabled:opacity-50"
-                                    >
-                                        <X size={12} /> Rechazar
-                                    </button>
-                                </div>
-                            </div>
-                        ))}
+                        )}
                     </div>
-                )}
-            </div>
+                </>
+            )}
         </div>
     );
 }
