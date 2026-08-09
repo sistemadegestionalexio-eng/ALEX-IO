@@ -88,11 +88,20 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         // Rediseño Kanban del CRM (ver plan, migración 35): auto-mover el
         // lead de columna según lo que calculó la IA -- solo mientras
         // sigue en "Bandeja de entrada"/"Contactados" (new/qualified) y
-        // nadie lo movió a mano todavía (stage_manually_set). Un HOT
-        // pasa directo a "Calientes" (engaged); un COLD sostenido (no en
-        // el primer mensaje, para no marcar "Fríos" a un simple "hola")
-        // pasa a "Fríos" (lost). Un lead ya movido a mano, ya en
-        // "Calientes"/"Fríos"/"Agendó llamada", nunca se toca acá.
+        // nadie lo movió a mano todavía (stage_manually_set). Un HOT pasa
+        // directo a "Calientes" (engaged); un COLD pasa a "Fríos" (lost).
+        // Un lead ya movido a mano, ya en "Calientes"/"Fríos"/"Agendó
+        // llamada", nunca se toca acá.
+        //
+        // 9 agosto 2026: se sacó el requisito de messageHistory.length >= 4
+        // para COLD -- el dueño reportó en producción real leads con
+        // temperature=COLD confirmado que quedaban "atrapados" en Bandeja/
+        // Contactados sin moverse nunca a Fríos, porque nunca alcanzaban 4
+        // mensajes. La intención original (no marcar "Frío" a un simple
+        // "hola") ya la resuelve `extraction.temperature`, que la propia IA
+        // calcula leyendo la conversación entera, no un conteo de mensajes
+        // -- el gate extra solo generaba la inconsistencia real que
+        // reportó el dueño (badge dice "Frío" pero la columna no).
         let autoStage;
         try {
             const { data: existingLead } = await supabase
@@ -106,7 +115,7 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
             if (!manuallySet && (currentStage === 'new' || currentStage === 'qualified')) {
                 if (temp === 'HOT') {
                     autoStage = 'engaged';
-                } else if (temp === 'COLD' && messageHistory.length >= 4) {
+                } else if (temp === 'COLD') {
                     autoStage = 'lost';
                 }
             }
