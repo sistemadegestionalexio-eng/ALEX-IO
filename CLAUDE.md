@@ -5994,6 +5994,165 @@ técnicas.
 
 ---
 
+## 101. REDISEÑO ENTERPRISE DEL CRM PRO PIPELINE (TABLERO KANBAN) + CONSOLIDACIÓN DE INSTAGRAM/MESSENGER AL TENANT DUEÑO (9 agosto 2026)
+
+El dueño calificó el CRM actual como "patético" y "una consola de video
+juego antigua" — dos veces, de forma explícita — y pidió, en orden: (1)
+un rediseño visual enterprise, (2) canal de origen visible por lead, (3)
+compactar el panel "Tiempos del Agente" (ocupaba toda la pantalla), (4)
+un tablero Kanban real con drag & drop (Bandeja de entrada → Contactados
+→ Fríos → Calientes → Agendó llamada, con ícono de canal en cada
+tarjeta, movible tanto por la IA como a mano), y (5) — Fase 2 separada —
+que Instagram/Messenger (hoy en el tenant "ALEX IO Demo") lleguen al
+tenant "Dueño WhatsApp". Instrucción explícita: **"primero establece el
+plan antes de gastar token y luego lo ejecutamos"** — se armó el plan
+completo primero (guardado en
+`C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md`, reemplazando
+un plan anterior sin relación que quedó documentado como referencia
+histórica en la sección 71), y recién con la aprobación explícita se
+ejecutó.
+
+### Verificación previa contra el código real (no contra la memoria de
+sesiones anteriores)
+
+`CrmProTab.jsx`/`FollowUpPanel.jsx` (leídos completos antes de tocar
+nada) confirmaron la queja al 100%: `bg-slate-900`, degradados indigo/
+purple, `font-black uppercase tracking-widest` en casi cada texto. Se
+encontraron además 3 bugs reales, no solo estéticos: el botón "Enviar
+mensaje" no tenía `onClick` (confirma literal "no se pueden leer los
+mensajes"); los chips de filtro y el buscador actualizaban estado pero
+nunca filtraban el array antes de renderizar (decorativos); `leads.stage`
+(enum real, 5 valores: `new/qualified/engaged/converted/lost`) coincidía
+en cantidad exacta con las 5 columnas pedidas, pero el frontend solo
+mostraba 4. El proyecto ya tenía una paleta "enterprise" aprobada antes
+(sección 7: sidebar `#111827`, contenido `#F8FAFC`, acento único
+`#F97316`) — el CRM nunca migró a esa paleta, quedó en el estilo viejo.
+
+### Fase 1 — Tablero Kanban
+
+**Backend:**
+- `server/sql/35_LEADS_STAGE_MANUALLY_SET.sql` (nueva, **corrida por el
+  dueño, confirmada**): `leads.stage_manually_set BOOLEAN DEFAULT false`
+  — marca que un humano ya movió el lead a mano, para que la
+  reclasificación automática de la IA no le pise la mano al dueño.
+- `crmProService.js`: `getLeads()` ahora hace un batch join (mismo
+  patrón ya usado ahí para accesibilidad — evita N+1) contra
+  `whatsapp_sessions` por los `instance_id` de la página, mapeando
+  `provider → channel` con la misma tabla `PROVIDER_TO_CHANNEL` ya
+  usada en `saas.js`/`superadmin.js` (`baileys→whatsapp`, el resto
+  1:1). `moveStage()` ahora también marca `stage_manually_set: true` —
+  cualquier cambio de columna (drag del dueño o el `<select>` legacy)
+  cuenta como "movido a mano". Nueva `setLeadTemperature()` — permite
+  reclasificar manualmente COLD/WARM/HOT, pedido explícito del dueño
+  ("convertir un lead tibio en caliente" a mano).
+- `routes/crm.js`: nuevo `PATCH /leads/:id/temperature`.
+- `leadProcessor.js`: antes de cada upsert, si el lead sigue en
+  `new`/`qualified` (Bandeja/Contactados) y **no** fue movido a mano,
+  se auto-mueve a `engaged` (Calientes) si la IA calculó `HOT`, o a
+  `lost` (Fríos) si calculó `COLD` sostenido (`messageHistory.length >=
+  4`, para no marcar "Frío" a un simple "hola"). Un lead ya en
+  Calientes/Fríos/Agendó-llamada, o ya movido a mano, nunca se toca acá.
+
+**Frontend (`CrmProTab.jsx`, reescrito):**
+- Paleta migrada a blanco/`#F8FAFC`/`#0F172A`/naranja `#F97316` único,
+  tipografía normal-case salvo el título principal.
+- Tablero Kanban real de 5 columnas (`COLUMNS`, mapeadas 1:1 al enum de
+  `stage` con las etiquetas pedidas por el dueño) con **drag & drop
+  nativo HTML5** (`draggable`/`onDragStart`/`onDrop`, sin sumar ninguna
+  librería de Kanban — `framer-motion` con `layout` solo da la animación
+  de transición, ya era dependencia del proyecto), actualización
+  optimista con rollback si el `PATCH` falla.
+- Nuevo `client/src/utils/channelIcons.jsx` (**`.jsx`, no `.js`** —
+  Vite/Rollup solo transforma JSX en archivos con esa extensión,
+  confirmado con un build fallido antes de corregirlo) — extraído del
+  patrón `getPlatformIcon` de `LiveChat.jsx` para reusarlo en las
+  tarjetas.
+- Nuevo componente `ConversationDrawer` — panel lateral que lee la
+  conversación real vía el mismo endpoint que ya usa Live Chat
+  (`GET /api/saas/messages?instance_id=X&remote_jid=Y`, sin endpoint
+  nuevo), con 3 botones de reclasificación manual de temperatura.
+- Click-to-call (`tel:+<phone>`) y botón "Escalar a humano" (reusa
+  `POST /api/saas/instance/:instanceId/pause` con `remoteJid`, el mismo
+  mecanismo de pausa por conversación que ya usa Live Chat).
+- Filtros de temperatura y buscador ahora sí filtran de verdad
+  (`useMemo` antes de agrupar por columna).
+
+**`FollowUpPanel.jsx`** (mismo archivo, paleta migrada): colapsado por
+default (solo header con toggle + contador de pendientes visible);
+"Configurar" expande el resto; los 4 `RULE_GROUPS` (16 inputs) pasan a
+acordeón individual colapsado — ya no ocupa toda la pantalla al entrar
+al CRM.
+
+### Fase 2 — Consolidación de canales
+
+Nuevo `POST /api/superadmin/reassign-channel` (`superadmin.js`, mismo
+patrón de audit log — `logAdminAction`, sección 90 — que los otros 23
+endpoints mutantes de ese archivo): reasigna una fila YA conectada de
+`whatsapp_sessions` de un tenant a otro **sin rehacer el OAuth** — las
+credenciales encriptadas y el `external_mapping_key` quedan intactos,
+solo cambia `tenant_id`. Probado primero contra una fila descartable
+real (insertada y borrada), confirmando el caso de éxito, `404` para
+instancia inexistente, `400` para tenant destino inexistente/campos
+faltantes, y `401` sin auth — **luego aplicado a las 2 filas reales**:
+`instagram_tenant_superadmin_17841454140472656` (Instagram) y
+`alexio_demo_meta` (Messenger), movidas de `e07fbe1b-...` ("ALEX IO
+Demo") a `3c7c45b2-...` ("Dueño WhatsApp") — confirmado con una consulta
+directa post-reasignación, y con la fila en `admin_audit_logs` real.
+
+**WebChat** ya estaba conectado a Dueño desde antes (sección 93, misma
+sesión de trabajo) — sin acción. **Telegram**: confirmado que Dueño
+**no** tiene ninguna fila de Telegram en `whatsapp_sessions` todavía —
+pendiente de que el propio dueño active el canal desde su dashboard
+(`POST /channels/telegram/activate`, mecanismo ya existente) y difunda
+su deep link (`t.me/Alexio_saas_bot?start=<tenant_id_de_Dueño>`); no es
+una acción ejecutable por código, es self-service. De paso se confirmó
+que el bot Baileys de Dueño hoy tiene un `instance_id` nuevo
+(`v5_4649901f-...`, `status: offline`) distinto al de sesiones
+anteriores — consistente con el ciclo de reconexiones ya documentado en
+la sección 99, sin relación con este trabajo.
+
+### Verificado (evidencia real, no simulada)
+
+- `node -c` en los 4 archivos backend tocados + `npm test`: **29/29**,
+  antes y después de cada tanda de cambios.
+- `npx vite build`: limpio (falló una vez por la extensión `.js` de
+  `channelIcons`, corregido a `.jsx` y reconfirmado limpio).
+- **Prueba de punta a punta real en navegador** (Browser pane, sin
+  mocks): tenant Enterprise descartable registrado vía el endpoint real
+  de registro (`POST /api/auth/register`), 2 `whatsapp_sessions`
+  (baileys + telegram) y 5 leads sembrados — uno por columna, con
+  `channel` distinto para confirmar el join. Login real por la UI
+  (Supabase Auth + JWT + `serverClaims`, no solo `localStorage`
+  inyectado — un primer intento con solo el token en `localStorage`
+  falló el guard `isAuthenticated`, que también exige una sesión real de
+  Supabase). Confirmado en pantalla: las 5 columnas con las etiquetas
+  correctas, la tarjeta de Telegram mostrando `channel: 'telegram'`
+  (las demás `whatsapp`), el panel de conversación abriendo los 2
+  mensajes reales sembrados, el botón "🔥 Caliente" disparando un
+  `PATCH /temperature` real (`200`, confirmado en Network), "Configurar"
+  expandiendo `FollowUpPanel` con los 4 acordeones de reglas, y 35 íconos
+  SVG renderizados dentro del tablero (channel + temperatura + acciones).
+  Tenant, sesiones, leads y mensajes de prueba borrados al terminar
+  (incluida la fila de usuario en Supabase Auth).
+- `reassign-channel` verificado con evidencia real contra Supabase antes
+  de tocar las filas de producción (ver Fase 2 arriba).
+- Commit `7c2f95a`, pusheado a `origin/main`.
+
+### Pendiente
+
+1. El dueño tiene que activar Telegram para el tenant Dueño desde su
+   propio dashboard (self-service, no ejecutable desde acá).
+2. Confirmar visualmente con el dueño, en producción real (no solo el
+   tenant de prueba de esta verificación), que el tablero y la
+   consolidación de canales se ven y funcionan como se espera.
+3. No se tocó ningún otro canal (LINE/Kakao/TikTok/Discord/QQ) en la
+   Fase 2 -- el dueño no los mencionó como parte de "todos los canales
+   que lleguen a Dueño" en este pedido puntual (WhatsApp, Telegram,
+   Instagram, Facebook, Web), y esos 5 ya tienen su propio ciclo de
+   verificación documentado en secciones anteriores (73-75).
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
