@@ -236,8 +236,13 @@ router.get('/settings', authenticateTenant, async (req, res) => {
 
 router.post('/settings', authenticateTenant, async (req, res) => {
     try {
-        const { timezone, reminder_minutes_before, cancellation_policy, default_currency } = req.body;
+        const { timezone, reminder_minutes_before, cancellation_policy, default_currency, avg_deal_value } = req.body;
         const payload = { timezone, reminder_minutes_before, cancellation_policy, default_currency, updated_at: new Date().toISOString() };
+        // avg_deal_value alimenta "Valor Estimado" en el CRM Pro Pipeline
+        // (ver CrmProTab.jsx) -- solo se toca el campo si vino en el body,
+        // para no pisarlo con `undefined` cuando este endpoint se llama
+        // desde AppointmentsTab.jsx (que no lo manda).
+        if (avg_deal_value !== undefined) payload.avg_deal_value = avg_deal_value === '' ? null : Number(avg_deal_value);
 
         const { data, error } = await supabase
             .from('business_settings')

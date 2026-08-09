@@ -1,7 +1,7 @@
 import { safeCurrency } from '../utils/format';
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, TrendingUp, Users, Search, MessageSquare, Phone, UserCheck, CheckCircle2, Circle, BellOff, Bell, Sparkles, X, Snowflake, Flame, ThermometerSun } from 'lucide-react';
+import { Target, TrendingUp, Users, Search, MessageSquare, Phone, UserCheck, CheckCircle2, Circle, BellOff, Bell, Sparkles, X, Snowflake, Flame, ThermometerSun, Pencil, Save as SaveIcon } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 import { supabase } from '../supabaseClient';
 import ConversationInsights from './ConversationInsights';
@@ -55,6 +55,50 @@ export default function CrmProTab() {
   const [conversationLead, setConversationLead] = useState(null);
   const [dragOverColumn, setDragOverColumn] = useState(null);
   const [draggingLeadId, setDraggingLeadId] = useState(null);
+  // "Valor Estimado" -- antes era leads.length * 150 (número inventado,
+  // sin relación con ningún dato real -- encontrado por el dueño mirando
+  // su CRM real). Ahora: (leads en "Agendó llamada") × precio real
+  // promedio configurado por el propio tenant (business_settings.
+  // avg_deal_value, migración 36) -- reusa el endpoint de settings ya
+  // usado por AppointmentsTab.jsx para currency/timezone.
+  const [avgDealValue, setAvgDealValue] = useState(null);
+  const [loadingDealValue, setLoadingDealValue] = useState(true);
+  const [editingDealValue, setEditingDealValue] = useState(false);
+  const [dealValueInput, setDealValueInput] = useState('');
+  const [savingDealValue, setSavingDealValue] = useState(false);
+
+  const fetchAvgDealValue = async () => {
+    setLoadingDealValue(true);
+    try {
+      const { data } = await fetchJsonWithApiFallback('/api/saas/appointments/settings', {
+        headers: getAuthHeaders()
+      });
+      const val = data?.settings?.avg_deal_value;
+      setAvgDealValue(val === null || val === undefined ? null : Number(val));
+    } catch (e) {
+      console.error('Error fetching avg deal value:', e.message);
+    } finally {
+      setLoadingDealValue(false);
+    }
+  };
+
+  const handleSaveDealValue = async () => {
+    setSavingDealValue(true);
+    try {
+      const res = await fetchJsonWithApiFallback('/api/saas/appointments/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ avg_deal_value: dealValueInput })
+      });
+      if (!res.response.ok) throw new Error(res.data?.error || 'No se pudo guardar');
+      setAvgDealValue(dealValueInput === '' ? null : Number(dealValueInput));
+      setEditingDealValue(false);
+    } catch (err) {
+      alert('No se pudo guardar el valor promedio por cliente: ' + err.message);
+    } finally {
+      setSavingDealValue(false);
+    }
+  };
 
   const fetchGeneralReport = async () => {
     setShowGeneralReport(true);
@@ -126,6 +170,7 @@ export default function CrmProTab() {
   useEffect(() => {
     fetchLeads();
     fetchTenantIndustry();
+    fetchAvgDealValue();
 
     const tenantId = localStorage.getItem('alex_io_tenant') || '';
     if (!tenantId || !supabase) return;
@@ -264,8 +309,7 @@ export default function CrmProTab() {
 
   const stats = [
     { label: 'Leads Totales', value: leads.length.toString(), icon: Users },
-    { label: 'Tasa de Conversión', value: leads.length ? `${((leadsByStage.converted.length / leads.length) * 100).toFixed(1)}%` : '0.0%', icon: Target },
-    { label: 'Valor Estimado', value: safeCurrency((leads?.length || 0) * 150), icon: TrendingUp }
+    { label: 'Tasa de Conversión', value: leads.length ? `${((leadsByStage.converted.length / leads.length) * 100).toFixed(1)}%` : '0.0%', icon: Target }
   ];
 
   const handleDrop = (e, columnId) => {
@@ -301,6 +345,67 @@ export default function CrmProTab() {
             <h3 className="text-2xl font-extrabold text-[#0F172A]">{stat.value}</h3>
           </div>
         ))}
+
+        {/* Valor Estimado -- (leads en "Agendó llamada") × precio real
+            promedio configurado por el propio tenant. Nunca muestra un
+            número inventado: si todavía no está configurado, pide el
+            dato en vez de estimar solo. */}
+        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-orange-50 text-[#F97316]">
+                <TrendingUp size={18} />
+              </div>
+              <span className="text-xs font-semibold text-slate-500">Valor Estimado</span>
+            </div>
+            {!editingDealValue && !loadingDealValue && (
+              <button
+                onClick={() => { setDealValueInput(avgDealValue ?? ''); setEditingDealValue(true); }}
+                title="Configurar precio promedio por cliente"
+                aria-label="Configurar precio promedio por cliente"
+                className="text-slate-400 hover:text-[#F97316] transition-colors"
+              >
+                <Pencil size={14} />
+              </button>
+            )}
+          </div>
+          {loadingDealValue ? (
+            <h3 className="text-sm text-slate-400">Cargando...</h3>
+          ) : editingDealValue ? (
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                autoFocus
+                value={dealValueInput}
+                onChange={(e) => setDealValueInput(e.target.value)}
+                placeholder="Precio promedio por cliente"
+                className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-sm text-[#0F172A] focus:outline-none focus:border-[#F97316]"
+              />
+              <button
+                onClick={handleSaveDealValue}
+                disabled={savingDealValue}
+                title="Guardar"
+                aria-label="Guardar precio promedio por cliente"
+                className="p-2 rounded-lg bg-[#F97316] text-white hover:bg-orange-600 transition-all disabled:opacity-40 shrink-0"
+              >
+                <SaveIcon size={14} className={savingDealValue ? 'animate-pulse' : ''} />
+              </button>
+            </div>
+          ) : avgDealValue === null ? (
+            <button
+              onClick={() => { setDealValueInput(''); setEditingDealValue(true); }}
+              className="text-xs text-[#F97316] font-semibold hover:underline"
+            >
+              Configurar precio promedio por cliente →
+            </button>
+          ) : (
+            <h3 className="text-2xl font-extrabold text-[#0F172A]">
+              {safeCurrency(leadsByStage.converted.length * avgDealValue)}
+            </h3>
+          )}
+        </div>
       </div>
 
       {/* New Lead Alert Toast */}
@@ -395,12 +500,7 @@ export default function CrmProTab() {
                         {(lead.name || 'C').split(' ').map(n => n[0]).join('').slice(0, 2)}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-bold text-[#0F172A] truncate">{lead.name || 'Lead Anónimo'}</span>
-                          <span title={getChannelLabel(lead.channel)} className="text-slate-400 shrink-0">
-                            {getChannelIcon(lead.channel, 12)}
-                          </span>
-                        </div>
+                        <span className="text-sm font-bold text-[#0F172A] truncate block">{lead.name || 'Lead Anónimo'}</span>
                         <div className="text-[10px] text-slate-400 font-mono">+{lead.phone}</div>
                       </div>
                     </div>
@@ -450,7 +550,24 @@ export default function CrmProTab() {
                       </button>
                     )}
 
-                    <div className="flex items-center gap-1 mt-2.5 pt-2 border-t border-slate-100">
+                    <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100">
+                      <span title={`Llegó por ${getChannelLabel(lead.channel)}`} className="flex items-center gap-1 text-[10px] font-semibold text-slate-500 shrink-0">
+                        {getChannelIcon(lead.channel, 12)} {getChannelLabel(lead.channel)}
+                      </span>
+                      <select
+                        value={lead.stage || 'new'}
+                        onChange={(e) => handleStageChange(lead.id, e.target.value)}
+                        title="Mover a otra columna a mano -- por ejemplo, si vos lo contactaste manualmente"
+                        aria-label="Mover lead a otra columna manualmente"
+                        className="text-[10px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:border-[#F97316] max-w-[110px]"
+                      >
+                        {COLUMNS.map(c => (
+                          <option key={c.id} value={c.id}>{c.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-1 mt-1.5 pt-2 border-t border-slate-100">
                       <button
                         onClick={() => setConversationLead(lead)}
                         title="Leer conversación / reclasificar"
