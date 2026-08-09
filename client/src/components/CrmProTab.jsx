@@ -1,7 +1,7 @@
 import { safeCurrency } from '../utils/format';
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, TrendingUp, Users, Search, MessageSquare, Phone, UserCheck, CheckCircle2, Circle, BellOff, Bell, Sparkles, X, Snowflake, Flame, ThermometerSun, Pencil, Save as SaveIcon } from 'lucide-react';
+import { Target, TrendingUp, Users, Search, MessageSquare, Phone, UserCheck, CheckCircle2, Circle, BellOff, Bell, Sparkles, X, Snowflake, Flame, ThermometerSun, Pencil, Save as SaveIcon, Download } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 import { supabase } from '../supabaseClient';
 import ConversationInsights from './ConversationInsights';
@@ -293,7 +293,7 @@ export default function CrmProTab() {
     const term = search.trim().toLowerCase();
     return leads.filter(l => {
       if (tempFilter !== 'all' && (l.temperature || '').toLowerCase() !== tempFilter) return false;
-      if (term && !(`${l.name || ''} ${l.phone || ''}`.toLowerCase().includes(term))) return false;
+      if (term && !(`${l.name || ''} ${l.phone || ''} ${l.email || ''}`.toLowerCase().includes(term))) return false;
       return true;
     });
   }, [leads, tempFilter, search]);
@@ -306,6 +306,39 @@ export default function CrmProTab() {
     }
     return grouped;
   }, [filteredLeads]);
+
+  // 10 agosto 2026: el dueño preguntó cómo "rescatar" el nombre/teléfono/
+  // email que el bot ya captura -- confirmado que el email nunca se
+  // mostraba en ningún lado de esta pantalla (se guardaba en la base sin
+  // forma real de verlo) y no existía ninguna forma de exportar la lista.
+  // Exporta los leads YA filtrados (respeta el buscador y el filtro de
+  // temperatura activos), 100% client-side, sin pegarle a ningún endpoint
+  // nuevo -- los datos ya están cargados en `leads`.
+  const handleExportCSV = () => {
+    const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['Nombre', 'Teléfono', 'Email', 'Temperatura', 'Score', 'Etapa', 'Canal', 'Último mensaje'];
+    const stageLabel = (id) => COLUMNS.find(c => c.id === id)?.label || id;
+    const rows = filteredLeads.map(l => [
+      l.name || 'desconocido',
+      l.phone ? `+${l.phone}` : '',
+      l.email || '',
+      l.temperature || '',
+      l.score ?? '',
+      stageLabel(VALID_STAGE_IDS.includes(l.stage) ? l.stage : 'new'),
+      l.channel || '',
+      l.last_message_at || '',
+    ]);
+    const csv = [headers, ...rows].map(row => row.map(csvEscape).join(',')).join('\n');
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `leads_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const stats = [
     { label: 'Leads Totales', value: leads.length.toString(), icon: Users },
@@ -450,12 +483,20 @@ export default function CrmProTab() {
           >
             <Sparkles size={12} /> Informe
           </button>
+          <button
+            onClick={handleExportCSV}
+            disabled={filteredLeads.length === 0}
+            title="Exportar nombre, teléfono, email y estado de los leads visibles a un CSV"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:border-slate-300 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Download size={12} /> Exportar CSV
+          </button>
         </div>
         <div className="relative">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Buscar por nombre o teléfono..."
+            placeholder="Buscar por nombre, teléfono o email..."
             className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm text-[#0F172A] focus:outline-none focus:border-[#F97316] transition-all w-full md:w-64"
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -502,6 +543,7 @@ export default function CrmProTab() {
                       <div className="min-w-0 flex-1">
                         <span className="text-sm font-bold text-[#0F172A] truncate block">{lead.name || 'Lead Anónimo'}</span>
                         <div className="text-[10px] text-slate-400 font-mono">{lead.phone ? `+${lead.phone}` : 'Sin teléfono identificado'}</div>
+                        {lead.email && <div className="text-[10px] text-slate-400 truncate">{lead.email}</div>}
                       </div>
                     </div>
 
@@ -785,6 +827,7 @@ function ConversationDrawer({ lead, onClose, onSetTemperature }) {
           <div>
             <h3 className="text-sm font-bold text-[#0F172A]">{lead.name || 'Lead Anónimo'}</h3>
             <p className="text-xs text-slate-400 font-mono">{lead.phone ? `+${lead.phone}` : 'Sin teléfono identificado'}</p>
+            {lead.email && <p className="text-xs text-slate-400">{lead.email}</p>}
           </div>
           <button onClick={onClose} aria-label="Cerrar conversación" className="text-slate-400 hover:text-[#0F172A]">
             <X size={18} />
