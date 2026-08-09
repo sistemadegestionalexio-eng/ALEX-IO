@@ -6290,14 +6290,38 @@ whatsapp 1160103049 ...").
   problema en teoría, pero fuera del pipeline que alimenta el CRM/Top
   Intent Leads que motivó este reporte; queda anotado si aparece el mismo
   síntoma ahí.
-- No se investigó si vale la pena que el bot pida proactivamente el
-  teléfono real en chats `@lid` (decisión de producto, no técnica) — el
-  fix de hoy solo captura el dato cuando el cliente ya lo da por su
-  cuenta, no lo pide activamente.
 - Recuperar el número real directo desde WhatsApp (sin depender de que el
   cliente lo escriba) requeriría el mapeo LID→PN que solo existe en la
   línea `7.0.0-rc.*` de Baileys — evaluar en una sesión futura con el
   dueño presente, no antes.
+
+### Addendum (9 agosto 2026, mismo día) — el bot ahora pide el teléfono de forma activa
+
+El dueño confirmó explícitamente que quería esto ("si quiero que el bot
+le pida los datos"). Nueva **LAYER 7B** en `alexBrain.generateResponse()`
+(`services/alexBrain.js`, mismo patrón que LAYER 6/memoria y LAYER
+7/lecciones aprendidas — una lectura liviana a Supabase antes de armar el
+`systemPrompt` final): gateado por un chequeo de string barato
+(`customerId.endsWith('@lid')`, sin costo para el resto de los canales) —
+si el chat es `@lid` y `leads.phone` todavía está vacío, se inyecta una
+instrucción interna pidiéndole a la IA que, en algún punto natural de la
+conversación (nunca en el primer mensaje, nunca repetido si ya lo pidió
+antes — se apoya en que el propio historial que la IA ya recibe se lo
+evidencia), le pida al cliente su WhatsApp/teléfono real, explicando en
+una frase breve por qué. No se creó ningún flag/columna nueva para
+controlar el "no repetir" — el propio contexto de la conversación
+alcanza, mismo criterio de simplicidad que el resto de las capas del
+prompt en este archivo.
+
+**Verificado con evidencia real, sin mocks**: script descartable que
+interceptó `axios.post` (el Cascade principal pega directo por REST, no
+usa el SDK de OpenAI — confirmado leyendo `tryCallModel()`) para
+inspeccionar el `system prompt` real mandado en 3 llamadas reales a la
+API de OpenAI — 3/3: la instrucción aparece para un chat `@lid` sin
+teléfono capturado; está ausente una vez que `leads.phone` ya tiene un
+número real (insertado a propósito para la prueba); está ausente para un
+chat normal `@s.whatsapp.net`. `node -c`, test suite completo (29/29).
+Commit `8ef8807`, pusheado a `origin/main`.
 
 ---
 
