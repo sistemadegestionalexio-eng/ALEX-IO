@@ -6323,6 +6323,29 @@ número real (insertado a propósito para la prueba); está ausente para un
 chat normal `@s.whatsapp.net`. `node -c`, test suite completo (29/29).
 Commit `8ef8807`, pusheado a `origin/main`.
 
+### Addendum 2 (9 agosto 2026, mismo día) — el pedido se mueve al saludo inicial
+
+El dueño pidió explícitamente que no sea "en algún momento" sino parte
+del saludo inicial: *"Hola, ¿cómo te llamás? Por si se pierde la
+comunicación, ¿te gustaría dejarme tu número de WhatsApp o un mail?"*.
+`LAYER 7B` ahora distingue el primer turno (`history` vacío) de los
+siguientes:
+- **Primer turno**: además de lo que ya pregunta el prompt del tenant
+  (en qué puede ayudar), se le pide a la IA que también pregunte el
+  nombre del cliente y le ofrezca dejar WhatsApp o email — aditivo, no
+  reemplaza el saludo propio del negocio.
+- **Turnos posteriores** (si por algún motivo no se preguntó en el
+  saludo): mismo criterio de antes, pedirlo en la próxima respuesta sin
+  repetir si el historial ya muestra que se hizo.
+
+**Verificado con evidencia real, sin mocks** — mismo mecanismo de
+intercepción de `axios.post` que el addendum anterior, esta vez con 2
+casos (primer turno vs. turno posterior) — 5/5, y la respuesta real del
+modelo coincidió casi textual con el pedido del dueño: *"¡Hola! ¿Cómo te
+llamás? Y por cierto, por si se corta la comunicación, ¿me dejás tu
+WhatsApp o un mail? ¿En qué te puedo ayudar hoy?"*. `node -c`, test suite
+completo (29/29). Commit `a9bc93f`, pusheado a `origin/main`.
+
 ---
 
 ## Cómo usar este documento
