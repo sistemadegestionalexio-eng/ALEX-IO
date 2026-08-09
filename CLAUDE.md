@@ -6222,6 +6222,85 @@ Commit `cc707ae`, pusheado a `origin/main`.
 
 ---
 
+## 103. LEADS EN CHATS @lid MOSTRABAN UN LID DISFRAZADO DE TELÉFONO REAL (9 agosto 2026)
+
+El dueño vio en producción real un lead del panel "Top Intent Leads" con
+`+68401733 0422...38` — "68" no es un código de país real. Investigado a
+fondo (no aceptado como "número raro" sin más), reportado explícitamente
+como "eso es venta perdida" (no poder identificar/contactar leads reales).
+
+### Causa raíz
+
+`remote_jid` puede llegar como `<dígitos>@lid` — un identificador interno
+que WhatsApp usa en ciertos chats (multi-dispositivo/privacidad) **en vez
+del número real**. Confirmado contra el Baileys instalado en producción
+(`6.17.16`, la versión más nueva estable — el siguiente release es un
+salto directo a `7.0.0-rc14`, que el proyecto ya decidió no tocar sin el
+dueño presente por ser el motor real de WhatsApp, ver sección 12/19): esa
+versión **no expone ningún mapeo LID→número real** — no hay forma de
+recuperar el número desde el propio Baileys hoy.
+
+Lo que sí era arreglable: `leadProcessor.js` (el que escribe
+`leads.phone`) siempre derivaba el "teléfono" cortando el JID
+(`remoteJid.split('@')[0]`), sin distinguir `@lid` de `@s.whatsapp.net` —
+guardando los dígitos del LID como si fueran un número real. Y su
+extracción con IA (schema propio, separado de `alexBrain.extractLeadInfo`)
+**nunca le pedía al modelo un teléfono**, aunque el cliente lo escribiera
+explícito en el chat (caso real ya documentado en la sección 49/50: "...
+whatsapp 1160103049 ...").
+
+### Fix
+
+- **`leadProcessor.js`**: se agregó `phone` al schema de extracción con
+  IA. Nueva función pura y testeada `resolveLeadPhone(remoteJid,
+  extractedPhone, existingPhone)`: para `@s.whatsapp.net` (o cualquier
+  proveedor donde el JID ya es el número real) el comportamiento no
+  cambia; para `@lid`, solo se guarda un teléfono si el cliente lo dio
+  explícito en el chat (validado por cantidad de dígitos, 7-15) o si ya
+  se había capturado en un turno anterior (reutiliza el `existingLead`
+  que la función ya consultaba para el auto-stage, sin query extra) —
+  nunca los dígitos crudos del LID.
+- **`routes/saas.js`** (`GET /top-intent-leads`): el fallback a
+  `remote_jid.split('@')[0]` ahora se salta para chats `@lid` — sin
+  teléfono real, muestra un rótulo honesto (`name` del lead, o "Contacto
+  sin teléfono identificado") en vez de un número inventado.
+- **`CrmProTab.jsx`**: las 3 vistas que mostraban `+{lead.phone}` (tarjeta
+  Kanban, panel de conversación, alerta de "nuevo cliente detectado") ya
+  no renderizan un `+` vacío cuando `phone` es `null` — muestran "Sin
+  teléfono identificado". El botón de llamar (`tel:`) ya estaba
+  correctamente deshabilitado cuando `phone` es falsy — sin cambios ahí.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 2 archivos backend, `npx vite build` limpio, test
+  suite completo: 29/29.
+- Script descartable con 6 casos reales de `resolveLeadPhone()`, todos
+  verdes: número real de `@s.whatsapp.net` sin cambios; `@lid` sin ningún
+  dato → `null` (nunca el LID); `@lid` con teléfono recién capturado por
+  la IA → se guarda limpio (solo dígitos); `@lid` sin dato nuevo pero con
+  uno ya guardado antes → lo conserva (no lo resetea a `null` en cada
+  turno); `@lid` con una "extracción" claramente inválida (muy corta) →
+  conserva el previo en vez de guardar basura; mismo caso sin previo →
+  `null`.
+
+### Pendiente / alcance
+
+- No se tocó `alexBrain.extractLeadInfo()` (el path usado por
+  `whatsappSaas.js` para sincronizar Copper/webhooks genéricos) — mismo
+  problema en teoría, pero fuera del pipeline que alimenta el CRM/Top
+  Intent Leads que motivó este reporte; queda anotado si aparece el mismo
+  síntoma ahí.
+- No se investigó si vale la pena que el bot pida proactivamente el
+  teléfono real en chats `@lid` (decisión de producto, no técnica) — el
+  fix de hoy solo captura el dato cuando el cliente ya lo da por su
+  cuenta, no lo pide activamente.
+- Recuperar el número real directo desde WhatsApp (sin depender de que el
+  cliente lo escriba) requeriría el mapeo LID→PN que solo existe en la
+  línea `7.0.0-rc.*` de Baileys — evaluar en una sesión futura con el
+  dueño presente, no antes.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
