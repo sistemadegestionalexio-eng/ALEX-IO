@@ -6153,6 +6153,75 @@ la sección 99, sin relación con este trabajo.
 
 ---
 
+## 102. REDISEÑO ENTERPRISE DE "AGENDA & RESERVAS" + FIX DEL FLUJO DE AUTO-RESERVA ROTO (9 agosto 2026)
+
+El dueño mostró una captura real de "Agenda & Reservas" (tema oscuro,
+topbar blanca inconsistente) y preguntó directamente si era profesional
+o había que mejorarlo, pidiendo un plan y una prueba de punta a punta
+antes de tocar nada — mismo patrón de disciplina que la sección 101
+(CRM). Plan aprobado, guardado en
+`C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md`.
+
+### Lo hecho
+
+- **Paleta enterprise migrada** (mismo criterio de la sección 7/101:
+  blanco/`#F8FAFC`, texto `#0F172A`, acento único `#F97316`) en
+  `AppointmentsTab.jsx`, `ServicesTab.jsx`, `ProvidersTab.jsx`,
+  `BookingWidget.jsx` — reemplaza el fondo oscuro/acento azul saturado
+  que convivía con el resto del dashboard ya rediseñado.
+- **Chips de filtro por estado** (Todas/Pendientes/Confirmadas/
+  Canceladas) agregados a "Citas Reservadas", mismo patrón `useMemo` ya
+  usado en `CrmProTab.jsx`.
+- **Código muerto borrado, confirmado sin callers antes de tocar nada**:
+  `client/src/components/dashboard/AppointmentManager.jsx` (cero
+  imports en toda la app) + 3 rutas huérfanas de
+  `server/routes/appointments.js` (`GET /my-appointments`, `POST
+  /mark-no-show/:id`, `POST /cancel/:id`) que apuntaban a un prefijo
+  nunca montado en `index.js` y a columnas inexistentes
+  (`appointment_date`/`patient_phone` en vez de las reales
+  `start_time`/`customer_phone`) — una de las tres tenía además el
+  anti-patrón ya documentado varias veces en este proyecto (`.catch()`
+  encadenado sobre un query builder de supabase-js sin `await`).
+
+### 🔴 Hallazgo real durante la verificación de punta a punta (no en el plan original)
+
+`BookingWidget.jsx` (el flujo de auto-reserva de 6 pasos) siempre llamó
+a `GET /api/saas/appointments/availability` y `POST
+/api/saas/appointments` — pero **esas 2 rutas nunca existieron** en
+`routes/appointments.js`. Confirmado con un `404` real al probar el
+flujo completo en el navegador. El plan original había asumido
+incorrectamente que esas rutas ya existían. Se agregaron reusando
+`getAvailability()`/`createAppointment()` (`services/availabilityService.js`/
+`appointmentService.js`), ya usadas por el agente de IA de agendamiento
+(`bookingTools.js`, sección 30) — sin reimplementar la lógica.
+
+### Verificado (evidencia real, navegador real, tenant descartable)
+
+Tenant registrado vía `POST /api/auth/register` real (no insert directo
+a la DB), sesión Baileys sembrada, Servicio ("Corte de Pelo", $25) y
+Especialista ("Maria Peluquera") creados desde la UI real, reserva
+completa de punta a punta por `BookingWidget` (servicio → especialista
+→ fecha → horario real calculado por `getAvailability()` → datos del
+cliente → "¡Reserva Completada!"), aparición en "Citas Reservadas",
+chips de filtro por estado confirmados funcionando (`Confirmadas`
+vacío → `Todas` restaura), confirmación real desde la UI (`PUT
+.../confirm` → 200, status pasa a "Confirmada" en pantalla), y guardado
+real de Configuración (huso horario → Buenos Aires, `POST
+.../settings` → 200). `node -c`, `npm test` (29/29), tenant de prueba y
+sus filas (`whatsapp_sessions`/`services`/`providers`/`appointments`) +
+usuario de Supabase Auth borrados al terminar.
+
+Un `read_console_messages` final mostró un 404/500 en el buffer del
+navegador — investigado y confirmado que son entradas residuales de una
+recarga anterior a este mismo fix (coinciden exactamente con el 404 de
+`/availability` ya diagnosticado arriba); el log de red de las últimas
+~50 requests reales, todas posteriores al fix, están en 200 sin
+excepción.
+
+Commit `cc707ae`, pusheado a `origin/main`.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
