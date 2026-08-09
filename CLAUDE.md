@@ -6346,6 +6346,42 @@ llamás? Y por cierto, por si se corta la comunicación, ¿me dejás tu
 WhatsApp o un mail? ¿En qué te puedo ayudar hoy?"*. `node -c`, test suite
 completo (29/29). Commit `a9bc93f`, pusheado a `origin/main`.
 
+### Addendum 3 (9 agosto 2026, mismo día) — el email nunca se mostraba en el CRM + exportación CSV
+
+El dueño preguntó "¿y cómo rescatamos toda esa información?" — investigado
+antes de responder: `leads.email` siempre se guardó en la base (la propia
+extracción con IA ya lo captura desde antes de esta sesión), pero **nunca
+se mostraba en ningún lugar de la pantalla del CRM** (ni la tarjeta
+Kanban, ni el panel de conversación) — confirmado con grep, cero
+referencias a `email` en `CrmProTab.jsx`. Y no existía ninguna forma de
+exportar la lista de leads. El dato quedaba "rescatado" en la base, pero
+inutilizable para el dueño sin consultar la base directamente.
+
+**Fix (`CrmProTab.jsx`)**:
+- El email ahora se muestra en la tarjeta de cada lead y en el panel de
+  conversación (solo si existe, no ensucia el layout de leads sin email).
+- El buscador del CRM ahora también matchea por email (antes solo
+  nombre/teléfono).
+- Nuevo botón **"Exportar CSV"** — exporta a un archivo real los leads YA
+  FILTRADOS (respeta el buscador y el filtro de temperatura activos):
+  nombre, teléfono, email, temperatura, score, etapa, canal, último
+  mensaje. 100% client-side (`Blob`/`URL.createObjectURL`), sin ningún
+  endpoint nuevo — los datos ya están cargados en el frontend.
+
+**Verificado con evidencia real en navegador** (tenant Enterprise
+descartable registrado vía `/api/auth/register`, 2 leads sembrados
+directo en Supabase — uno con teléfono real, uno vía chat `@lid` solo con
+email, replicando el caso real "Sofi" de las capturas de esta
+conversación): login real, navegación a CRM Pro Pipeline, confirmado en
+pantalla que ambos emails se muestran (`sofi.contacto@example.com` junto
+a "Sin teléfono identificado", `gabriel.nanni@example.com` junto a su
+teléfono real); buscar `sofi.contacto` filtró correctamente a un solo
+lead; clic en "Exportar CSV" con el `Blob` real interceptado (no
+simulado) confirmó el CSV exacto con ambos leads, todos los campos y el
+escapado correcto. `npx vite build` limpio, test suite completo (29/29).
+Tenant y datos de prueba borrados al terminar. Commit `9903494`, pusheado
+a `origin/main`.
+
 ---
 
 ## Cómo usar este documento
