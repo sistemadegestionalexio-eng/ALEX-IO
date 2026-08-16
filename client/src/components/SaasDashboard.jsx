@@ -35,6 +35,7 @@ import ConfigTab from './ConfigTab';
 import EnterpriseWizard from './EnterpriseWizard';
 import OnboardingFlow from './OnboardingFlow';
 import CrmProTab from './CrmProTab';
+import TeamTab from './TeamTab';
 import InclusiveInsights from './dashboard/InclusiveInsights';
 import MyConnectors from './dashboard/MyConnectors';
 import SettingsTab from './SettingsTab';
@@ -136,7 +137,7 @@ const LAYOUT = {
   },
 };
 
-const SaasDashboard = () => {
+const SaasDashboard = ({ isTeamMember = false }) => {
   const { t, i18n } = useTranslation();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [showWizard, setShowWizard] = useState(false);
@@ -220,6 +221,11 @@ const SaasDashboard = () => {
     syncDocumentLanguage(newLang);
   };
 
+  // Multi-usuario por tenant (ver CLAUDE.md): un miembro de equipo
+  // invitado (isTeamMember) opera el dashboard igual que el dueño, salvo
+  // Facturación (control financiero) y "Equipo" (solo el dueño invita/
+  // revoca) -- ambos filtrados server-side vía requireTenantOwner, esto
+  // acá es solo para no mostrar un ítem que de todos modos daría 403.
   const sidebarItems = [
     { id: 'dashboard', label: t('nav.dashboard'), icon: LayoutDashboard },
     { id: 'livechat', label: t('nav.livechat'), icon: MessageSquare },
@@ -230,7 +236,10 @@ const SaasDashboard = () => {
     { id: 'campaigns', label: t('nav.campaigns'), icon: Send },
     { id: 'appointments', label: '4. Agenda de Citas', icon: Calendar },
     { id: 'intelligence', label: t('nav.analytics'), icon: BarChart3 },
-    { id: 'billing', label: t('nav.billing'), icon: CreditCard },
+    ...(isTeamMember ? [] : [
+      { id: 'team', label: 'Equipo', icon: Users },
+      { id: 'billing', label: t('nav.billing'), icon: CreditCard },
+    ]),
     { id: 'support', label: 'Atención al Cliente', icon: ShieldAlert },
   ];
 
@@ -295,6 +304,8 @@ const SaasDashboard = () => {
         return <KnowledgeBase instanceId={selectedBotId} tenantId={localStorage.getItem('alex_io_tenant')} />;
       case 'leads':
         return <CrmProTab />;
+      case 'team':
+        return <TeamTab />;
       case 'billing':
         return <BillingTab />;
       case 'settings':

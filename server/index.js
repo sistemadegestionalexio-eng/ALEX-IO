@@ -449,9 +449,15 @@ const buildToken = async (user) => {
     const userRole = user.user_metadata?.role || 'OWNER';
     const isAdmin = ADMIN_EMAILS.includes(email?.toLowerCase().trim()) || userRole === 'SUPERADMIN';
     console.log(`[Auth:buildToken] email=${email}, userRole=${userRole}, isAdmin=${isAdmin}, ADMIN_EMAILS=[${ADMIN_EMAILS.join(',')}]`);
-    const tenantId = isAdmin
-        ? 'tenant_superadmin'
-        : user.id;
+    // Multi-usuario por tenant: si `user.id` es un miembro de equipo
+    // invitado (fila activa en team_members), el tenant real que este
+    // token debe representar es el del dueño que lo invitó -- ver
+    // server/utils/teamResolver.js. El admin configurado nunca pasa por
+    // esto (siempre 'tenant_superadmin').
+    const { resolveEffectiveTenantId } = require('./utils/teamResolver');
+    const { tenantId, isTeamMember } = isAdmin
+        ? { tenantId: 'tenant_superadmin', isTeamMember: false }
+        : await resolveEffectiveTenantId(supabase, user.id);
 
     // Check if user is a registered partner (active or pending)
     let finalRole = isAdmin ? 'SUPERADMIN' : userRole;
@@ -472,11 +478,14 @@ const buildToken = async (user) => {
         } catch (_) { /* not a partner — continue as OWNER */ }
 
         try {
-            // Check if user is managed by a white label partner
+            // Check if user is managed by a white label partner -- por
+            // tenantId (ya resuelto arriba), no por user.id: un miembro de
+            // equipo invitado debe ver el mismo branding que el dueño del
+            // tenant que está operando.
             const { data: dbUser } = await supabase
                 .from('users')
                 .select('managed_by_partner_id')
-                .eq('id', user.id)
+                .eq('id', tenantId)
                 .single();
 
             if (dbUser?.managed_by_partner_id) {
@@ -507,7 +516,7 @@ const buildToken = async (user) => {
     // /apply-promo, pero eso nunca llegaba acá porque este JWT leía de
     // user_metadata, que nadie sincroniza).
     const { resolveTenantPlan } = require('./utils/planResolver');
-    const realPlan = await resolveTenantPlan(supabase, user.id, isAdmin);
+    const realPlan = await resolveTenantPlan(supabase, tenantId, isAdmin);
 
     return {
         token: jwt.sign({
@@ -516,7 +525,8 @@ const buildToken = async (user) => {
             plan: realPlan,
             role: finalRole,
             isWhiteLabelUser,
-            managedByPartner
+            managedByPartner,
+            isTeamMember
         }, getJwtSecret(), { expiresIn: '24h' }), // reduced from 7d — compromised tokens expire sooner
         refreshToken: jwt.sign({
             tenantId,
@@ -526,7 +536,8 @@ const buildToken = async (user) => {
         tenantId,
         role: finalRole,
         isWhiteLabelUser,
-        managedByPartner
+        managedByPartner,
+        isTeamMember
     };
 };
 
@@ -593,7 +604,8 @@ app.get('/api/auth/me', authenticateTenant, (req, res) => {
         role: req.auth.role,
         plan: req.auth.plan,
         isWhiteLabelUser: req.auth.isWhiteLabelUser,
-        whiteLabelBrand: req.auth.whiteLabelBrand
+        whiteLabelBrand: req.auth.whiteLabelBrand,
+        isTeamMember: req.auth.isTeamMember
     });
 });
 
@@ -606,6 +618,12 @@ app.get('/api/auth/me', authenticateTenant, (req, res) => {
 // sin JWT (el usuario todavía no tiene cuenta).
 const signupVerificationRouter = require('./routes/signupVerification');
 app.use('/api/auth/signup', signupVerificationRouter);
+
+// Multi-usuario por tenant (ver CLAUDE.md): GET /:token + POST /accept --
+// público, sin JWT (el invitado todavía no tiene cuenta). Gestión
+// autenticada (invitar/listar/revocar) en /api/saas/team, montada más
+// abajo junto al resto de rutas de /api/saas.
+app.use('/api/team-invite', require('./routes/teamInvite'));
 
 // POST /api/auth/register
 // Backend registration with auto-confirm to bypass Supabase email limits
@@ -874,6 +892,11 @@ app.use('/api/saas/prompt-refinement', authenticateTenant, promptRefinementDashb
 // POST /video-seen. Ver client/src/components/WelcomeVideoModal.jsx.
 const onboardingStatusRouter = require('./routes/onboardingStatus');
 app.use('/api/saas/onboarding', authenticateTenant, onboardingStatusRouter);
+
+// Multi-usuario por tenant (ver CLAUDE.md) -- gestión de equipo del
+// dashboard (invitar/listar/revocar), solo el dueño real (requireTenantOwner
+// dentro del router). Flujo público de aceptar invitación en /api/team-invite.
+app.use('/api/saas/team', authenticateTenant, require('./routes/team'));
 
 const telnyxWebhookRouter = require('./routes/telnyxWebhook');
 app.use('/api/telnyx/webhook', telnyxWebhookRouter);

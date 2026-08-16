@@ -5,6 +5,7 @@ import { AuthProvider } from './auth/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import ErrorBoundary from './components/ErrorBoundary';
 const Login = lazy(() => import('./components/Login'));
+const AcceptInvite = lazy(() => import('./components/AcceptInvite'));
 const LandingPage = lazy(() => import('./components/LandingPage'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const OnboardingWizard = lazy(() => import('./components/Onboarding/OnboardingWizard'));
@@ -242,6 +243,11 @@ function App() {
 
   const getValidatedIsWL = () => !!serverClaims?.isWhiteLabelUser;
 
+  // Multi-usuario por tenant (ver CLAUDE.md): true si esta sesión es un
+  // miembro de equipo invitado, no el dueño real de la cuenta -- server
+  // side (GET /api/auth/me), nunca del JWT decodificado client-side.
+  const getValidatedIsTeamMember = () => !!serverClaims?.isTeamMember;
+
   const ProtectedRoute = ({ children }) => {
     if (!isAuthenticated) return <Navigate to="/login" />;
     return children;
@@ -286,13 +292,14 @@ function App() {
             <Routes>
               <Route path="/login" element={!isAuthenticated ? <Login /> : <Navigate to={defaultPath} />} />
               <Route path="/superadmin-login" element={<SuperAdminLogin />} />
+              <Route path="/accept-invite" element={<AcceptInvite />} />
 
               <Route
                 path="/dashboard"
                 element={
                   <ProtectedRoute>
                     <NormalDashboardRoute>
-                      <SaasDashboard />
+                      <SaasDashboard isTeamMember={getValidatedIsTeamMember()} />
                     </NormalDashboardRoute>
                   </ProtectedRoute>
                 }

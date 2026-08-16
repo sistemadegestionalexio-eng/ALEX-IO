@@ -12,7 +12,7 @@
 const express = require('express');
 const router  = express.Router();
 const axios   = require('axios');
-const { authenticateTenant } = require('../middleware/auth');
+const { authenticateTenant, requireTenantOwner } = require('../middleware/auth');
 const { supabaseAdmin }      = require('../services/supabaseClient');
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -151,7 +151,9 @@ router.get('/plans', async (req, res) => {
 });
 
 // ── POST /api/billing/create-checkout-session ─────────────────────────────────
-router.post('/create-checkout-session', authenticateTenant, async (req, res) => {
+// requireTenantOwner: un miembro de equipo invitado (multi-usuario por
+// tenant, ver CLAUDE.md) nunca debe poder cambiar de plan.
+router.post('/create-checkout-session', authenticateTenant, requireTenantOwner, async (req, res) => {
     try {
         const { plan, provider } = req.body;
         const tenantId = req.tenant.id;
@@ -206,7 +208,9 @@ router.post('/create-checkout-session', authenticateTenant, async (req, res) => 
 });
 
 // ── POST /api/billing/buy-credits ─────────────────────────────────────────────
-router.post('/buy-credits', authenticateTenant, async (req, res) => {
+// requireTenantOwner: mismo criterio que create-checkout-session -- un
+// miembro invitado no debe poder gastar dinero de la cuenta.
+router.post('/buy-credits', authenticateTenant, requireTenantOwner, async (req, res) => {
     try {
         const { credits, provider } = req.body;
         const tenantId = req.tenant.id;

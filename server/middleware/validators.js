@@ -81,6 +81,19 @@ const signupVerifySchema = z.object({
 });
 
 /**
+ * Multi-usuario por tenant (ver CLAUDE.md) -- POST /api/saas/team/invite y
+ * POST /api/team-invite/accept.
+ */
+const teamInviteSchema = z.object({
+    email: z.string().trim().email('Email inválido').max(255)
+});
+
+const teamAcceptSchema = z.object({
+    token: z.string().min(1),
+    password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(200)
+});
+
+/**
  * Middleware genérico para validar el body de un request contra un esquema Zod.
  */
 const validate = (schema) => (req, res, next) => {
@@ -103,5 +116,7 @@ module.exports = {
     connectSchema,
     registerSchema,
     signupStartSchema,
-    signupVerifySchema
+    signupVerifySchema,
+    teamInviteSchema,
+    teamAcceptSchema
 };

@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../services/supabaseClient');
 const { isConfiguredAdminEmail } = require('../utils/adminConfig');
 const { resolveTenantPlan } = require('../utils/planResolver');
+const { resolveEffectiveTenantId } = require('../utils/teamResolver');
 
 const getJwtSecret = () => {
     const secret = process.env.JWT_SECRET;
@@ -135,7 +136,13 @@ const authenticateTenant = async (req, res, next) => {
             role: source.role,
             plan: source.plan,
             isWhiteLabelUser: false,
-            whiteLabelBrand: null
+            whiteLabelBrand: null,
+            // Multi-usuario por tenant (ver CLAUDE.md): true si esta sesión
+            // pertenece a un miembro de equipo invitado, no al dueño real de
+            // la cuenta -- req.auth.tenantId ya apunta al tenant del dueño
+            // (resuelto por resolveEffectiveTenantId), este flag es solo
+            // para gating (Facturación/gestión de equipo, dueño únicamente).
+            isTeamMember: !!source.isTeamMember
         };
 
         // Enrich with WL data from DB (server-side source of truth)
@@ -147,7 +154,8 @@ const authenticateTenant = async (req, res, next) => {
             plan: req.auth.plan,
             email: req.auth.email,
             role: req.auth.role,
-            isWhiteLabelUser: req.auth.isWhiteLabelUser
+            isWhiteLabelUser: req.auth.isWhiteLabelUser,
+            isTeamMember: req.auth.isTeamMember
         };
     };
 
@@ -185,15 +193,24 @@ const authenticateTenant = async (req, res, next) => {
             }
 
             const isAdmin = isConfiguredAdminEmail(user.email);
+            // Multi-usuario por tenant: si `user.id` es un miembro de
+            // equipo invitado (fila activa en team_members), su tenant real
+            // es el del dueño que lo invitó, no su propio auth.users.id --
+            // ver server/utils/teamResolver.js. El admin configurado nunca
+            // pasa por esto (siempre 'tenant_superadmin').
+            const { tenantId, isTeamMember } = isAdmin
+                ? { tenantId: 'tenant_superadmin', isTeamMember: false }
+                : await resolveEffectiveTenantId(supabaseAdmin || supabase, user.id);
             // Plan real desde public.users, no desde user_metadata (que
             // SuperAdmin nunca actualiza -- ver server/utils/planResolver.js
             // para el hallazgo completo del 13 julio 2026).
-            const realPlan = await resolveTenantPlan(supabaseAdmin || supabase, user.id, isAdmin);
+            const realPlan = await resolveTenantPlan(supabaseAdmin || supabase, tenantId, isAdmin);
             await setAuthContext({
-                id: isAdmin ? 'tenant_superadmin' : user.id,
+                id: tenantId,
                 plan: realPlan,
                 email: user.email,
-                role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER')
+                role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER'),
+                isTeamMember
             });
             // 14 julio 2026 (auditoría Codex): logs de diagnóstico por-request
             // solo en no-producción, igual que el resto de este archivo --
@@ -214,7 +231,8 @@ const authenticateTenant = async (req, res, next) => {
             id: decoded.tenantId,
             plan: decoded.plan || 'FREE',
             email: decoded.email,
-            role: decoded.role || 'USER'
+            role: decoded.role || 'USER',
+            isTeamMember: !!decoded.isTeamMember
         });
 
         if (process.env.NODE_ENV !== 'production') {
@@ -276,9 +294,27 @@ const requirePlan = (minPlan) => {
     };
 };
 
+/**
+ * Multi-usuario por tenant: restringe una ruta al dueño real de la cuenta,
+ * bloqueando a los miembros de equipo invitados (isTeamMember=true) --
+ * usado en Facturación y en la propia gestión del equipo (invitar/revocar).
+ * Distinto de requireRole(): ese es el eje "tipo de cuenta global"
+ * (OWNER/PARTNER/SUPERADMIN), este es "¿es el dueño de ESTE tenant?".
+ */
+const requireTenantOwner = (req, res, next) => {
+    if (req.tenant?.isTeamMember) {
+        return res.status(403).json({
+            error: 'Solo el dueño de la cuenta puede hacer esto.',
+            code: 'OWNER_ONLY'
+        });
+    }
+    next();
+};
+
 module.exports = {
     authenticateTenant,
     requireRole,
     requirePlan,
+    requireTenantOwner,
     getJwtSecret
 };
