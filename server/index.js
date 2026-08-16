@@ -346,13 +346,25 @@ app.use(helmet({
                 "https://*.facebook.net",
                 "https://www.facebook.com",
                 "https://staticxx.facebook.com",
-                "https://*.fbcdn.net"
+                "https://*.fbcdn.net",
+                // 16 agosto 2026: el widget de chat de la landing
+                // (WebChatWidget.jsx, bot_ventas_landing) exige un captcha
+                // de Cloudflare Turnstile antes de dejar escribir -- pero
+                // esta CSP nunca incluyó el dominio que sirve el script
+                // real (challenges.cloudflare.com), así que el navegador
+                // lo bloqueaba en silencio (confirmado en vivo en la
+                // consola de alexio.online). El widget quedaba "pidiendo"
+                // el captcha sin que nunca llegara a dibujarse -- mismo
+                // patrón exacto ya encontrado y corregido para el SDK de
+                // Facebook en la sección 63 de CLAUDE.md, nunca aplicado acá.
+                "https://challenges.cloudflare.com"
             ],
             frameSrc: [
                 "'self'",
                 "https://www.facebook.com",
                 "https://web.facebook.com",
-                "https://staticxx.facebook.com"
+                "https://staticxx.facebook.com",
+                "https://challenges.cloudflare.com"
             ],
             imgSrc: [
                 "'self'", "data:",
@@ -375,8 +387,26 @@ app.use(helmet({
                 "wss://*.facebook.com",
                 "https://*.facebook.com",
                 "https://*.facebook.net",
+                "https://challenges.cloudflare.com",
                 !isProd ? "ws://localhost:*" : ""
-            ].filter(Boolean)
+            ].filter(Boolean),
+            // 16 agosto 2026: encontrado de paso en la misma investigación
+            // -- client/src/index.css importa la fuente Inter desde Google
+            // Fonts, pero sin styleSrc/fontSrc explícitos esta CSP caía al
+            // default de Helmet ("style-src 'self' 'unsafe-inline'", sin
+            // fonts.googleapis.com), bloqueando la hoja de estilos de la
+            // fuente en TODA la app, no solo la landing -- confirmado en
+            // la consola real. Sin relación con el bug del captcha, mismo
+            // tipo de gap (dominio externo no whitelisteado).
+            styleSrc: [
+                "'self'",
+                "'unsafe-inline'",
+                "https://fonts.googleapis.com"
+            ],
+            fontSrc: [
+                "'self'",
+                "https://fonts.gstatic.com"
+            ]
         }
     }
 }));
