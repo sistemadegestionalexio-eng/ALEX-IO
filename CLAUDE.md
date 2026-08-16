@@ -10077,6 +10077,39 @@ riesgo real de suspensión abrupta sin aviso previo más allá del propio
 panel. No se tocó la infraestructura en esta sesión -- queda anotado
 para cuando se retome esa migración.
 
+### Addendum (16 agosto 2026) — mismo riesgo, síntoma nuevo: "Temporalmente fuera de línea" en el widget de la landing
+
+El dueño reportó una captura real del chat de `alexio.online`
+respondiendo "Temporalmente fuera de línea. Por favor, intenta de nuevo
+en unos instantes" (`WebChatWidget.jsx:189`, el mensaje de fallback
+genérico del `catch` de `handleSendMessage` -- se dispara ante
+cualquier fetch fallido: timeout, respuesta no-JSON, o error real del
+servidor). Investigado con evidencia real, no asumido:
+
+- `curl` directo contra `POST /api/webhooks/webchat` en el backend real
+  (`whatsapp-fullstack-ylsx.onrender.com`) -- **funciona perfecto**, dos
+  veces, con una respuesta real de la IA en ambos casos.
+- `GET /health/detailed` en el mismo momento: `uptime_s: 224` (~3.7
+  minutos) y el propio `hostname` del servicio contiene literalmente
+  `-hibernate-` -- confirma que el proceso se había reiniciado hacía
+  muy poco. Mismo patrón que el incidente de arriba: el free tier de
+  Render hiberna el servicio tras inactividad y tarda en volver a
+  arrancar (cold start) -- si el mensaje del dueño llegó justo en esa
+  ventana, el fetch del widget (sin ningún timeout propio) pudo haber
+  recibido un timeout del lado del proxy/navegador o una respuesta no-JSON
+  de la propia página de "arrancando" de Render, disparando el mensaje
+  genérico de error.
+
+**No es un bug nuevo de código** -- es el mismo riesgo de infraestructura
+ya documentado arriba (Render free tier, sin plan pago, sin
+`PROCESS_ROLE=backup` en el segundo worker resuelto de forma definitiva,
+secciones 55/99) manifestándose con un síntoma visible distinto (un
+error de chat en vez de una suspensión total). Reafirma la misma
+recomendación: mientras no se resuelva la migración a un plan
+pago/DigitalOcean, este tipo de error intermitente puede repetirse sin
+que haya nada roto en el código -- reintentar el mensaje alcanza para
+confirmarlo.
+
 ---
 
 ## 82. LIMPIEZA DE CÓDIGO MUERTO Y `.env.example` DESACTUALIZADO (30-31 julio 2026)
