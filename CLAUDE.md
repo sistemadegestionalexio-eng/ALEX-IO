@@ -6500,6 +6500,71 @@ tokens), documentado explícitamente para que el dueño lo sepa.
 
 ---
 
+## 105. CSP BLOQUEABA EL CAPTCHA DE TURNSTILE EN EL BOT DE LA LANDING (16 agosto 2026)
+
+El dueño reportó: "agregamos el bot de la web del dueño pero pide
+captcha pero no aparece en la imagen" — el widget de chat flotante de
+la landing (`WebChatWidget.jsx`, `instanceId="bot_ventas_landing"`,
+montado en `App.jsx`'s `BotManager`) exige verificar un captcha de
+Cloudflare Turnstile antes de dejar escribir, pero el captcha nunca se
+dibuja.
+
+### Causa real (reproducida en vivo contra `alexio.online`, no asumida)
+
+Abrí el chat real en producción y leí la consola del navegador: **3
+violaciones de CSP**, ninguna relacionada con el widget en sí —
+`https://challenges.cloudflare.com/turnstile/v0/api.js` (el script real
+que Cloudflare sirve para dibujar el desafío) estaba bloqueado por el
+`Content-Security-Policy` del propio backend (`server/index.js`, Helmet)
+— nunca estuvo en la whitelist de `scriptSrc`/`frameSrc`. El componente
+React (`@marsidev/react-turnstile`) le pide al navegador que cargue y
+ejecute ese script; el navegador lo bloquea en silencio; el `<div>`
+donde debería aparecer el desafío queda vacío para siempre — de ahí
+"pide captcha pero no aparece". Mismo patrón exacto ya diagnosticado y
+corregido para el SDK de Facebook en la **sección 63** de este mismo
+documento (dominios ausentes en esta misma CSP) — nunca se aplicó el
+mismo criterio a Cloudflare.
+
+De paso, en la misma consola: 2 hojas de estilo de Google Fonts (Inter,
+usada en toda la app vía `client/src/index.css`) también bloqueadas —
+sin `styleSrc`/`fontSrc` explícitos en la directiva, Helmet cae a su
+default (`'self' 'unsafe-inline'`, sin `fonts.googleapis.com`).
+
+### Fix
+
+`server/index.js`, bloque Helmet `contentSecurityPolicy.directives`:
+- `scriptSrc` y `frameSrc`: agregado `https://challenges.cloudflare.com`.
+- `connectSrc`: agregado también por las dudas (no estrictamente
+  necesario — el iframe de Turnstile corre bajo el CSP propio de
+  Cloudflare, no el de esta página — pero sin costo real).
+- Nuevas directivas `styleSrc` (`'self'`, `'unsafe-inline'`,
+  `fonts.googleapis.com`) y `fontSrc` (`'self'`, `fonts.gstatic.com`).
+
+### Verificado
+
+- `node -c`, test suite completo (29/29).
+- **Header CSP real confirmado con `curl -sI` contra el servidor
+  local** tras el fix: `script-src`/`frame-src` ya incluyen
+  `https://challenges.cloudflare.com`, `style-src` incluye
+  `fonts.googleapis.com`, `font-src` incluye `fonts.gstatic.com` — el
+  mismo Helmet que sirve `alexio.online` en producción (confirmado por
+  la reproducción en vivo del bug original, mismos dominios exactos que
+  el código de Facebook ya arreglado en la sección 63).
+- No se pudo re-confirmar visualmente que el captcha se dibuja en el
+  navegador desde este entorno local (el server local en este momento
+  sirve `"ALEX IO Backend API is running"` en `/` en vez del build
+  estático — una particularidad de esta corrida puntual, sin relación
+  con el fix, que aplica a nivel de header HTTP global sin importar la
+  ruta). Commit `717eb3b`, pusheado a `origin/main`.
+
+### Pendiente
+
+Confirmar visualmente con el dueño en `alexio.online` una vez que el
+deploy propague — abrir el chat de la landing y confirmar que el
+captcha de Turnstile se ve y se puede completar.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
