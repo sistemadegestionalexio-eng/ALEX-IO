@@ -6563,6 +6563,68 @@ Confirmar visualmente con el dueño en `alexio.online` una vez que el
 deploy propague — abrir el chat de la landing y confirmar que el
 captcha de Turnstile se ve y se puede completar.
 
+### Addendum (16 agosto 2026, mismo día) — el fix de arriba NUNCA llegó a `alexio.online`: lo sirve un servicio Render completamente distinto
+
+El dueño mandó captura + log de consola confirmando que, tras el deploy
+del fix de arriba, `alexio.online` seguía mostrando **el mismo error
+viejo exacto** (`script-src` sin `challenges.cloudflare.com`). Antes de
+asumir un simple lag de propagación, se comparó el header real de los
+dos hosts con `curl -sI`:
+
+- `https://whatsapp-fullstack-ylsx.onrender.com/` → CSP **correcta**,
+  con `challenges.cloudflare.com` en `script-src`/`frame-src`, y el
+  resto de la suite completa de Helmet presente (HSTS,
+  `x-frame-options`, `x-render-origin-server: Render`,
+  `ratelimit-policy`, etc.) — el fix del commit `717eb3b` sí está
+  desplegado ahí.
+- `https://alexio.online/` → CSP **vieja**, sin `challenges.cloudflare.com`,
+  y **sin ninguno** de los headers de Helmet — ni HSTS, ni
+  `x-frame-options`, ni `x-render-origin-server`, ni los headers de
+  rate-limit. En cambio trae `cache-control: public, max-age=0,
+  s-maxage=300` con `Age: 272` — un header de **cache de edge**, no algo
+  que Express genere en cada request.
+
+La ausencia total de la suite de Helmet (no solo el CSP) es la prueba
+de que `alexio.online` **no pasa por este backend Express en absoluto**.
+Confirmado con `render.yaml`: el proyecto define **2 servicios**
+distintos — `whatsapp-fullstack` (`env: node`, el backend con Helmet,
+el que sí tiene la CSP corregida) y `whatsapp-fullstack-1` (`env:
+static`, sirve `client/dist` directo, **sin ningún `headers:` en el
+repo**). `alexio.online` apunta al segundo — el fix de la sección 105
+de arriba vive en `server/index.js`, código que ese servicio ni
+siquiera ejecuta. Coincide exactamente con la sospecha ya anotada en la
+sección 63 ("el sitio estático `whatsapp-fullstack-1`/`alexio.online`
+no tiene ningún `render.yaml` `headers:`... así que su CSP se configura
+por fuera del código").
+
+**Fix real:** Render sí soporta un array `headers:` por servicio para
+sitios estáticos dentro del propio `render.yaml` (Blueprint spec) — se
+agregó a la definición de `whatsapp-fullstack-1`, con el mismo CSP que
+ya estaba en vivo (confirmado por el `curl` de arriba — alguien lo había
+configurado a mano en algún momento después de la sección 63, con los
+dominios de Facebook, pero nunca con Turnstile) más
+`challenges.cloudflare.com` (`script-src`/`frame-src`/`connect-src`) y
+Google Fonts (`fonts.googleapis.com` en `style-src`,
+`fonts.gstatic.com` en `font-src`). Commit `d72fae1`, pusheado a
+`origin/main`. YAML validado con `js-yaml` antes de commitear.
+
+**Riesgo no verificable desde acá:** si `whatsapp-fullstack-1` fue
+creado originalmente a mano en el dashboard de Render (no vía "New
+Blueprint" desde este `render.yaml`), Render podría no re-sincronizar
+sus `headers:` automáticamente en cada deploy — depende de cómo esté
+vinculado el servicio. **Si tras este deploy el header real de
+`alexio.online` sigue sin `challenges.cloudflare.com`**, la vía
+alternativa segura es pegar manualmente el mismo valor de
+`Content-Security-Policy` en el dashboard de Render → servicio
+`whatsapp-fullstack-1` → Settings → Headers.
+
+### Pendiente (actualizado)
+
+Confirmar con `curl -sI https://alexio.online/` (o abriendo el chat real
+de la landing) una vez que este segundo deploy propague — si el header
+ya trae `challenges.cloudflare.com`, avisar al dueño que puede probar el
+captcha; si no, aplicar el fallback manual del dashboard descrito arriba.
+
 ---
 
 ## Cómo usar este documento
