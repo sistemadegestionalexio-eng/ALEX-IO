@@ -6384,6 +6384,122 @@ a `origin/main`.
 
 ---
 
+## 104. MULTI-USUARIO POR TENANT — INVITAR COMPAÑEROS DE EQUIPO (16 agosto 2026)
+
+El dueño preguntó si un negocio podía dar acceso al dashboard a otras
+personas (empleados que atienden WhatsApp/CRM) sin compartir su
+contraseña — "registro multiusuario". Investigado a fondo antes de
+diseñar nada: confirmado con 2 agentes de exploración en paralelo que
+`req.tenant.id` sale siempre de `user.id` en los 3 caminos de
+`middleware/auth.js` (bypass, Supabase Auth, JWT local), y que
+`public.users` no tiene columna `role` — el modelo era estrictamente
+1 cuenta de Supabase Auth = 1 tenant = 1 dueño, sin ningún concepto de
+"varios usuarios por cuenta". Se armó un plan completo (modo plan
+aprobado por el dueño) antes de tocar código, guardado en
+`C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md`.
+
+### Decisiones de producto confirmadas por el dueño
+- **Un solo rol** ("Miembro"), sin niveles Admin/Agente.
+- **Sin límite por plan** — cualquier tenant, en cualquier plan, invita
+  tantas personas como quiera.
+- Alcance del "Miembro" (default razonable, no pedido explícito):
+  acceso operativo completo (Live Chat, CRM, Config, Canales, Agenda,
+  Campañas, Analíticas) — **excepto** Facturación y la propia gestión
+  del equipo (invitar/revocar), reservadas al dueño real.
+
+### Arquitectura
+
+- **`server/sql/37_TEAM_MEMBERS.sql`** (nueva, **PENDIENTE de correr en
+  Supabase**): tabla `team_members` (`tenant_id`, `user_id` nullable
+  hasta aceptar, `email`, `status` pending/active/revoked,
+  `UNIQUE(tenant_id, email)`), RLS habilitado sin políticas para
+  anon/authenticated — mismo criterio que `pending_signups`.
+- **`server/utils/teamResolver.js`** (nuevo) — `resolveEffectiveTenantId(db,
+  userId)`: si `userId` es un miembro activo de `team_members`, devuelve
+  el `tenant_id` del dueño real; si no, devuelve el propio `userId` (es
+  dueño de su cuenta). Mismo patrón defensivo que `planResolver.js` —
+  fail-safe a "es dueño de su propia cuenta" ante cualquier error de
+  consulta, **nunca** fail-open hacia el tenant de otra persona.
+- **Dos puntos de llamada**, mismo patrón dual ya usado por
+  `resolveTenantPlan()`:
+  - `middleware/auth.js`, camino B (Supabase Auth) — re-resuelve en
+    **cada request** contra la base real, así que una revocación tiene
+    efecto inmediato en este camino.
+  - `server/index.js`, `buildToken()` — resuelve una vez al momento de
+    emitir el JWT local (`session-exchange`), embebe `isTeamMember` en
+    el token. Este camino **no** re-verifica en cada request — ver
+    trade-off abajo.
+  - `req.tenant.role` (SUPERADMIN/PARTNER/OWNER, usado por
+    `requireRole()`) queda intacto, es un eje completamente distinto
+    del de `isTeamMember`.
+- **`requireTenantOwner`** (nuevo middleware en `middleware/auth.js`,
+  junto a `requireRole`) — bloquea con `403 OWNER_ONLY` a cualquier
+  request donde `req.tenant.isTeamMember === true`. Aplicado a
+  `POST /api/saas/team/invite`, `GET /api/saas/team`,
+  `DELETE /api/saas/team/:id`, y a las 2 rutas mutantes de
+  `billingRoutes.js` (`create-checkout-session`, `buy-credits`) — un
+  miembro invitado nunca puede cambiar de plan, comprar créditos, ni
+  invitar/revocar a nadie más.
+- **`server/routes/team.js`** (nuevo, autenticado, `/api/saas/team`) —
+  invitar/listar/revocar. La invitación reusa
+  `createApprovalToken(memberId, 'approve', 'team_invite')` de
+  `followupApprovalToken.js` (mismo esquema HMAC ya usado por 2 colas
+  de aprobación distintas, sin inventar un cuarto) y
+  `sendOwnerAlertEmail()` de `emailChannel.js` (ya reusada 8+ veces en
+  el proyecto) para el email.
+- **`server/routes/teamInvite.js`** (nuevo, público, sin JWT,
+  `/api/team-invite`) — `GET /:token` (contexto: email + nombre del
+  negocio), `POST /accept` (crea la cuenta real de Supabase Auth del
+  invitado, mismo patrón que `POST /partners/create-full` en
+  `superadmin.js`; si el email ya existe, error claro en vez de
+  intentar fusionar cuentas — fuera de alcance de esta versión).
+- **Frontend**: `TeamTab.jsx` (nuevo, lista+invitar+revocar, mismo
+  patrón visual que `ServicesTab.jsx`), `AcceptInvite.jsx` (nuevo,
+  página pública en `/accept-invite`, mismo estilo base que
+  `Login.jsx`), `SaasDashboard.jsx` (ítems "Equipo"/"Facturación"
+  ocultos del sidebar si `isTeamMember`), `App.jsx` (nueva
+  `getValidatedIsTeamMember()` leída de `GET /api/auth/me`, pasada como
+  prop a `SaasDashboard`).
+
+### Trade-off conocido, documentado, no resuelto en esta versión
+
+El JWT local vive **24hs** (`index.js`, `expiresIn: '24h'`). Si el
+dueño revoca a un miembro, esa persona sigue con acceso mientras su
+sesión ya emitida no expire, salvo que su próximo login pase de nuevo
+por el camino B (Supabase Auth, que sí re-resuelve fresco). Mismo
+trade-off ya aceptado en el proyecto para cambios de plan (sección 48,
+`hasAddon()`) — no se resuelve acá (requeriría invalidación activa de
+tokens), documentado explícitamente para que el dueño lo sepa.
+
+### Verificado
+
+- `node -c` en los 8 archivos backend nuevos/tocados, `npm test`
+  (29/29), `npx vite build` limpio.
+- **Script de verificación real de punta a punta, escrito y ejecutado
+  contra el servidor local + Supabase real** (tenant descartable
+  registrado vía `/api/auth/register`, invitación real, y el resto del
+  flujo) — **se frena en el primer `INSERT` real a `team_members` con
+  el error real de Postgrest ("Could not find the table
+  'public.team_members' in the schema cache")**: la migración 37
+  todavía no corrió en Supabase (no se puede ejecutar DDL desde este
+  entorno — mismo patrón que cada migración de esta sesión). Falla
+  exactamente donde se esperaba, con el error real, no en silencio.
+  Tenant descartable creado durante la prueba limpiado al confirmar el
+  bloqueo. Commit `6470597`, pusheado a `origin/main`.
+
+### Pendiente
+
+1. **El dueño tiene que correr `37_TEAM_MEMBERS.sql`** en el SQL Editor
+   de Supabase.
+2. Una vez corrida, repetir la verificación real de punta a punta
+   (script ya escrito, en `server/scratch/` de la sesión de desarrollo,
+   cubre: invitar, aceptar vía Supabase Auth real, login real del
+   invitado, confirmar que ve los leads/datos del tenant correcto y no
+   una cuenta propia vacía, 403 en Billing/Equipo, y que la revocación
+   tiene efecto inmediato en un login fresco).
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
