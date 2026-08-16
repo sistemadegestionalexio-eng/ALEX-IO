@@ -6618,12 +6618,21 @@ alternativa segura es pegar manualmente el mismo valor de
 `Content-Security-Policy` en el dashboard de Render → servicio
 `whatsapp-fullstack-1` → Settings → Headers.
 
-### Pendiente (actualizado)
+### ✅ CERRADO — confirmado con `curl` real contra `alexio.online` (16 agosto 2026, mismo día)
 
-Confirmar con `curl -sI https://alexio.online/` (o abriendo el chat real
-de la landing) una vez que este segundo deploy propague — si el header
-ya trae `challenges.cloudflare.com`, avisar al dueño que puede probar el
-captcha; si no, aplicar el fallback manual del dashboard descrito arriba.
+El deploy del `headers:` de `render.yaml` propagó sin necesitar el
+fallback manual del dashboard — confirma que este servicio SÍ está
+vinculado como Blueprint y re-sincroniza `headers:` en cada deploy, sin
+ambigüedad para el futuro:
+```
+$ curl -sI https://alexio.online/ | grep -i content-security-policy
+content-security-policy: default-src 'self'; script-src 'self' 'unsafe-inline' ... https://challenges.cloudflare.com; ...
+style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; ...
+```
+`challenges.cloudflare.com` y los dominios de Google Fonts ya están en
+el header real y en vivo. Queda solo la confirmación visual del dueño
+abriendo el chat de la landing y completando el captcha — no bloqueante,
+la evidencia de header ya es concluyente.
 
 ---
 
