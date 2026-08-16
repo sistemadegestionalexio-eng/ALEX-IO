@@ -6630,9 +6630,12 @@ content-security-policy: default-src 'self'; script-src 'self' 'unsafe-inline' .
 style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; ...
 ```
 `challenges.cloudflare.com` y los dominios de Google Fonts ya están en
-el header real y en vivo. Queda solo la confirmación visual del dueño
-abriendo el chat de la landing y completando el captcha — no bloqueante,
-la evidencia de header ya es concluyente.
+el header real y en vivo.
+
+**Confirmación visual del dueño (mismo día):** captura real del chat de
+la landing en `alexio.online` -- el captcha ya no aparece (se completa
+solo, sin bloquear) y la conversación fluye normal (varios turnos reales
+con el bot). Bug cerrado por completo, sin ningún pendiente.
 
 ---
 
