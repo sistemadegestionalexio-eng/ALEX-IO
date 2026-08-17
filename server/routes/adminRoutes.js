@@ -850,4 +850,42 @@ router.get('/test-channel-token', async (req, res) => {
     res.json({ success: true, result: out });
 });
 
+// ==========================================
+// TEST DE ESTRÉS DIARIO -- historial + disparo manual (solo SUPERADMIN)
+// ==========================================
+// 17 agosto 2026: pedido explícito del dueño para tener visibilidad de
+// tendencia (latencia/alucinación/frustración) a medida que crece la base
+// de clientes, no solo un chequeo puntual manual -- ver
+// services/dailyStressTestService.js y el cron diario en
+// lifecycle/backgroundJobs.js (4am, solo instancia primaria).
+router.get('/daily-stress-test-history', async (req, res) => {
+    try {
+        const limit = Math.min(parseInt(req.query.limit, 10) || 30, 90);
+        const { data, error } = await supabase
+            .from('daily_stress_test_results')
+            .select('*')
+            .order('run_at', { ascending: false })
+            .limit(limit);
+        if (error) throw error;
+        res.json({ success: true, results: data || [] });
+    } catch (err) {
+        const isProd = process.env.NODE_ENV === 'production';
+        res.status(500).json({ error: isProd ? 'Error leyendo historial' : err.message });
+    }
+});
+
+// Disparo manual -- para confirmar que el test corre bien sin esperar al
+// cron de las 4am (mismo patrón que "Chequear ahora" de los proveedores
+// de IA/conectores).
+router.post('/daily-stress-test-run-now', async (req, res) => {
+    try {
+        const { runDailyStressTest } = require('../services/dailyStressTestService');
+        const result = await runDailyStressTest();
+        res.json({ success: true, result });
+    } catch (err) {
+        const isProd = process.env.NODE_ENV === 'production';
+        res.status(500).json({ error: isProd ? 'Error corriendo el test' : err.message });
+    }
+});
+
 module.exports = router;

@@ -27,6 +27,25 @@ function registerMetaTokenRefreshCron() {
     });
 }
 
+// 17 agosto 2026: pedido explícito del dueño ("cuando vayamos teniendo
+// muchos clientes esto va subir, ¿se pueden correr test diarios?") --
+// corre el mismo protocolo de auditoría (alucinación/contexto, latencia,
+// frustración/handoff) verificado a mano ese mismo día, todos los días a
+// las 4am (después del refresh de tokens de Meta, antes de que empiece el
+// tráfico real del día). TTL del lock generoso (10 min) porque el test de
+// alucinación hace 3 llamadas reales secuenciales a la IA + 1 de juez.
+function registerDailyStressTestCron() {
+    cron.schedule('0 4 * * *', () => {
+        console.log('🧪 [Cron] Corriendo test de estrés diario...');
+        withLock(redis, 'daily_stress_test', 600, async () => {
+            const { runDailyStressTest } = require('../services/dailyStressTestService');
+            await runDailyStressTest();
+        }).catch(err =>
+            console.error('[Cron] Error en runDailyStressTest:', err.message)
+        );
+    });
+}
+
 // Arranca los 4 processors de polling que corren solo en la instancia
 // principal (reminders, follow-up agent, prompt refinement, pattern
 // learning) — llamado desde dentro del callback de server.listen() en
@@ -86,6 +105,7 @@ function startBillingAndCleanupCrons() {
 
 module.exports = {
     registerMetaTokenRefreshCron,
+    registerDailyStressTestCron,
     startBackgroundProcessors,
     startBillingAndCleanupCrons,
 };

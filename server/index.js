@@ -1532,6 +1532,7 @@ const backgroundJobs = require('./lifecycle/backgroundJobs');
 // siquiera debería registrar el cron.
 if (IS_PRIMARY_PROCESS) {
     backgroundJobs.registerMetaTokenRefreshCron();
+    backgroundJobs.registerDailyStressTestCron();
 }
 
 async function startServer() {
