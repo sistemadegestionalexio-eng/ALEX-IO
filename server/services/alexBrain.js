@@ -298,9 +298,16 @@ function selectModel(complexity, estimatedTokens) {
     // realmente disponible; OpenAI como red de contención confiable en cada
     // lista porque es, en la práctica, el único proveedor con historial de
     // key válida sostenido en este entorno.
+    // 17 agosto 2026 (mismo día): DeepSeek pasa a primero en las 3 listas y
+    // MiniMax baja de prioridad -- confirmado con el diagnóstico real de
+    // Salud del Sistema que MINIMAX_API_KEY/MINIMAX_GROUP_ID NO están
+    // configuradas en Render (no es una falla transitoria, directamente no
+    // existe todavía). Pedido explícito del dueño mientras la termina de
+    // cargar -- revertir a minimax primero en simple/conversational una vez
+    // que el chequeo de Salud del Sistema confirme la key real configurada.
     const PRIORITY = {
-        simple: ['minimax', 'openai', 'deepseek', 'gemini'],
-        conversational: ['minimax', 'openai', 'deepseek', 'gemini'],
+        simple: ['deepseek', 'openai', 'minimax', 'gemini'],
+        conversational: ['deepseek', 'openai', 'minimax', 'gemini'],
         complex: ['deepseek', 'openai', 'minimax', 'gemini']
     };
     const maxTokensByTier = { simple: 512, conversational: 1024, complex: 2048 };
