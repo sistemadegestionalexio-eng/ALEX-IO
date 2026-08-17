@@ -11,7 +11,8 @@ const PROVIDER_LABELS = {
     openai: 'OpenAI (ChatGPT)',
     claude: 'Claude (Anthropic)',
     gemini: 'Gemini (Google)',
-    deepseek: 'DeepSeek'
+    deepseek: 'DeepSeek',
+    minimax: 'MiniMax'
 };
 
 export default function SystemHealth() {
@@ -278,7 +279,7 @@ export default function SystemHealth() {
                 <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         <Sparkles size={16} className="text-amber-400" />
-                        <h3 className="font-bold text-white text-sm">Proveedores de IA (OpenAI / Claude / Gemini / DeepSeek)</h3>
+                        <h3 className="font-bold text-white text-sm">Proveedores de IA (OpenAI / Claude / Gemini / DeepSeek / MiniMax)</h3>
                     </div>
                     <button
                         onClick={checkAIProviders}

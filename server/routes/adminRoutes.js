@@ -145,6 +145,40 @@ router.get('/test-ai-providers', async (req, res) => {
         }
     }
 
+    // 17 agosto 2026: MiniMax nunca estaba en este diagnóstico -- el Smart
+    // Router de alexBrain.js lo tenía disponible como proveedor pero el
+    // routing viejo lo apagaba en la práctica salvo que Gemini también
+    // estuviera sano (ver selectModel(), corregido el mismo día). Sin este
+    // chequeo no había forma de confirmar desde Render si MINIMAX_API_KEY/
+    // MINIMAX_GROUP_ID están configuradas de verdad, mismo patrón ya
+    // aplicado a los otros 4 proveedores.
+    const minimaxKey = (process.env.MINIMAX_API_KEY || '').trim();
+    const minimaxGroupId = (process.env.MINIMAX_GROUP_ID || '').trim();
+    if (!minimaxKey || !minimaxGroupId) {
+        results.minimax = {
+            ok: false,
+            error: !minimaxKey && !minimaxGroupId
+                ? 'MINIMAX_API_KEY y MINIMAX_GROUP_ID no configuradas'
+                : !minimaxKey
+                    ? 'MINIMAX_API_KEY no configurada'
+                    : 'MINIMAX_GROUP_ID no configurada'
+        };
+    } else {
+        try {
+            const r = await axios.post(
+                `https://api.minimax.chat/v1/text_generation/chat_completion_v2?GroupId=${minimaxGroupId}`,
+                { model: 'abab6.5s-chat', messages: [{ role: 'user', content: 'di ok' }], max_tokens: 50 },
+                { headers: { Authorization: `Bearer ${minimaxKey}`, 'Content-Type': 'application/json' }, timeout: 8000 }
+            );
+            const text = r.data.choices?.[0]?.message?.content;
+            results.minimax = text
+                ? { ok: true, sample: text }
+                : { ok: false, error: `Respuesta 200 sin texto -- ${JSON.stringify(r.data).slice(0, 300)}` };
+        } catch (err) {
+            results.minimax = { ok: false, error: extractErrorMessage(err, 'MiniMax') };
+        }
+    }
+
     res.json({ success: true, results });
 });
 

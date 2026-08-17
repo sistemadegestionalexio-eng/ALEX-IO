@@ -273,38 +273,42 @@ async function classifyMessage(message, history) {
     };
 }
 
+// 17 agosto 2026: reescrito -- el routing viejo exigía `geminiOk && minimaxOk`
+// para siquiera considerar usar CUALQUIERA de los dos, todo-o-nada. Como la
+// GEMINI_API_KEY está inválida hace meses (confirmado repetidas veces en
+// sesiones anteriores, nunca corregido), geminiOk es prácticamente siempre
+// false -- eso apagaba MiniMax también, aunque esté configurado y sano,
+// mandando el 100% del tráfico a OpenAI sin necesidad. Cada tier ahora elige
+// el primer proveedor disponible de su propia lista de prioridad, sin
+// depender del estado de los demás. Gemini queda último en todas las listas
+// a propósito: su historial real es de key inválida persistente, no de
+// caídas transitorias -- ponerlo primero arriesga comerse un round-trip
+// fallido en el tráfico real cada vez que el circuit breaker lo vuelve a
+// dar por "sano" tras el cooldown de 1h (ver KEY_COOLDOWN_MS).
 function selectModel(complexity, estimatedTokens) {
-    // Smart availability check: skip providers that are known dead
     const geminiOk = GEMINI_KEY && circuitBreaker.isAvailable('GEMINI');
     const minimaxOk = MINIMAX_KEY && circuitBreaker.isAvailable('MINIMAX');
     const deepseekOk = DEEPSEEK_KEY && circuitBreaker.isAvailable('DEEPSEEK');
     const openaiOk = OPENAI_KEY && circuitBreaker.isAvailable('OPENAI');
 
-    let models;
-    if (geminiOk && minimaxOk) {
-        // All providers healthy — original routing
-        models = {
-            simple: { model: 'gemini-3.5-flash', maxTokens: 512 },
-            conversational: { model: 'minimax-abab6.5s-chat', maxTokens: 1024 },
-            complex: { model: 'deepseek-chat', maxTokens: 2048 }
-        };
-    } else if (openaiOk) {
-        // Gemini/MiniMax dead — route everything through OpenAI
-        models = {
-            simple: { model: 'gpt-4o-mini', maxTokens: 512 },
-            conversational: { model: 'gpt-4o-mini', maxTokens: 1024 },
-            complex: { model: 'gpt-4o-mini', maxTokens: 2048 }
-        };
-    } else {
-        // Last resort
-        models = {
-            simple: { model: 'gemini-3.5-flash', maxTokens: 512 },
-            conversational: { model: 'gpt-4o-mini', maxTokens: 1024 },
-            complex: { model: 'gpt-4o-mini', maxTokens: 2048 }
-        };
-    }
+    const availability = { openai: openaiOk, minimax: minimaxOk, deepseek: deepseekOk, gemini: geminiOk };
+    const modelName = { openai: 'gpt-4o-mini', minimax: 'minimax-abab6.5s-chat', deepseek: 'deepseek-chat', gemini: 'gemini-3.5-flash' };
 
-    const decision = models[complexity] || models.conversational;
+    // Prioridad por tier: el más barato/rápido primero, siempre que esté
+    // realmente disponible; OpenAI como red de contención confiable en cada
+    // lista porque es, en la práctica, el único proveedor con historial de
+    // key válida sostenido en este entorno.
+    const PRIORITY = {
+        simple: ['minimax', 'openai', 'deepseek', 'gemini'],
+        conversational: ['minimax', 'openai', 'deepseek', 'gemini'],
+        complex: ['deepseek', 'openai', 'minimax', 'gemini']
+    };
+    const maxTokensByTier = { simple: 512, conversational: 1024, complex: 2048 };
+
+    const tier = PRIORITY[complexity] ? complexity : 'conversational';
+    const chosen = PRIORITY[tier].find(p => availability[p]) || 'openai';
+
+    const decision = { model: modelName[chosen], maxTokens: maxTokensByTier[tier] };
     const estimatedCost = (estimatedTokens / 1000) * (MODEL_COST_PER_1K[decision.model] || 0.0001);
     return { ...decision, estimatedCost };
 }
@@ -1028,9 +1032,20 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
     }
 
     // 4. CONDITIONAL COMPLIANCE GATE (Claude Sonnet 5)
+    // 17 agosto 2026: `complexity === 'complex'` sacado de needsSyncAudit --
+    // esto bloqueaba al usuario con una SEGUNDA llamada real a un LLM
+    // (Claude, hasta 2.5s de timeout) por cada mensaje largo/complejo, sin
+    // importar si tenía algo remotamente riesgoso. "Complejo" mide longitud/
+    // profundidad de la pregunta, no relación con las 3 reglas reales del
+    // gate (PII sin censurar, lenguaje de odio, admitir romper reglas
+    // internas) -- ninguna de esas se vuelve más probable solo porque el
+    // mensaje es largo. hasPII (tarjetas de crédito reales detectadas) sigue
+    // bloqueando síncrono porque ahí sí hay riesgo real que justifica la
+    // espera. Los mensajes complejos ahora entran a needsAsyncAudit -- se
+    // siguen auditando, pero sin retrasar la respuesta al cliente.
     let finalBotPaused = false;
-    const needsSyncAudit = hasPII || complexity === 'complex';
-    const needsAsyncAudit = hasRAG || history.length > 5;
+    const needsSyncAudit = hasPII;
+    const needsAsyncAudit = hasRAG || history.length > 5 || complexity === 'complex';
 
     if (ANTHROPIC_KEY && responseText && usedModel !== 'safeguard' && usedModel !== 'policy_engine' && usedModel !== 'limiter_pause') {
         if (needsSyncAudit) {
@@ -1713,5 +1728,5 @@ async function generateTTS(text, voice = 'onyx') {
     return Buffer.from(await mp3.arrayBuffer());
 }
 
-module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental };
+module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental, selectModel };
 
