@@ -708,61 +708,77 @@ LEAD CAPTURE (extraer naturalmente durante la charla):
 Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema interceptará esta etiqueta y le enviará un PDF formal por WhatsApp.`;
     }
 
-    // --- LAYER 5: RAG (Knowledge Injection) ---
-    if (botConfig.tenantId && botConfig.instanceId) {
-        const knowledgeChunk = await ragService.queryKnowledgeBase(botConfig.tenantId, botConfig.instanceId, message);
-        if (knowledgeChunk) {
-            console.log(`📚 [${botName}] Inyectando Knowledge Base en System Prompt...`);
-            systemPrompt += `\n\n--- CONTEXTO DE NEGOCIO (RAG) ---\n${knowledgeChunk}\n------------------------------------------`;
-        }
-    }
+    // --- LAYERS 5-7: RAG + MEMORIA DE LARGO PLAZO + PATRONES APRENDIDOS ---
+    // 17 agosto 2026: las 3 corrían en secuencia (await uno atrás del otro)
+    // -- ninguna depende del resultado de las otras (cada una arma su propio
+    // bloque de texto a partir de message/customerId/tenantId, y se
+    // concatenan a systemPrompt en orden fijo), así que no había ninguna
+    // razón real para esperarlas una por una. Medido en vivo (Salud del
+    // Sistema): una sola consulta simple a Supabase ya cuesta 130-390ms --
+    // 3 de estas en secuencia sumaban su latencia completa antes de
+    // siquiera llamar al modelo. Corridas en paralelo con Promise.all, el
+    // costo real pasa a ser el de la más lenta de las tres, no la suma. El
+    // orden final del prompt (RAG -> memoria -> lecciones) se preserva
+    // aplicando los 3 resultados recién cuando las 3 promesas resuelven.
+    // Cada una mantiene su propio try/catch -- si una falla, no tumba a las
+    // otras ni al mensaje (mismo comportamiento de antes, solo en paralelo).
+    const [knowledgeChunk, memorySection, lessons] = await Promise.all([
+        (botConfig.tenantId && botConfig.instanceId)
+            ? ragService.queryKnowledgeBase(botConfig.tenantId, botConfig.instanceId, message)
+                .catch(e => { console.warn('⚠️ [RAG] Falló la búsqueda de knowledge base:', e.message); return null; })
+            : Promise.resolve(null),
 
-    // --- LAYER 6: LONG-TERM MEMORY (Customer Facts) ---
-    if (botConfig.tenantId && customerId !== 'unknown') {
-        try {
-            const queryVector = await withTrace('brain.embedding', { customerId }, () => getEmbedding(normalizedUserMsg));
-            if (queryVector) {
-                const { data: memories } = await supabase.rpc('match_customer_memories', {
-                    p_tenant_id: botConfig.tenantId,
-                    p_customer_id: customerId,
-                    p_embedding: queryVector,
-                    p_limit: 5,
-                    p_min_sim: 0.72
-                });
-
-                if (memories && memories.length > 0) {
-                    console.log(`🧠 [${botName}] Recuperadas ${memories.length} memorias del cliente.`);
-                    let memorySection = `\n\n--- MEMORIA LARGA DEL CLIENTE (Hechos conocidos) ---\n`;
-                    memories.forEach(m => {
-                        memorySection += `- ${m.content} (${m.category}, relevancia: ${m.importance})\n`;
+        (botConfig.tenantId && customerId !== 'unknown')
+            ? (async () => {
+                try {
+                    const queryVector = await withTrace('brain.embedding', { customerId }, () => getEmbedding(normalizedUserMsg));
+                    if (!queryVector) return null;
+                    const { data: memories } = await supabase.rpc('match_customer_memories', {
+                        p_tenant_id: botConfig.tenantId,
+                        p_customer_id: customerId,
+                        p_embedding: queryVector,
+                        p_limit: 5,
+                        p_min_sim: 0.72
                     });
-                    systemPrompt += memorySection;
-                    
-                    // Touch memories (async)
+                    if (!memories || memories.length === 0) return null;
+                    console.log(`🧠 [${botName}] Recuperadas ${memories.length} memorias del cliente.`);
+                    let section = `\n\n--- MEMORIA LARGA DEL CLIENTE (Hechos conocidos) ---\n`;
+                    memories.forEach(m => {
+                        section += `- ${m.content} (${m.category}, relevancia: ${m.importance})\n`;
+                    });
+                    // Touch memories (async, no bloquea)
                     supabase.rpc('touch_memories', { p_ids: memories.map(m => m.id) }).catch(() => {});
+                    return section;
+                } catch (e) {
+                    console.warn('⚠️ [LongTermMemory] Search failed:', e.message);
+                    return null;
                 }
-            }
-        } catch (e) {
-            console.warn('⚠️ [LongTermMemory] Search failed:', e.message);
-        }
-    }
+            })()
+            : Promise.resolve(null),
 
-    // --- LAYER 7: LEARNED PATTERNS (Response Feedback) ---
-    // "ALEX IO aprende de las respuestas de los clientes" -- lecciones
-    // sintetizadas por patternLearningService.js a partir de outcomes reales
-    // de ESTE bot (siempre activo, sin toggle, por bot individual). Se
-    // inserta antes de la regla de concisión de abajo para que pese en la
-    // respuesta, pero después de RAG/memoria (mismo orden que documenta el
-    // diseño: contexto de negocio primero, lecciones de estilo después).
-    if (botConfig.tenantId && botConfig.instanceId) {
-        try {
-            const lessons = await getLessonsSummary(botConfig.tenantId, botConfig.instanceId);
-            if (lessons) {
-                systemPrompt += `\n\n${lessons}`;
-            }
-        } catch (e) {
-            console.warn('⚠️ [LearnedPatterns] No se pudieron cargar lecciones aprendidas:', e.message);
-        }
+        // "ALEX IO aprende de las respuestas de los clientes" -- lecciones
+        // sintetizadas por patternLearningService.js a partir de outcomes
+        // reales de ESTE bot (siempre activo, sin toggle, por bot
+        // individual).
+        (botConfig.tenantId && botConfig.instanceId)
+            ? getLessonsSummary(botConfig.tenantId, botConfig.instanceId)
+                .catch(e => { console.warn('⚠️ [LearnedPatterns] No se pudieron cargar lecciones aprendidas:', e.message); return null; })
+            : Promise.resolve(null)
+    ]);
+
+    if (knowledgeChunk) {
+        console.log(`📚 [${botName}] Inyectando Knowledge Base en System Prompt...`);
+        systemPrompt += `\n\n--- CONTEXTO DE NEGOCIO (RAG) ---\n${knowledgeChunk}\n------------------------------------------`;
+    }
+    if (memorySection) {
+        systemPrompt += memorySection;
+    }
+    if (lessons) {
+        // Se inserta antes de la regla de concisión de abajo para que pese
+        // en la respuesta, pero después de RAG/memoria (mismo orden que
+        // documenta el diseño: contexto de negocio primero, lecciones de
+        // estilo después).
+        systemPrompt += `\n\n${lessons}`;
     }
 
     // --- LAYER 7B: SOLICITUD PROACTIVA DE TELÉFONO/EMAIL REAL (chats @lid) ---
