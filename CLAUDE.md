@@ -11668,3 +11668,63 @@ y funcionando en Render -- si la key no está cargada o es inválida, el
 routing nuevo simplemente sigue cayendo a OpenAI (fail-safe, no rompe
 nada), pero no se gana la mejora adicional de tener un proveedor extra
 disponible hasta que se confirme y cargue una key real.
+
+### Addendum (17 agosto 2026, mismo día) -- DeepSeek priorizado + Redis/Supabase revisados + 3 layers en paralelo
+
+**MiniMax confirmado sin configurar en producción** (captura real del
+dueño, panel Salud del Sistema): `MINIMAX_API_KEY y MINIMAX_GROUP_ID no
+configuradas` -- no era una falla transitoria. A pedido explícito
+("utiliza deepseek mientras cambio la api de minimax"), se unificaron
+las 3 listas de prioridad de `selectModel()` con DeepSeek primero (antes
+solo lo era para `complex`); MiniMax queda de último antes de Gemini,
+listo para retomar prioridad una vez cargada la key real. Verificado
+contra el estado real (MiniMax sin configurar): 3/3 -- simple/
+conversational/complex eligen DeepSeek. Commit `2a43b36`.
+
+**Redis y Supabase revisados a pedido del dueño.** Redis: ~1ms
+consistente en 5 lecturas reales, sin problema. Supabase: **130-390ms**
+para una sola query simple (`SELECT id FROM users LIMIT 1`, la misma
+que usa `/health/detailed`) -- alto para una query indexada de una sola
+fila, variable entre corridas (no es un piso geográfico fijo, más bien
+jitter de red/pool de conexión).
+
+**Hallazgo real al investigar por qué importa ese número:**
+`generateResponse()` encadenaba **3 consultas de este tipo en
+secuencia** antes de llamar al modelo -- LAYER 5 (RAG), LAYER 6 (memoria
+de largo plazo: embedding + RPC a Supabase), LAYER 7 (patrones
+aprendidos) -- ninguna depende del resultado de las otras, solo arman
+un bloque de texto cada una y se concatenan a `systemPrompt` en orden
+fijo. Sumaban su latencia completa (hasta ~900ms+ solo en esperas, dado
+el rango medido de Supabase) en vez de correr en paralelo.
+
+**Fix:** reescrito con `Promise.all` -- el costo real pasa a ser el de
+la más lenta de las tres, no la suma. Mismo try/catch por capa (una
+que falla no tumba a las otras), mismo orden final del prompt.
+
+**Verificado con timing real, no teórico:** script descartable con
+`ragService`/`responseFeedbackService`/`supabase.rpc` mockeados vía
+`require.cache` con un delay artificial de 300ms cada uno --
+`generateResponse()` real completo en **371ms** (si hubieran corrido en
+secuencia, >900ms solo en esas 3 esperas). El script tuvo un error de
+harness aparte (el mock de `axios.post` no cubrió toda la llamada real
+al modelo, cayó al mensaje de safeguard) -- no afecta la medición de
+timing, que ya había capturado el costo real de las 3 layers antes de
+ese punto; no es un bug del código real, solo del mock de prueba.
+`node -c` limpio, `npm test` 29/29. Commit `8fe4e3c`.
+
+### Pendiente (actualizado)
+
+1. El dueño sigue terminando de cargar `MINIMAX_API_KEY`/
+   `MINIMAX_GROUP_ID` en Render -- una vez confirmado en Salud del
+   Sistema, decidir si se revierte DeepSeek-primero a MiniMax-primero
+   para simple/conversational (no se hizo automático a propósito, es
+   una decisión de negocio/costo, no solo técnica).
+2. No se pudo medir en producción real el ahorro de la paralelización
+   de layers 5-7 contra el bot demo (`bot_ventas_landing`) porque ese
+   bot no tiene `tenantId` real seteado en `botConfig` -- las 3 layers
+   ya se saltaban antes del fix también (gate `botConfig.tenantId &&
+   botConfig.instanceId`), así que no hay diferencia observable ahí.
+   El ahorro real se va a notar en bots de tenants reales con RAG/
+   memoria/patrones aprendidos activos -- pendiente de confirmar con
+   una conversación real de un tenant real si se quiere el número
+   exacto en producción.
