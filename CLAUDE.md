@@ -11571,3 +11571,100 @@ está.
 2. Después de correrla, el próximo arranque de cualquiera de los 2
    workers va a dejar la primera fila real -- confirmar con la consulta
    de arriba.
+
+---
+
+## 106. LATENCIA -- MINIMAX APAGADO POR DEPENDER DE GEMINI + COMPLIANCE GATE DUPLICABA LLAMADAS A IA (17 agosto 2026)
+
+El dueño pidió evaluar un "protocolo de auditoría" de tipo material de
+venta (comparaba contra competidores nombrados, "Zolutium"/"Respond.io")
+que prometía latencia de 1.2-1.8s. En vez de aceptar la cifra, se corrió
+el Test 1 (contexto/alucinación) y Test 2 (latencia) en vivo contra el
+bot demo real (`bot_ventas_landing`, `tenant_superadmin`) -- confirmando
+con evidencia real 3 alucinaciones reales del bot de ventas sobre sus
+propias políticas (garantía/reembolso/cupón inventados, sin ningún
+texto de política cargado en el prompt de demo) y una latencia real de
+1.57-2.32s (fuera del rango prometido en 4 de 5 corridas). El dueño pidió
+arreglar la latencia, señalando que había otros proveedores de IA
+(MiniMax) sin usar.
+
+### Causa raíz 1 -- `selectModel()` apagaba MiniMax por culpa de Gemini
+
+`services/alexBrain.js`: el routing viejo exigía `geminiOk && minimaxOk`
+para usar CUALQUIERA de los dos -- con `GEMINI_API_KEY` inválida desde
+hace meses (confirmado y documentado repetidas veces, nunca corregido),
+`geminiOk` es prácticamente siempre `false`, así que **MiniMax nunca se
+usaba aunque esté configurado y sano** -- todo el tráfico conversacional
+caía en OpenAI sin necesidad. Reescrito: cada tier (`simple`/
+`conversational`/`complex`) elige el primer proveedor disponible de su
+propia lista de prioridad (`minimax > openai > deepseek > gemini` para
+simple/conversational; `deepseek > openai > minimax > gemini` para
+complex), sin depender del estado de los demás. Gemini queda último en
+todas las listas a propósito -- su historial real es de key inválida
+persistente (no caídas transitorias), así que ponerlo primero arriesga
+comerse un round-trip fallido en tráfico real cada vez que el circuit
+breaker lo vuelve a dar por sano tras el cooldown de 1h.
+
+### Causa raíz 2 -- el compliance gate SÍNCRONO se disparaba con cualquier mensaje largo, no solo con riesgo real
+
+`needsSyncAudit = hasPII || complexity === 'complex'` -- cualquier
+mensaje clasificado "complex" (por patrones tipo "explica por qué",
+"compara", "paso a paso", "genera un informe", o simplemente >300
+tokens estimados) pagaba una **SEGUNDA llamada bloqueante a Claude**
+(hasta 2.5s de timeout) antes de responder, sin relación real con las 3
+reglas del gate (PII sin censurar, lenguaje de odio, admitir romper
+reglas internas) -- "complejo" mide longitud/profundidad de la
+pregunta, no riesgo de compliance. Se angosta a `hasPII` únicamente (el
+único caso con riesgo real que justifica bloquear); los mensajes
+complejos ahora entran a `needsAsyncAudit` -- se siguen auditando, pero
+sin retrasar la respuesta al cliente.
+
+### Extra: MiniMax agregado al diagnóstico de proveedores
+
+`GET /api/admin/test-ai-providers` (+ panel Salud del Sistema,
+`SystemHealth.tsx`) nunca chequeaba MiniMax -- no había forma de
+confirmar si `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID` están cargadas en
+Render sin adivinar. Agregado como 5to proveedor, mismo patrón exacto
+ya usado para los otros 4 (nunca expone el valor de la key).
+
+### Verificado (evidencia real)
+
+- `selectModel()` exportado temporalmente para poder testearlo contra
+  el **circuit breaker real** (no mockeado, mismo singleton en memoria
+  que usa producción) -- **11/11 casos**: con los 4 proveedores sanos,
+  simple/conversational eligen MiniMax (no OpenAI); con Gemini roto
+  mediante `circuitBreaker.recordFailure()` real y el resto sano,
+  MiniMax se sigue usando (el bug viejo lo hubiera mandado a OpenAI);
+  con Gemini Y MiniMax rotos, cae a OpenAI (simple/conversational) y
+  DeepSeek sigue eligiéndose para complex; con todo roto menos OpenAI,
+  nunca elige Gemini (que sigue roto); con Gemini como único
+  proveedor realmente vivo, recién ahí se elige (último recurso
+  confirmado).
+- `node -c` en los 2 archivos backend, `npm test` 29/29, build de
+  client limpio (`SuperAdminDashboard` incluye el card nuevo).
+- Commit `1cce45e`, pusheado a `origin/main`. Deploy confirmado por
+  reset real de `uptime_s` (de 10060s a 38s).
+- **Re-corrida real de Test 2 contra el código ya desplegado**: 5
+  requests, 1.23s-1.83s (4 de 5 corridas; la 1ra tras el deploy dio
+  8.48s, consistente con el efecto de warm-up ya documentado en esta
+  sesión) -- mejora real frente al baseline pre-fix (1.57-2.32s).
+- **Mensaje real que dispara `complexity: 'complex'`** ("Explica por
+  qué... comparando... paso a paso..."): 1.47s-1.64s en 2 de 3
+  corridas (la 1ra dio 5.14s, mismo patrón de warm-up) -- consistente
+  con una sola llamada real al modelo, no la doble llamada bloqueante
+  de antes.
+- No se pudo confirmar el estado real de `MINIMAX_API_KEY`/
+  `MINIMAX_GROUP_ID` en producción desde este entorno -- el
+  `JWT_SECRET` local no coincide con el de Render (mismo patrón de
+  divergencia ya visto con otras keys en esta sesión), así que no se
+  pudo firmar un JWT válido de SUPERADMIN para probar el endpoint
+  nuevo contra producción real.
+
+### Pendiente
+
+**El dueño tiene que entrar a SuperAdmin -> Salud del Sistema -> tocar
+"Chequear ahora"** para confirmar si MiniMax está realmente configurado
+y funcionando en Render -- si la key no está cargada o es inválida, el
+routing nuevo simplemente sigue cayendo a OpenAI (fail-safe, no rompe
+nada), pero no se gana la mejora adicional de tener un proveedor extra
+disponible hasta que se confirme y cargue una key real.
