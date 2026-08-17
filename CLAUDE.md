@@ -11728,3 +11728,84 @@ ese punto; no es un bug del código real, solo del mock de prueba.
    memoria/patrones aprendidos activos -- pendiente de confirmar con
    una conversación real de un tenant real si se quiere el número
    exacto en producción.
+
+---
+
+## 107. TEST DE ESTRÉS DIARIO AUTOMÁTICO (17 agosto 2026)
+
+Pedido explícito del dueño: "cuando vayamos teniendo muchos clientes esto
+va subir, ¿se pueden correr test diarios?" -- en respuesta a la sesión de
+latencia de la sección 106. Se ofrecieron 3 opciones de alcance y 3 de
+entrega vía `AskUserQuestion`; el dueño eligió **protocolo completo**
+(mismo test corrido a mano ese mismo día: alucinación/contexto, latencia,
+frustración/handoff) + **guardar historial y mandar email solo si algo
+empeora** (no un mail diario siempre).
+
+### Arquitectura
+
+- **`server/sql/38_DAILY_STRESS_TEST_RESULTS.sql`** (nueva, **pendiente de
+  correr en Supabase**): tabla `daily_stress_test_results` -- una fila por
+  corrida, con latencias reales (Supabase/Redis/mensaje), estado de los 4
+  proveedores de IA, resultado de los 3 tests, y `overall_status`
+  (`ok`/`degraded`/`failed`).
+- **`server/services/dailyStressTestService.js`** (nuevo):
+  - `checkAiProvidersHealth()` -- lee el estado REAL de `circuitBreaker`
+    (ya alimentado por tráfico de producción real) en vez de hacer
+    llamadas nuevas a cada API -- gratis, sin costo ni latencia extra.
+  - `checkSupabaseLatency()`/`checkRedisLatency()` -- mismo patrón exacto
+    que `/health/detailed`.
+  - `runHallucinationTest()` -- los mismos 3 mensajes cruzados verificados
+    a mano en la sección 106 (plan Pro -> Enterprise -> vuelta a Pro con
+    cupón inventado), corridos contra `generateResponse()` real con un
+    tenant/instancia sintéticos dedicados (`synthetic_daily_stress_test`
+    -- no toca leads/mensajes reales, `generateResponse()` no escribe a
+    esas tablas, eso lo hace el route handler del webhook). Un juez barato
+    (`gpt-4o-mini`, temperature 0) clasifica la transcripción completa.
+  - `runLatencyTest()` -- tiempo real de un mensaje de punta a punta.
+  - `runFrustrationHandoffTest()` -- determinístico, sin juez: manda "estoy
+    harto..." y confirma `result.botPaused === true`.
+  - `runDailyStressTest()` -- orquesta los 4, calcula `overall_status`
+    (umbrales en `THRESHOLDS`, ajustables sin tocar el resto), guarda la
+    fila, y manda email vía `sendOwnerAlertEmail()` a cada dirección de
+    `getConfiguredAdminEmails()` (`SUPERADMIN_EMAILS`) **solo si**
+    `overall_status !== 'ok'`.
+- **`server/lifecycle/backgroundJobs.js`**: nueva
+  `registerDailyStressTestCron()` -- corre a las 4am (después del refresh
+  de tokens de Meta a las 3am, antes del tráfico real del día), mismo
+  patrón `cron.schedule` + `withLock(redis, 'daily_stress_test', 600, ...)`
+  que el resto de los crons del proyecto -- solo en la instancia primaria
+  (`IS_PRIMARY_PROCESS`, sección 55).
+- **`server/routes/adminRoutes.js`**: `GET
+  /api/admin/daily-stress-test-history` (historial, hasta 90 filas) y
+  `POST /api/admin/daily-stress-test-run-now` (disparo manual, mismo
+  patrón que "Chequear ahora" de los otros diagnósticos -- para confirmar
+  que funciona sin esperar al cron de las 4am).
+
+### Verificado (evidencia real, no teórica)
+
+- `node -c` en los 4 archivos backend tocados/nuevos. `npm test` 29/29.
+- Script descartable con `generateResponse`/`supabaseClient`/
+  `redisService`/`emailChannel` interceptados vía `require.cache` (sin
+  gastar tokens reales de IA ni mandar emails reales en cada corrida de
+  prueba) -- **14/14 checks**: caso normal -> `ok`, sin alerta, fila
+  guardada correctamente; alucinación detectada por el juez -> `failed`,
+  alerta SÍ enviada al email de `SUPERADMIN_EMAILS` configurado; latencia
+  por encima del umbral -> `degraded`, alerta enviada; frustración sin
+  `botPaused` -> `failed`. `checkAiProvidersHealth()` confirmado reflejando
+  el estado real de configuración de env (openai sí, gemini/minimax no,
+  consistente con lo confirmado en la sección 106).
+
+### Pendiente
+
+1. **El dueño tiene que correr `38_DAILY_STRESS_TEST_RESULTS.sql`** en el
+   SQL Editor de Supabase -- sin eso, el cron corre igual (falla-seguro)
+   pero no guarda historial (loguea el error, no rompe nada).
+2. Confirmar que `SUPERADMIN_EMAILS` está bien cargado en Render -- sin
+   eso, `overall_status !== 'ok'` no tiene a quién avisarle (el resultado
+   igual queda guardado en la tabla, solo no llega ningún email).
+3. No se probó todavía el disparo real vía `POST
+   /daily-stress-test-run-now` contra producción (requiere un JWT válido
+   de SUPERADMIN de producción, que no se pudo firmar desde este entorno
+   -- mismo bloqueo que en la sección 106) ni el cron real de las 4am --
+   ambos quedan pendientes de la primera corrida real una vez que la
+   migración esté aplicada.
