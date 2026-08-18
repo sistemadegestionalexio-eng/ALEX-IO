@@ -11823,3 +11823,126 @@ una tabla con las últimas 10 corridas guardadas (`GET
 esperar al cron de las 4am. `npx vite build` limpio (`SuperAdminDashboard`
 creció de 137.75kB a 142.36kB, confirma que el panel entró al bundle).
 Commit `179fcc5`, pusheado a `origin/main`.
+
+---
+
+## 108. 🔴 HALLAZGO CRÍTICO -- LA VERIFICACIÓN DE FIRMA ED25519 NUNCA FUNCIONÓ + FASE 0 DE VOZ EN TIEMPO REAL (17 agosto 2026)
+
+El dueño pidió una estimación de tiempo y un informe técnico para
+conectar llamadas telefónicas reales con voz de IA (investigación previa
+confirmó a Telnyx **Conversation Relay** como el producto real que
+resuelve esto -- streamea la transcripción por WebSocket, se conecta la
+IA propia, sin construir un motor de STT/TTS/telefonía desde cero).
+Informe publicado como artefacto ("ALEX IO Voz en Vivo", 8-13 días en 4
+fases). El dueño confirmó arrancar con la Fase 0 (spike de validación).
+
+### 🔴 Hallazgo real, encontrado por accidente construyendo la Fase 0
+
+Al escribir el webhook TeXML nuevo con el mismo patrón de firma ed25519
+que ya usaban `telnyxWebhook.js`/`telnyxCallWebhook.js`
+(`crypto.createVerify('ed25519').update(msg).verify(pub, sig, 'base64')`),
+una prueba con una firma real y genuinamente válida dio **"Invalid
+digest"** -- no un error de mi código, un error de Node. Reproducido en
+aislado: `crypto.createVerify('ed25519')`/`createSign('ed25519')` **NUNCA
+funcionan** para Ed25519 en Node -- esta familia de claves es "PureEdDSA",
+no soporta la API de digest incremental (pensada para RSA/ECDSA); Node
+exige la API one-shot documentada (`crypto.sign(null, data, key)`/
+`crypto.verify(null, data, key, sig)`).
+
+**Impacto real:** con `TELNYX_PUBLIC_KEY` configurada en producción
+(que es justamente lo que la auditoría STRIDE de la sección 89 pidió
+activar), **cualquier webhook real y legítimo de Telnyx** (eventos de
+SMS, eventos de llamada) se rechazaba con 403 en silencio -- no es un
+agujero de seguridad (nada falso entraba), es el problema opuesto:
+nada legítimo entraba tampoco, desde que se escribieron esos 2 archivos.
+La auditoría STRIDE (sección 89) solo había probado el caso "sin key
+configurada → rechaza" para estos 2 webhooks específicos, nunca el caso
+"firma real y válida → debería aceptar" -- por eso no se había detectado
+antes. De paso se encontró el mismo patrón roto en `qqWebhook.js`
+(canal deprioritizado, sección 72).
+
+### Fix
+
+`server/utils/ed25519Verify.js` (nuevo) -- núcleo genérico y correcto,
+reconstruye el DER SPKI completo a partir de los 32 bytes raw de la
+clave pública (formato en el que llegan tanto `TELNYX_PUBLIC_KEY` como
+la clave de QQ) y usa `crypto.verify(null, ...)`. `server/utils/
+telnyxSignature.js` (nuevo) -- wrapper delgado para el formato específico
+de Telnyx (base64, header `telnyx-timestamp|rawBody`). Los 4 archivos
+afectados (`telnyxWebhook.js`, `telnyxCallWebhook.js`,
+`telnyxVoiceRelay.js` nuevo, `qqWebhook.js`) reescritos para usar el
+núcleo correcto.
+
+**Verificado con pares de claves ed25519 reales generados en el momento
+(no simulados) -- 6/6:** firma real y válida → 200 en los 2 webhooks
+JSON existentes (antes SIEMPRE daban 403); firma inválida → 403 en
+ambos; núcleo de QQ correcto en los dos sentidos. Commit `b10a35e`.
+
+### Fase 0 de voz -- construida y verificada en producción real
+
+- **`server/services/telnyxConversationRelayService.js`** (nuevo) --
+  WebSocket crudo (paquete `ws`, agregado) attacheado al mismo
+  `http.Server` que ya usa Socket.IO, en un path distinto
+  (`/api/telnyx/voice-relay/stream` vs `/socket.io`) -- coexisten sin
+  pisarse. Protocolo real confirmado contra la documentación oficial de
+  Telnyx (`developers.telnyx.com/docs/voice/programmable-voice/
+  conversation-relay`), no inventado: frames `setup`/`prompt`/`dtmf`/
+  `interrupt`/`error` de Telnyx hacia nosotros, `text`/`play`/
+  `sendDigits`/`language`/`end` de nosotros hacia Telnyx. Alcance de
+  esta fase, a propósito: **eco de lo que dice el que llama + logging
+  de latencia real** -- todavía SIN conectar a `generateResponse()`,
+  para confirmar el protocolo y medir la latencia real antes de invertir
+  en la Fase 1 (integración con el cerebro conversacional).
+- **`server/routes/telnyxVoiceRelay.js`** (nuevo) -- webhook TeXML que
+  Telnyx llama al entrar una llamada real, devuelve
+  `<Connect><ConversationRelay>` apuntando al WebSocket de arriba, con
+  la URL `wss://` construida dinámicamente (mismo patrón ya usado en
+  `ghlOAuth.js`/`manychatOAuth.js`: `TELNYX_VOICE_RELAY_BASE_URL ||
+  PUBLIC_API_URL || RENDER_EXTERNAL_URL`, con fallback al host real del
+  request).
+- **`server/index.js`** -- agregado `verify` a `express.urlencoded()`:
+  sin esto, `req.rawBody` nunca se capturaba para webhooks
+  `application/x-www-form-urlencoded` (que es como llega TeXML, a
+  diferencia de los webhooks JSON de Telnyx) -- mismo bug de raíz ya
+  corregido 5 veces esta sesión para JSON, nunca aplicado a este parser.
+  Sin este fix, la firma de CUALQUIER webhook form-urlencoded futuro
+  habría fallado siempre, mismo patrón que el hallazgo de arriba.
+
+### Verificado (evidencia real, incluida una prueba contra producción real)
+
+- `node -c` en los 8 archivos backend tocados/nuevos. `npm test` 29/29.
+- Script descartable con un cliente WS real (paquete `ws`, no mockeado)
+  contra un servidor real, mandando los frames exactos que documenta
+  Telnyx -- **10/10**: `setup` no dispara respuesta; `prompt` parcial
+  (`last:false`) tampoco; `prompt` final (`last:true`) SÍ dispara un
+  frame `text` con `last:true` y el eco real del texto dicho;
+  `interrupt`/`dtmf`/`error`/un frame malformado no crashean el server
+  ni la conexión.
+- Script descartable con firma ed25519 real -- 6/6 (firma válida → 200
+  con el TeXML real incluyendo la URL `wss://` correcta; body alterado
+  después de firmar → 403; sin firma → 403 fail-closed).
+- **Prueba real contra producción, después del deploy** (no solo
+  local): `curl` a `/health/detailed` confirmando arranque limpio
+  (`status:"ok"`, 20/20 bots, Supabase/Redis ok) y **una conexión
+  WebSocket real de este entorno a
+  `wss://whatsapp-fullstack-ylsx.onrender.com/api/telnyx/voice-relay/stream`**
+  -- el upgrade de WS funcionó a través de la infraestructura real de
+  Render, y el eco respondió correctamente con el texto real mandado.
+  Commit `cc7f492`.
+
+### Pendiente -- del lado del dueño, no ejecutable desde este entorno
+
+1. Activar Voice + Conversation Relay en la cuenta real de Telnyx y
+   conseguir un número de prueba.
+2. Configurar el TeXML application/webhook de ese número apuntando a
+   `https://whatsapp-fullstack-ylsx.onrender.com/api/telnyx/voice-relay/incoming`
+   (o el dominio real que corresponda).
+3. Hacer una llamada real de prueba -- esto confirma: (a) la latencia
+   real de Telnyx (no la de marketing, ver riesgos del informe), (b) si
+   el código de idioma `es` y el proveedor de transcripción `telnyx`
+   dan buen resultado en la práctica (configurables por env var:
+   `TELNYX_VOICE_RELAY_LANGUAGE`, `TELNYX_VOICE_RELAY_STT_PROVIDER`,
+   `TELNYX_VOICE_RELAY_VOICE`), y (c) si el contrato de interrupciones
+   (`interrupt` frame) se comporta como espera el diseño.
+4. Una vez confirmado lo anterior, avanzar a la Fase 1 (conectar
+   `generateResponse()` real en vez del eco).
