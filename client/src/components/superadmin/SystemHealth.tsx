@@ -155,6 +155,41 @@ export default function SystemHealth() {
         }
     };
 
+    // 17 agosto 2026: pedido explícito del dueño -- disparo manual del test
+    // de estrés diario (alucinación/contexto, latencia, frustración/handoff,
+    // salud de Supabase/Redis/proveedores de IA) sin esperar al cron de las
+    // 4am, más las últimas corridas guardadas para ver tendencia. Ver
+    // server/routes/adminRoutes.js, GET/POST /api/admin/daily-stress-test-*.
+    const [stressTestResult, setStressTestResult] = useState(null);
+    const [runningStressTest, setRunningStressTest] = useState(false);
+    const [stressTestHistory, setStressTestHistory] = useState([]);
+
+    const loadStressTestHistory = useCallback(async () => {
+        try {
+            const { data } = await api.get('/api/admin/daily-stress-test-history?limit=10');
+            setStressTestHistory(data.results || []);
+        } catch (err) {
+            // Silencioso -- no bloquea el resto del panel si todavía no
+            // corrió la migración 38 en Supabase.
+        }
+    }, []);
+
+    const runStressTestNow = async () => {
+        setRunningStressTest(true);
+        setStressTestResult(null);
+        try {
+            const { data } = await api.post('/api/admin/daily-stress-test-run-now');
+            setStressTestResult(data.result);
+            loadStressTestHistory();
+        } catch (err) {
+            setStressTestResult({ overall_status: 'error', error: err.response?.data?.error || err.message });
+        } finally {
+            setRunningStressTest(false);
+        }
+    };
+
+    useEffect(() => { loadStressTestHistory(); }, [loadStressTestHistory]);
+
     const loadData = useCallback(async () => {
         try {
             // Note: In real app, make sure to pass the ADMIN_HEALTH_TOKEN if required
@@ -581,6 +616,102 @@ export default function SystemHealth() {
                                     </p>
                                 </div>
                             ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Test de Estrés Diario (alucinación/contexto, latencia, frustración/handoff) */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <AlertTriangle size={16} className="text-orange-400" />
+                        <h3 className="font-bold text-white text-sm">Test de Estrés Diario</h3>
+                    </div>
+                    <button
+                        onClick={runStressTestNow}
+                        disabled={runningStressTest}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {runningStressTest ? <RefreshCw size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                        Correr ahora
+                    </button>
+                </div>
+                <div className="p-4 space-y-3">
+                    {!stressTestResult ? (
+                        <p className="text-xs text-slate-500 italic">
+                            Corre automáticamente todos los días a las 4am (alucinación/contexto de 3 mensajes cruzados,
+                            latencia real de un mensaje, frustración/handoff, salud de Supabase/Redis/proveedores de IA) --
+                            manda email solo si algo empeora. Tocá "Correr ahora" para probarlo sin esperar.
+                        </p>
+                    ) : (
+                        <div className={`p-3 rounded-lg border ${
+                            stressTestResult.overall_status === 'ok' ? 'bg-emerald-950/40 border-emerald-900'
+                            : stressTestResult.overall_status === 'degraded' ? 'bg-amber-950/40 border-amber-900'
+                            : 'bg-red-950/40 border-red-900'
+                        }`}>
+                            <div className="flex items-center gap-2 mb-2">
+                                {stressTestResult.overall_status === 'ok'
+                                    ? <CheckCircle size={14} className="text-emerald-400" />
+                                    : <XCircle size={14} className={stressTestResult.overall_status === 'degraded' ? 'text-amber-400' : 'text-red-400'} />}
+                                <span className="text-xs font-bold text-white uppercase">{stressTestResult.overall_status || 'error'}</span>
+                                {stressTestResult.alert_sent && (
+                                    <span className="text-[10px] text-slate-400">(alerta enviada por email)</span>
+                                )}
+                            </div>
+                            {stressTestResult.error ? (
+                                <p className="text-[11px] text-red-400 break-words">{stressTestResult.error}</p>
+                            ) : (
+                                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px] text-slate-300">
+                                    <p>Latencia mensaje: <span className="font-mono text-white">{stressTestResult.message_latency_ms ?? 'N/A'}ms</span></p>
+                                    <p>Supabase: <span className="font-mono text-white">{stressTestResult.supabase_latency_ms ?? 'N/A'}ms</span></p>
+                                    <p>Alucinación: <span className={`font-bold ${stressTestResult.hallucination_detected ? 'text-red-400' : 'text-emerald-400'}`}>
+                                        {stressTestResult.hallucination_detected === null || stressTestResult.hallucination_detected === undefined ? 'N/A' : stressTestResult.hallucination_detected ? 'Sí' : 'No'}
+                                    </span></p>
+                                    <p>Frustración/handoff: <span className={`font-bold ${stressTestResult.frustration_handoff_ok === false ? 'text-red-400' : 'text-emerald-400'}`}>
+                                        {stressTestResult.frustration_handoff_ok === null || stressTestResult.frustration_handoff_ok === undefined ? 'N/A' : stressTestResult.frustration_handoff_ok ? 'OK' : 'Falló'}
+                                    </span></p>
+                                </div>
+                            )}
+                            {stressTestResult.hallucination_detail && (
+                                <p className="text-[11px] text-slate-400 mt-2 italic">"{stressTestResult.hallucination_detail}"</p>
+                            )}
+                        </div>
+                    )}
+
+                    {stressTestHistory.length > 0 && (
+                        <div className="pt-1">
+                            <p className="text-[10px] text-slate-500 uppercase tracking-widest mb-1.5">Últimas corridas</p>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-[11px] text-slate-400">
+                                    <thead className="text-slate-500">
+                                        <tr>
+                                            <th className="pr-3 py-1 font-bold">Fecha</th>
+                                            <th className="pr-3 py-1 font-bold">Estado</th>
+                                            <th className="pr-3 py-1 font-bold">Latencia msj</th>
+                                            <th className="pr-3 py-1 font-bold">Supabase</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-800/50">
+                                        {stressTestHistory.map(row => (
+                                            <tr key={row.id}>
+                                                <td className="pr-3 py-1 whitespace-nowrap">{new Date(row.run_at).toLocaleString()}</td>
+                                                <td className="pr-3 py-1">
+                                                    <span className={
+                                                        row.overall_status === 'ok' ? 'text-emerald-400'
+                                                        : row.overall_status === 'degraded' ? 'text-amber-400'
+                                                        : 'text-red-400'
+                                                    }>
+                                                        {row.overall_status}
+                                                    </span>
+                                                </td>
+                                                <td className="pr-3 py-1 font-mono">{row.message_latency_ms ?? 'N/A'}ms</td>
+                                                <td className="pr-3 py-1 font-mono">{row.supabase_latency_ms ?? 'N/A'}ms</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                     )}
                 </div>
