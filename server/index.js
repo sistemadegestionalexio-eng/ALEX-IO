@@ -84,6 +84,14 @@ const io = new Server(server, {
     cookie: false
 });
 
+// Voz en tiempo real (Telnyx Conversation Relay, Fase 0) -- WebSocket
+// crudo (paquete `ws`) sobre el mismo servidor HTTP que Socket.IO, en un
+// path distinto (/socket.io vs /api/telnyx/voice-relay/stream) -- ambos
+// coexisten sin pisarse porque cada uno filtra el upgrade por su propio
+// path. Se attachea acá, antes de server.listen(), para que el listener
+// de 'upgrade' quede registrado desde el arranque.
+require('./services/telnyxConversationRelayService').attachConversationRelayServer(server);
+
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -421,7 +429,22 @@ app.use(express.json({
   }
 }));
 
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+// 17 agosto 2026: sin `verify`, req.rawBody nunca se capturaba para
+// requests application/x-www-form-urlencoded -- mismo bug de firma ya
+// encontrado y corregido 5 veces esta sesión para webhooks JSON
+// (Discord/TikTok/LINE/Kakao/Telnyx), pero nunca aplicado a este
+// parser. Los webhooks de TeXML de Telnyx (llamadas de voz entrantes)
+// mandan form-urlencoded, no JSON -- sin este fix, cualquier
+// verificación de firma ed25519 sobre ese tipo de webhook fallaría
+// siempre, porque JSON.stringify(req.body) no reproduce los bytes que
+// Telnyx realmente firmó.
+app.use(express.urlencoded({
+  extended: true,
+  limit: '10mb',
+  verify: (req, res, buf) => {
+    if (!req.rawBody) req.rawBody = buf;
+  }
+}));
 
 app.use('/api/billing', require('./routes/billingRoutes'));
 
@@ -934,6 +957,14 @@ app.use('/api/telnyx/webhook', telnyxWebhookRouter);
 // WhatsApp Business Calling (upsell nuevo, separado del de SMS arriba)
 const telnyxCallWebhookRouter = require('./routes/telnyxCallWebhook');
 app.use('/api/telnyx/call-webhook', telnyxCallWebhookRouter);
+
+// Voz en tiempo real vía Telnyx Conversation Relay -- Fase 0 (spike de
+// validación, informe "ALEX IO Voz en Vivo", 17 agosto 2026). El webhook
+// TeXML devuelve <Connect><ConversationRelay> apuntando al WebSocket de
+// telnyxConversationRelayService.js (attachConversationRelayServer,
+// llamado más abajo sobre el mismo `server` que ya usa Socket.IO).
+const telnyxVoiceRelayRouter = require('./routes/telnyxVoiceRelay');
+app.use('/api/telnyx/voice-relay', telnyxVoiceRelayRouter);
 
 // 23 julio 2026: se quitó el express.raw() que estaba acá — nunca corrió
 // (el express.json() global de arriba ya consumía el body; body-parser
