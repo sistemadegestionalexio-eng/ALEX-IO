@@ -11809,3 +11809,17 @@ empeora** (no un mail diario siempre).
    -- mismo bloqueo que en la sección 106) ni el cron real de las 4am --
    ambos quedan pendientes de la primera corrida real una vez que la
    migración esté aplicada.
+
+### Addendum (17 agosto 2026, mismo día) -- botón manual agregado a Salud del Sistema
+
+A pedido explícito del dueño ("si agrega el boton manual"): nuevo panel
+"Test de Estrés Diario" en `SystemHealth.tsx` -- botón "Correr ahora"
+(`POST /api/admin/daily-stress-test-run-now`, mismo patrón que los otros
+diagnósticos de esta pantalla), muestra el resultado completo (estado,
+latencia de mensaje, latencia de Supabase, si hubo alucinación con el
+detalle citado por el juez, si el handoff por frustración funcionó) y
+una tabla con las últimas 10 corridas guardadas (`GET
+/api/admin/daily-stress-test-history`) para ver la tendencia sin
+esperar al cron de las 4am. `npx vite build` limpio (`SuperAdminDashboard`
+creció de 137.75kB a 142.36kB, confirma que el panel entró al bundle).
+Commit `179fcc5`, pusheado a `origin/main`.
