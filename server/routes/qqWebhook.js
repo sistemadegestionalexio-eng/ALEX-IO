@@ -4,14 +4,25 @@ const { logInfo, logError } = require('../utils/logger');
 const messageRouter = require('../services/messageRouter');
 const { checkMessageLimit } = require('../middleware/messageLimit');
 const { supabase } = require('../services/supabaseClient');
-const { createVerify } = require('crypto');
+const { verifyEd25519 } = require('../utils/ed25519Verify');
 
+// 17 agosto 2026: `createVerify('ed25519')` (el patrón viejo acá) NUNCA
+// verifica de verdad -- Node tira "Invalid digest" siempre, incluso con
+// una firma real y válida (confirmado con una reproducción real y
+// aislada, ver utils/ed25519Verify.js). QQ está deprioritizado (sección
+// 72, CLAUDE.md) así que esto no se probó contra una key real de QQ --
+// se corrige la técnica (que antes garantizaba el rechazo de TODO,
+// firmas válidas incluidas) pero el formato exacto de `publicKey` que
+// entrega la Q Open Platform (¿32 bytes raw hex, como asume `raw32Hex`
+// abajo? ¿PEM?) queda pendiente de confirmar antes de activar este canal
+// en serio.
 function verifyQQSignature(body, signature, publicKey) {
     if (!signature || !publicKey) return false;
     try {
-        const verify = createVerify('ed25519');
-        verify.update(Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)));
-        return verify.verify(publicKey, signature, 'hex');
+        const message = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
+        const sigBuf = Buffer.from(signature, 'hex');
+        const rawPub = Buffer.from(publicKey, 'hex');
+        return verifyEd25519(message, sigBuf, rawPub);
     } catch {
         return false;
     }

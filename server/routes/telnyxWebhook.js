@@ -5,9 +5,10 @@ const messageRouter = require('../services/messageRouter');
 const { checkMessageLimit } = require('../middleware/messageLimit');
 const { supabase } = require('../services/supabaseClient');
 
+const { verifyTelnyxSignature } = require('../utils/telnyxSignature');
+
 // POST /: recibe webhooks de Telnyx
 router.post('/', async (req, res) => {
-    const crypto = require('crypto');
     const sig  = req.headers['telnyx-signature-ed25519'];
     const ts   = req.headers['telnyx-timestamp'];
     const pub  = process.env.TELNYX_PUBLIC_KEY;
@@ -21,29 +22,17 @@ router.post('/', async (req, res) => {
         }
         console.warn('[Telnyx] TELNYX_PUBLIC_KEY no configurada -- verificación salteada (solo fuera de producción).');
     } else {
-        // Fail-closed: if key is configured, signature is MANDATORY
-        if (!sig || !ts) {
-            console.warn('[Telnyx] Firma ausente — rechazando request');
-            return res.sendStatus(403);
-        }
-        try {
-            // 31 jul 2026 (auditoría STRIDE): HMAC sobre los bytes CRUDOS
-            // (req.rawBody, capturado por el verify callback global de
-            // index.js) -- JSON.stringify(req.body) no reproduce los bytes
-            // originales (orden de claves, espacios, unicode), mismo bug ya
-            // encontrado y corregido en Discord/TikTok/LINE/Kakao. Con esto
-            // sin arreglar, la verificación fallaba SIEMPRE ante un webhook
-            // real, incluso con la key configurada correctamente.
-            const rawBody = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body);
-            const msg = `${ts}|${rawBody}`;
-            const ok = crypto.createVerify('ed25519')
-                .update(msg).verify(pub, sig, 'base64');
-            if (!ok) {
-                console.warn('[Telnyx] Firma inválida — rechazando');
-                return res.sendStatus(403);
-            }
-        } catch (e) {
-            console.warn('[Telnyx] Error verificando firma:', e.message);
+        // 17 agosto 2026: `crypto.createVerify('ed25519')` (el patrón viejo
+        // acá) NUNCA verifica de verdad -- Node tira "Invalid digest"
+        // siempre, incluso con una firma real y válida (Ed25519 es
+        // PureEdDSA, no soporta la API de digest incremental). Esto
+        // rechazaba con 403 CUALQUIER webhook real de Telnyx, no solo los
+        // falsos. Ver utils/telnyxSignature.js para el detalle completo y
+        // la reproducción que lo confirmó.
+        const rawBody = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body);
+        const result = verifyTelnyxSignature({ signature: sig, timestamp: ts, rawBody, publicKeyBase64: pub });
+        if (!result.ok) {
+            console.warn('[Telnyx] Firma inválida o ausente — rechazando:', result.reason);
             return res.sendStatus(403);
         }
     }
