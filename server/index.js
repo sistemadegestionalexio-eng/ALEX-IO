@@ -946,6 +946,12 @@ app.use('/api/saas/prompt-refinement', authenticateTenant, promptRefinementDashb
 const onboardingStatusRouter = require('./routes/onboardingStatus');
 app.use('/api/saas/onboarding', authenticateTenant, onboardingStatusRouter);
 
+// Agente de Voz -- Fase 2 del plan de voz en tiempo real (CLAUDE.md
+// sección 108): activar/desactivar el número real de Telnyx por tenant,
+// addon pago (autenticado, JWT).
+const voiceAgentRouter = require('./routes/voiceAgentRoutes');
+app.use('/api/saas/voice-agent', authenticateTenant, voiceAgentRouter);
+
 // Multi-usuario por tenant (ver CLAUDE.md) -- gestión de equipo del
 // dashboard (invitar/listar/revocar), solo el dueño real (requireTenantOwner
 // dentro del router). Flujo público de aceptar invitación en /api/team-invite.

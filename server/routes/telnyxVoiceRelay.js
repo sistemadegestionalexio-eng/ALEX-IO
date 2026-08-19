@@ -15,6 +15,38 @@ const express = require('express');
 const router = express.Router();
 const { CONVERSATION_RELAY_WS_PATH } = require('../services/telnyxConversationRelayService');
 const { verifyTelnyxSignature } = require('../utils/telnyxSignature');
+const { supabase, supabaseAdmin } = require('../services/supabaseClient');
+
+const db = () => supabaseAdmin || supabase;
+
+// Fase 2 (CLAUDE.md sección 108) -- resuelve qué tenant es dueño del
+// número real al que están llamando ("To" del webhook de Telnyx), mismo
+// patrón de aislamiento ya usado en el resto del proyecto: se busca contra
+// whatsapp_sessions (provider='telnyx_voice', external_mapping_key=el
+// número E.164) en vez de confiar en nada que venga del lado del cliente.
+// Devuelve null si el número no está provisionado por nadie (mantiene el
+// comportamiento genérico de Fase 0 para el número de prueba compartido)
+// o si el tenant lo desactivó (status !== 'active').
+async function resolveTenantVoiceSession(toNumber) {
+    if (!toNumber) return null;
+    try {
+        const { data, error } = await db()
+            .from('whatsapp_sessions')
+            .select('instance_id, tenant_id, company_name, status')
+            .eq('provider', 'telnyx_voice')
+            .eq('external_mapping_key', toNumber)
+            .eq('status', 'active')
+            .maybeSingle();
+        if (error) {
+            console.warn('[TelnyxVoiceRelay] No se pudo resolver el tenant del número, usando modo genérico:', error.message);
+            return null;
+        }
+        return data || null;
+    } catch (err) {
+        console.warn('[TelnyxVoiceRelay] Error resolviendo tenant del número, usando modo genérico:', err.message);
+        return null;
+    }
+}
 
 function xmlEscape(value) {
     return String(value || '')
@@ -24,7 +56,12 @@ function xmlEscape(value) {
         .replace(/"/g, '&quot;');
 }
 
-function getRelayWsUrl(req) {
+// Fase 2: `session` es la fila real de whatsapp_sessions si el número
+// llamado ya está provisionado para un tenant (null en modo genérico de
+// Fase 0) -- sus tenantId/instanceId viajan como query params en la URL
+// del WebSocket para que telnyxConversationRelayService.js sepa a quién
+// pertenece la llamada, sin depender de que Telnyx los reenvíe solo.
+function getRelayWsUrl(req, session) {
     const explicit = process.env.TELNYX_VOICE_RELAY_BASE_URL
         || process.env.PUBLIC_API_URL
         || process.env.RENDER_EXTERNAL_URL;
@@ -38,10 +75,17 @@ function getRelayWsUrl(req) {
         base = `${proto}://${host}`;
     }
     // wss:// -- Conversation Relay exige un WebSocket seguro, nunca ws:// plano.
-    return base.replace(/^https?:\/\//, 'wss://') + CONVERSATION_RELAY_WS_PATH;
+    const wsBase = base.replace(/^https?:\/\//, 'wss://') + CONVERSATION_RELAY_WS_PATH;
+    if (!session) return wsBase;
+
+    const query = new URLSearchParams({
+        tenantId: session.tenant_id,
+        instanceId: session.instance_id
+    });
+    return `${wsBase}?${query.toString()}`;
 }
 
-router.post('/incoming', (req, res) => {
+router.post('/incoming', async (req, res) => {
     const sig = req.headers['telnyx-signature-ed25519'];
     const ts = req.headers['telnyx-timestamp'];
     const pub = process.env.TELNYX_PUBLIC_KEY;
@@ -61,19 +105,28 @@ router.post('/incoming', (req, res) => {
         }
     }
 
-    const relayWsUrl = getRelayWsUrl(req);
+    const toNumber = req.body?.To;
+    const session = await resolveTenantVoiceSession(toNumber);
+    const relayWsUrl = getRelayWsUrl(req, session);
+
     // 17 agosto 2026: language/transcriptionProvider como defaults
     // razonables (español, motor propio de Telnyx) -- NO confirmados
-    // todavía contra una llamada real. Pendiente de la Fase 0 (informe
+    // todavía contra una llamada real. Pendiente de la Fase 1/3 (informe
     // "ALEX IO Voz en Vivo"): validar el código de idioma exacto que
     // Telnyx espera para español y qué proveedor de transcripción da
     // mejor resultado en la práctica.
     const language = process.env.TELNYX_VOICE_RELAY_LANGUAGE || 'es';
     const transcriptionProvider = process.env.TELNYX_VOICE_RELAY_STT_PROVIDER || 'telnyx';
     const voice = process.env.TELNYX_VOICE_RELAY_VOICE || 'Telnyx.Natural.abbie';
-    const welcomeGreeting = 'Hola, estás hablando con el bot de prueba de ALEX IO. Decime algo y te lo repito.';
+    // Con tenant real resuelto, el saludo usa el nombre del negocio en vez
+    // del genérico de prueba -- la personalización real del prompt
+    // conversacional queda para la Fase 3, esto es solo el saludo inicial
+    // de TeXML.
+    const welcomeGreeting = session
+        ? `Hola, estás hablando con el asistente de ${session.company_name || 'este negocio'}. ¿En qué te puedo ayudar?`
+        : 'Hola, estás hablando con el bot de prueba de ALEX IO. Decime algo y te lo repito.';
 
-    console.log(`📞 [TelnyxVoiceRelay] Llamada entrante -- from=${req.body?.From} to=${req.body?.To} -- conectando a ${relayWsUrl}`);
+    console.log(`📞 [TelnyxVoiceRelay] Llamada entrante -- from=${req.body?.From} to=${toNumber} tenant=${session?.tenant_id ? session.tenant_id.substring(0, 8) + '...' : 'genérico (sin provisionar)'} -- conectando a ${relayWsUrl}`);
 
     const texml = `<?xml version="1.0" encoding="UTF-8"?>
 <Response>

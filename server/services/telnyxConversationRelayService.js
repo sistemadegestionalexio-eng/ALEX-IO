@@ -21,9 +21,26 @@ const CONVERSATION_RELAY_WS_PATH = '/api/telnyx/voice-relay/stream';
 function attachConversationRelayServer(httpServer) {
     const wss = new WebSocketServer({ server: httpServer, path: CONVERSATION_RELAY_WS_PATH });
 
-    wss.on('connection', (socket) => {
+    wss.on('connection', (socket, req) => {
         const sessionId = `crelay_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        console.log(`📞 [ConversationRelay] Nueva conexión WS (${sessionId})`);
+
+        // Fase 2 (CLAUDE.md sección 108): si el número llamado ya está
+        // provisionado para un tenant real, routes/telnyxVoiceRelay.js
+        // (`/incoming`) le agrega tenantId/instanceId como query params a
+        // la URL wss:// -- se leen acá para identificar de quién es la
+        // llamada. Ausentes = modo genérico de Fase 0 (número de prueba
+        // compartido, sin tenant real detrás todavía).
+        let tenantContext = null;
+        try {
+            const url = new URL(req.url, 'http://localhost');
+            const tenantId = url.searchParams.get('tenantId');
+            const instanceId = url.searchParams.get('instanceId');
+            if (tenantId && instanceId) tenantContext = { tenantId, instanceId };
+        } catch (e) {
+            console.warn(`⚠️ [ConversationRelay] (${sessionId}) no se pudo parsear la query string de la conexión: ${e.message}`);
+        }
+
+        console.log(`📞 [ConversationRelay] Nueva conexión WS (${sessionId}) -- tenant=${tenantContext?.tenantId ? tenantContext.tenantId.substring(0, 8) + '...' : 'genérico (Fase 0)'}`);
         let callMeta = null;
 
         socket.on('message', (raw) => {
@@ -42,9 +59,10 @@ function attachConversationRelayServer(httpServer) {
                         callControlId: frame.callControlId,
                         from: frame.from,
                         to: frame.to,
-                        customParameters: frame.customParameters || {}
+                        customParameters: frame.customParameters || {},
+                        tenantContext
                     };
-                    console.log(`📞 [ConversationRelay] (${sessionId}) setup — from=${frame.from} to=${frame.to} callSid=${frame.callSid}`);
+                    console.log(`📞 [ConversationRelay] (${sessionId}) setup — from=${frame.from} to=${frame.to} callSid=${frame.callSid} tenant=${tenantContext?.tenantId ? tenantContext.tenantId.substring(0, 8) + '...' : 'genérico'}`);
                     break;
                 }
 

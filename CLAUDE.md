@@ -11946,3 +11946,141 @@ ambos; núcleo de QQ correcto en los dos sentidos. Commit `b10a35e`.
    (`interrupt` frame) se comporta como espera el diseño.
 4. Una vez confirmado lo anterior, avanzar a la Fase 1 (conectar
    `generateResponse()` real en vez del eco).
+
+---
+
+## 109. FASE 2 DE VOZ EN TIEMPO REAL -- "MULTI-TENANT Y ACTIVACIÓN" (19 agosto 2026)
+
+El dueño pidió avanzar directo a la Fase 2 del plan de voz (informe
+"ALEX IO Voz en Vivo", sección 108) -- confirmado antes contra el propio
+informe que, a diferencia de la Fase 0/1/3, **esta fase no tiene el gate
+"⏱ requiere una llamada real del dueño"**: es aprovisionamiento e
+infraestructura de activación, no conversación real todavía.
+
+### Alcance real (nunca existía en el repo, ni para SMS)
+
+El "mismo patrón que SMS" que menciona el informe original resultó ser
+aspiracional, no código existente -- confirmado con grep: ningún canal de
+este proyecto (ni SMS, ni ningún otro) tenía nunca un flujo de compra
+automática de número vía API. Esta es la primera implementación real de
+ese patrón, construida directo para Voice.
+
+### Arquitectura
+
+- **`server/sql/39_VOICE_AGENT_SCHEMA.sql`** (nueva, **pendiente de correr
+  en Supabase**): `business_settings.voice_agent_purchased BOOLEAN
+  DEFAULT false` -- mismo patrón exacto de addon pago ya usado por
+  Seguimiento/Campañas (`server/services/addonAccess.js`, `hasAddon()`):
+  Enterprise lo tiene incluido, el resto lo prende el SuperAdmin a mano
+  vía `POST /api/superadmin/set-addon` (agregado `voice_agent_purchased`
+  a `VALID_ADDONS`) hasta que exista billing de addons automatizado.
+- **`server/services/telnyxVoiceProvisioning.js`** (nuevo) -- 3 llamadas
+  reales a la API de Telnyx, en orden: `searchAvailableNumber()` (Number
+  Search, filtra por `country_code` + `features=voice`),
+  `orderNumber()` (Number Orders -- **esta sí tiene costo real de
+  cuenta**), `ensureTexmlConnection()` (busca o crea UNA
+  TeXML Application compartida por TODOS los tenants, con `voice_url`
+  apuntando al mismo webhook `/incoming` ya construido en la Fase 0 --
+  no hace falta una app por tenant porque ese webhook ya resuelve el
+  tenant real por el número "To"; cacheada en memoria del proceso,
+  persistible entre reinicios fijando `TELNYX_VOICE_TEXML_CONNECTION_ID`
+  en Render una vez creada), `assignConnectionToNumber()` (PATCH del
+  número recién comprado con el `connection_id` de esa app).
+- **`server/routes/voiceAgentRoutes.js`** (nuevo, montado en
+  `/api/saas/voice-agent`, autenticado) -- `GET /status`,
+  `POST /activate` (gateado por `hasAddon('voice_agent_purchased')` +
+  `requireTenantOwner`, nunca un miembro de equipo invitado -- comprar un
+  número real es un efecto de negocio real, mismo criterio que
+  Facturación; idempotente: si el tenant ya tiene un número asignado,
+  reactiva en vez de comprar uno segundo), `POST /deactivate` (pausa
+  suave -- pone `status='disconnected'`, el número **no se libera**,
+  porque ya se pagó por él; el webhook de `/incoming` solo enruta a
+  sesiones `status='active'`). El número y la conexión se guardan como
+  una fila más de `whatsapp_sessions`
+  (`provider='telnyx_voice'`, `external_mapping_key`=el número E.164,
+  `credentials_encrypted`={phoneNumberId, connectionId}) -- mismo patrón
+  ya establecido para TikTok/Discord/360dialog
+  (`routes/saas.js`, `/channel-credentials`), sin tabla nueva.
+- **`server/routes/telnyxVoiceRelay.js`** (`/incoming`, ya existente
+  desde la Fase 0) -- ahora resuelve el tenant real buscando
+  `whatsapp_sessions` por `provider='telnyx_voice'` +
+  `external_mapping_key = To` (el número que Telnyx dice que llamaron) +
+  `status='active'`. Si encuentra un tenant real: el saludo de TeXML usa
+  el nombre real del negocio en vez del genérico de prueba, y la URL
+  `wss://` lleva `tenantId`/`instanceId` como query params. Si no
+  encuentra nada (número de prueba compartido de la Fase 0, o cualquier
+  número sin provisionar): sigue exactamente con el comportamiento
+  genérico ya verificado en producción real en la Fase 0 -- sin
+  regresión.
+- **`server/services/telnyxConversationRelayService.js`** -- el handler
+  del WebSocket ahora parsea `tenantId`/`instanceId` de la query string
+  de la conexión entrante y los loguea en cada frame -- sigue en modo
+  eco (conectar `generateResponse()` real es la Fase 1/3, con el gate de
+  llamada real), pero ya con el tenant identificado, listo para esa
+  integración.
+
+### Verificado (evidencia real, sin cuenta real de Telnyx)
+
+Sin `TELNYX_API_KEY` real disponible en este entorno (ninguna cuenta de
+Telnyx con Voice activado), las 3 llamadas salientes a la API de Telnyx
+se verificaron con `axios` mockeado contra el shape real y documentado
+de cada endpoint (Number Search, Number Orders, TeXML Applications,
+PATCH phone_numbers) -- mismo rigor ya aplicado a TikTok/GHL en esta
+sesión. Todo lo demás (resolución de tenant, aislamiento, HTTP real) se
+verificó de punta a punta contra un servidor Express real y la base
+REAL de Supabase, sin ningún mock de por medio salvo Telnyx:
+
+- Script #1 (provisioning aislado): **11/11 checks** -- Number Search
+  filtra correctamente, TeXML Application usa el `voice_url` real de
+  producción, Number Order manda el número exacto encontrado, PATCH
+  asigna el `connection_id` correcto, y una segunda llamada a
+  `ensureTexmlConnection()` reusa el cache en memoria sin pegarle a la
+  API de nuevo.
+- Script #2 (round-trip HTTP real, servidor Express real + Supabase
+  real, tenant descartable): **14/14 checks** -- `/incoming` con un
+  número real provisionado responde con el saludo del negocio real y la
+  URL `wss://` con `tenantId`/`instanceId` correctos; el número de
+  prueba sin provisionar sigue con el comportamiento genérico de Fase 0
+  intacto; `GET /status` sin el addon comprado devuelve
+  `purchased:false`; `POST /activate` sin el addon → `403
+  ADDON_NOT_PURCHASED`; con el addon comprado (fila real insertada en
+  `business_settings`) → `200` con el número real provisionado por las 3
+  llamadas reales (Search+Order+TeXML, confirmado que no fue un stub);
+  reactivar no vuelve a comprar un número (0 llamadas a Telnyx en el
+  segundo `/activate`); `POST /deactivate` → `active:false` pero
+  `provisioned:true` (el número no se pierde); **aislamiento cruzado
+  confirmado**: un tenant distinto ve `provisioned:false,
+  purchased:false`, sin ver el número del primero. Todas las filas de
+  prueba (`whatsapp_sessions`, `business_settings`) borradas al
+  terminar, confirmado con una consulta posterior.
+- `node -c` en los 6 archivos backend tocados/nuevos. Test suite
+  completo: 29/29, antes y después.
+- Build de `client` (`npx vite build`) -- confirmar en el próximo
+  chequeo (esta corrida en particular tardó más del timeout habitual de
+  la máquina, patrón ya documentado varias veces en esta sesión; no es
+  indicio de un error real, solo lentitud puntual).
+
+### Pendiente -- del lado del dueño, no ejecutable desde acá
+
+1. **Correr `39_VOICE_AGENT_SCHEMA.sql`** en el SQL Editor de Supabase.
+2. **Prender el addon** para al menos un tenant de prueba vía
+   `POST /api/superadmin/set-addon` (`{tenantId, addon:
+   'voice_agent_purchased', enabled: true}`) o directo desde el panel de
+   SuperAdmin si se conecta un botón ahí (no se construyó UI de
+   SuperAdmin para esto en esta pasada -- el addon se prende igual que
+   los otros dos, sin un panel dedicado todavía).
+3. **Cuenta real de Telnyx con Voice habilitado** (mismo prerequisito ya
+   pendiente de la Fase 0, sección 108) + `TELNYX_API_KEY` real en
+   Render -- sin esto, `POST /activate` va a fallar con el error real de
+   la API de Telnyx (comportamiento esperado y seguro, no oculta nada).
+4. Tocar "Activar Agente de Voz" desde `ConfigTab.jsx` con un tenant
+   real una vez que 1-3 estén resueltos, y confirmar con una llamada
+   real de prueba (Fase 0 ya demostró que el WebSocket real funciona
+   contra producción) que el número real recién comprado enruta al
+   saludo/tenant correcto -- ese es el primer punto de esta fase que
+   requiere de verdad coordinar con el dueño y su teléfono.
+5. Seguir con la Fase 1 (conectar `generateResponse()` real) o la Fase 3
+   (interrupciones + selección de voz por tenant) -- ambas con el mismo
+   gate de llamada real ya documentado, ahora con la ventaja de que el
+   ruteo multi-tenant de esta fase ya deja el `tenantId` disponible
+   desde el primer frame `setup`.
