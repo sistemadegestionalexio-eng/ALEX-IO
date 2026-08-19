@@ -12317,3 +12317,65 @@ firmado con el `JWT_SECRET` real -- **11/11 checks**:
    fijo con el nombre del negocio interpolado, no generado desde el
    prompt real del tenant -- se podría enriquecer más adelante, no fue
    parte de lo pedido en esta pasada.
+
+---
+
+## 112. FASE 4 PARCIAL DE VOZ -- CHEQUEO SINTÉTICO DIARIO DEL PIPELINE (19 agosto 2026)
+
+El dueño pidió seguir con la fase siguiente del plan de voz. La Fase 4
+("Precio y lanzamiento") tiene 3 puntos en el informe original: margen
+de reventa por minuto, checklist de lanzamiento, y agregar una llamada
+sintética diaria al test de estrés ya construido (sección 107). Los dos
+primeros son decisiones de negocio del dueño, no código -- se construyó
+el único punto real y concreto: el chequeo sintético diario.
+
+### Lo construido
+
+`server/services/dailyStressTestService.js` -- nuevo `runVoiceAgentTest()`,
+un cuarto chequeo dentro del protocolo diario ya existente (junto a
+alucinación/latencia/frustración, sección 107). Conecta un WebSocket
+real al mismo `telnyxConversationRelayService.js` que usaría una llamada
+real -- mismo mecanismo que `simulate-voice-call.js` (sección 111), pero
+corrido automáticamente todos los días a las 4am, sin intervención
+manual. Mide la latencia real de un turno completo de punta a punta. Si
+no hay URL pública configurada (entorno local sin
+`PUBLIC_API_URL`/`RENDER_EXTERNAL_URL`), devuelve `ok: null` con el
+motivo -- no se confunde con una falla real.
+
+Integrado a `runDailyStressTest()`: el resultado queda en
+`raw_details.voice_agent` (sin migración nueva -- `raw_details` ya es
+JSONB), `voiceAgent.ok === false` degrada `overall_status` igual que
+los demás chequeos, y se agrega al email de alerta si corresponde.
+
+### Verificado (evidencia real, contra producción)
+
+- `node -c`, test suite completo: 29/29.
+- `runVoiceAgentTest()` corrido 2 veces real: sin URL pública configurada
+  (entorno local) → `{ok: null, ...}` con el motivo explicado, sin
+  romper nada; apuntando a producción real
+  (`TELNYX_VOICE_RELAY_BASE_URL=https://whatsapp-fullstack-ylsx.onrender.com`)
+  → `{ok: true, latency_ms: 5267}` -- WebSocket real, servidor real,
+  cerebro real.
+- `runDailyStressTest()` completo corrido local con el email/insert real
+  mockeados (para no mandar una alerta real ni duplicar una fila en la
+  tabla real) -- confirmado `raw_details.voice_agent: {ok:true,
+  latency_ms:1729}` presente y correcto en la fila real que se
+  insertaría. El `overall_status:"failed"` de esta corrida es por un
+  hallazgo YA documentado (alucinación de garantía/reembolso en el bot
+  demo, secciones 106/107) -- no relacionado con este cambio, no se
+  investigó de nuevo acá.
+
+### Pendiente -- decisión del dueño, no código
+
+1. **Margen de reventa por minuto.** Costo real ya calculado en el
+   informe original (sección 108): Telnyx $0.05/min + IA
+   ~$0.01-0.03/min estimado (a confirmar con datos reales de duración
+   promedio de llamada, mismo criterio ya usado para el Agente de
+   Seguimiento, sección 11) = ~$0.06-0.08/min de costo real. El precio
+   de venta queda a definir por el dueño, no se fabricó un número acá.
+2. **Checklist de lanzamiento final** -- combina piezas ya
+   confirmadas (Fase 0-3 verificadas, chequeo diario activo) con las
+   que siguen pendientes de una llamada real (sección 111: manejo de
+   interrupciones, confirmar que la voz/idioma elegidos suenan bien).
+   No se redactó como documento aparte -- el estado real ya queda
+   trazado en las secciones 108-112 de este mismo archivo.

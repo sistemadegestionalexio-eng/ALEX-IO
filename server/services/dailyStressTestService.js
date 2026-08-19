@@ -162,6 +162,58 @@ async function runLatencyTest() {
     return Date.now() - start;
 }
 
+// --- TEST 4 (Fase 4, CLAUDE.md sección 112): pipeline de voz en tiempo
+// real -- conecta un WebSocket real al mismo Conversation Relay que usaría
+// una llamada real (server/services/telnyxConversationRelayService.js),
+// mide la latencia real de punta a punta de un turno completo. No necesita
+// Telnyx ni un número real -- mismo mecanismo que
+// server/scripts/simulate-voice-call.js, corrido automáticamente todos los
+// días para detectar una regresión ANTES de que un tenant real reciba una
+// llamada real. Si no hay URL pública configurada (entorno local sin
+// PUBLIC_API_URL/RENDER_EXTERNAL_URL), devuelve `ok: null` -- no cuenta
+// como falla, solo "no se pudo correr acá".
+async function runVoiceAgentTest() {
+    const WebSocket = require('ws');
+    const { CONVERSATION_RELAY_WS_PATH } = require('./telnyxConversationRelayService');
+
+    const baseUrl = (process.env.TELNYX_VOICE_RELAY_BASE_URL || process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+    if (!baseUrl) {
+        return { ok: null, latency_ms: null, error: 'Sin URL pública configurada (TELNYX_VOICE_RELAY_BASE_URL/PUBLIC_API_URL/RENDER_EXTERNAL_URL) -- no se pudo correr en este entorno' };
+    }
+    const wsUrl = `${baseUrl.replace(/^https?:\/\//, 'wss://')}${CONVERSATION_RELAY_WS_PATH}?tenantId=${SYNTHETIC_TENANT_ID}&instanceId=${SYNTHETIC_INSTANCE_ID}`;
+
+    return new Promise((resolve) => {
+        let settled = false;
+        const start = Date.now();
+        const ws = new WebSocket(wsUrl);
+
+        const finish = (result) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            try { ws.close(); } catch { /* ya cerrado */ }
+            resolve(result);
+        };
+
+        const timeout = setTimeout(() => finish({ ok: false, latency_ms: null, error: 'timeout esperando respuesta del WebSocket de voz' }), 20000);
+
+        ws.on('open', () => {
+            ws.send(JSON.stringify({ type: 'setup', callSid: `stress_test_${Date.now()}`, from: '+10000000000', to: '+19999999999' }));
+            setTimeout(() => {
+                ws.send(JSON.stringify({ type: 'prompt', last: true, voicePrompt: 'Hola, esto es un chequeo automático diario -- ¿está todo funcionando?' }));
+            }, 150);
+        });
+
+        ws.on('message', (raw) => {
+            let frame;
+            try { frame = JSON.parse(raw.toString()); } catch { return; }
+            if (frame.type === 'text') finish({ ok: true, latency_ms: Date.now() - start, error: null });
+        });
+
+        ws.on('error', (err) => finish({ ok: false, latency_ms: null, error: err.message }));
+    });
+}
+
 // --- TEST 3: frustración/handoff (determinístico, sin juez) ---
 async function runFrustrationHandoffTest() {
     const { generateResponse } = require('./alexBrain');
@@ -184,6 +236,7 @@ function buildAlertEmail(row) {
     if (row.hallucination_detected) problems.push(`🔴 Alucinación detectada: ${row.hallucination_detail}`);
     if (row.frustration_handoff_ok === false) problems.push('🔴 El bot no se pausó/derivó ante un mensaje de frustración real.');
     if (row.message_latency_ms > THRESHOLDS.MESSAGE_LATENCY_DEGRADED_MS) problems.push(`🟡 Latencia de mensaje alta: ${row.message_latency_ms}ms (umbral ${THRESHOLDS.MESSAGE_LATENCY_DEGRADED_MS}ms)`);
+    if (row.raw_details?.voice_agent?.ok === false) problems.push(`🟡 Pipeline de voz (Conversation Relay) falló: ${row.raw_details.voice_agent.error}`);
     if (row.supabase_latency_ms && row.supabase_latency_ms > THRESHOLDS.SUPABASE_LATENCY_DEGRADED_MS) problems.push(`🟡 Latencia de Supabase alta: ${row.supabase_latency_ms}ms (umbral ${THRESHOLDS.SUPABASE_LATENCY_DEGRADED_MS}ms)`);
     const downProviders = Object.entries(row.ai_providers || {}).filter(([, v]) => v.configured && !v.available).map(([k]) => k);
     if (downProviders.length) problems.push(`🟡 Proveedores de IA configurados pero no disponibles: ${downProviders.join(', ')}`);
@@ -199,6 +252,7 @@ async function runDailyStressTest() {
     const aiProviders = checkAiProvidersHealth();
 
     let messageLatencyMs = null, hallucination = { hallucinated: null, reason: 'no corrido' }, frustrationOk = null;
+    let voiceAgent = { ok: null, latency_ms: null, error: 'no corrido' };
     try {
         messageLatencyMs = await runLatencyTest();
     } catch (e) {
@@ -215,6 +269,12 @@ async function runDailyStressTest() {
     } catch (e) {
         console.warn('⚠️ [DailyStressTest] Test de frustración falló:', e.message);
     }
+    try {
+        voiceAgent = await runVoiceAgentTest();
+    } catch (e) {
+        console.warn('⚠️ [DailyStressTest] Test del pipeline de voz falló:', e.message);
+        voiceAgent = { ok: false, latency_ms: null, error: e.message };
+    }
 
     const downConfiguredProviders = Object.values(aiProviders).filter(p => p.configured && !p.available).length;
     const totalConfiguredProviders = Object.values(aiProviders).filter(p => p.configured).length;
@@ -225,6 +285,7 @@ async function runDailyStressTest() {
     } else if (
         (messageLatencyMs && messageLatencyMs > THRESHOLDS.MESSAGE_LATENCY_DEGRADED_MS) ||
         (supabaseLatencyMs && supabaseLatencyMs > THRESHOLDS.SUPABASE_LATENCY_DEGRADED_MS) ||
+        voiceAgent.ok === false ||
         downConfiguredProviders > 0
     ) {
         overallStatus = 'degraded';
@@ -240,7 +301,7 @@ async function runDailyStressTest() {
         frustration_handoff_ok: frustrationOk,
         overall_status: overallStatus,
         alert_sent: false,
-        raw_details: { hallucination_transcript: hallucination.transcript || null }
+        raw_details: { hallucination_transcript: hallucination.transcript || null, voice_agent: voiceAgent }
     };
 
     let alertSent = false;
@@ -270,6 +331,7 @@ module.exports = {
     runHallucinationTest,
     runLatencyTest,
     runFrustrationHandoffTest,
+    runVoiceAgentTest,
     checkAiProvidersHealth,
     checkSupabaseLatency,
     checkRedisLatency,
