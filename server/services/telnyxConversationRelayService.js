@@ -1,9 +1,10 @@
 // telnyxConversationRelayService.js -- Fase 0 (spike de validación,
-// 17 agosto 2026) + Fase 1 (MVP conversacional, 19 agosto 2026) del plan
-// de voz en tiempo real (ver "ALEX IO Voz en Vivo", CLAUDE.md sección
-// 108/109). Protocolo real confirmado contra la documentación de Telnyx
-// (developers.telnyx.com/docs/voice/programmable-voice/conversation-relay),
-// no inventado:
+// 17 agosto 2026) + Fase 1 (MVP conversacional) + Fase 3 parcial
+// (transcripción al CRM + selección de voz, 19 agosto 2026) del plan de
+// voz en tiempo real (ver "ALEX IO Voz en Vivo", CLAUDE.md sección
+// 108/109/111). Protocolo real confirmado contra la documentación de
+// Telnyx (developers.telnyx.com/docs/voice/programmable-voice/
+// conversation-relay), no inventado:
 //
 // Telnyx -> nosotros: frames { type: 'setup' | 'prompt' | 'dtmf' |
 //   'interrupt' | 'error' }
@@ -16,11 +17,57 @@
 // de ese tenant -- mismo patrón ya usado para Discord/Telegram/WebChat
 // (loadInstanceConfig + botConfig + history). El número de prueba
 // compartido de Fase 0 (sin tenant resuelto) sigue con el eco simple ya
-// verificado, sin regresión. Todavía SIN manejo de interrupciones real
-// (barge-in) ni transcripción persistida en el CRM -- eso es la Fase 3.
+// verificado, sin regresión.
+//
+// Fase 3 (parcial, ver honestidad en CLAUDE.md sección 111): al colgar,
+// la transcripción real de la llamada se persiste en `messages` (mismo
+// esquema que cualquier otro canal) y dispara `leadProcessor.processLeadAsync()`
+// -- una llamada de voz genera un lead real en el CRM, igual que un chat.
+// Todavía SIN manejo activo de interrupciones (barge-in) -- el frame
+// `interrupt` solo se loguea, sin acción real -- eso requiere afinarse
+// con una llamada telefónica real, no se puede verificar sin teléfono.
 const { WebSocketServer } = require('ws');
 const { loadInstanceConfig } = require('./instanceLoader');
 const { generateResponse } = require('./alexBrain');
+const { supabase, supabaseAdmin, isSupabaseEnabled } = require('./supabaseClient');
+const { processLeadAsync } = require('./leadProcessor');
+
+const db = () => supabaseAdmin || supabase;
+
+// Fase 3: guarda la transcripción real de la llamada en `messages` (mismo
+// esquema que WhatsApp/Telegram/Discord/etc -- direction INBOUND/OUTBOUND,
+// prefijo `[voz]` para distinguir el canal en el Live Chat) y dispara la
+// extracción de lead real, igual que cualquier otro canal. Fire-and-forget
+// -- no debe retrasar ni romper el cierre de la llamada si la base falla.
+async function persistCallTranscript(tenantContext, callMeta, turnHistory, sessionId) {
+    if (!tenantContext || !turnHistory.length || !isSupabaseEnabled) return;
+
+    const { tenantId, instanceId } = tenantContext;
+    const remoteJid = callMeta?.from || `voice_unknown_${sessionId}`;
+
+    try {
+        const rows = turnHistory.map((turn) => ({
+            instance_id: instanceId,
+            tenant_id: tenantId,
+            remote_jid: remoteJid,
+            direction: turn.role === 'user' ? 'INBOUND' : 'OUTBOUND',
+            message_type: 'text',
+            content: `[voz] ${turn.content}`
+        }));
+        const { error } = await db().from('messages').insert(rows);
+        if (error) {
+            console.warn(`⚠️ [ConversationRelay] (${sessionId}) no se pudo guardar la transcripción:`, error.message);
+        }
+    } catch (err) {
+        console.warn(`⚠️ [ConversationRelay] (${sessionId}) error guardando transcripción:`, err.message);
+    }
+
+    try {
+        await processLeadAsync(tenantId, instanceId, remoteJid, turnHistory);
+    } catch (err) {
+        console.warn(`⚠️ [ConversationRelay] (${sessionId}) error procesando lead de la llamada:`, err.message);
+    }
+}
 
 const CONVERSATION_RELAY_WS_PATH = '/api/telnyx/voice-relay/stream';
 
@@ -160,6 +207,9 @@ function attachConversationRelayServer(httpServer) {
 
         socket.on('close', () => {
             console.log(`📴 [ConversationRelay] (${sessionId}) conexión cerrada -- callSid=${callMeta?.callSid || 'desconocido'}`);
+            persistCallTranscript(tenantContext, callMeta, turnHistory, sessionId).catch((err) => {
+                console.error(`❌ [ConversationRelay] (${sessionId}) fallo inesperado persistiendo la llamada:`, err.message);
+            });
         });
 
         socket.on('error', (err) => {

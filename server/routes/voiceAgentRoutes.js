@@ -40,12 +40,25 @@ const voiceInstanceId = (tenantId) => `telnyx_voice_${tenantId.substring(0, 8)}`
 async function getVoiceSession(tenantId) {
     const { data, error } = await db()
         .from('whatsapp_sessions')
-        .select('instance_id, external_mapping_key, status, updated_at')
+        .select('instance_id, external_mapping_key, status, value, updated_at')
         .eq('tenant_id', tenantId)
         .eq('provider', 'telnyx_voice')
         .maybeSingle();
     if (error) throw error;
     return data;
+}
+
+// `value` guarda config NO sensible de la sesión de voz (nunca secretos --
+// esos van a `credentials_encrypted`, mismo criterio que el resto de
+// /channel-credentials en routes/saas.js). Parseo defensivo: filas viejas
+// o corruptas no deben tirar la respuesta entera.
+function parseVoiceValue(raw) {
+    if (!raw) return {};
+    try {
+        return typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch {
+        return {};
+    }
 }
 
 // GET /api/saas/voice-agent/status
@@ -54,12 +67,15 @@ router.get('/status', async (req, res) => {
         const tenantId = req.tenant.id;
         const purchased = await hasPurchasedAddon(req);
         const session = await getVoiceSession(tenantId);
+        const value = parseVoiceValue(session?.value);
 
         res.json({
             purchased,
             provisioned: !!session,
             active: session?.status === 'active',
-            phoneNumber: session?.external_mapping_key || null
+            phoneNumber: session?.external_mapping_key || null,
+            voice: value.voice || null,
+            language: value.language || null
         });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e) });
@@ -108,7 +124,7 @@ router.post('/activate', requireTenantOwner, async (req, res) => {
                 session_id: instanceId,
                 key_type: 'metadata',
                 key_id: 'status',
-                value: JSON.stringify({ phoneNumberId }),
+                value: JSON.stringify({ phoneNumberId, voice: req.body?.voice || null, language: req.body?.language || null }),
                 credentials_encrypted: encrypt(JSON.stringify({ phoneNumberId, connectionId })),
                 external_mapping_key: phoneNumber,
                 tenant_id: tenantId,
@@ -125,6 +141,44 @@ router.post('/activate', requireTenantOwner, async (req, res) => {
     } catch (e) {
         console.error('[VoiceAgent] Error en /activate:', e.message);
         res.status(500).json({ error: safeMsg(e, 'No se pudo activar el Agente de Voz. Intentá de nuevo en unos minutos.') });
+    }
+});
+
+// POST /api/saas/voice-agent/settings  { voice?: string, language?: string }
+//
+// Fase 3 (CLAUDE.md sección 111): voz/idioma por tenant, sin re-provisionar
+// ni pegarle a la API de Telnyx -- solo actualiza el `value` no sensible de
+// la sesión ya asignada. `routes/telnyxVoiceRelay.js` lee esto en el
+// próximo `/incoming` real. No se valida el nombre de la voz contra una
+// lista propia -- Telnyx es la fuente de verdad de qué voces existen
+// (developers.telnyx.com), inventar una lista acá arriesga bloquear
+// nombres válidos que no se conocían de antemano.
+router.post('/settings', requireTenantOwner, async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const tenantId = req.tenant.id;
+        const existing = await getVoiceSession(tenantId);
+        if (!existing) {
+            return res.status(404).json({ error: 'Todavía no activaste el Agente de Voz.' });
+        }
+
+        const current = parseVoiceValue(existing.value);
+        const voice = req.body?.voice !== undefined ? (String(req.body.voice).trim() || null) : current.voice;
+        const language = req.body?.language !== undefined ? (String(req.body.language).trim() || null) : current.language;
+        const nextValue = { ...current, voice, language };
+
+        const { error } = await db()
+            .from('whatsapp_sessions')
+            .update({ value: JSON.stringify(nextValue), updated_at: new Date().toISOString() })
+            .eq('instance_id', existing.instance_id);
+        if (error) throw error;
+
+        res.json({ success: true, voice, language });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e) });
     }
 });
 

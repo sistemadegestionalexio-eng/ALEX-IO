@@ -32,7 +32,7 @@ async function resolveTenantVoiceSession(toNumber) {
     try {
         const { data, error } = await db()
             .from('whatsapp_sessions')
-            .select('instance_id, tenant_id, company_name, status')
+            .select('instance_id, tenant_id, company_name, status, value')
             .eq('provider', 'telnyx_voice')
             .eq('external_mapping_key', toNumber)
             .eq('status', 'active')
@@ -109,15 +109,21 @@ router.post('/incoming', async (req, res) => {
     const session = await resolveTenantVoiceSession(toNumber);
     const relayWsUrl = getRelayWsUrl(req, session);
 
-    // 17 agosto 2026: language/transcriptionProvider como defaults
-    // razonables (español, motor propio de Telnyx) -- NO confirmados
-    // todavía contra una llamada real. Pendiente de la Fase 1/3 (informe
-    // "ALEX IO Voz en Vivo"): validar el código de idioma exacto que
-    // Telnyx espera para español y qué proveedor de transcripción da
-    // mejor resultado en la práctica.
-    const language = process.env.TELNYX_VOICE_RELAY_LANGUAGE || 'es';
+    // Fase 3 (CLAUDE.md sección 111): voz/idioma configurables por tenant
+    // (routes/voiceAgentRoutes.js, POST /settings) -- guardados en `value`,
+    // nunca sensibles. Si el tenant no configuró nada, o es el número
+    // genérico de prueba sin tenant resuelto, cae a los defaults globales
+    // por env var, igual que en Fase 0/1 -- NO confirmados todavía contra
+    // una llamada real. Pendiente: validar el código de idioma exacto que
+    // Telnyx espera para español y qué proveedor de transcripción da mejor
+    // resultado en la práctica.
+    let sessionValue = {};
+    if (session?.value) {
+        try { sessionValue = typeof session.value === 'string' ? JSON.parse(session.value) : session.value; } catch { sessionValue = {}; }
+    }
+    const language = sessionValue.language || process.env.TELNYX_VOICE_RELAY_LANGUAGE || 'es';
     const transcriptionProvider = process.env.TELNYX_VOICE_RELAY_STT_PROVIDER || 'telnyx';
-    const voice = process.env.TELNYX_VOICE_RELAY_VOICE || 'Telnyx.Natural.abbie';
+    const voice = sessionValue.voice || process.env.TELNYX_VOICE_RELAY_VOICE || 'Telnyx.Natural.abbie';
     // Con tenant real resuelto, el saludo usa el nombre del negocio en vez
     // del genérico de prueba -- la personalización real del prompt
     // conversacional queda para la Fase 3, esto es solo el saludo inicial

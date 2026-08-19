@@ -12199,3 +12199,121 @@ fallan, recién ahí cae al mensaje de disculpa, igual que antes.
    arreglada acá va a seguir funcionando igual sin importar ese cambio,
    porque ahora hay una sola lista de verdad, no dos que puedan
    desincronizarse.
+
+---
+
+## 111. SIMULADOR DE LLAMADA DE VOZ POR TERMINAL + FASE 3 PARCIAL (transcripción al CRM + selección de voz/idioma) -- 19 agosto 2026
+
+El dueño no tiene todavía una línea real de Telnyx activada -- pidió un
+simulador para poder probar la Fase 1/3 sin teléfono. Se construyó, y de
+paso se avanzó con la parte de la Fase 3 que NO depende de una llamada
+real (el propio informe marca "interrupciones" con el gate ⏱, pero
+"transcripción al CRM" y "selección de voz" no lo tienen).
+
+### Simulador (`server/scripts/simulate-voice-call.js`, nuevo, durable -- no es scratch)
+
+CLI manual, `node server/scripts/simulate-voice-call.js` (interactivo,
+conversación real por teclado) o `--demo` (una pasada fija, sin input).
+Se conecta DIRECTO al mismo WebSocket real de
+`telnyxConversationRelayService.js` que usaría Telnyx en una llamada
+real -- mismo código, mismo `generateResponse()`, mismo bot real -- con
+`tenantId`/`instanceId` en la query string (por default, el bot real
+"Dueño WhatsApp"), sin pasar por Telnyx ni necesitar ningún número de
+teléfono. Configurable con `--tenant`/`--instance`/`--url`.
+
+**Verificado en vivo, 2 corridas contra producción real** con el bot
+real del dueño ("Dueño WhatsApp", prompt real de ventas de ALEX IO) --
+confirmado con evidencia real que el default hardcodeado del
+`instance_id` estaba desactualizado (el bot se había reconectado y
+cambiado de ID, ver sección 99) -- corregido con una consulta real a
+`whatsapp_sessions` antes de confiar en una nota de sesiones anteriores.
+
+**🔴 Bug real encontrado y corregido en el propio script (no en el
+backend):** con stdin no interactivo (varias líneas pegadas de una, o
+pipeado) `readline` dispara su evento `close` en el EOF del stream,
+INDEPENDIENTEMENTE de si un turno seguía en vuelo esperando la
+respuesta del bot -- el `process.exit(0)` original mataba el proceso a
+mitad de la espera, cortando la llamada simulada en silencio antes de
+mostrar la respuesta. Reproducido en vivo (2 intentos de fix
+insuficientes: `rl.pause()`/`resume()` no alcanza porque readline puede
+tener ya parseadas todas las líneas del chunk antes de que el handler
+async llegue a pausar). Fix real: cola explícita + flag `busy` (cada
+línea se procesa recién cuando la anterior terminó, sin importar
+cuántas lleguen juntas) + el handler de `close` respeta `busy` en vez
+de matar el proceso directo. Verificado con 1, 2 y 4 turnos pegados de
+una vez -- los 4 se procesan en orden, con su respuesta real cada uno,
+y cuelga bien al final.
+
+### Fase 3 parcial: transcripción real al CRM
+
+`telnyxConversationRelayService.js` -- al colgar (`socket.on('close')`),
+la transcripción real de la llamada (`turnHistory`, ya construida en la
+Fase 1) se inserta en `messages` (mismo esquema que cualquier otro
+canal -- `direction` IN/OUT, `remote_jid`=el número real de quien
+llama, contenido con tag `[voz]` para distinguirlo en Live Chat) y
+dispara `leadProcessor.processLeadAsync()` -- **una llamada de voz
+genera un lead real en el CRM**, igual que un chat de WhatsApp. Fire-
+and-forget, no retrasa ni rompe el cierre de la llamada si la base
+falla.
+
+### Fase 3 parcial: selección de voz/idioma por tenant
+
+`routes/voiceAgentRoutes.js` -- nuevo `POST /settings` `{voice?,
+language?}` (owner-only, requiere addon comprado y número ya
+provisionado) actualiza el `value` NO sensible de la sesión (nunca un
+secreto -- mismo criterio que el resto de `/channel-credentials`) sin
+re-provisionar ni pegarle a la API de Telnyx. `GET /status` ahora
+también devuelve `voice`/`language`. **A propósito no se valida el
+nombre de la voz contra una lista propia** -- inventar nombres de voces
+de Telnyx sin confirmarlos contra su documentación real habría sido
+fabricar datos, el mismo error que el proyecto evita sistemáticamente
+en toda esta sesión; el campo queda como texto libre con una nota en la
+UI apuntando a la documentación real de Telnyx.
+
+`routes/telnyxVoiceRelay.js` -- `/incoming` ahora lee `voice`/`language`
+de la sesión real del tenant (si configuró algo) antes de caer a los
+defaults globales por env var -- el número de prueba genérico de Fase 0
+sigue sin cambios.
+
+`client/src/components/VoiceAgentPanel.jsx` -- sección expandible
+"Configurar voz/idioma" (2 inputs de texto + botón Guardar), mismo
+patrón visual que el resto de paneles de addon del proyecto.
+
+### Verificado (evidencia real, sin llamada telefónica, LLM real)
+
+Script descartable con servidor real (WS de voz + rutas HTTP reales),
+Supabase real, tenant/bot descartable con prompt marcado, JWT real
+firmado con el `JWT_SECRET` real -- **11/11 checks**:
+- Llamada simulada de 2 turnos completa -> **4 filas reales en
+  `messages`** (2 turnos × IN/OUT), `remote_jid` = el número real de
+  quien llama, contenido con el tag `[voz]`, el primer INBOUND es el
+  texto real dicho.
+- **Lead real generado en `leads`** a partir de la conversación de voz
+  (`LeadProcessor` extrajo nombre real "Marcela Ruiz", score 24/D,
+  señales `intencion_alta`/`datos_personales` -- mismo motor real que
+  cualquier otro canal, sin código nuevo de extracción).
+- `GET /status` antes de configurar -> `voice`/`language` null; `POST
+  /settings` -> 200; `GET /status` después -> refleja lo guardado;
+  `/incoming` real usa la voz/idioma configurados del tenant en vez del
+  default global.
+- `node -c` en los 3 archivos backend tocados + transform de esbuild en
+  `VoiceAgentPanel.jsx`/`ConfigTab.jsx`. Test suite completo: 29/29.
+- Tenant/sesión/bot/mensajes/lead de prueba borrados al terminar,
+  confirmado con limpieza explícita en el propio script.
+
+### Pendiente (honesto, no completado en esta pasada)
+
+1. **Manejo activo de interrupciones (barge-in)** -- el frame
+   `interrupt` de Telnyx sigue solo logueándose, sin ninguna acción real
+   sobre la respuesta en curso. El propio informe original marca esto
+   con el gate ⏱ "requiere una llamada real" -- no hay forma honesta de
+   construir ni verificar el comportamiento correcto sin escuchar cómo
+   se comporta de verdad una llamada real cortando al bot a mitad de
+   frase.
+2. Confirmar que la voz/idioma elegidos suenan bien en la práctica --
+   el simulador prueba el pipeline de texto/config, no el audio real de
+   Telnyx (STT/TTS no pasan por acá).
+3. El saludo inicial de TeXML (`welcomeGreeting`) sigue siendo un texto
+   fijo con el nombre del negocio interpolado, no generado desde el
+   prompt real del tenant -- se podría enriquecer más adelante, no fue
+   parte de lo pedido en esta pasada.
