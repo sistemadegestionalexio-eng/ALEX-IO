@@ -12084,3 +12084,118 @@ REAL de Supabase, sin ningún mock de por medio salvo Telnyx:
    gate de llamada real ya documentado, ahora con la ventaja de que el
    ruteo multi-tenant de esta fase ya deja el `tenantId` disponible
    desde el primer frame `setup`.
+
+---
+
+## 110. FASE 1 DE VOZ -- CEREBRO REAL CONECTADO + BUG CRÍTICO ENCONTRADO EN LA CASCADA DE IA (19 agosto 2026)
+
+Continuación directa de la Fase 2 (sección 109). El dueño confirmó
+avanzar en orden ("fase siguiente") tras aclarar que la Fase 3 del
+informe da por sentado que el bot ya responde de verdad, cosa que
+todavía no pasaba -- el WebSocket seguía en modo eco.
+
+### Lo construido
+
+`server/services/telnyxConversationRelayService.js` -- el handler del
+frame `prompt` (turno completo del que llama) ahora, si
+`tenantContext` está resuelto (Fase 2: el número llamado tiene un
+tenant real asignado), llama a `alexBrain.generateResponse()` real con
+el prompt/config real de ese tenant -- mismo patrón exacto ya usado
+para Discord/Telegram/WebChat (`loadInstanceConfig()` + `botConfig` +
+`history`). Memoria de la conversación en RAM por llamada
+(`turnHistory`, se pierde al colgar -- persistirla en `messages`/`leads`
+es la Fase 3, no construida todavía). El número de prueba genérico de
+Fase 0 (sin tenant resuelto) sigue con el eco simple ya verificado, sin
+tocar. Errores del cerebro real (timeout, proveedores caídos) caen a un
+mensaje de disculpa por voz en vez de colgar la llamada en silencio.
+
+### 🔴 Bug crítico encontrado por la propia verificación (no reportado por el dueño): la cascada de IA nunca llegaba a OpenAI cuando DeepSeek fallaba
+
+Al correr la primera verificación real (LLM real, sin mocks) contra un
+tenant/bot de prueba, la respuesta fue el texto enlatado de siempre
+("se me cortó la señal de internet") en vez de usar el prompt real del
+negocio -- **exactamente el síntoma que el propio código dice haber
+arreglado el 14 de julio** (sección "getFallback", ahora borrada).
+Investigado con evidencia real de los logs de la propia corrida:
+
+```
+🤖 [SMART ROUTER] Class: simple -> Target: deepseek-chat
+⚠️ Primario falló (deepseek-chat): Request failed with status code 402
+🔄 [SMART ROUTER] Fallback: gemini-3.5-flash...
+❌ Fallback falló (gemini-3.5-flash): Request failed with status code 400
+```
+
+**Causa raíz confirmada leyendo el código:** `selectModel()` (sección
+106, reescrita ese mismo día para poner a DeepSeek primero en las 3
+listas) usa el orden `['deepseek', 'openai', 'minimax', 'gemini']` --
+OpenAI segundo, Gemini último **a propósito**, según el propio
+comentario del archivo ("su historial real es de key inválida
+persistente"). Pero `getFallback()` -- la función que decide el ÚNICO
+intento de respaldo cuando el primario falla -- tenía su **propia lista
+de prioridad hardcodeada y desincronizada**:
+`['deepseek-chat', 'gemini-3.5-flash', 'gpt-4o-mini', 'minimax-abab6.5s-chat']`,
+con Gemini en segundo lugar en vez de tercero. Como Gemini está
+confirmado roto hace semanas (key inválida, secciones 32/33/52) y
+DeepSeek viene fallando con `402` (sin saldo, mismo problema ya
+documentado en sección 33/52), **el único fallback disponible siempre
+caía en el proveedor equivocado** -- OpenAI, sano y configurado, nunca
+llegaba a intentarse. Agravante encontrado de paso: el `catch` del
+intento de fallback (línea vieja ~1043) solo logueaba el error, **nunca
+llamaba a `circuitBreaker.recordFailure()`** -- el circuit breaker de
+Gemini no aprendía nada de sus fallos repetidos como fallback, así que
+el mismo error se repetía en cada conversación nueva, indefinidamente.
+
+**Alcance real:** esto no era un bug de voz -- `generateResponse()` es
+el núcleo compartido por TODOS los canales (WhatsApp, Telegram, LINE,
+Discord, WebChat, 360dialog, Meta Cloud, TikTok). Cualquier conversación
+real donde DeepSeek fallara (rate limit, timeout, o el problema de saldo
+ya documentado) tenía altísima probabilidad de terminar en el mensaje
+enlatado en vez de una respuesta real, sin que OpenAI -- el proveedor
+con el historial más confiable del proyecto, según el propio comentario
+del código -- tuviera ninguna oportunidad real de responder.
+
+**Fix:** se elimina `getFallback()` y su lista de prioridad separada.
+`selectModel()` ahora devuelve también `candidates` -- la cascada
+COMPLETA en el mismo orden ya decidido por `PRIORITY[tier]` (una sola
+fuente de verdad, no puede volver a desincronizarse). El loop de
+ejecución de `generateResponse()` recorre `decision.candidates` en
+orden, registra `circuitBreaker.recordFailure()` en CADA intento fallido
+(no solo el primero), y corta en el primer éxito -- si los 4 proveedores
+fallan, recién ahí cae al mensaje de disculpa, igual que antes.
+
+### Verificado (evidencia real, LLM real, sin mocks del cerebro)
+
+- `node -c` en los 2 archivos. Test suite completo: 29/29, antes y
+  después del fix de la cascada.
+- **Antes del fix**, script real (WS real, servidor real, tenant/bot de
+  prueba real en Supabase, prompt marcado): 3/5 checks -- el marcador
+  del prompt real NUNCA aparecía, la respuesta era siempre el texto
+  enlatado, confirmando el bug en vivo antes de tocar nada.
+- **Después del fix**, mismo script exacto: **5/5 checks** -- logs
+  reales muestran `Target: deepseek-chat` fallando (402, mismo problema
+  de saldo ya documentado) y cayendo correctamente a
+  `Fallback #1: gpt-4o-mini` (ya no a Gemini) -- la respuesta real
+  contiene el marcador del prompt del tenant de prueba
+  ("Panadería La Espiga"), sin mencionar a ALEX IO; el segundo turno
+  confirma memoria real dentro de la misma llamada (repite
+  correctamente la primera pregunta cuando se le pide); el número
+  genérico de Fase 0 sigue con el eco simple, sin regresión.
+- Tenant/sesión/bot de prueba borrados al terminar, script descartable
+  borrado.
+
+### Pendiente
+
+1. **Confirmar con una llamada telefónica real** (gate ya documentado
+   en el informe original) -- la latencia real de un turno completo
+   (Telnyx STT + `generateResponse()` con reintento incluido, hasta
+   ~5-6s en esta verificación cuando DeepSeek falla primero) todavía no
+   se probó con audio real de por medio.
+2. Seguir con la Fase 3 (interrupciones reales, transcripción
+   persistida en `messages`/`leads`, selección de voz por tenant) --
+   ahora sí tiene una conversación real de la cual partir.
+3. Cuando `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID` se confirmen cargadas en
+   Render (pendiente de la sección 106), decidir si MiniMax vuelve a
+   ir primero en `PRIORITY` para simple/conversational -- la cascada ya
+   arreglada acá va a seguir funcionando igual sin importar ese cambio,
+   porque ahora hay una sola lista de verdad, no dos que puedan
+   desincronizarse.

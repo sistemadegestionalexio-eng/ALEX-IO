@@ -315,29 +315,26 @@ function selectModel(complexity, estimatedTokens) {
     const tier = PRIORITY[complexity] ? complexity : 'conversational';
     const chosen = PRIORITY[tier].find(p => availability[p]) || 'openai';
 
-    const decision = { model: modelName[chosen], maxTokens: maxTokensByTier[tier] };
+    // 19 agosto 2026: hallazgo real durante la verificación de la Fase 1 de
+    // voz -- el viejo getFallback() (borrado, ver historial) mantenía SU
+    // PROPIA lista de prioridad hardcodeada (`deepseek, gemini, openai,
+    // minimax`), desincronizada de la de acá arriba (`deepseek, openai,
+    // minimax, gemini`, con Gemini último A PROPÓSITO por su key inválida
+    // persistente). Resultado reproducido en vivo: con DeepSeek fallando
+    // (402, sin saldo) y Gemini roto (confirmado hace semanas), el intento
+    // único de fallback SIEMPRE caía en Gemini -- exactamente el proveedor
+    // que el propio comentario de arriba dice evitar -- y el usuario recibía
+    // el texto enlatado de "se cortó la señal" sin que OpenAI (sano y
+    // configurado) llegara a intentarse ni una vez. Se reemplaza el
+    // esquema "primario + 1 fallback con su propia lista" por `candidates`:
+    // la cascada completa, en el MISMO orden ya decidido acá arriba, para
+    // que nunca puedan desincronizarse de nuevo -- una sola fuente de verdad.
+    const candidates = PRIORITY[tier].filter(p => availability[p]).map(p => modelName[p]);
+    if (candidates.length === 0) candidates.push(modelName.openai);
+
+    const decision = { model: candidates[0], candidates, maxTokens: maxTokensByTier[tier] };
     const estimatedCost = (estimatedTokens / 1000) * (MODEL_COST_PER_1K[decision.model] || 0.0001);
     return { ...decision, estimatedCost };
-}
-
-function getFallback(model) {
-    // 14 julio 2026: antes gpt-4o-mini (el modelo que en la práctica termina
-    // siendo PRIMARIO para toda conversación cuando MiniMax no está
-    // configurado -- ver selectModel) caía directo a 'safeguard' si fallaba,
-    // sin intentar ningún otro proveedor real. Reproducido en vivo: un solo
-    // timeout de OpenAI dejaba al usuario con el texto hardcodeado de
-    // "se me cortó la señal". Ahora se elige dinámicamente el primer
-    // proveedor real disponible (circuit breaker + key configurada) distinto
-    // del que ya falló, en vez de un mapeo fijo.
-    const availability = {
-        'gpt-4o-mini': OPENAI_KEY && circuitBreaker.isAvailable('OPENAI'),
-        'gemini-3.5-flash': GEMINI_KEY && circuitBreaker.isAvailable('GEMINI'),
-        'deepseek-chat': DEEPSEEK_KEY && circuitBreaker.isAvailable('DEEPSEEK'),
-        'minimax-abab6.5s-chat': MINIMAX_KEY && circuitBreaker.isAvailable('MINIMAX')
-    };
-    const priority = ['deepseek-chat', 'gemini-3.5-flash', 'gpt-4o-mini', 'minimax-abab6.5s-chat'];
-    const next = priority.find(m => m !== model && availability[m]);
-    return next || 'safeguard';
 }
 
 // --- UTILS ---
@@ -1020,31 +1017,25 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
     };
 
     // --- EXECUTION LOOP ---
-    try {
-        console.log(`🤖 [SMART ROUTER] Class: ${complexity} -> Target: ${decision.model}`);
-        const callResult = await withTrace('model.call.primary', { model: decision.model, complexity }, () => tryCallModel(decision.model, decision.maxTokens));
-        responseText = callResult.text;
-        usedModel = callResult.model;
-        tokensUsed = estimateTokens(responseText) + estimatedTokens;
-    } catch (err) {
-        console.warn(`⚠️ [SMART ROUTER] Primario falló (${decision.model}):`, err.message);
-        // Record failure so circuit breaker trips and future calls skip this provider
-        const providerMap = { 'gemini-3.5-flash': 'GEMINI', 'minimax-abab6.5s-chat': 'MINIMAX', 'deepseek-chat': 'DEEPSEEK', 'gpt-4o-mini': 'OPENAI' };
-        if (providerMap[decision.model]) circuitBreaker.recordFailure(providerMap[decision.model], err.message);
-        const fallback = getFallback(decision.model);
-        
-        if (fallback === 'safeguard') {
-            responseText = ''; // Will trigger safeguard below
-        } else {
-            try {
-                console.log(`🔄 [SMART ROUTER] Fallback: ${fallback}...`);
-                const fallbackResult = await withTrace('model.call.fallback', { fallback, original: decision.model }, () => tryCallModel(fallback, decision.maxTokens));
-                responseText = fallbackResult.text;
-                usedModel = fallbackResult.model;
-                tokensUsed = estimateTokens(responseText) + estimatedTokens;
-            } catch (fErr) {
-                console.error(`❌ [SMART ROUTER] Fallback falló (${fallback}):`, fErr.message);
-            }
+    // 19 agosto 2026: recorre TODA la cascada de `decision.candidates` (ver
+    // selectModel) en vez de "primario + 1 fallback con su propia lista" --
+    // ver el comentario ahí arriba para el bug real que esto reemplaza.
+    // Cada intento fallido registra su propio circuitBreaker.recordFailure,
+    // no solo el primero.
+    const providerMap = { 'gemini-3.5-flash': 'GEMINI', 'minimax-abab6.5s-chat': 'MINIMAX', 'deepseek-chat': 'DEEPSEEK', 'gpt-4o-mini': 'OPENAI' };
+    for (let i = 0; i < decision.candidates.length; i++) {
+        const candidateModel = decision.candidates[i];
+        const label = i === 0 ? 'Target' : `Fallback #${i}`;
+        try {
+            console.log(`🤖 [SMART ROUTER] Class: ${complexity} -> ${label}: ${candidateModel}`);
+            const callResult = await withTrace(i === 0 ? 'model.call.primary' : 'model.call.fallback', { model: candidateModel, complexity }, () => tryCallModel(candidateModel, decision.maxTokens));
+            responseText = callResult.text;
+            usedModel = callResult.model;
+            tokensUsed = estimateTokens(responseText) + estimatedTokens;
+            break;
+        } catch (err) {
+            console.warn(`⚠️ [SMART ROUTER] ${label} falló (${candidateModel}):`, err.message);
+            if (providerMap[candidateModel]) circuitBreaker.recordFailure(providerMap[candidateModel], err.message);
         }
     }
 
