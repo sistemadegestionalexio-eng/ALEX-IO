@@ -12716,10 +12716,120 @@ debug en desarrollo.
 ### Pendiente
 
 Ninguno técnico -- el ítem de Information Disclosure de la sección 89
-(STRIDE) queda cerrado. Sigue pendiente, sin relación con esto, la
-Tarea #190 (opt-out accesible desde dentro del DM + manejo del webhook
-`message_deletions` para Messenger/Instagram) -- confirmada por el
-dueño ("si arreglalos"), investigación inicial ya hecha (los 2 handlers
-reales a modificar son `POST /messenger` y `POST /instagram` en
-`webhooks-multi.js`; `optOutService.js` ya expone `registerOptOut`/
-`isOptedOut`/`registerNlpOptOut`), sin código escrito todavía.
+(STRIDE) queda cerrado.
+
+---
+
+## 116. TAREA #190 CERRADA -- opt-out desde dentro del DM (ya funcionaba) +
+manejo de borrado de mensajes de Messenger/Instagram (20 agosto 2026)
+
+Cierre de la Tarea #190, confirmada por el dueño ("si arreglalos") en
+la misma sesión que la sección 115. El pedido tenía 2 partes -- una
+resultó estar ya resuelta, la otra requirió código nuevo tras
+descartar con evidencia real un supuesto que el propio proyecto tenía
+mal anotado.
+
+### 1. Opt-out reachable desde dentro del DM -- YA FUNCIONABA, sin código nuevo
+
+La sospecha original (`webhooks-multi.js` sin ninguna referencia a
+`optOutService`) era cierta en un grep directo del archivo, pero
+incompleta: `/messenger` y `/instagram` delegan TODO mensaje real a
+`messageRouterModule.handleIncomingMessage()` → `processMessageWithAI()`
+(`services/messageRouter.js`), que **ya corre un chequeo de opt-out por
+palabra clave genérico** (`stop`/`quitar`/`baja`/`no molestar`/etc.,
+vía `optOutService.registerOptOut`/`registerNlpOptOut`) para
+**cualquier plataforma**, sin distinguir `msg.platform` -- confirmado
+leyendo el código (no solo grepeando el archivo equivocado) y con una
+prueba real (ver abajo): un "STOP" real por Messenger sí crea una fila
+real en `opt_outs` con `channel: 'messenger'`.
+
+### 2. `message_deletions` -- el campo no existe en Meta; se investigó
+la forma real antes de escribir código
+
+Búsqueda real contra `developers.facebook.com/docs/messenger-platform/
+reference/webhook-events/`: 19 campos de suscripción documentados
+(`messages`, `message_edits`, `message_reactions`, etc.) -- **ninguno
+llamado `message_deletions`**. Confirmado además que el campo
+`messages` (ya suscripto, ver `adminRoutes.js:762-763`) es el que
+Meta reusa para notificar un borrado real: el objeto `message` llega
+con `is_deleted: "true"` en vez de `text` -- confirmado con una fuente
+independiente y real (el integrador open-source `airyhq/airy`, que
+documenta el mismo requisito de App Review de Meta, con el shape
+`{"message":{"mid":"<ID>","is_deleted":"true"}}`). No hacía falta
+agregar ningún campo nuevo a la suscripción del webhook -- solo saber
+reconocer la forma distinta del mismo evento.
+
+### Lo construido
+
+- **`server/sql/40_MESSAGES_PLATFORM_ID_AND_DELETION.sql`** (nueva,
+  **pendiente de correr en Supabase**): `messages.platform_message_id`
+  (TEXT, nullable, aditiva) + índice parcial -- `messages` nunca
+  guardaba el `mid` real de la plataforma, así que no había forma de
+  encontrar la copia guardada de un mensaje puntual para borrarla.
+- **`server/services/messageRouter.js`**, `logToDB()`: guarda el `mid`
+  real solo en el INBOUND de messenger/instagram (lo único que
+  necesita el paso siguiente). **Retry-sin-columna** si la migración
+  40 todavía no corrió (mismo patrón exacto ya usado en
+  `leadsAndBroadcast.js`'s `PUT /bots/:id`, sección 31) -- sin esto,
+  el insert entero hubiera fallado por la columna desconocida y habría
+  roto el logueo de TODOS los mensajes de Messenger/Instagram hasta
+  que el dueño corriera la migración, una regresión real que se evitó
+  a propósito.
+- **`server/routes/webhooks-multi.js`**: nuevo `handleMessageDeletion()`
+  -- si `messaging.message.is_deleted` es verdadero, redacta el
+  contenido guardado (`UPDATE messages SET content = '[Mensaje
+  eliminado por el usuario]' WHERE instance_id=X AND
+  platform_message_id=mid`) y **corta el flujo con `continue`** -- no
+  llama a `handleIncomingMessage()`, así que un evento de borrado
+  nunca dispara una respuesta de IA. Aplicado a `/messenger` e
+  `/instagram`. Si la migración no corrió, el error se atrapa y
+  loguea, sin romper el ack del webhook (200 igual, como debe ser para
+  no generar reintentos agresivos de Meta).
+
+### Verificado (evidencia real, servidor Express real montando el router
+real + Supabase real, sin mocks -- 3 rondas hasta llegar a 10/10, cada
+fallo intermedio fue un bug del propio script de prueba, no del código)
+
+- `node -c` en ambos archivos. Test suite completo: **29/29**.
+- **10/10 checks**: inbound normal → 200, logueado con
+  `instance_id`/`tenant_id` reales (resueltos vía `whatsapp_sessions`,
+  no el fallback genérico); `platform_message_id` se intenta guardar
+  (confirmado que cae gracefully al retry sin columna, sin romper el
+  insert); "STOP" real → 200 y **fila real en `opt_outs`** con
+  `channel: 'messenger'`; evento de borrado (`is_deleted:true`) → 200,
+  **sin crear ninguna fila nueva** (conteo antes/después idéntico,
+  confirma que no disparó IA); error real `42703` (columna no existe)
+  atrapado y logueado sin romper el ack; firma inválida → 403 (sigue
+  rechazando); mismo comportamiento de borrado confirmado para
+  Instagram.
+- 2 rondas previas con fallos falsos, diagnosticados y corregidos en
+  el propio script antes de confiar en el resultado: (a) el insert de
+  `whatsapp_sessions` de prueba fallaba en silencio por 2 columnas
+  NOT NULL no contempladas (`key_type`/`key_id`/`value`, ya documentado
+  en la sección 73; y `session_id`, no documentado hasta ahora) --
+  sin la sesión real, `resolveInstanceId()` no encontraba nada y todo
+  caía al tenant `'global-tenant'` genérico; (b) el `senderId` de
+  prueba (`'psid_' + Date.now()`) no era puramente numérico como un
+  PSID/IGSID real, así que `optOutService.registerOptOut()` (que hace
+  `String(userPhone).replace(/\D/g, '')`) guardaba un valor distinto
+  al que se estaba consultando -- corregido usando IDs de prueba
+  puramente numéricos, más fieles a la forma real de Meta.
+- Script descartable (`server/scratch/verify_optout_deletion.js`)
+  borrado al terminar, todos los datos de prueba (tenant, sesiones,
+  mensajes, `opt_outs`) limpiados de la base real.
+- Commit `2780e27`, pusheado a `origin/main`. Deploy confirmado por
+  reset real de `uptime` en `/health` (1484s → 32s).
+
+### Pendiente
+
+1. **El dueño tiene que correr `40_MESSAGES_PLATFORM_ID_AND_DELETION.sql`**
+   en el SQL Editor de Supabase -- sin eso, el borrado real sigue
+   respondiendo 200 (no rompe nada, confirmado) pero no puede redactar
+   ningún contenido todavía, porque no hay ninguna fila con
+   `platform_message_id` guardado para encontrar.
+2. Una vez corrida, repetir la verificación de punta a punta para
+   confirmar el camino completo (guardar `mid` real → borrar → contenido
+   redactado de verdad) -- hoy solo se verificó el camino
+   "no-crashea-sin-la-columna", el camino con la columna aplicada
+   quedó como "SKIP" en el script (falla-segura correcta, no una
+   verificación completa).
