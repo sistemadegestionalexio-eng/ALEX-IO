@@ -353,12 +353,12 @@ const SaasDashboard = ({ isTeamMember = false }) => {
                     access_token: saveDraft.accessToken,
                     phone_number_id: saveDraft.phoneNumberId,
                     d360_api_key: saveDraft.d360ApiKey,
-                    discord_token: saveDraft.discordToken,
-                    // 23 julio 2026: se sacaron tiktok_access_token/tiktok_seller_id
-                    // de este payload -- el backend (PUT /bots/:id) solo lee las
-                    // variantes camelCase, así que estas claves snake_case nunca
-                    // hicieron nada. TikTok real se conecta desde el Centro de
-                    // Canales (TikTokConnect -> /channel-credentials).
+                    // 23 julio 2026: se sacaron tiktok_access_token/tiktok_seller_id,
+                    // y 19 agosto 2026 discord_token, de este payload -- el backend
+                    // (PUT /bots/:id) solo lee las variantes camelCase, así que estas
+                    // claves snake_case nunca hicieron nada. TikTok y Discord reales
+                    // se conectan desde el Centro de Canales (TikTokConnect/
+                    // DiscordConnect -> /channel-credentials).
                     manychat_token: saveDraft.manychatToken,
                     hotLeadCriteria: saveDraft.hotLeadCriteria || null,
                     hubspotAccessToken: saveDraft.hubspotAccessToken,
@@ -631,7 +631,6 @@ const SaasDashboard = ({ isTeamMember = false }) => {
                       accessToken: data.accessToken,
                       metaPhoneNumberId: data.metaPhoneNumberId,
                       d360ApiKey: data.d360ApiKey,
-                      discordToken: data.discordToken,
                       manychatToken: data.manychatToken,
                       identity: data.botName,
                       strategy: data.salesStyle || 'consultive'

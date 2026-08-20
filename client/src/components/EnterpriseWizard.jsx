@@ -50,15 +50,11 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
     accessToken: config?.accessToken || '',
     metaPhoneNumberId: config?.metaPhoneNumberId || '',
     d360ApiKey: config?.d360ApiKey || '',
-    discordToken: config?.discordToken || '',
-    discordPublicKey: config?.discordPublicKey || '',
-    discordAppId: config?.discordAppId || '',
     manychatToken: config?.manychatToken || '',
     targetLanguage: config?.targetLanguage || 'es'
   });
 
   const [validating, setValidating] = useState(null);
-  const [validationStatus, setValidationStatus] = useState({ discord: null, whatsapp: null });
   const [expandedCard, setExpandedCard] = useState(null);
   const [copilotInstruction, setCopilotInstruction] = useState('');
   // 17 julio 2026: se saca INDUSTRY_TEMPLATES/applyTemplate/selectedTemplate --
@@ -107,26 +103,6 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
 
   const handleChange = (field, value) => {
     setData(prev => ({ ...prev, [field]: value }));
-    if (field.startsWith('discord')) setValidationStatus(s => ({ ...s, discord: null }));
-  };
-
-  const handleValidate = async (platform) => {
-    setValidating(platform);
-    try {
-        const payload = { discordToken: data.discordToken };
-
-        const res = await fetch(`/api/saas/validate-credentials/${platform}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const result = await res.json();
-        setValidationStatus(s => ({ ...s, [platform]: result.success ? 'success' : 'error' }));
-    } catch (e) {
-        setValidationStatus(s => ({ ...s, [platform]: 'error' }));
-    } finally {
-        setValidating(null);
-    }
   };
 
   const renderStep = () => {
@@ -387,44 +363,13 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
                         El conector real de TikTok vive en el Centro de Canales
                         (ChannelHub -> TikTokConnect, App ID/Secret/Seller ID). */}
 
-                    {/* Discord */}
-                    <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">
-                        <button onClick={() => toggleCard('discord')} className="w-full flex items-center justify-between p-4 hover:bg-slate-800 transition-colors text-left">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2 rounded-lg bg-black/20 text-[#5865F2]"><GlobeIcon size={18} /></div>
-                                <div>
-                                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                                        Discord Server Bot
-                                        {validationStatus.discord === 'success' || data.discordToken ? (
-                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Conectado</span>
-                                        ) : validationStatus.discord === 'error' ? (
-                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 uppercase tracking-wider">⚠ Inválido</span>
-                                        ) : (
-                                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 uppercase tracking-wider flex items-center gap-1"><span className="w-1 h-1 rounded-full border border-slate-500" /> No configurado</span>
-                                        )}
-                                    </h4>
-                                    <p className="text-[10px] text-slate-400 mt-0.5">Responde en canales y mensajes directos de Discord</p>
-                                </div>
-                            </div>
-                            {expandedCard === 'discord' ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
-                        </button>
-                        <AnimatePresence>
-                            {expandedCard === 'discord' && (
-                                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="border-t border-slate-800 overflow-hidden">
-                                    <div className="p-4 bg-black/20 space-y-3">
-                                        <div>
-                                            <label className="block text-[10px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">Bot Token</label>
-                                            <input type="password" value={data.discordToken} onChange={(e) => handleChange('discordToken', e.target.value)} className="w-full bg-black/40 border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-[#5865F2]/50 transition-all text-xs font-mono" placeholder="Tu Discord Bot Token..." />
-                                        </div>
-                                        <button onClick={() => handleValidate('discord')} disabled={validating === 'discord'} className="px-4 py-2 bg-[#5865F2] hover:bg-[#4752C4] text-white text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all flex items-center gap-2">
-                                            {validating === 'discord' ? <Loader className="animate-spin" size={14} /> : <CheckCircle2 size={14} />}
-                                            Validar Token
-                                        </button>
-                                    </div>
-                                </motion.div>
-                            )}
-                        </AnimatePresence>
-                    </div>
+                    {/* 19 agosto 2026: la tarjeta de Discord se quitó de acá -- mismo
+                        patrón que TikTok arriba, un solo campo (discordToken) que
+                        pegaba a /api/saas/validate-credentials/discord (ruta que no
+                        existe) y nunca llegaba al backend real. El conector real de
+                        Discord (bot compartido + guildId, o bot propio con
+                        applicationId/botToken/publicKey) vive en el Centro de
+                        Canales (ChannelHub -> DiscordConnect). */}
 
                     {/* ManyChat */}
                     <div className="bg-slate-800 border border-slate-700 rounded-xl overflow-hidden transition-all">

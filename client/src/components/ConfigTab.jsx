@@ -464,27 +464,16 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                              </div>
                         </div>
 
-                        {/* Developer Tools */}
-                        <div className="mt-8 pt-6 border-t border-white/5">
-                             <p className="text-[10px] text-slate-600 uppercase font-black tracking-widest mb-4">Integraciones Adicionales (Devs)</p>
-                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 opacity-50 hover:opacity-100 transition-opacity">
-                                <div>
-                                    <input
-                                        type="password"
-                                        value={configDraft.discord_token || configDraft.discordToken || ''}
-                                        onChange={e => setConfigDraft(p => ({ ...p, discordToken: e.target.value }))}
-                                        className="w-full bg-black/40 border border-white/10 rounded-lg px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all text-xs font-mono"
-                                        placeholder="Discord Bot Token"
-                                    />
-                                </div>
-                                {/* 23 julio 2026: se sacó el input de TikTok Seller ID -- este
-                                    campo nunca llegaba al backend (PUT /bots/:id solo lee
-                                    camelCase, el payload mandaba snake_case) y aunque llegara,
-                                    no seteaba external_mapping_key, así que el ruteo de
-                                    webhooks jamás funcionaba por este camino. TikTok se
-                                    conecta desde el Centro de Canales (TikTokConnect). */}
-                             </div>
-                        </div>
+                        {/* 19 agosto 2026: se sacó la sección "Integraciones Adicionales
+                            (Devs)" -- su único campo (Discord Bot Token) tenía el mismo
+                            bug snake_case/camelCase ya arreglado para TikTok (sección
+                            23 julio): el payload mandaba discord_token, el backend solo
+                            lee camelCase, y aunque llegara nunca seteaba
+                            external_mapping_key, así que el ruteo de webhooks jamás
+                            funcionaba por este camino. Discord se conecta de verdad
+                            desde el Centro de Canales (ChannelHub -> DiscordConnect,
+                            bot compartido + guildId o bot propio con
+                            applicationId/botToken/publicKey). */}
                     </div>
                 </div>
 
@@ -589,7 +578,6 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                         voice: configDraft.voice,
                         maxWords: configDraft.maxWords,
                         maxMessages: configDraft.maxMessages,
-                        discordToken: configDraft.discordToken,
                         manychatToken: configDraft.manychatToken
                     }}
                     onSave={(data) => {
@@ -601,7 +589,6 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                             voice: data.voice,
                             maxWords: data.maxWords,
                             maxMessages: data.maxMessages,
-                            discordToken: data.discordToken,
                             manychatToken: data.manychatToken
                         }));
                         setPhase('advanced');

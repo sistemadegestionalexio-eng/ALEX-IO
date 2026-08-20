@@ -290,15 +290,39 @@ router.post('/channel-credentials', async (req, res) => {
       });
     }
 
-    const { encrypt } = require('../utils/encryptionHelper');
+    const { encrypt, decrypt } = require('../utils/encryptionHelper');
     const instanceId = channelCredentialsInstanceId(provider, tenantId);
+
+    // Merge contra lo ya guardado en vez de reemplazar el objeto entero.
+    // Discord tiene 2 flujos independientes sobre la MISMA fila (bot
+    // compartido + guildId, o bot propio + applicationId/botToken/
+    // publicKey) — sin merge, guardar uno borraría los campos del otro.
+    // TikTok/360dialog no lo necesitan (siempre mandan el set completo en
+    // un solo POST) pero el merge es un no-op para ellos: mandar todos
+    // los campos sigue pisando todos los campos, mismo comportamiento
+    // que antes.
+    let mergedCredentials = { ...credentials };
+    try {
+      const { data: existingRow } = await supabase
+        .from('whatsapp_sessions')
+        .select('credentials_encrypted')
+        .eq('instance_id', instanceId)
+        .maybeSingle();
+      if (existingRow?.credentials_encrypted) {
+        const existingCredentials = JSON.parse(decrypt(existingRow.credentials_encrypted));
+        mergedCredentials = { ...existingCredentials, ...credentials };
+      }
+    } catch (e) {
+      console.warn(`[CHANNEL-CREDS] No se pudieron leer credenciales previas de ${provider}, se guardan solo las nuevas:`, e.message);
+    }
 
     // Clave de ruteo de webhooks entrantes: sin esto, resolveInstanceId()
     // nunca encuentra al tenant y el mensaje cae al bucket default.
     const externalMappingKey =
       req.body.externalMappingKey ||
-      credentials.tiktokSellerId ||
-      credentials.guildId ||
+      mergedCredentials.tiktokSellerId ||
+      mergedCredentials.applicationId ||
+      mergedCredentials.guildId ||
       null;
 
     const { error } = await supabase
@@ -311,8 +335,8 @@ router.post('/channel-credentials', async (req, res) => {
         // Solo campos NO sensibles en claro (para que la UI muestre estado);
         // los secretos van encriptados a credentials_encrypted, que es lo
         // único que instanceLoader/adapterFactory leen para enviar.
-        value:                 JSON.stringify(filterPublicCredentialFields(credentials)),
-        credentials_encrypted: encrypt(JSON.stringify(credentials)),
+        value:                 JSON.stringify(filterPublicCredentialFields(mergedCredentials)),
+        credentials_encrypted: encrypt(JSON.stringify(mergedCredentials)),
         external_mapping_key:  externalMappingKey,
         tenant_id:             tenantId,
         provider:              provider,

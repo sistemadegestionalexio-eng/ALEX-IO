@@ -10,6 +10,19 @@ const DiscordConnect = ({ instanceId }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  // 20 agosto 2026 -- opción "bot propio": en vez de invitar el bot
+  // compartido de ALEX IO y usar el guildId para identificarse, el tenant
+  // puede traer SU PROPIA app de Discord (Bot Token + Public Key +
+  // Application ID). Mismo patrón que TikTokConnect.jsx -- coexiste con
+  // el flujo simple de arriba, no lo reemplaza. Antes, `discordWebhook.js`
+  // ni siquiera leía el guildId guardado por este mismo componente para
+  // resolver el tenant -- ver el comentario real del fix en el backend.
+  const [ownBot, setOwnBot] = useState(false);
+  const [applicationId, setApplicationId] = useState('');
+  const [botToken, setBotToken] = useState('');
+  const [publicKey, setPublicKey] = useState('');
+  const [ownBotConnected, setOwnBotConnected] = useState(false);
+
   const discordClientId = import.meta.env.VITE_DISCORD_CLIENT_ID || '123456789012345678';
   const inviteUrl = `https://discord.com/oauth2/authorize?client_id=${discordClientId}&permissions=8&scope=bot%20applications.commands`;
 
@@ -27,6 +40,15 @@ const DiscordConnect = ({ instanceId }) => {
           if (data?.credentials?.guildId) {
             setGuildId(data.credentials.guildId);
             setSaved(true);
+          }
+          // publicKey/applicationId no son secretos (Discord los trata como
+          // públicos) -- sí vuelven en el GET. botToken nunca vuelve
+          // (filtrado como secreto, mismo criterio que el resto del proyecto).
+          if (data?.credentials?.applicationId) {
+            setApplicationId(data.credentials.applicationId);
+            setPublicKey(data.credentials.publicKey || '');
+            setOwnBot(true);
+            setOwnBotConnected(true);
           }
         }
       } catch (e) {
@@ -59,6 +81,66 @@ const DiscordConnect = ({ instanceId }) => {
       if (!res.ok) throw new Error('Error al guardar credenciales');
       setSaved(true);
       setTimeout(() => setSaved(false), 4000);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveOwnBot = async () => {
+    if (!applicationId.trim() || !botToken.trim() || !publicKey.trim()) {
+      setError('Application ID, Bot Token y Public Key son requeridos.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_URL}/api/saas/channel-credentials`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({
+          provider: 'discord',
+          credentials: {
+            applicationId: applicationId.trim(),
+            botToken: botToken.trim(),
+            publicKey: publicKey.trim()
+          }
+        })
+      });
+      if (!res.ok) throw new Error('Error al guardar credenciales');
+      setOwnBotConnected(true);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 4000);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDisconnectOwnBot = async () => {
+    if (!window.confirm('¿Desconectar tu bot propio de Discord? Se detendrán las respuestas automáticas de esa app.')) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API_URL}/api/saas/channel-credentials`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({
+          provider: 'discord',
+          credentials: {
+            applicationId: '',
+            botToken: '',
+            publicKey: ''
+          }
+        })
+      });
+      if (!res.ok) throw new Error('Error al desconectar');
+      setApplicationId('');
+      setBotToken('');
+      setPublicKey('');
+      setOwnBotConnected(false);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -175,6 +257,91 @@ const DiscordConnect = ({ instanceId }) => {
             </button>
           )}
         </div>
+      </div>
+
+      {/* Bot propio (avanzado) */}
+      <div style={S.section}>
+        <div
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
+          onClick={() => setOwnBot(!ownBot)}
+        >
+          <div style={S.sectionLabel}>🛠️ AVANZADO: USAR TU PROPIO BOT</div>
+          <span style={{ fontSize: 11, color: '#5865F2', fontFamily: "'DM Mono', monospace" }}>
+            {ownBot ? '▲ Ocultar' : '▼ Mostrar'}
+          </span>
+        </div>
+
+        {ownBot && (
+          <>
+            <div style={{ margin: '16px 0 24px', fontSize: 13, color: '#A3A3C2', lineHeight: 1.6 }}>
+              Si preferís que tu propia app de Discord responda (en vez del bot compartido de ALEXIO),
+              traé tus propias credenciales de{' '}
+              <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer" style={{ color: '#5865F2' }}>
+                Discord Developer Portal
+              </a>.
+              {ownBotConnected && (
+                <span style={{ ...S.statusBadge, ...S.statusActive, marginLeft: 8 }}>
+                  <span style={{ ...S.statusDot, background: '#22c55e' }} /> Bot propio conectado
+                </span>
+              )}
+            </div>
+
+            <div style={S.fieldGroup}>
+              <label style={S.label}>Application ID *</label>
+              <input
+                style={S.input}
+                type="text"
+                placeholder="Ej: 1522940000197677196"
+                value={applicationId}
+                onChange={(e) => setApplicationId(e.target.value)}
+              />
+            </div>
+
+            <div style={S.fieldGroup}>
+              <label style={S.label}>Bot Token *</label>
+              <input
+                style={S.input}
+                type="password"
+                placeholder="Ej: MTIzNDU2Nzg5MDEy..."
+                value={botToken}
+                onChange={(e) => setBotToken(e.target.value)}
+              />
+              <span style={{ fontSize: 10, color: '#5865F2', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <HelpCircle size={10} />
+                Nunca se muestra de nuevo una vez guardado — se encripta en el servidor.
+              </span>
+            </div>
+
+            <div style={S.fieldGroup}>
+              <label style={S.label}>Public Key *</label>
+              <input
+                style={S.input}
+                type="text"
+                placeholder="Ej: a1b2c3d4e5f6..."
+                value={publicKey}
+                onChange={(e) => setPublicKey(e.target.value)}
+              />
+              <span style={{ fontSize: 10, color: '#5865F2', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <HelpCircle size={10} />
+                La necesitamos para verificar que las interacciones vienen de verdad de Discord.
+              </span>
+            </div>
+
+            {error && <div style={S.error}>⚠️ {error}</div>}
+
+            <div style={{ display: 'flex', gap: 12, marginTop: 24 }}>
+              <button style={S.btnGold} onClick={handleSaveOwnBot} disabled={saving}>
+                {saving ? '⏳ Guardando...' : '💾 Guardar Bot Propio'}
+              </button>
+
+              {ownBotConnected && (
+                <button style={S.btnDisconnect} onClick={handleDisconnectOwnBot} disabled={saving}>
+                  Desconectar Bot Propio
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

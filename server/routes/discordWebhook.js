@@ -13,8 +13,61 @@
 const express = require('express');
 const router = express.Router();
 const { verifyKey } = require('discord-interactions');
-const { supabase, isSupabaseEnabled } = require('../services/supabaseClient');
+const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../services/supabaseClient');
 const { loadInstanceConfig } = require('../services/instanceLoader');
+const { decrypt } = require('../utils/encryptionHelper');
+
+const db = () => supabaseAdmin || supabase;
+
+// 20 agosto 2026 -- Discord tiene 2 formas de conectar (DiscordConnect.jsx):
+// (1) bot compartido de ALEX IO + `guildId` del tenant (invitar el bot
+// oficial a su servidor), o (2) bot propio del tenant (Bot Token + Public
+// Key + Application ID, mismo patrón que TikTok). Hallazgo real: el (1) ya
+// guardaba `guildId` vía /channel-credentials desde que se construyó, pero
+// este webhook NUNCA lo leía para resolver el tenant -- solo confiaba en
+// `req.query.botId` (que la UI real nunca setea). Se resuelve el tenant
+// real por `application_id`/`guild_id` del propio payload de Discord (los
+// trae cualquier interacción real) contra `whatsapp_sessions`
+// (provider='discord'). Si el tenant tiene su propia Public Key guardada
+// (opción de bot propio), se verifica la firma con ESA clave -- si no, cae
+// a la `DISCORD_PUBLIC_KEY` global (bot compartido, o demo/test ya
+// verificado en producción). `req.query.botId` se mantiene como último
+// fallback para no romper nada de lo ya probado.
+async function resolveTenantDiscordSession(applicationId, guildId) {
+    if (!isSupabaseEnabled || (!applicationId && !guildId)) return null;
+    const baseSelect = () => db()
+        .from('whatsapp_sessions')
+        .select('instance_id, tenant_id, credentials_encrypted, status')
+        .eq('provider', 'discord')
+        .eq('status', 'online');
+
+    try {
+        // application_id (bot propio) es más específico que guild_id (bot
+        // compartido) -- se prueba primero.
+        if (applicationId) {
+            const { data } = await baseSelect().eq('external_mapping_key', applicationId).maybeSingle();
+            if (data) return data;
+        }
+        if (guildId) {
+            const { data } = await baseSelect().eq('external_mapping_key', guildId).maybeSingle();
+            if (data) return data;
+        }
+        return null;
+    } catch (err) {
+        console.warn('[Discord] No se pudo resolver el tenant por application_id/guild_id, usando fallback:', err.message);
+        return null;
+    }
+}
+
+function extractTenantPublicKey(session) {
+    if (!session?.credentials_encrypted) return null;
+    try {
+        const decrypted = JSON.parse(decrypt(session.credentials_encrypted));
+        return decrypted.publicKey || null;
+    } catch {
+        return null;
+    }
+}
 
 // 23 julio 2026 (bug preexistente real encontrado y arreglado): index.js
 // monta un express.json() GLOBAL (sin filtro de path) ANTES que este router,
@@ -32,8 +85,18 @@ const { loadInstanceConfig } = require('../services/instanceLoader');
 router.post('/', async (req, res) => {
     const signature = req.headers['x-signature-ed25519'];
     const timestamp = req.headers['x-signature-timestamp'];
-    const publicKey = process.env.DISCORD_PUBLIC_KEY;
+    const globalPublicKey = process.env.DISCORD_PUBLIC_KEY;
     const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}));
+
+    // Parseo temprano SOLO para extraer application_id/guild_id -- no se
+    // actúa sobre nada del contenido todavía, es únicamente la clave de
+    // búsqueda para saber CON QUÉ Public Key verificar la firma real.
+    let earlyBody = {};
+    try { earlyBody = JSON.parse(rawBody.toString()); } catch { /* se valida abajo */ }
+
+    const tenantSession = await resolveTenantDiscordSession(earlyBody.application_id, earlyBody.guild_id);
+    const tenantPublicKey = extractTenantPublicKey(tenantSession);
+    const publicKey = tenantPublicKey || globalPublicKey;
 
     // 31 jul 2026 (auditoría STRIDE): antes, sin DISCORD_PUBLIC_KEY
     // configurada, la verificación se saltaba por completo (mismo patrón
@@ -41,17 +104,24 @@ router.post('/', async (req, res) => {
     // Fail-closed real: sin key configurada, se rechaza en producción.
     if (!publicKey) {
         if (process.env.NODE_ENV === 'production') {
-            console.warn('[Discord] DISCORD_PUBLIC_KEY no configurada -- rechazando webhook en producción.');
+            console.warn('[Discord] Ni la key del tenant ni DISCORD_PUBLIC_KEY están configuradas -- rechazando webhook en producción.');
             return res.status(401).send('Signature verification not configured');
         }
-        console.warn('[Discord] DISCORD_PUBLIC_KEY no configurada -- verificación salteada (solo fuera de producción).');
+        console.warn('[Discord] Sin ninguna Public Key configurada -- verificación salteada (solo fuera de producción).');
     } else {
         if (!signature || !timestamp) {
             console.warn('[Discord] Firma ausente — rechazando request');
             return res.status(401).send('Bad request signature');
         }
 
-        const isValid = verifyKey(rawBody, signature, timestamp, publicKey);
+        // 20 agosto 2026 (bug real encontrado en la propia verificación de esta
+        // sesión): verifyKey() de discord-interactions es ASYNC -- sin este
+        // `await`, `isValid` era siempre el objeto Promise (truthy), así que
+        // `if (!isValid)` nunca rechazaba nada, sin importar qué firma llegara.
+        // Confirmado con una prueba real: una firma calculada con una clave
+        // DISTINTA a la publicada igual pasaba. Nunca se había verificado de
+        // verdad ninguna firma desde que se reescribió este archivo.
+        const isValid = await verifyKey(rawBody, signature, timestamp, publicKey);
         if (!isValid) {
             console.warn('[Discord] Firma inválida — rechazando');
             return res.status(401).send('Bad request signature');
@@ -78,7 +148,10 @@ router.post('/', async (req, res) => {
             || body.data?.name
             || 'hola';
         const userId = body.member?.user?.id || body.user?.id;
-        const botId = req.query.botId;
+        // Tenant real resuelto arriba por application_id/guild_id --
+        // `req.query.botId` queda solo como último fallback (bot global/
+        // demo, mismo comportamiento ya verificado en producción).
+        const botId = tenantSession?.instance_id || req.query.botId;
 
         try {
             // 23 julio 2026 (bug real encontrado y arreglado): antes se llamaba
@@ -94,7 +167,7 @@ router.post('/', async (req, res) => {
             // messageRouter.js/telegramWebhook.js/webhooks-multi.js) y armar
             // el botConfig correctamente antes de llamar a generateResponse.
             const instanceConfig = await loadInstanceConfig(botId) || {};
-            const tenantId = instanceConfig.tenantId || 'tenant_superadmin';
+            const tenantId = tenantSession?.tenant_id || instanceConfig.tenantId || 'tenant_superadmin';
 
             const botConfig = {
                 bot_name: instanceConfig.personality?.botName || instanceConfig.companyName || 'Asistente',
