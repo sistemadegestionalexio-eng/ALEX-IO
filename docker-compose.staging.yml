@@ -5,6 +5,12 @@ services:
     environment:
       NODE_ENV: staging
       WORKER_ID: worker-staging
+      # 20 agosto 2026 -- sin esto, este worker apunta a la misma Supabase de
+      # producción y correría restoreSessions()/crons igual que un worker real
+      # -- exactamente el bug de la sección 99 (2 procesos primary peleando la
+      # misma sesión de Baileys). PROCESS_ROLE=backup lo deja sirviendo solo
+      # API/web para pruebas manuales, sin tocar sesiones ni cron reales.
+      PROCESS_ROLE: backup
       MAX_BOTS: 5
       LOG_LEVEL: debug
     ports:
