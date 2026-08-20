@@ -13,7 +13,32 @@ router.get('/', (req, res) => {
 });
 
 // GET /health/ready and /health/detailed — readiness (verifica dependencias con latencia y métricas)
+//
+// 19 agosto 2026 (auditoría Codex, revisada y confirmada real): estas 2
+// rutas quedaban públicas -- exponían latencia de Supabase/Redis, memoria
+// del proceso, cantidad de bots, versión, worker_id y hostname a
+// cualquiera, sin auth. `ADMIN_HEALTH_TOKEN` ya existía como variable
+// OBLIGATORIA en producción (utils/envValidator.js) -- el nombre sugiere
+// que se pensó para esto, pero nunca se cableó a ningún lado; su único uso
+// real hoy era como fallback de CRON_MASTER_KEY en cron-billing.js. Se
+// reusa acá en vez de crear un secreto nuevo. `/health` (liveness simple,
+// lo único que Render necesita) sigue 100% público -- solo se protegen
+// las 2 rutas con detalle operativo real.
 router.get(['/ready', '/detailed'], async (req, res) => {
+    const expectedToken = process.env.ADMIN_HEALTH_TOKEN;
+    if (expectedToken) {
+        const provided = req.headers['x-admin-health-token'];
+        if (provided !== expectedToken) {
+            return res.status(401).json({ error: 'Unauthorized' });
+        }
+    } else if (process.env.NODE_ENV === 'production') {
+        // No debería pasar nunca -- envValidator.js exige esta variable al
+        // arrancar en producción -- pero fail-closed real por si acaso.
+        return res.status(503).json({ error: 'ADMIN_HEALTH_TOKEN no configurada' });
+    } else {
+        console.warn('⚠️ [Health] ADMIN_HEALTH_TOKEN no configurada -- /health/ready y /health/detailed sin protección (solo fuera de producción).');
+    }
+
     const start = Date.now();
     const checks = {};
     let status = 'ok';

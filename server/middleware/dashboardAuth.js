@@ -5,10 +5,15 @@ if (process.env.NODE_ENV === 'production' && !process.env.DASHBOARD_API_KEY) {
 
 /**
  * Simple API key authentication for dashboard
- * Accepts header 'x-api-key' or query param 'api_key'
+ * Solo header 'x-api-key' -- 19 agosto 2026 (auditoría Codex): antes
+ * también aceptaba `?api_key=` por query param, que queda en logs de
+ * acceso, historial del navegador y proxies intermedios. Confirmado que
+ * este middleware no está cableado a ninguna ruta real hoy (grep en todo
+ * `server/` -- solo su propio test lo importa), pero se corrige igual
+ * para que si alguien lo cablea a futuro no herede el patrón inseguro.
  */
 function authenticateDashboard(req, res, next) {
-    const apiKey = (req.headers['x-api-key'] || req.query.api_key || '').toString();
+    const apiKey = (req.headers['x-api-key'] || '').toString();
     const validKey = process.env.DASHBOARD_API_KEY;
 
     // If no dashboard key is configured (non-production), allow access but warn
