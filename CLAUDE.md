@@ -12379,3 +12379,119 @@ los demás chequeos, y se agrega al email de alerta si corresponde.
    interrupciones, confirmar que la voz/idioma elegidos suenan bien).
    No se redactó como documento aparte -- el estado real ya queda
    trazado en las secciones 108-112 de este mismo archivo.
+
+---
+
+## 113. AUDITORÍA PRE-PRODUCCIÓN DE CODEX — 5 HALLAZGOS REALES CORREGIDOS (19 agosto 2026)
+
+El dueño pegó un informe de Codex ("Auditoría Final Pre-Producción") con 5
+hallazgos marcados como bloqueantes antes de un go-live limpio. Mismo
+criterio de toda la sesión: se verificó cada uno contra el código real
+antes de tocar nada, no se aceptó el reporte a ciegas.
+
+### Los 5, confirmados reales y corregidos
+
+1. **`/health/ready` y `/health/detailed` públicos, sin auth** --
+   confirmado leyendo `routes/healthRoutes.js` y su mount en `index.js`
+   (`app.use('/health', ...)`, sin ningún middleware de auth por
+   delante): exponían latencia real de Supabase/Redis/Bull, memoria del
+   proceso, cantidad de bots, `worker_id`, `process_role` y `hostname` a
+   cualquiera, sin login. **Hallazgo de bonus al investigar el fix**:
+   `ADMIN_HEALTH_TOKEN` ya existe como variable **obligatoria en
+   producción** (`utils/envValidator.js`, el boot falla sin ella) -- el
+   nombre sugiere que se pensó justo para esto, pero nunca se cableó a
+   ningún lado; su único uso real era como fallback de `CRON_MASTER_KEY`
+   en `cron-billing.js`. Se reusa acá en vez de inventar un secreto
+   nuevo. `/health` (liveness mínimo, lo único que Render podría llegar
+   a necesitar) sigue 100% público -- solo se protegen las 2 rutas con
+   detalle operativo real, con el header `x-admin-health-token`.
+   Fail-closed real en producción si por algún motivo la variable
+   faltara (no debería pasar nunca, dado el boot-check).
+2. **`dashboardAuth.js` aceptaba `api_key` por query param** --
+   confirmado en el código (línea 11, `req.query.api_key` además del
+   header). Corregido a solo header. **Matiz real que Codex no marcó**:
+   este middleware está **completamente desconectado** -- `grep` en todo
+   `server/` confirma que ningún archivo de rutas lo importa, solo su
+   propio test. No es un endpoint vivo filtrando keys en logs hoy, pero
+   se corrigió igual para que si alguien lo cablea a futuro no herede el
+   patrón inseguro.
+3. **`backup_files/`** -- 3 archivos tracked en git
+   (`DiscordConnect.jsx`, `TelegramConnect.jsx`, `telegramWebhook.js`),
+   confirmado con `grep` que ninguno tiene una sola referencia real
+   (`import`/`require`) en `client/src` ni `server/` -- los componentes
+   reales con el mismo nombre viven en `client/src/components/`, sin
+   relación. El `telegramWebhook.js` viejo sí tenía el fallback inseguro
+   `process.env.TELEGRAM_WEBHOOK_SECRET || 'alexio_secret'` que citó
+   Codex, más una segunda falla fail-open no mencionada (`GET /verify`
+   comparaba el query param directo contra la env var sin chequear que
+   existiera). Carpeta completa borrada.
+4. **`scratch_replace_broadcast.js` / `scripts_admin/scratch_replace.js`**
+   -- confirmados: scripts que leen `whatsappSaas.js`/`alexBrain.js`
+   completos, cortan por número de línea fijo (`lines.slice(0, 2191)`,
+   etc.) y reescriben el archivo con `fs.writeFileSync`. Ambos ya
+   corrieron -- el código actual de ambos archivos objetivo ya refleja
+   el resultado -- pero los números de línea quedaron obsoletos tras los
+   refactors de esta sesión (sección 71-82); re-ejecutarlos hoy por error
+   cortaría el archivo en un punto random y lo corrompería. Borrados.
+5. **`.env.staging` versionado con forma de secreto** -- confirmado
+   tracked en git pese a que `.gitignore` ya tiene `.env.*` (se agregó
+   ANTES de esa regla, y gitignore no destrackea retroactivamente).
+   Contenido confirmado 100% placeholder (`SUPABASE_URL=https://TU_PROYECTO_STAGING...`,
+   `SUPABASE_SERVICE_KEY=eyJ...staging_key`) -- nunca fue un secreto
+   real, pero normalizaba mal el patrón. Renombrado a
+   `.env.staging.example` (mismo criterio que `.env.example`), contenido
+   preservado.
+
+### Un hallazgo revisado y rechazado, con la razón
+
+`passOnStoreError: true` en el rate limiter global (`index.js`) --
+Codex sugería evaluar fail-closed. Se revisó y **se decide NO
+cambiarlo**: si Redis tiene un blip transitorio, fail-closed bloquearía
+TODO el tráfico de la API (una caída real de producción autoinducida)
+en vez de simplemente perder la protección de rate-limit por un rato
+(degradación, no caída). El riesgo de una interrupción real total es
+peor que el riesgo que fail-open mitiga acá -- la mitigación correcta es
+la confiabilidad de Redis en sí (ya con `REDIS_URL` obligatoria en
+producción), no bloquear el tráfico legítimo cuando falla.
+
+### Por qué Codex reportó "siguen presentes" en un segundo pase
+
+Los 5 fixes de arriba se aplicaron y verificaron localmente, pero el
+primer commit se armó y quedó **sin pushear** un rato -- Codex audita el
+repo real (GitHub), así que su segunda pasada, corrida antes del push,
+vio exactamente el mismo estado que la primera. Nada raro del lado del
+código -- confirmado con `git ls-tree -r origin/main` después del push
+real que los 3 paths (`backup_files`, `scratch_replace*`,
+`.env.staging`) ya no existen en el árbol remoto.
+
+### Verificado (evidencia real, contra producción, no solo local)
+
+- `node -c` en los 2 archivos backend tocados. Test suite completo:
+  29/29.
+- **Round-trip HTTP real contra un servidor local** (sin mocks): `GET
+  /health` sin token → `200`; `GET /health/ready` sin token → `401`;
+  con token incorrecto → `401`; con el token correcto → `200` con el
+  body real (`status:"ok"`); `GET /health/detailed` con el token
+  correcto → `200`.
+- **Confirmado en producción real, después del push**: `GET
+  /health/ready` → `401`, `GET /health/detailed` → `401`, `GET /health`
+  → `200` -- los 3 contra `whatsapp-fullstack-ylsx.onrender.com` real,
+  sin el token (que no está disponible desde este entorno local, ni
+  debería estarlo).
+- `git ls-tree -r origin/main --name-only | grep -E
+  "backup_files|scratch_replace|\.env\.staging$"` → vacío, confirmando
+  que los 3 hallazgos de archivos quedaron fuera del árbol remoto real,
+  no solo local.
+- Deploy confirmado por reset real de `uptime` en `/health` (4082s →
+  14s tras el push).
+
+### Pendiente (acción del dueño, no código)
+
+Ninguno de los 5 hallazgos de código queda pendiente. Recomendaciones de
+Codex de menor prioridad, no aplicadas en esta pasada (consistentes con
+lo que ya estaba documentado o priorizado en este mismo archivo): correr
+`npm audit`/Snyk/Dependabot desde una red sin el bloqueo de proxy ya
+documentado varias veces en esta sesión; dividir `server/index.js`
+(1715 líneas) -- ya es el pendiente #35 de esta sesión, sin cambios;
+agregar `gitleaks`/`trufflehog` al CI -- no evaluado, fuera de alcance
+de esta pasada puntual.
