@@ -23,6 +23,28 @@ router.use((req, res, next) => {
 
 
 // ==========================================
+// SALUD DEL SISTEMA PARA EL PANEL (solo SUPERADMIN, vía JWT)
+// ==========================================
+// 20 agosto 2026: GET /health/ready (healthRoutes.js) quedó protegida por
+// ADMIN_HEALTH_TOKEN (sección 113) -- un secreto de servidor pensado para
+// monitoreo externo, que el dashboard de SuperAdmin (autenticado por JWT,
+// no por ese token) nunca tuvo forma legítima de mandar. Confirmado en
+// vivo (captura real del dueño): el panel "Errores / Salud" quedaba en
+// blanco, 401 en los 3 requests. Nunca se debe exponer ADMIN_HEALTH_TOKEN
+// al navegador -- la solución correcta es este endpoint espejo, protegido
+// por el JWT+SUPERADMIN que ya exige este router entero, reusando la
+// misma lógica de chequeos (buildHealthDetail) para no duplicarla.
+router.get('/health', async (req, res) => {
+    try {
+        const { buildHealthDetail } = require('./healthRoutes');
+        const { httpStatus, body } = await buildHealthDetail();
+        res.status(httpStatus).json(body);
+    } catch (err) {
+        res.status(500).json({ error: 'Error al calcular salud del sistema', detail: err.message });
+    }
+});
+
+// ==========================================
 // DIAGNÓSTICO DE PROVEEDORES DE IA (solo SUPERADMIN)
 // ==========================================
 // 15 julio 2026: para confirmar en vivo si una API key de IA configurada

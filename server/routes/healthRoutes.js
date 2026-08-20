@@ -12,33 +12,14 @@ router.get('/', (req, res) => {
     res.json({ status: 'ok', uptime: Math.round(process.uptime()) });
 });
 
-// GET /health/ready and /health/detailed — readiness (verifica dependencias con latencia y métricas)
-//
-// 19 agosto 2026 (auditoría Codex, revisada y confirmada real): estas 2
-// rutas quedaban públicas -- exponían latencia de Supabase/Redis, memoria
-// del proceso, cantidad de bots, versión, worker_id y hostname a
-// cualquiera, sin auth. `ADMIN_HEALTH_TOKEN` ya existía como variable
-// OBLIGATORIA en producción (utils/envValidator.js) -- el nombre sugiere
-// que se pensó para esto, pero nunca se cableó a ningún lado; su único uso
-// real hoy era como fallback de CRON_MASTER_KEY en cron-billing.js. Se
-// reusa acá en vez de crear un secreto nuevo. `/health` (liveness simple,
-// lo único que Render necesita) sigue 100% público -- solo se protegen
-// las 2 rutas con detalle operativo real.
-router.get(['/ready', '/detailed'], async (req, res) => {
-    const expectedToken = process.env.ADMIN_HEALTH_TOKEN;
-    if (expectedToken) {
-        const provided = req.headers['x-admin-health-token'];
-        if (provided !== expectedToken) {
-            return res.status(401).json({ error: 'Unauthorized' });
-        }
-    } else if (process.env.NODE_ENV === 'production') {
-        // No debería pasar nunca -- envValidator.js exige esta variable al
-        // arrancar en producción -- pero fail-closed real por si acaso.
-        return res.status(503).json({ error: 'ADMIN_HEALTH_TOKEN no configurada' });
-    } else {
-        console.warn('⚠️ [Health] ADMIN_HEALTH_TOKEN no configurada -- /health/ready y /health/detailed sin protección (solo fuera de producción).');
-    }
-
+// Lógica real de readiness, compartida por 2 caminos de auth distintos:
+// esta ruta pública (protegida por ADMIN_HEALTH_TOKEN, pensada para
+// monitoreo externo -- UptimeRobot, curl manual, etc.) y
+// GET /api/admin/health (protegida por JWT+SUPERADMIN, para el panel de
+// SuperAdmin -- ver adminRoutes.js). Extraída como función reusable en vez
+// de duplicar los 5 checks en 2 archivos, que se hubieran desincronizado
+// con el próximo chequeo que se agregue.
+async function buildHealthDetail() {
     const start = Date.now();
     const checks = {};
     let status = 'ok';
@@ -114,23 +95,50 @@ router.get(['/ready', '/detailed'], async (req, res) => {
         // Fallback o ignorar si la estructura difiere
     }
 
-    res.status(status === 'ok' ? 200 : 503).json({
-        status,
-        checks,
-        memory: checks.memory,
-        bots,
-        uptime_s: Math.round(process.uptime()),
-        uptime_seconds: Math.round(process.uptime()),
-        response_ms: Date.now() - start,
-        version: process.env.npm_package_version || '5.0.0',
-        env: process.env.NODE_ENV || 'production',
-        // 18 julio 2026: visibilidad para el despliegue híbrido Render+DO --
-        // sin esto, no había forma de confirmar desde afuera qué instancia
-        // respondió, si es la principal o el standby, ni en qué worker.
-        worker_id: process.env.WORKER_ID || 'unset',
-        process_role: (process.env.PROCESS_ROLE || 'primary').toLowerCase(),
-        hostname: require('os').hostname(),
-    });
+    return {
+        httpStatus: status === 'ok' ? 200 : 503,
+        body: {
+            status,
+            checks,
+            memory: checks.memory,
+            bots,
+            uptime_s: Math.round(process.uptime()),
+            uptime_seconds: Math.round(process.uptime()),
+            response_ms: Date.now() - start,
+            version: process.env.npm_package_version || '5.0.0',
+            env: process.env.NODE_ENV || 'production',
+            // 18 julio 2026: visibilidad para el despliegue híbrido Render+DO --
+            // sin esto, no había forma de confirmar desde afuera qué instancia
+            // respondió, si es la principal o el standby, ni en qué worker.
+            worker_id: process.env.WORKER_ID || 'unset',
+            process_role: (process.env.PROCESS_ROLE || 'primary').toLowerCase(),
+            hostname: require('os').hostname(),
+        },
+    };
+}
+
+// GET /health/ready and /health/detailed — readiness pública, para
+// monitoreo externo (protegida por ADMIN_HEALTH_TOKEN -- ver comentario
+// de buildHealthDetail() arriba). `/health` (liveness simple) sigue
+// 100% público -- solo se protegen estas 2 con detalle operativo real.
+router.get(['/ready', '/detailed'], async (req, res) => {
+    const expectedToken = process.env.ADMIN_HEALTH_TOKEN;
+    if (expectedToken) {
+        const provided = req.headers['x-admin-health-token'];
+        if (provided !== expectedToken) {
+            return res.status(401).json({ error: 'Unauthorized' });
+        }
+    } else if (process.env.NODE_ENV === 'production') {
+        // No debería pasar nunca -- envValidator.js exige esta variable al
+        // arrancar en producción -- pero fail-closed real por si acaso.
+        return res.status(503).json({ error: 'ADMIN_HEALTH_TOKEN no configurada' });
+    } else {
+        console.warn('⚠️ [Health] ADMIN_HEALTH_TOKEN no configurada -- /health/ready y /health/detailed sin protección (solo fuera de producción).');
+    }
+
+    const { httpStatus, body } = await buildHealthDetail();
+    res.status(httpStatus).json(body);
 });
 
 module.exports = router;
+module.exports.buildHealthDetail = buildHealthDetail;

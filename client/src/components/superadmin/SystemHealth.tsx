@@ -192,11 +192,14 @@ export default function SystemHealth() {
 
     const loadData = useCallback(async () => {
         try {
-            // Note: In real app, make sure to pass the ADMIN_HEALTH_TOKEN if required
-            // Or proxy through /api/admin/health to inject token internally
+            // 20 agosto 2026: /health/ready exige ADMIN_HEALTH_TOKEN (secreto de
+            // servidor para monitoreo externo, nunca debe viajar al navegador) --
+            // este panel, ya autenticado por JWT+SUPERADMIN, usa el endpoint
+            // espejo /api/admin/health en vez de intentar mandar ese token.
             const [healthRes, errorsRes] = await Promise.all([
-                api.get('/health/ready'),
-                // Simulamos la carga de errores desde admin
+                api.get('/api/admin/health'),
+                // GET /api/admin/bot-errors todavía no existe -- placeholder
+                // intencional, cae a lista vacía sin romper el resto del panel.
                 api.get('/api/admin/bot-errors').catch(() => ({ data: { data: [] } }))
             ]);
             
