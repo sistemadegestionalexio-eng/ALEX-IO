@@ -430,7 +430,7 @@ router.get('/bots/:instanceId/learning-insights', async (req, res) => {
             .eq('is_active', true)
             .order('success_rate', { ascending: false });
 
-        if (patternsErr) return res.status(500).json({ error: patternsErr.message });
+        if (patternsErr) return res.status(500).json({ error: safeError(patternsErr) });
 
         const since = new Date(Date.now() - 7 * 86400000).toISOString();
         const { data: outcomes, error: outcomesErr } = await supabase
@@ -440,7 +440,7 @@ router.get('/bots/:instanceId/learning-insights', async (req, res) => {
             .eq('instance_id', instanceId)
             .gte('created_at', since);
 
-        if (outcomesErr) return res.status(500).json({ error: outcomesErr.message });
+        if (outcomesErr) return res.status(500).json({ error: safeError(outcomesErr) });
 
         const outcomeCounts = {};
         for (const row of outcomes || []) {
@@ -479,7 +479,7 @@ router.get('/bots/:instanceId/response-outcomes', async (req, res) => {
             .order('created_at', { ascending: false })
             .limit(200);
 
-        if (error) return res.status(500).json({ error: error.message });
+        if (error) return res.status(500).json({ error: safeError(error) });
 
         res.json({ success: true, outcomes: data || [] });
     } catch (err) {
@@ -550,7 +550,7 @@ router.post('/knowledge/:instanceId/upload', upload.single('file'), async (req, 
     });
   } catch (error) {
     console.error('[RAG] Error uploading doc:', error);
-    res.status(500).json({ error: error.message || 'Error procesando archivo' });
+    res.status(500).json({ error: safeError(error) || 'Error procesando archivo' });
   }
 });
 
@@ -590,7 +590,7 @@ router.get('/telemetry/stats', async (req, res) => {
     res.json(data || []);
   } catch (err) {
     console.error('[Telemetry API] Error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: safeError(err) });
   }
 });
 
@@ -610,7 +610,7 @@ router.post('/analyze-conversation', aiEndpointLimiter, async (req, res) => {
     const analysis = await analysisService.analyzeConversation(remoteJid, tenantId);
     res.json({ success: true, analysis });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeError(e) });
   }
 });
 
@@ -626,7 +626,7 @@ router.get('/conversation-analyses', async (req, res) => {
     if (error) throw error;
     res.json({ analyses: data || [] });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeError(e) });
   }
 });
 
@@ -636,7 +636,7 @@ router.get('/conversation-analyses/report', async (req, res) => {
     const report = await analysisService.getWeeklyReport(req.tenant.id);
     res.json({ success: true, report });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeError(e) });
   }
 });
 
@@ -707,7 +707,7 @@ router.get('/lead-alerts', async (req, res) => {
     if (error) throw error;
     res.json({ alerts: data || [] });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeError(e) });
   }
 });
 
@@ -732,7 +732,7 @@ router.get('/inclusive-stats', async (req, res) => {
       standard_count:       total - senior,
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: safeError(e) });
   }
 });
 
@@ -826,7 +826,7 @@ router.get('/my-connectors', async (req, res) => {
 
         res.json({ connectors: result });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -952,7 +952,7 @@ router.get('/available-channels', async (req, res) => {
 
         res.json({ channels });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1073,7 +1073,7 @@ router.post('/channels/:channel/activate', async (req, res) => {
             ...activationPayload,
         });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1250,7 +1250,7 @@ NO inventes información que no sabés con certeza.`;
         res.json({ resolved: true, answer });
     } catch (err) {
         console.error('[SUPPORT AI] Error:', err.message);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 

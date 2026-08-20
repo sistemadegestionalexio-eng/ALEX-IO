@@ -33,6 +33,15 @@ const PLAN_PRICES = { free: 0, starter: 39, pro: 147, enterprise: 297 };
 // Usa el cliente admin si está disponible para bypassear RLS
 const db = supabaseAdmin || supabase;
 
+// 20 agosto 2026 (auditoría STRIDE, Information Disclosure): los ~33
+// catch de este archivo devolvían err.message crudo al cliente -- fuga de
+// detalle de implementación (nombres de columna, mensajes de Postgrest,
+// etc.) a cualquier SUPERADMIN autenticado. Mismo patrón ya usado en
+// webchatRoutes.js/billingRoutes.js -- detalle real solo fuera de
+// producción.
+const isProd = process.env.NODE_ENV === 'production';
+const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fallback : (err?.message || fallback);
+
 // ── Guard ────────────────────────────────────────────────────
 const requireSuperAdmin = (req, res, next) => {
     if (req.tenant?.role !== 'SUPERADMIN') {
@@ -190,7 +199,7 @@ router.get('/tenants', async (req, res) => {
         });
     } catch (e) {
         console.error('[SUPERADMIN] /tenants error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -266,7 +275,7 @@ router.get('/bots-health', async (req, res) => {
         });
     } catch (e) {
         console.error('[SUPERADMIN] /bots-health error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -314,7 +323,7 @@ router.get('/stats', async (req, res) => {
         res.json({ stats });
     } catch (e) {
         console.error('[SUPERADMIN] /stats error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -381,7 +390,7 @@ router.post('/tenant-action', async (req, res) => {
 
     } catch (e) {
         console.error('[SUPERADMIN] /tenant-action error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -412,7 +421,7 @@ router.post('/reset-password', resetPasswordLimiter, async (req, res) => {
         res.json({ success: true, message: `Contraseña actualizada para tenant ${tenantId}` });
     } catch (e) {
         console.error('[SUPERADMIN] reset-password error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -434,7 +443,7 @@ router.post('/send-reset-email', async (req, res) => {
         res.json({ success: true, message: `Email de reseteo enviado a ${email}` });
     } catch (e) {
         console.error('[SUPERADMIN] send-reset-email error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -506,7 +515,7 @@ router.post('/bulk-reset-passwords', async (req, res) => {
 
     } catch (e) {
         console.error('[SUPERADMIN] bulk-reset-passwords error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -538,7 +547,7 @@ router.get('/list-auth-users', async (req, res) => {
 
         res.json({ users: safeUsers, count: safeUsers.length, page, perPage });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -597,7 +606,7 @@ router.get('/billing-overview', async (req, res) => {
         res.json({ tenants: enriched, stats });
     } catch (e) {
         console.error('[SUPERADMIN] billing-overview error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -638,7 +647,7 @@ router.post('/set-plan', async (req, res) => {
         await logAdminAction(req, 'set_plan', tenantId, { plan, months });
         res.json({ success: true, message: `Plan ${plan} activado para tenant ${tenantId}` });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -668,7 +677,7 @@ router.post('/set-addon', async (req, res) => {
         await logAdminAction(req, 'set_addon', tenantId, { addon, enabled });
         res.json({ success: true, addon, enabled });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -699,7 +708,7 @@ router.post('/add-credits', async (req, res) => {
         await logAdminAction(req, 'add_credits', tenantId, { credits_added: creditsInt, new_balance: newBalance });
         res.json({ success: true, new_balance: newBalance });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -749,7 +758,7 @@ router.get('/ai-costs-detail', async (req, res) => {
 
         res.json({ costs });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -770,7 +779,7 @@ router.post('/workers', async (req, res) => {
         await logAdminAction(req, 'create_worker', null, { id, name, url, max_bots, region });
         res.json({ success: true });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -786,7 +795,7 @@ router.patch('/workers/:id', async (req, res) => {
         await logAdminAction(req, 'update_worker', null, { id, status, max_bots, name, url });
         res.json({ success: true });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -823,7 +832,7 @@ router.post('/move-tenant', async (req, res) => {
         await logAdminAction(req, 'move_tenant', tid, { fromWorker, toWorker });
         res.json({ success: true, message: `Tenant migrado a ${toWorker}` });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -881,7 +890,7 @@ router.post('/apply-promo', async (req, res) => {
         console.log(`🎁 [SUPERADMIN] Promo ${type} applied to tenant ${tid} by ${req.tenant.email}`);
         res.json({ success: true });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -899,7 +908,7 @@ router.post('/update-plan-config', async (req, res) => {
         await logAdminAction(req, 'update_plan_config', null, { plan, price, discount, limit });
         res.json({ success: true });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -948,7 +957,7 @@ router.get('/alerts', async (req, res) => {
 
         res.json({ alerts, count: alerts.length });
     } catch (e) {
-        res.status(500).json({ error: e.message, alerts: [] });
+        res.status(500).json({ error: safeError(e), alerts: [] });
     }
 });
 
@@ -971,7 +980,7 @@ router.get('/partners', async (req, res) => {
         res.json({ partners: data || [] });
     } catch (e) {
         console.error('[SUPERADMIN] /partners error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -994,7 +1003,7 @@ router.post('/partner-action', async (req, res) => {
         await logAdminAction(req, `partner_action:${action}`, null, { partnerId, value });
         res.json({ success: true, message: `Partner ${partnerId} actualizado.` });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1076,7 +1085,7 @@ router.post('/partners/create-full', async (req, res) => {
         res.status(201).json({ success: true, partner, user_id: userId });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/create-full error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1130,7 +1139,7 @@ router.post('/partners/create', async (req, res) => {
         res.status(201).json({ success: true, partner });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/create error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1149,7 +1158,7 @@ router.get('/partners/white-label-overview', async (req, res) => {
         res.json({ success: true, agencies: data });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/white-label-overview error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1189,7 +1198,7 @@ router.post('/partners/:id/assign-package', async (req, res) => {
         res.json({ success: true, partner: data });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/assign-package error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1250,7 +1259,7 @@ router.post('/partners/:id/link-tenant', async (req, res) => {
         });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/link-tenant error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1269,7 +1278,7 @@ router.post('/purge-bots', async (req, res) => {
         res.json({ success: true, message: 'Bots inactivos/desconectados purgados exitosamente.' });
     } catch (e) {
         console.error('[SUPERADMIN] /purge-bots error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1420,7 +1429,7 @@ router.get('/connector-overview', async (req, res) => {
             }
         });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1462,7 +1471,7 @@ router.post('/reassign-channel', async (req, res) => {
         await logAdminAction(req, 'reassign_channel', toTenantId, { instanceId, provider: session.provider, fromTenantId, toTenantId });
         res.json({ success: true, instanceId, provider: session.provider, fromTenantId, toTenantId });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1502,7 +1511,7 @@ router.post('/toggle-channel', async (req, res) => {
         await logAdminAction(req, 'toggle_channel', tenant_id, { channel, is_enabled });
         res.json({ success: true, permission: result[0] });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 // ── DELETE /api/superadmin/partners/:id ───────────────────────
@@ -1534,7 +1543,7 @@ router.delete('/partners/:id', async (req, res) => {
         res.json({ success: true, message: 'Partner eliminado y tenants desvinculados correctamente.' });
     } catch (e) {
         console.error('[SUPERADMIN] /partners/:id delete error:', e.message);
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -1581,7 +1590,7 @@ router.get('/support-tickets', async (req, res) => {
 
         res.json({ tickets: ticketsWithUsers });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -1594,11 +1603,11 @@ router.patch('/support-tickets/:id', async (req, res) => {
             .eq('id', id)
             .select()
             .single();
-        if (error) return res.status(500).json({ error: error.message });
+        if (error) return res.status(500).json({ error: safeError(error) });
         await logAdminAction(req, 'update_support_ticket', null, { ticketId: id, status });
         res.json({ ticket: data });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -1705,7 +1714,7 @@ router.post('/global-connectors/telegram/register-webhook', async (req, res) => 
             res.status(400).json({ error: response.data.description });
         }
     } catch (e) {
-        res.status(500).json({ error: e.response?.data?.description || e.message });
+        res.status(500).json({ error: isProd ? 'Error interno del servidor' : (e.response?.data?.description || e.message) });
     }
 });
 
@@ -1721,7 +1730,7 @@ router.get('/global-connectors/telegram/verify', async (req, res) => {
         );
         res.json({ webhook: r.data.result });
     } catch (e) {
-        res.status(500).json({ error: e.response?.data?.description || e.message });
+        res.status(500).json({ error: isProd ? 'Error interno del servidor' : (e.response?.data?.description || e.message) });
     }
 });
 

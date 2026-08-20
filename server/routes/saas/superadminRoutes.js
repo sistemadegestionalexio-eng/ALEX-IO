@@ -105,7 +105,9 @@ router.get('/superadmin/clients', async (req, res) => {
         return res.json({ success: true, clients });
     } catch (e) {
         console.error('❌ Error superadmin clients list:', e.message);
-        return res.status(500).json({ error: e.message });
+        // 20 agosto 2026 (auditoría STRIDE, Information Disclosure): mismo
+        // patrón ya corregido en el resto de las rutas.
+        return res.status(500).json({ error: process.env.NODE_ENV === 'production' ? 'Error interno del servidor' : e.message });
     }
 });
 

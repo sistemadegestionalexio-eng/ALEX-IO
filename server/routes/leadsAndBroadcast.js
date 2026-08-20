@@ -11,6 +11,13 @@ const { hasAddon } = require('../services/addonAccess');
 const { isChannelAllowedForPlan, hasPremiumChannelFields } = require('../utils/planChannelGate');
 const { getBotLimit, countTenantBots } = require('../utils/planBotLimit');
 
+// 20 agosto 2026 (auditoría STRIDE, Information Disclosure): los catch de
+// este archivo devolvían err.message (y en un caso, code/details/hint de
+// Postgrest completos) crudo al cliente -- mismo patrón ya corregido en
+// saas.js/superadmin.js/adminRoutes.js/appointments.js.
+const isProd = process.env.NODE_ENV === 'production';
+const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fallback : (err?.message || fallback);
+
 const hasCampaignsAddon = (req) => hasAddon(req, 'campaigns_purchased');
 
 // Escalera de 3 niveles (FREE/STARTER, PRO, ENTERPRISE). Bloquea si piden
@@ -110,7 +117,7 @@ router.get('/bots', async (req, res) => {
         botCount: (sessions || []).length
         });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -135,7 +142,7 @@ router.get('/messages', async (req, res) => {
 
         res.json({ success: true, messages: data || [] });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -239,11 +246,11 @@ router.post('/bots', async (req, res) => {
             hint: err.hint,
             stack: err.stack
         });
-        res.status(500).json({ 
-            error: err.message,
-            code: err.code,
-            details: err.details 
-        });
+        res.status(500).json(
+            isProd
+                ? { error: safeError(err) }
+                : { error: err.message, code: err.code, details: err.details }
+        );
     }
 });
 
@@ -442,7 +449,7 @@ router.put('/bots/:id', async (req, res) => {
         res.json({ success: true });
     } catch (err) {
         console.error('[BOTS] Update error:', err.message);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -521,7 +528,7 @@ router.delete('/bots/:id', async (req, res) => {
         res.json({ success: true });
     } catch (err) {
         console.error('[BOTS] Delete error:', err.message);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -534,7 +541,7 @@ router.get('/leads/tags', async (req, res) => {
         if (error) throw error;
         res.json({ tags: (data || []).map(r => r.tag) });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -582,7 +589,7 @@ router.get('/leads', async (req, res) => {
 
         res.json({ leads });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -602,7 +609,7 @@ router.get('/campaigns/status', async (req, res) => {
     try {
         res.json({ purchased: await hasCampaignsAddon(req) });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        res.status(500).json({ error: safeError(e) });
     }
 });
 
@@ -672,7 +679,7 @@ router.post('/broadcast', async (req, res) => {
         });
 
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -736,7 +743,7 @@ router.post('/leads/bulk', async (req, res) => {
 
         res.json({ success: true, count: toInsert.length });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 

@@ -6,6 +6,12 @@ const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../services/supa
 const { authenticateTenant, requireRole } = require('../middleware/auth');
 const axios = require('axios'); // for calling localhost endpoints if needed
 
+// 20 agosto 2026 (auditoría STRIDE, Information Disclosure): la mayoría de
+// los catch de este archivo devolvían err.message crudo -- mismo patrón ya
+// corregido en superadmin.js/webchatRoutes.js/billingRoutes.js.
+const isProd = process.env.NODE_ENV === 'production';
+const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fallback : (err?.message || fallback);
+
 // Ensure all routes are protected and only SUPERADMIN can access
 router.use(authenticateTenant);
 router.use(requireRole('SUPERADMIN'));
@@ -368,7 +374,7 @@ router.post('/trigger-followup', async (req, res) => {
         });
     } catch (err) {
         console.error('[trigger-followup] falló:', err.message);
-        res.status(500).json({ success: false, error: err.message });
+        res.status(500).json({ success: false, error: safeError(err) });
     }
 });
 
@@ -382,7 +388,7 @@ router.get('/workers', async (req, res) => {
         if (error) throw error;
         res.json({ success: true, data });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -396,7 +402,7 @@ router.post('/workers', async (req, res) => {
         if (error) throw error;
         res.json({ success: true, data: data[0] });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -412,7 +418,7 @@ router.patch('/workers/:id', async (req, res) => {
         if (error) throw error;
         res.json({ success: true, data: data[0] });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -447,7 +453,7 @@ router.get('/tenants', async (req, res) => {
 
         res.json({ success: true, data: combined });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -479,7 +485,7 @@ router.patch('/tenants/:tenantId', async (req, res) => {
 
         res.json({ success: true });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -529,7 +535,7 @@ router.delete('/tenants/:tenantId', async (req, res) => {
         res.json({ success: true, message: 'Cliente eliminado correctamente' });
     } catch (err) {
         console.error('[SuperAdmin] Delete tenant error:', err.message);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -546,7 +552,7 @@ router.get('/sessions', async (req, res) => {
         if (error) throw error;
         res.json({ success: true, data });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -563,7 +569,7 @@ router.post('/reconnect/:instanceId', async (req, res) => {
             res.status(404).json({ error: 'Local restart not available' });
         }
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -598,7 +604,7 @@ router.get('/ai-costs', async (req, res) => {
 
         res.json({ success: true, data: Object.values(aggregated) });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -629,7 +635,7 @@ router.get('/campaigns', async (req, res) => {
 
         res.json({ success: true, data });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -645,7 +651,7 @@ router.patch('/campaigns/:id', async (req, res) => {
         if (error) throw error;
         res.json({ success: true, data: data[0] });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -725,7 +731,7 @@ router.post('/test-crm-sync', async (req, res) => {
 
         res.json(results);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -815,7 +821,7 @@ router.post('/meta-webhook-fix', async (req, res) => {
 
         res.json({ success: true, result: out });
     } catch (err) {
-        res.status(500).json({ error: err.message, result: out });
+        res.status(500).json({ error: safeError(err), result: out });
     }
 });
 
@@ -849,7 +855,7 @@ router.get('/test-channel-token', async (req, res) => {
             ok: !!freshVerified && freshVerified.tenantId === testTenantId
         };
     } catch (err) {
-        out.selfConsistencyCheck = { error: err.message };
+        out.selfConsistencyCheck = { error: safeError(err) };
     }
 
     // Ronda 2: si se pasó un token real (ej. el que un cliente pegó en
@@ -864,7 +870,7 @@ router.get('/test-channel-token', async (req, res) => {
                 ok: !!verified
             };
         } catch (err) {
-            out.tokenCheck = { token, error: err.message };
+            out.tokenCheck = { token, error: safeError(err) };
         }
     }
 
@@ -891,8 +897,7 @@ router.get('/daily-stress-test-history', async (req, res) => {
         if (error) throw error;
         res.json({ success: true, results: data || [] });
     } catch (err) {
-        const isProd = process.env.NODE_ENV === 'production';
-        res.status(500).json({ error: isProd ? 'Error leyendo historial' : err.message });
+        res.status(500).json({ error: safeError(err, 'Error leyendo historial') });
     }
 });
 
@@ -905,8 +910,7 @@ router.post('/daily-stress-test-run-now', async (req, res) => {
         const result = await runDailyStressTest();
         res.json({ success: true, result });
     } catch (err) {
-        const isProd = process.env.NODE_ENV === 'production';
-        res.status(500).json({ error: isProd ? 'Error corriendo el test' : err.message });
+        res.status(500).json({ error: safeError(err, 'Error corriendo el test') });
     }
 });
 

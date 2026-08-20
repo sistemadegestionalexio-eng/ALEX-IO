@@ -7,6 +7,15 @@ const { createAppointment } = require('../services/appointmentService');
 // Middleware to ensure the user is authenticated and part of a tenant
 const { authenticateTenant } = require('../middleware/auth');
 
+// 20 agosto 2026 (auditoría STRIDE, Information Disclosure): los catch de
+// error 500 de este archivo devolvían err.message crudo -- mismo patrón ya
+// corregido en superadmin.js/adminRoutes.js/webchatRoutes.js. El 400 de
+// POST / (línea ~54) NO se toca a propósito -- ahí el mensaje es real
+// validación de negocio pensada para mostrarse al cliente (ej. "no hay
+// turnos disponibles ese día"), no un detalle de implementación.
+const isProd = process.env.NODE_ENV === 'production';
+const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fallback : (err?.message || fallback);
+
 // --- ENDPOINTS PARA DASHBOARD (CRUD) ---
 
 // Obtener todas las citas para el dashboard
@@ -42,7 +51,7 @@ router.get('/availability', authenticateTenant, async (req, res) => {
         const slots = await getAvailability(req.tenant.id, serviceId, providerId, new Date(`${date}T00:00:00`));
         res.json({ slots });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: safeError(err) });
     }
 });
 
@@ -61,7 +70,7 @@ router.get('/services', authenticateTenant, async (req, res) => {
         const { data, error } = await supabase.from('services').select('*').eq('tenant_id', req.tenant.id);
         if (error) throw error;
         res.json({ services: data || [] });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 router.post('/services', authenticateTenant, async (req, res) => {
@@ -72,7 +81,7 @@ router.post('/services', authenticateTenant, async (req, res) => {
         }).select().single();
         if (error) throw error;
         res.json({ success: true, service: data });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 router.put('/services/:id', authenticateTenant, async (req, res) => {
@@ -83,7 +92,7 @@ router.put('/services/:id', authenticateTenant, async (req, res) => {
         }).eq('id', req.params.id).eq('tenant_id', req.tenant.id).select().single();
         if (error) throw error;
         res.json({ success: true, service: data });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 router.delete('/services/:id', authenticateTenant, async (req, res) => {
@@ -91,7 +100,7 @@ router.delete('/services/:id', authenticateTenant, async (req, res) => {
         const { error } = await supabase.from('services').delete().eq('id', req.params.id).eq('tenant_id', req.tenant.id);
         if (error) throw error;
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 // --- PROVIDERS CRUD ---
@@ -100,7 +109,7 @@ router.get('/providers', authenticateTenant, async (req, res) => {
         const { data, error } = await supabase.from('providers').select('*').eq('tenant_id', req.tenant.id);
         if (error) throw error;
         res.json({ providers: data || [] });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 router.post('/providers', authenticateTenant, async (req, res) => {
@@ -111,7 +120,7 @@ router.post('/providers', authenticateTenant, async (req, res) => {
         }).select().single();
         if (error) throw error;
         res.json({ success: true, provider: data });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 router.put('/providers/:id', authenticateTenant, async (req, res) => {
@@ -122,7 +131,7 @@ router.put('/providers/:id', authenticateTenant, async (req, res) => {
         }).eq('id', req.params.id).eq('tenant_id', req.tenant.id).select().single();
         if (error) throw error;
         res.json({ success: true, provider: data });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 router.delete('/providers/:id', authenticateTenant, async (req, res) => {
@@ -130,7 +139,7 @@ router.delete('/providers/:id', authenticateTenant, async (req, res) => {
         const { error } = await supabase.from('providers').delete().eq('id', req.params.id).eq('tenant_id', req.tenant.id);
         if (error) throw error;
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 // --- SETTINGS CRUD ---
@@ -151,7 +160,7 @@ router.get('/settings', authenticateTenant, async (req, res) => {
         const { data, error } = await supabase.from('business_settings').select('*').eq('tenant_id', req.tenant.id).maybeSingle();
         if (error) throw error;
         res.json({ settings: data || {} });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 router.post('/settings', authenticateTenant, async (req, res) => {
@@ -171,7 +180,7 @@ router.post('/settings', authenticateTenant, async (req, res) => {
             .single();
         if (error) throw error;
         res.json({ success: true, settings: data });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 // --- APPOINTMENTS PUT ACTIONS ---
@@ -180,7 +189,7 @@ router.put('/:id/confirm', authenticateTenant, async (req, res) => {
         const { error } = await supabase.from('appointments').update({ status: 'confirmed', updated_at: new Date().toISOString() }).eq('id', req.params.id).eq('tenant_id', req.tenant.id);
         if (error) throw error;
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 router.put('/:id/cancel', authenticateTenant, async (req, res) => {
@@ -188,7 +197,7 @@ router.put('/:id/cancel', authenticateTenant, async (req, res) => {
         const { error } = await supabase.from('appointments').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', req.params.id).eq('tenant_id', req.tenant.id);
         if (error) throw error;
         res.json({ success: true });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) { res.status(500).json({ error: safeError(err) }); }
 });
 
 module.exports = router;

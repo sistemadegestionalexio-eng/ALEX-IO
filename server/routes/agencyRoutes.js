@@ -13,6 +13,11 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
+// 20 agosto 2026 (auditoría STRIDE, Information Disclosure): mismo patrón
+// ya corregido en el resto de las rutas.
+const isProd = process.env.NODE_ENV === 'production';
+const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fallback : (err?.message || fallback);
+
 // ─── AUTH MIDDLEWARE ──────────────────────────────────────────────────────────
 async function requireAgency(req, res, next) {
   const auth = req.headers.authorization;
@@ -72,7 +77,7 @@ router.get('/branding/:slug', async (req, res) => {
     });
   } catch (err) {
     console.error('Branding fetch error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: safeError(err) });
   }
 });
 
@@ -105,7 +110,7 @@ router.post('/settings', requireAgency, async (req, res) => {
     res.json({ success: true, settings: data });
   } catch (err) {
     console.error('Agency settings update error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: safeError(err) });
   }
 });
 
@@ -166,7 +171,7 @@ router.get('/clients', requireAgency, async (req, res) => {
     res.json({ success: true, clients });
   } catch (err) {
     console.error('Agency clients fetch error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: safeError(err) });
   }
 });
 

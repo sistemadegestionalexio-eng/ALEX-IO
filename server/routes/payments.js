@@ -6,6 +6,13 @@ const cryptoService = require('../services/cryptoPaymentService');
 const mpService = require('../services/mercadopagoService');
 const paypalService = require('../services/paypalService');
 
+// 20 agosto 2026 (auditoría STRIDE, Information Disclosure): mismo patrón
+// ya corregido en el resto de las rutas -- err.message crudo tanto a
+// clientes reales (checkout/capture) como a webhooks de proveedores de
+// pago (MP/PayPal, que solo necesitan el status code, nunca el detalle).
+const isProd = process.env.NODE_ENV === 'production';
+const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fallback : (err?.message || fallback);
+
 // ── Plan config (prices in USD) ──────────────────────────────
 const PLANS = {
     starter: {
@@ -95,7 +102,7 @@ router.post('/astropay/checkout', async (req, res) => {
         res.json({ url, session_id: merchantInvoiceId });
     } catch (error) {
         console.error('[AstroPay Checkout]', error.message);
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ error: safeError(error) });
     }
 });
 
@@ -122,7 +129,7 @@ router.post('/mercadopago/checkout', async (req, res) => {
         });
     } catch (error) {
         console.error('[MercadoPago Checkout]', error.message);
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ error: safeError(error) });
     }
 });
 
@@ -149,7 +156,7 @@ router.post('/mercadopago/webhook', express.json(), async (req, res) => {
         res.json({ received: true });
     } catch (err) {
         console.error('❌ [MP Webhook]', err.message);
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ error: safeError(err) });
     }
 });
 
@@ -171,7 +178,7 @@ router.post('/paypal/checkout', async (req, res) => {
         res.json(order);
     } catch (error) {
         console.error('[PayPal Checkout]', error.message);
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ error: safeError(error) });
     }
 });
 
@@ -193,7 +200,7 @@ router.post('/paypal/capture', async (req, res) => {
         }
     } catch (error) {
         console.error('[PayPal Capture]', error.message);
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ error: safeError(error) });
     }
 });
 
@@ -213,7 +220,7 @@ router.post('/paypal/webhook', express.json(), async (req, res) => {
         res.json({ received: true });
     } catch (err) {
         console.error('❌ [PayPal Webhook]', err.message);
-        res.status(400).json({ error: err.message });
+        res.status(400).json({ error: safeError(err) });
     }
 });
 
@@ -228,7 +235,7 @@ router.post('/crypto/invoice', async (req, res) => {
         const invoice = await cryptoService.createInvoice(email, plan, currency);
         res.json(invoice);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ error: safeError(error) });
     }
 });
 
@@ -237,7 +244,7 @@ router.get('/crypto/invoice/:id', async (req, res) => {
         const status = await cryptoService.verifyPayment(req.params.id);
         res.json(status);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        res.status(500).json({ error: safeError(error) });
     }
 });
 
