@@ -97,14 +97,33 @@ const processMessageWithAI = async (msg) => {
             (async () => {
                 const ipInfo = msg.metadata?.ip ? `[IP: ${msg.metadata.ip}] ` : '';
                 try {
-                    const { error } = await supabase.from('messages').insert({
+                    // 20 agosto 2026 (Tarea #190): guardamos el mid real de
+                    // Messenger/Instagram solo en el INBOUND -- es lo único
+                    // que necesita handleMessageDeletion() (webhooks-multi.js)
+                    // para encontrar y borrar la copia guardada cuando el
+                    // usuario elimina su propio mensaje.
+                    const platformMessageId = (direction === 'INBOUND' && ['messenger', 'instagram'].includes(msg.platform) && msg.metadata?.messageId)
+                        ? { platform_message_id: msg.metadata.messageId }
+                        : {};
+                    let payload = {
                         instance_id: instanceId,
                         tenant_id: tenantId,
                         remote_jid: msg.senderId,
                         direction: direction,
                         message_type: 'text',
-                        content: `[${msg.platform}] ${ipInfo}` + content
-                    });
+                        content: `[${msg.platform}] ${ipInfo}` + content,
+                        ...platformMessageId
+                    };
+                    let { error } = await supabase.from('messages').insert(payload);
+                    // Mismo patrón de retiro-de-columna-faltante ya usado en
+                    // leadsAndBroadcast.js (PUT /bots/:id) -- si la migración
+                    // 40 todavía no corrió en Supabase, no se debe romper el
+                    // logueo entero de mensajes de Messenger/Instagram por un
+                    // campo opcional nuevo; se reintenta una vez sin él.
+                    if (error && /platform_message_id/i.test(error.message || '') && payload.platform_message_id !== undefined) {
+                        delete payload.platform_message_id;
+                        ({ error } = await supabase.from('messages').insert(payload));
+                    }
                     if (error) logError('[MessageRouter] DB log error', error);
                 } catch (e) {
                     logError('[MessageRouter] DB log exception', e);

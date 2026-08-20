@@ -370,6 +370,41 @@ const verifyMetaSignature = (req) => {
   return signatureBuffer.length === digestBuffer.length && crypto.timingSafeEqual(signatureBuffer, digestBuffer);
 };
 
+// 20 agosto 2026 (Tarea #190, compliance de Meta App Review): Meta NO
+// documenta ningún campo de suscripción "message_deletions" -- confirmado
+// contra developers.facebook.com/docs/messenger-platform/reference/
+// webhook-events/ (19 campos reales listados, ninguno de borrado). Lo que
+// sí existe y confirma la propia comunidad de developers de Meta (y lo
+// respeta el integrador open-source airyhq/airy, que documenta este
+// mismo requisito de App Review): la eliminación de un mensaje llega por
+// el campo YA suscripto "messages", como un objeto `message` normal pero
+// con `is_deleted: "true"` en vez de `text` -- mismo evento, forma
+// distinta. No hace falta agregar ningún campo nuevo a la suscripción del
+// webhook (ver adminRoutes.js:762-763, ya suscribe "messages").
+//
+// Para poder borrar la copia guardada hace falta poder encontrarla --
+// `messages` no guardaba el mid real de la plataforma hasta esta
+// migración (`platform_message_id`, sql/40). Se guarda solo para
+// messenger/instagram (el resto de los canales no lo necesita para esto).
+async function handleMessageDeletion({ platform, instanceId, mid }) {
+    if (!mid) return;
+    try {
+        const { supabase } = require('../services/supabaseClient');
+        const { error } = await supabase
+            .from('messages')
+            .update({ content: '[Mensaje eliminado por el usuario]' })
+            .eq('instance_id', instanceId)
+            .eq('platform_message_id', mid);
+        if (error) {
+            logError(`[Webhook] ${platform}: error borrando copia guardada del mensaje ${mid}`, error);
+        } else {
+            logInfo(`[Webhook] ${platform}: copia guardada del mensaje ${mid} eliminada (borrado por el usuario)`);
+        }
+    } catch (e) {
+        logError(`[Webhook] ${platform}: excepción borrando copia guardada del mensaje ${mid}`, e);
+    }
+}
+
 router.post('/messenger', async (req, res) => {
     // SECURITY FIX (ISSUE-006): Verify HMAC signature before processing
     if (!verifyMetaSignature(req)) {
@@ -383,14 +418,19 @@ router.post('/messenger', async (req, res) => {
                 const pageId = entry.id;
                 const resolvedId = await resolveInstanceId('messenger', pageId);
                 const fallbackInstanceId = req.query.instanceId || req.body?.instanceId;
-                
+                const instanceId = resolvedId || fallbackInstanceId || 'multi_messenger_default';
+
                 for (let messaging of (entry.messaging || [])) {
                     if (messaging.message && messaging.sender) {
+                        if (messaging.message.is_deleted) {
+                            await handleMessageDeletion({ platform: 'Messenger', instanceId, mid: messaging.message.mid });
+                            continue;
+                        }
                         const stdMessage = messageRouterModule.createStandardizedMessage(
                             'messenger',
                             messaging.sender.id,
                             messaging.message.text,
-                            { instanceId: resolvedId || fallbackInstanceId || 'multi_messenger_default', pageId }
+                            { instanceId, pageId, messageId: messaging.message.mid }
                         );
                         await messageRouterModule.handleIncomingMessage(stdMessage);
                     }
@@ -416,17 +456,23 @@ router.post('/instagram', async (req, res) => {
                 const igId = entry.id;
                 const resolvedId = await resolveInstanceId('instagram', igId);
                 const fallbackInstanceId = req.query.instanceId || req.body?.instanceId;
-                
+                const instanceId = resolvedId || fallbackInstanceId || 'multi_instagram_default';
+
                 for (let messaging of (entry.messaging || [])) {
                     if (messaging.message && messaging.sender) {
                         // Filter out echo messages (bot's own) to prevent loops
                         if (messaging.message.is_echo) continue;
 
+                        if (messaging.message.is_deleted) {
+                            await handleMessageDeletion({ platform: 'Instagram', instanceId, mid: messaging.message.mid });
+                            continue;
+                        }
+
                         const stdMessage = messageRouterModule.createStandardizedMessage(
                             'instagram',
                             messaging.sender.id,
                             messaging.message.text,
-                            { instanceId: resolvedId || fallbackInstanceId || 'multi_instagram_default', pageId: igId }
+                            { instanceId, pageId: igId, messageId: messaging.message.mid }
                         );
                         await messageRouterModule.handleIncomingMessage(stdMessage);
                     }
