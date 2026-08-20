@@ -12495,3 +12495,135 @@ documentado varias veces en esta sesión; dividir `server/index.js`
 (1715 líneas) -- ya es el pendiente #35 de esta sesión, sin cambios;
 agregar `gitleaks`/`trufflehog` al CI -- no evaluado, fuera de alcance
 de esta pasada puntual.
+
+---
+
+## 114. DISCORD POR-TENANT (bot propio) + BUG CRÍTICO: la verificación de firma Ed25519 nunca rechazaba nada (20 agosto 2026)
+
+Pedido explícito del dueño, planteado como el mismo bug ya arreglado para
+TikTok: "Discord por-tenant si querés / Mismo bug snake/camelCase que
+arreglé en TikTok — token propio por tenant en vez del bot global."
+Investigación previa (sección 73, 23 julio) ya había confirmado y
+arreglado que `discordWebhook.js` nunca leía el `guildId` guardado por
+`DiscordConnect.jsx` para resolver el tenant, y que `generateResponse()`
+se llamaba con la firma equivocada -- esta sesión agrega la segunda mitad
+pedida: bot propio del tenant (Application ID + Bot Token + Public Key),
+coexistiendo con el bot compartido + guildId ya arreglado, sin pisarse.
+
+### 1. Bug real encontrado antes de escribir código: `POST /channel-credentials` reemplaza, no mergea
+
+`server/routes/saas.js` construía el `upsert` a `whatsapp_sessions`
+directo desde `req.body.credentials`, sin leer lo que ya había guardado
+-- guardar el flujo simple (`{guildId}`) y después el de bot propio
+(`{applicationId, botToken, publicKey}`) sobre la MISMA fila (mismo
+`instance_id` determinístico `discord_<tenant8>`) hubiera borrado el
+campo del otro en cada guardado, porque ambos comparten una sola fila.
+Corregido: antes del `upsert`, se desencripta `credentials_encrypted` (si
+existe), se mergea `{...existingCredentials, ...credentials}` (los
+campos nuevos ganan, los que no vienen en el request se conservan), y
+recién ese objeto mergeado se usa para `value`/`credentials_encrypted`/
+`external_mapping_key`. Sin impacto en TikTok/360dialog -- siempre mandan
+el set completo en un solo POST, así que el merge es un no-op para ellos
+(mandar todos los campos sigue pisando todos los campos, igual que
+antes). Disconnect (mandar un campo específico como `''`) sigue
+funcionando -- el valor explícito nuevo sigue ganando sobre el viejo.
+
+### 2. 🔴 Bug crítico encontrado por la propia verificación, no reportado por el dueño
+
+`verifyKey()` (de `discord-interactions`) es **async** -- devuelve una
+Promise. `discordWebhook.js` la llamaba **sin `await`**:
+```js
+const isValid = verifyKey(rawBody, signature, timestamp, publicKey);
+if (!isValid) { ... }
+```
+`isValid` era siempre el objeto Promise (truthy), así que `!isValid`
+nunca era `true` -- **la verificación de firma nunca rechazaba nada,
+sin importar qué firma llegara ni con qué clave se hubiera calculado.**
+Confirmado con una prueba real: una interacción firmada con una clave
+completamente distinta a la publicada (ni la global ni la del tenant)
+igual pasaba y llegaba a generar una respuesta real de IA. Este bug
+existía desde que `discordWebhook.js` se reescribió (sección 73, 23
+julio) -- el fix de esa sesión resolvió el bug de `req.rawBody` (que sí
+importa para que `verifyKey` reciba los bytes correctos) pero no este
+segundo bug, independiente, en la misma línea. Corregido agregando
+`await`. Verificado con evidencia real: una firma con clave incorrecta
+ahora responde `401 Bad request signature` (antes: `200` + respuesta de
+IA real).
+
+### 3. Frontend: UI de bot propio en `DiscordConnect.jsx`
+
+Nueva sección expandible "Avanzado: usar tu propio bot" debajo del flujo
+simple ya existente (invitar bot de ALEX IO + guildId) -- 3 campos
+(Application ID, Bot Token tipo password, Public Key), con
+`handleSaveOwnBot()`/`handleDisconnectOwnBot()` siguiendo el mismo patrón
+de `fetch` ya usado por `handleSave()`/`handleDisconnect()` del flujo
+simple. Al cargar, si el GET devuelve `applicationId` (campo no-secreto,
+sí vuelve; `botToken` nunca vuelve, filtrado como secreto) se marca
+`ownBot`/`ownBotConnected` en `true` automáticamente.
+
+### 4. Limpieza: 3 campos muertos de Discord, mismo patrón ya documentado para TikTok (sección 74)
+
+- `EnterpriseWizard.jsx`: la tarjeta completa "Discord Server Bot" (un
+  solo campo `discordToken`, botón "Validar Token" pegando a
+  `POST /api/saas/validate-credentials/discord`, ruta que **no existe**
+  en ningún lado del backend) -- sacada, reemplazada por el mismo tipo de
+  comentario ya usado para la tarjeta de TikTok removida en su momento.
+  De paso se sacaron `validationStatus`/`handleValidate` (código muerto
+  una vez removida la única tarjeta que los usaba) y los campos de
+  estado `discordPublicKey`/`discordAppId` (nunca leídos por ningún
+  render).
+- `ConfigTab.jsx`: sección "Integraciones Adicionales (Devs)" completa
+  (un input de "Discord Bot Token" en snake_case, `configDraft.discord_token`,
+  que el backend nunca lee en ese formato) -- sacada.
+- `SaasDashboard.jsx`: `discord_token: saveDraft.discordToken` en el
+  payload de `PUT /api/saas/bots/:id`, y `discordToken: data.discordToken`
+  en el payload de creación (`POST /api/saas/bots`) -- ambos sacados;
+  el backend (`bot_configs.discord_token`) nunca fue leído por ningún
+  adapter/instanceLoader, mismo tipo de "columna real pero nadie la
+  lee" que `tiktok_token`/`tiktok_seller_id` (dejados intactos ahí, sin
+  tocar, siguiendo el mismo precedente ya establecido para TikTok: no se
+  limpia ese último tramo del backend porque es inofensivo y no forma
+  parte del patrón ya aplicado).
+
+### Verificado (evidencia real, servidor Express real + Supabase real, sin mocks)
+
+- Los 4 archivos JSX tocados verificados con `esbuild` (transform-check,
+  sin bundlear -- el `npx vite build` completo de este repo viene
+  tardando varios minutos en esta sesión por el tamaño del proyecto,
+  mismo patrón ya documentado antes).
+- `node -c` en `routes/saas.js` y `routes/discordWebhook.js`. Test suite
+  completo: **29/29**, antes y después de agregar el `await`.
+- **Script descartable, borrado al terminar, datos de prueba limpiados**:
+  **15/15 checks** --
+  - Merge real vía el endpoint real: guardar `guildId` y después
+    `applicationId`/`botToken`/`publicKey` sobre el mismo tenant -> el
+    `GET` posterior devuelve los 3 campos no-secretos juntos (`guildId`
+    sigue presente, no se borró), y `botToken` nunca vuelve (filtrado).
+  - Tenant con bot **compartido** (fila con solo `guildId`, sin
+    `publicKey` propia): una interacción real firmada con la
+    `DISCORD_PUBLIC_KEY` **global** resuelve el tenant correcto (mensaje
+    logueado con el `tenant_id` real) y responde `200`; la misma
+    interacción firmada con una clave **ajena** (la del bot propio del
+    otro tenant de la prueba) es rechazada con `401`.
+  - Tenant con bot **propio** (`applicationId` + su propia
+    `publicKey`): una interacción firmada con **su propia clave**
+    resuelve el tenant correcto, responde `200`, y el contenido de la
+    respuesta refleja el prompt real de ese tenant (marcador de prueba
+    presente, sin mención de "ALEX IO"); la misma interacción firmada
+    con la clave **global** es rechazada con `401` (un bot propio exige
+    su propia clave, no acepta la global como fallback).
+  - Sin ningún match de `application_id`/`guild_id`: cae al
+    comportamiento genérico/demo ya existente, `200`, tipo de respuesta
+    de interacción normal (`type:4`), sin crashear.
+- Commit `e361690`, pusheado a `origin/main`. Deploy confirmado por reset
+  real de `uptime` en `/health` de producción.
+
+### Pendiente
+
+Ninguno técnico -- el flujo completo (merge de credenciales, resolución
+por `guildId`/`applicationId`, verificación de firma real en ambos
+sentidos) está verificado de punta a punta. Falta solo que un tenant
+real pruebe el flujo de "bot propio" desde el dashboard con una app real
+de Discord (Developer Portal) -- no ejecutable desde este entorno, mismo
+tipo de límite ya documentado para otros conectores en esta sesión
+(requiere credenciales reales de un proveedor externo).
