@@ -12627,3 +12627,99 @@ real pruebe el flujo de "bot propio" desde el dashboard con una app real
 de Discord (Developer Portal) -- no ejecutable desde este entorno, mismo
 tipo de límite ya documentado para otros conectores en esta sesión
 (requiere credenciales reales de un proveedor externo).
+
+---
+
+## 115. SANEADO DE ~80 ENDPOINTS CON ERROR CRUDO -- Information Disclosure de la auditoría STRIDE cerrado (20 agosto 2026)
+
+Cierre del ítem pendiente de la sección 89 (STRIDE, Information
+Disclosure, severidad media): 80 ocurrencias de `res.status(500).json({
+error: err.message })` (u equivalente) sin filtrar por `NODE_ENV`,
+repartidas en 8 archivos de rutas. El dueño confirmó explícitamente
+resolverlo el mismo día que se detectó ("esto lo podemos resolver hoy").
+
+### Patrón aplicado (mismo ya usado en `webchatRoutes.js`/`billingRoutes.js`
+desde antes de esta sesión, ahora extendido a los 8 archivos restantes)
+
+```js
+const isProd = process.env.NODE_ENV === 'production';
+const safeError = (err, fallback = 'Error interno del servidor') =>
+    isProd ? fallback : (err?.message || fallback);
+```
+
+En producción el cliente recibe el mensaje genérico; fuera de
+producción sigue viendo el detalle real de Postgrest/Supabase (nombre de
+columna, mensaje de constraint, etc.) para no perder capacidad de
+debug en desarrollo.
+
+### Archivos tocados (8) y criterio aplicado en cada uno
+
+- **`superadmin.js`** (33 ocurrencias) -- bulk replace de
+  `{error: e.message}`/`{error: err.message}` a `safeError(...)`,
+  incluidos 2 casos que exponían además `e.response?.data?.description`
+  (detalle de una API externa) -- en producción cae al genérico, en dev
+  conserva el detalle externo (más útil que el mensaje genérico para
+  depurar una integración rota).
+- **`adminRoutes.js`** (16 ocurrencias) -- incluye 2 declaraciones
+  redundantes de `isProd` ya existentes (para
+  `/daily-stress-test-history`/`/daily-stress-test-run-now`, sección
+  107), reemplazadas por el helper compartido en vez de mantener 3
+  definiciones distintas del mismo concepto en el archivo.
+- **`appointments.js`** -- **excepción deliberada, documentada con
+  comentario en el propio código**: el `res.status(400)` de
+  `createAppointment()` (ej. "no hay turnos disponibles ese día") NO se
+  tocó -- es un mensaje de validación de negocio legítimo, pensado para
+  llegar tal cual al cliente final, no una fuga de detalle de
+  implementación. Solo se sanearon los `500` reales.
+- **`saas.js`** -- ya tenía su propio helper (`isDev`/`safeError`,
+  construido en una sesión anterior) -- se completaron los 14 usos
+  crudos restantes que no lo estaban usando todavía, incluidos 2 casos
+  con variables de error de Postgrest destructuradas
+  (`patternsErr`/`outcomesErr`).
+- **`leadsAndBroadcast.js`** (9 ocurrencias) -- un caso exponía además
+  `err.code`/`err.details` (campos de un error de Postgrest que
+  revelan estructura de schema) junto al mensaje -- en producción se
+  reduce a `{error: safeError(err)}` sin esos 2 campos extra; en dev se
+  preservan los 3.
+- **`payments.js`** -- helper aplicado tanto a los 500 reales
+  (checkout/capture, cara al cliente) como a los 400 de los webhooks de
+  MercadoPago/PayPal (cara al proveedor de pago, no a un navegador) --
+  por consistencia/defensa en profundidad, aunque el proveedor solo
+  necesita el status code.
+- **`agencyRoutes.js`** (3 ocurrencias) -- helper agregado tras la
+  inicialización del cliente de Supabase.
+- **`saas/superadminRoutes.js`** -- único archivo con 1 sola
+  ocurrencia; resuelto inline sin agregar un helper compartido separado
+  (archivo chico, extraído en el refactor de la sección 71, no amerita
+  una tercera definición del mismo patrón).
+
+### Verificado (evidencia real, no solo lectura de código)
+
+- `node -c` en los 8 archivos. Test suite completo: **29/29**.
+- **Prueba real de punta a punta contra un error genuino de
+  Postgrest**: `POST /api/superadmin/tenant-action` con
+  `{tenantId:'not-a-uuid', action:'reset_usage'}` (acción válida, UUID
+  inválido dispara un rechazo real de la base en los updates a `users`
+  y `bots`), corrido dos veces con `NODE_ENV` alternado entre
+  `'development'`/`'production'` (re-requiriendo el router en frío cada
+  vez vía `delete require.cache[...]`):
+  ```
+  dev body:  {"error":"Could not find the 'monthly_messages_used' column of 'bots' in the schema cache"}
+  prod body: {"error":"Error interno del servidor"}
+  ```
+  3/3 checks: dev muestra el detalle real, producción el mensaje
+  genérico, ninguno de los dos filtra un stack trace completo. Script
+  descartable borrado al terminar.
+- Commit `13e0377`, pusheado a `origin/main`. Deploy confirmado por
+  reset real de `uptime` en `/health` (16876s → 31s).
+
+### Pendiente
+
+Ninguno técnico -- el ítem de Information Disclosure de la sección 89
+(STRIDE) queda cerrado. Sigue pendiente, sin relación con esto, la
+Tarea #190 (opt-out accesible desde dentro del DM + manejo del webhook
+`message_deletions` para Messenger/Instagram) -- confirmada por el
+dueño ("si arreglalos"), investigación inicial ya hecha (los 2 handlers
+reales a modificar son `POST /messenger` y `POST /instagram` en
+`webhooks-multi.js`; `optOutService.js` ya expone `registerOptOut`/
+`isOptedOut`/`registerNlpOptOut`), sin código escrito todavía.
