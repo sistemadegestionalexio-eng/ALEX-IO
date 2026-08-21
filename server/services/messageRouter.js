@@ -132,11 +132,42 @@ const processMessageWithAI = async (msg) => {
         }
     };
 
-    // Use conversation history from the message if provided (webchat sends full chat history)
-    // Otherwise, fall back to a single-message array for platforms without frontend history
-    const history = (msg.history && msg.history.length > 0)
-        ? msg.history
-        : [{ role: 'user', content: msg.text }];
+    // 22 agosto 2026: el fallback viejo (un solo turno, sin memoria real)
+    // causaba un loop real reportado en producción -- confirmado con el
+    // tenant Dueño por Messenger: cada respuesta del bot ignoraba todo lo
+    // ya hablado y volvía a arrancar con el saludo genérico, porque la IA
+    // literalmente nunca veía más que el mensaje actual. Mismo bug de
+    // fondo ya encontrado y corregido antes en Baileys (sección 25) y
+    // Telegram (sección 79) -- nunca se aplicó acá, el pipeline
+    // compartido de Messenger/Instagram/Meta Cloud/TikTok. Mismo patrón
+    // exacto que telegramWebhook.js: leer los últimos 10 turnos reales de
+    // `messages`, invertir, mapear direction->role. Se le saca el prefijo
+    // `[plataforma] ` que agrega logToDB() de este mismo archivo -- sin
+    // esto la IA vería ese texto repetido en cada línea del historial.
+    let history;
+    if (msg.history && msg.history.length > 0) {
+        history = msg.history; // webchat ya manda su propio historial completo
+    } else if (isSupabaseEnabled && instanceId) {
+        try {
+            const { data: pastMessages } = await supabase
+                .from('messages')
+                .select('direction, content')
+                .eq('instance_id', instanceId)
+                .eq('remote_jid', msg.senderId)
+                .order('created_at', { ascending: false })
+                .limit(10);
+            history = (pastMessages || []).reverse().map(m => ({
+                role: m.direction === 'OUTBOUND' ? 'assistant' : 'user',
+                content: String(m.content || '').replace(/^\[\w+\]\s*(\[IP:[^\]]+\]\s*)?/, '')
+            }));
+        } catch (e) {
+            logError('[MessageRouter] No se pudo cargar historial real, usando turno único', e);
+            history = [];
+        }
+        if (history.length === 0) history = [{ role: 'user', content: msg.text }];
+    } else {
+        history = [{ role: 'user', content: msg.text }];
+    }
 
     try {
         logToDB('INBOUND', msg.text);
