@@ -286,7 +286,7 @@
             min-height: 48px;
           `;
           btn.onclick = () => {
-            inputEl.value = qr.replace(/[✅❌🔄]/g, '').trim();
+            inputEl.value = qr.replace(/[✅❌🔄]/gu, '').trim();
             sendMessage();
           };
           qrDiv.appendChild(btn);
