@@ -8,10 +8,7 @@ const AUTH_FAILURE_CODES = new Set([
   'USER_NOT_FOUND', 'MALFORMED_TOKEN', 'SUPABASE_TOKEN_INVALID',
 ]);
 
-const RENDER_BACKEND_HINT = import.meta.env.VITE_RENDER_BACKEND_URL || (typeof window !== 'undefined' ? window.location.origin : '');
 const DEFAULT_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 45000);
-const FORCE_PRIMARY_BACKEND = import.meta.env.VITE_FORCE_PRIMARY_BACKEND === 'true';
-const ALLOW_ORIGIN_FALLBACK = import.meta.env.VITE_ALLOW_ORIGIN_FALLBACK !== 'false';
 let lastResolvedApiBase = null;
 
 const getApiBases = () => {
