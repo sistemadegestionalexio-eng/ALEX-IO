@@ -12840,3 +12840,126 @@ con evidencia real, camino completo verificado de punta a punta:**
 - Tarea #190 queda 100% cerrada -- ambas mitades (opt-out desde el DM y
   manejo real de borrado de mensajes) verificadas con evidencia real de
   producción, no solo revisión de código.
+
+---
+
+## 117. PANEL "CRÉDITOS DE IA" EN SUPERADMIN + BUG CRÍTICO DE TRACKING ENCONTRADO Y CERRADO (21 agosto 2026)
+
+Pedido explícito del dueño: "yo hago una carga y super admin sabe cuantos
+tengo, a medida que se vayan gastando me avisa... que corra en forma
+real así vemos cuál tiene crédito o si es la API" -- en respuesta al
+`429 You have no credits remaining` de OpenAI observado en la sección
+116.
+
+### Investigación previa (antes de escribir código, para no fabricar capacidades)
+
+Confirmado contra documentación oficial real de cada proveedor: **solo
+DeepSeek expone una API pública de saldo real** con una key de API
+normal (`GET https://api.deepseek.com/user/balance`, confirmado contra
+`api-docs.deepseek.com`). OpenAI y Google atan su billing a APIs de
+organización/Cloud Billing que este proyecto no tiene conectadas -- no
+hay forma honesta de mostrar un "saldo real" para ellos sin fabricarlo.
+Diseño resultante: **carga manual** (el dueño registra cuánto agregó,
+por proveedor) + **gasto estimado real** (tokens×precio de lista, leído
+de `ai_usage_logs`, tabla ya existente de `aiCostTracker.js`) + **saldo
+real de DeepSeek** como única fuente 100% exacta disponible hoy.
+
+### 🔴 Bug crítico encontrado al construir esto (no reportado antes)
+
+`alexBrain.js`'s `tryCallModel()` (la cascada principal de IA, usada por
+TODOS los canales) solo extraía y trackeaba el uso real de **OpenAI**
+-- las ramas de **Gemini, MiniMax y DeepSeek nunca leían el campo de
+uso real de su propia respuesta** (`usageMetadata`/`usage`), así que
+`trackAIUsage()` nunca se llamaba para esos 3 proveedores en la ruta de
+mayor volumen del proyecto. El gasto real de 3 de 4 proveedores nunca
+llegó a `ai_usage_logs` desde que ese archivo se escribió -- sin este
+fix, el panel nuevo hubiera mostrado gasto $0 (falso) para Gemini/
+MiniMax/DeepSeek sin importar cuánto se usaran de verdad.
+
+**Fix:** los 4 branches de `tryCallModel()` ahora devuelven
+`{text, model, usage: {tokensIn, tokensOut}}`, con los campos reales
+confirmados contra documentación oficial antes de usarlos (WebSearch +
+WebFetch, no memoria): Gemini `usageMetadata.promptTokenCount`/
+`candidatesTokenCount`; MiniMax y DeepSeek `usage.prompt_tokens`/
+`completion_tokens` (ambos OpenAI-compatible, confirmado). `trackAIUsage()`
+se sacó de dentro del branch de OpenAI y se centralizó en un solo call
+site del EXECUTION LOOP (después de `callResult = await tryCallModel(...)`),
+para los 4 proveedores por igual -- mismo criterio de "una sola fuente
+de verdad" ya aplicado en esta sesión a `getFallback()` (sección 110).
+
+### Lo construido
+
+- **`server/sql/41_AI_PROVIDER_CREDIT_LOADS.sql`** (nueva, **pendiente
+  de correr en Supabase**): tabla `ai_provider_credit_loads` (provider,
+  amount_usd, note, loaded_by, created_at) -- ledger de cargas.
+- **`server/services/aiCreditsService.js`** (nuevo): `recordCreditLoad()`,
+  `getCreditsSummary()` (agrega cargas + gasto estimado por proveedor,
+  `remaining = loaded - spent`, `lowBalance` si queda <15% de lo
+  cargado -- solo para proveedores con al menos una carga registrada,
+  nunca para uno sin cargas todavía), `checkDeepSeekRealBalance()`,
+  `getLowBalanceProviders()`. `claude` se incluye en el ledger manual
+  pero **sin gasto automático trackeado** -- ninguna de las llamadas
+  reales a Anthropic de este proyecto (compliance gate, agente de
+  seguimiento, consenso/refinamiento de prompt) llama a `trackAIUsage()`
+  -- decisión consciente de no expandir el alcance de esta pasada a
+  instrumentar 4 archivos más; documentado explícitamente en el panel
+  en vez de mostrar un $0 engañoso sin explicación.
+- **`server/routes/adminRoutes.js`**: `POST /ai-credits/load`,
+  `GET /ai-credits/summary` (SUPERADMIN, ya gateado a nivel de router).
+- **`client/src/components/superadmin/SystemHealth.tsx`**: panel
+  "Créditos de IA" -- tarjeta por proveedor (cargado/gastado/resto,
+  badge "⚠️ SALDO BAJO", balance real de DeepSeek aparte) + form para
+  registrar una carga nueva (proveedor + monto + nota opcional).
+- **`server/services/dailyStressTestService.js`**: el cron diario
+  (secciones 107/112) ahora también corre `getLowBalanceProviders()` y
+  lo suma como un problema más al email de alerta si corresponde --
+  reusa la infraestructura de aviso ya construida en vez de duplicarla.
+
+### Verificado (evidencia real, en 2 rondas -- la primera reveló datos reales valiosos, no solo bugs)
+
+**Ronda 1 -- contra las cuentas reales, sin mocks:**
+`checkDeepSeekRealBalance()` devolvió **`$0.00` de saldo real**
+(`is_available:false, total_balance:0`) -- confirma con certeza que
+DeepSeek no es un problema de API, es saldo genuinamente agotado
+(exactamente la pregunta que motivó el pedido). De paso confirmó que
+**OpenAI también está sin crédito en este entorno local** (`429 You
+have no credits remaining`) y Gemini sigue con su key rota (`400`,
+mismo problema documentado desde julio) -- los 3 fallaron por motivos
+reales, así que ningún call real llegó a completarse para probar el fix
+de tracking en esa ronda (comportamiento correcto: `trackAIUsage` nunca
+se llama si nada tuvo éxito).
+
+**Ronda 2 -- fix de tracking, con `axios.post` mockeado devolviendo el
+shape REAL documentado de cada proveedor (no inventado a ciegas), para
+no depender de que las cuentas reales tengan saldo:** **20/20 checks**
+-- forzando el éxito en cada uno de los 4 candidatos de la cascada por
+turno (deepseek → openai+deepseek fallan, minimax → los 3 fallan,
+gemini → los 3 fallan, openai con retry tras abrir el circuit breaker
+de deepseek), confirmado en cada caso: fila real en `ai_usage_logs` con
+el `provider` correcto, `tokens_in`/`tokens_out` coincidiendo
+exactamente con el mock (no fabricados), y `cost_usd` calculado real
+(>0, según la tabla de precios real de `aiCostTracker.js`) -- incluye
+la confirmación de que OpenAI (el único que ya se trackeaba antes) sigue
+funcionando igual tras sacarle el `trackAIUsage` interno.
+
+- `node -c` en los 4 archivos backend, transform-check de esbuild en el
+  `.tsx`. Test suite completo: **29/29**.
+- Round-trip HTTP real (servidor Express real + router real, JWT
+  SUPERADMIN real firmado con el `JWT_SECRET` real): `401` sin token,
+  `200` con SUPERADMIN, los 5 proveedores presentes en la respuesta.
+- Commit `e1ba357`, pusheado a `origin/main`. Deploy confirmado por
+  reset real de `uptime` en `/health` (1224s → 22s).
+- Scripts descartables (`verify_ai_credits.js`,
+  `verify_tracking_fix_mocked.js`) borrados al terminar.
+
+### Pendiente
+
+**El dueño tiene que correr `41_AI_PROVIDER_CREDIT_LOADS.sql`** en el
+SQL Editor de Supabase -- sin eso, el panel funciona pero muestra
+"Sin carga registrada" para todos los proveedores (fail-safe, no
+rompe nada) y `POST /load` falla con un error claro en vez de guardar
+la carga. Después de correrla: entrar a SuperAdmin → Salud del Sistema
+→ "Créditos de IA", registrar la primera carga real por proveedor, y
+confirmar que el gasto estimado empieza a acumularse con tráfico real
+(ya no depende de nada más de este lado -- el bug de tracking que lo
+hubiera dejado en $0 para 3 de 4 proveedores queda cerrado).
