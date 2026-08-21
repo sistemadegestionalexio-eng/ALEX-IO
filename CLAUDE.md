@@ -12822,14 +12822,21 @@ fallo intermedio fue un bug del propio script de prueba, no del código)
 
 ### Pendiente
 
-1. **El dueño tiene que correr `40_MESSAGES_PLATFORM_ID_AND_DELETION.sql`**
-   en el SQL Editor de Supabase -- sin eso, el borrado real sigue
-   respondiendo 200 (no rompe nada, confirmado) pero no puede redactar
-   ningún contenido todavía, porque no hay ninguna fila con
-   `platform_message_id` guardado para encontrar.
-2. Una vez corrida, repetir la verificación de punta a punta para
-   confirmar el camino completo (guardar `mid` real → borrar → contenido
-   redactado de verdad) -- hoy solo se verificó el camino
-   "no-crashea-sin-la-columna", el camino con la columna aplicada
-   quedó como "SKIP" en el script (falla-segura correcta, no una
-   verificación completa).
+Ninguno. **Migración corrida por el dueño (21 agosto 2026), confirmada
+con evidencia real, camino completo verificado de punta a punta:**
+
+- Confirmado directo contra producción que `messages.platform_message_id`
+  ya existe (antes: `column messages.platform_message_id does not
+  exist`; después: consulta real sin error).
+- Nueva prueba real de punta a punta (servidor Express real + router
+  real + Supabase real, sin mocks), esta vez con la migración ya
+  aplicada -- **4/4 checks**: mensaje real inbound se guarda con su
+  `platform_message_id` real y el contenido original; evento de borrado
+  (`is_deleted:true`) → 200; **el contenido guardado queda REDACTADO de
+  verdad** (`[Mensaje eliminado por el usuario]`), no solo "no
+  crashea" como en la ronda anterior. Datos de prueba (tenant, sesión,
+  mensaje) limpiados de la base real al terminar. Script descartable
+  borrado.
+- Tarea #190 queda 100% cerrada -- ambas mitades (opt-out desde el DM y
+  manejo real de borrado de mensajes) verificadas con evidencia real de
+  producción, no solo revisión de código.
