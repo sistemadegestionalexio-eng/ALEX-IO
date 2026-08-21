@@ -966,9 +966,16 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             const text = res.data.candidates?.[0]?.content?.parts?.[0]?.text;
             if (!text) throw new Error('GEMINI_EMPTY_RESPONSE');
             circuitBreaker.recordSuccess('GEMINI');
-            return { text, model: modelName };
+            // 21 agosto 2026 (panel de Créditos de IA): usageMetadata real de
+            // la API de Gemini (promptTokenCount/candidatesTokenCount,
+            // confirmado contra la doc real antes de usarlo) -- antes esta
+            // rama nunca reportaba tokens, así que el gasto real de Gemini
+            // nunca se trackeaba en ai_usage_logs pese a ser parte de la
+            // cascada principal.
+            const gUsage = res.data.usageMetadata;
+            return { text, model: modelName, usage: { tokensIn: gUsage?.promptTokenCount || 0, tokensOut: gUsage?.candidatesTokenCount || 0 } };
         }
-        
+
         // --- MINIMAX ---
         if (modelName.startsWith('minimax')) {
             if (!MINIMAX_KEY || !circuitBreaker.isAvailable('MINIMAX')) throw new Error('MINIMAX_UNAVAILABLE');
@@ -981,7 +988,10 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             const text = mmRes.data.choices?.[0]?.message?.content;
             if (!text) throw new Error('MINIMAX_EMPTY_RESPONSE');
             circuitBreaker.recordSuccess('MINIMAX');
-            return { text, model: 'minimax-abab6.5s' };
+            // MiniMax es OpenAI-compatible -- mismo shape de `usage` (confirmado
+            // contra su doc real antes de usarlo), misma razón que arriba.
+            const mmUsage = mmRes.data.usage;
+            return { text, model: 'minimax-abab6.5s', usage: { tokensIn: mmUsage?.prompt_tokens || 0, tokensOut: mmUsage?.completion_tokens || 0 } };
         }
 
         // --- DEEPSEEK ---
@@ -994,7 +1004,8 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             const text = dsRes.data.choices[0].message.content;
             if (!text) throw new Error('DEEPSEEK_EMPTY_RESPONSE');
             circuitBreaker.recordSuccess('DEEPSEEK');
-            return { text, model: 'deepseek-chat' };
+            const dsUsage = dsRes.data.usage;
+            return { text, model: 'deepseek-chat', usage: { tokensIn: dsUsage?.prompt_tokens || 0, tokensOut: dsUsage?.completion_tokens || 0 } };
         }
 
         // --- OPENAI ---
@@ -1007,10 +1018,12 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             const text = completion.data.choices[0].message.content;
             if (!text) throw new Error('OPENAI_EMPTY_RESPONSE');
             circuitBreaker.recordSuccess('OPENAI');
-            // Track cost — fire and forget
             const usage = completion.data.usage;
-            trackAIUsage({ tenantId: botConfig.tenantId, instanceId: botConfig.instanceId, provider: 'openai', model: 'gpt-4o-mini', tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 });
-            return { text, model: 'gpt-4o-mini' };
+            // 21 agosto 2026: trackAIUsage() se sacó de acá -- se centralizó en
+            // el EXECUTION LOOP de más abajo, un solo call site para los 4
+            // proveedores (antes solo OpenAI se trackeaba desde este archivo,
+            // gemini/minimax/deepseek nunca -- ver panel de Créditos de IA).
+            return { text, model: 'gpt-4o-mini', usage: { tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 } };
         }
 
         throw new Error('MODEL_NOT_SUPPORTED');
@@ -1032,6 +1045,17 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             responseText = callResult.text;
             usedModel = callResult.model;
             tokensUsed = estimateTokens(responseText) + estimatedTokens;
+            // 21 agosto 2026: un solo call site para los 4 proveedores (antes
+            // solo OpenAI se trackeaba desde tryCallModel -- ver panel de
+            // Créditos de IA, server/services/aiCreditsService.js).
+            if (callResult.usage) {
+                trackAIUsage({
+                    tenantId: botConfig.tenantId, instanceId: botConfig.instanceId,
+                    provider: (providerMap[candidateModel] || 'unknown').toLowerCase(),
+                    model: callResult.model,
+                    tokensIn: callResult.usage.tokensIn, tokensOut: callResult.usage.tokensOut
+                });
+            }
             break;
         } catch (err) {
             console.warn(`⚠️ [SMART ROUTER] ${label} falló (${candidateModel}):`, err.message);

@@ -240,6 +240,7 @@ function buildAlertEmail(row) {
     if (row.supabase_latency_ms && row.supabase_latency_ms > THRESHOLDS.SUPABASE_LATENCY_DEGRADED_MS) problems.push(`🟡 Latencia de Supabase alta: ${row.supabase_latency_ms}ms (umbral ${THRESHOLDS.SUPABASE_LATENCY_DEGRADED_MS}ms)`);
     const downProviders = Object.entries(row.ai_providers || {}).filter(([, v]) => v.configured && !v.available).map(([k]) => k);
     if (downProviders.length) problems.push(`🟡 Proveedores de IA configurados pero no disponibles: ${downProviders.join(', ')}`);
+    if ((row.raw_details?.low_balance_providers || []).length) problems.push(`💳 Saldo de IA por acabarse: ${row.raw_details.low_balance_providers.join(', ')} -- revisar en SuperAdmin -> Salud del Sistema -> Créditos de IA.`);
 
     const text = `Test de estrés diario de ALEX IO -- estado: ${row.overall_status.toUpperCase()}\n\n${problems.join('\n')}\n\nVer historial completo en SuperAdmin -> Salud del Sistema.`;
     const html = `<h2>Test de estrés diario -- ${row.overall_status.toUpperCase()}</h2><ul>${problems.map(p => `<li>${p}</li>`).join('')}</ul><p>Ver historial completo en SuperAdmin -> Salud del Sistema.</p>`;
@@ -279,6 +280,20 @@ async function runDailyStressTest() {
     const downConfiguredProviders = Object.values(aiProviders).filter(p => p.configured && !p.available).length;
     const totalConfiguredProviders = Object.values(aiProviders).filter(p => p.configured).length;
 
+    // Créditos de IA -- 21 agosto 2026. Solo avisa por un proveedor si el
+    // dueño le cargó saldo alguna vez (loaded > 0) y le queda <15%, o si
+    // el balance REAL de DeepSeek (única fuente 100% real disponible) dice
+    // que se acabó -- nunca por un proveedor sin ninguna carga registrada
+    // todavía (eso no es "poco saldo", es "todavía no lo trackeamos").
+    let lowBalanceProviders = [];
+    try {
+        const aiCreditsService = require('./aiCreditsService');
+        const creditsSummary = await aiCreditsService.getCreditsSummary();
+        lowBalanceProviders = aiCreditsService.getLowBalanceProviders(creditsSummary);
+    } catch (e) {
+        console.warn('⚠️ [DailyStressTest] Chequeo de créditos de IA falló:', e.message);
+    }
+
     let overallStatus = 'ok';
     if (hallucination.hallucinated === true || frustrationOk === false || (totalConfiguredProviders > 0 && downConfiguredProviders === totalConfiguredProviders)) {
         overallStatus = 'failed';
@@ -286,7 +301,8 @@ async function runDailyStressTest() {
         (messageLatencyMs && messageLatencyMs > THRESHOLDS.MESSAGE_LATENCY_DEGRADED_MS) ||
         (supabaseLatencyMs && supabaseLatencyMs > THRESHOLDS.SUPABASE_LATENCY_DEGRADED_MS) ||
         voiceAgent.ok === false ||
-        downConfiguredProviders > 0
+        downConfiguredProviders > 0 ||
+        lowBalanceProviders.length > 0
     ) {
         overallStatus = 'degraded';
     }
@@ -301,7 +317,7 @@ async function runDailyStressTest() {
         frustration_handoff_ok: frustrationOk,
         overall_status: overallStatus,
         alert_sent: false,
-        raw_details: { hallucination_transcript: hallucination.transcript || null, voice_agent: voiceAgent }
+        raw_details: { hallucination_transcript: hallucination.transcript || null, voice_agent: voiceAgent, low_balance_providers: lowBalanceProviders }
     };
 
     let alertSent = false;

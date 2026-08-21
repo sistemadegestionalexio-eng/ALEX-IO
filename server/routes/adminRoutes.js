@@ -211,6 +211,40 @@ router.get('/test-ai-providers', async (req, res) => {
 });
 
 // ==========================================
+// CRÉDITOS DE IA (solo SUPERADMIN)
+// ==========================================
+// 21 agosto 2026: complementa el diagnóstico de arriba (que solo dice
+// "funciona / no funciona") con una estimación real de cuánto saldo
+// queda por proveedor, para distinguir "se acabó el crédito" de "la API
+// está rota" -- ver server/services/aiCreditsService.js para el criterio
+// completo (qué es real vs. estimado).
+router.post('/ai-credits/load', async (req, res) => {
+    const { provider, amountUsd, note } = req.body || {};
+    try {
+        const aiCreditsService = require('../services/aiCreditsService');
+        const row = await aiCreditsService.recordCreditLoad({
+            provider,
+            amountUsd,
+            note,
+            loadedBy: req.tenant?.email || req.tenant?.id || null
+        });
+        res.json({ success: true, load: row });
+    } catch (err) {
+        res.status(400).json({ success: false, error: safeError(err, 'No se pudo registrar la carga') });
+    }
+});
+
+router.get('/ai-credits/summary', async (req, res) => {
+    try {
+        const aiCreditsService = require('../services/aiCreditsService');
+        const summary = await aiCreditsService.getCreditsSummary();
+        res.json({ success: true, ...summary });
+    } catch (err) {
+        res.status(500).json({ success: false, error: safeError(err, 'No se pudo calcular el resumen de créditos') });
+    }
+});
+
+// ==========================================
 // DIAGNÓSTICO DE TELEGRAM (bot compartido, solo SUPERADMIN)
 // ==========================================
 // 23 julio 2026: confirmar en vivo si TELEGRAM_BOT_TOKEN está cargado en

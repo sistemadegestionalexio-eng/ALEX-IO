@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle, Send, MessageSquare } from 'lucide-react';
+import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle, Send, MessageSquare, DollarSign, Plus } from 'lucide-react';
 import api from '../../api';
 
 // 17 julio 2026: chequeo en vivo de las 4 keys de IA configuradas en Render
@@ -32,6 +32,48 @@ export default function SystemHealth() {
             alert('Error chequeando proveedores de IA: ' + (err.response?.data?.error || err.message));
         } finally {
             setCheckingAi(false);
+        }
+    };
+
+    // 21 agosto 2026: pedido explícito del dueño -- "yo hago una carga y
+    // super admin sabe cuantos tengo, a medida que se vayan gastando me
+    // avisa". Combina lo que el dueño carga a mano (única forma real de
+    // saberlo -- casi ningún proveedor expone un API de saldo con una key
+    // normal, ver server/services/aiCreditsService.js) con el gasto
+    // ESTIMADO real (tokens×precio de lista, ya trackeado en
+    // ai_usage_logs) para avisar cuando se está por acabar, distinguido
+    // del diagnóstico de arriba ("funciona / no funciona").
+    const [creditsSummary, setCreditsSummary] = useState(null);
+    const [loadingCredits, setLoadingCredits] = useState(false);
+    const [loadForm, setLoadForm] = useState({ provider: 'openai', amountUsd: '', note: '' });
+    const [submittingLoad, setSubmittingLoad] = useState(false);
+
+    const loadCreditsSummary = useCallback(async () => {
+        setLoadingCredits(true);
+        try {
+            const { data } = await api.get('/api/admin/ai-credits/summary');
+            setCreditsSummary(data);
+        } catch (err) {
+            console.error('Error cargando resumen de créditos de IA:', err);
+        } finally {
+            setLoadingCredits(false);
+        }
+    }, []);
+
+    useEffect(() => { loadCreditsSummary(); }, [loadCreditsSummary]);
+
+    const submitCreditLoad = async () => {
+        const amountUsd = Number(loadForm.amountUsd);
+        if (!amountUsd || amountUsd <= 0) return;
+        setSubmittingLoad(true);
+        try {
+            await api.post('/api/admin/ai-credits/load', { provider: loadForm.provider, amountUsd, note: loadForm.note || undefined });
+            setLoadForm({ provider: loadForm.provider, amountUsd: '', note: '' });
+            loadCreditsSummary();
+        } catch (err) {
+            alert('Error registrando la carga: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setSubmittingLoad(false);
         }
     };
 
@@ -346,6 +388,108 @@ export default function SystemHealth() {
                             ))}
                         </div>
                     )}
+                </div>
+            </div>
+
+            {/* Créditos de IA -- cuánto cargaste vs. cuánto gastó cada proveedor */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <DollarSign size={16} className="text-emerald-400" />
+                        <h3 className="font-bold text-white text-sm">Créditos de IA</h3>
+                    </div>
+                    <button
+                        onClick={loadCreditsSummary}
+                        disabled={loadingCredits}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {loadingCredits ? <RefreshCw size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                        Refrescar
+                    </button>
+                </div>
+                <div className="p-4 space-y-4">
+                    <p className="text-[11px] text-slate-500">
+                        "Cargado" es lo que registrás vos a mano cada vez que le agregás saldo a una cuenta (ningún proveedor,
+                        salvo DeepSeek, expone un API de saldo real con una key normal). "Gastado" es una ESTIMACIÓN por
+                        tokens×precio de lista, no el número exacto que factura el proveedor. Claude no se trackea
+                        automáticamente todavía -- cargalo igual para al menos ver cuánto le metiste.
+                    </p>
+
+                    {creditsSummary?.providers && (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {Object.entries(creditsSummary.providers).map(([provider, info]) => {
+                                const isLow = (info.loaded > 0 && info.lowBalance) || info.lowBalanceReal;
+                                return (
+                                    <div key={provider} className={`p-3 rounded-lg border ${isLow ? 'bg-amber-950/40 border-amber-800' : 'bg-slate-800/50 border-slate-700'}`}>
+                                        <div className="flex items-center justify-between mb-1.5">
+                                            <span className="text-xs font-bold text-white capitalize">{PROVIDER_LABELS[provider] || provider}</span>
+                                            {isLow && <span className="text-[10px] font-bold text-amber-400">⚠️ SALDO BAJO</span>}
+                                        </div>
+                                        {info.loaded > 0 ? (
+                                            <div className="text-[11px] text-slate-300 space-y-0.5">
+                                                <p>Cargado: <span className="font-mono text-white">${info.loaded.toFixed(2)}</span></p>
+                                                <p>Gastado (estimado{info.autoSpendTracked ? '' : ' -- N/A'}): <span className="font-mono text-white">${info.spentEstimate.toFixed(4)}</span></p>
+                                                <p>Resta (estimado): <span className={`font-mono font-bold ${isLow ? 'text-amber-400' : 'text-emerald-400'}`}>${info.remainingEstimate?.toFixed(2)}</span></p>
+                                            </div>
+                                        ) : (
+                                            <p className="text-[11px] text-slate-500 italic">Sin carga registrada todavía.</p>
+                                        )}
+                                        {provider === 'deepseek' && info.realBalance && (
+                                            info.realBalance.ok ? (
+                                                <p className="text-[11px] text-sky-400 mt-1 border-t border-slate-700 pt-1">
+                                                    Balance REAL (DeepSeek): {info.realBalance.currency} {info.realBalance.totalBalance?.toFixed(2)}
+                                                    {!info.realBalance.isAvailable && ' -- insuficiente para llamadas'}
+                                                </p>
+                                            ) : (
+                                                <p className="text-[11px] text-slate-500 mt-1 border-t border-slate-700 pt-1">Balance real: {info.realBalance.error}</p>
+                                            )
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-800">
+                        <div>
+                            <label className="block text-[10px] text-slate-500 uppercase mb-1">Proveedor</label>
+                            <select
+                                value={loadForm.provider}
+                                onChange={(e) => setLoadForm({ ...loadForm, provider: e.target.value })}
+                                className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                            >
+                                {Object.keys(PROVIDER_LABELS).map(p => <option key={p} value={p}>{PROVIDER_LABELS[p]}</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-[10px] text-slate-500 uppercase mb-1">Monto cargado (USD)</label>
+                            <input
+                                type="number" step="0.01" min="0.01"
+                                value={loadForm.amountUsd}
+                                onChange={(e) => setLoadForm({ ...loadForm, amountUsd: e.target.value })}
+                                placeholder="20.00"
+                                className="w-24 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+                            />
+                        </div>
+                        <div className="flex-1 min-w-[140px]">
+                            <label className="block text-[10px] text-slate-500 uppercase mb-1">Nota (opcional)</label>
+                            <input
+                                type="text"
+                                value={loadForm.note}
+                                onChange={(e) => setLoadForm({ ...loadForm, note: e.target.value })}
+                                placeholder="ej: recarga mensual"
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                            />
+                        </div>
+                        <button
+                            onClick={submitCreditLoad}
+                            disabled={submittingLoad || !loadForm.amountUsd}
+                            className="text-xs bg-emerald-800 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                        >
+                            {submittingLoad ? <RefreshCw size={12} className="animate-spin" /> : <Plus size={12} />}
+                            Registrar carga
+                        </button>
+                    </div>
                 </div>
             </div>
 
