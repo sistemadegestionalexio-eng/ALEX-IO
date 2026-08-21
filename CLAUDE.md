@@ -13042,12 +13042,14 @@ sin necesidad de que ninguna cuenta real tenga saldo para probarlo.
 - Commit `763cac4`, pusheado a `origin/main`. Deploy confirmado por
   reset real de `uptime` en `/health` (6313s → 36s).
 
-### Pendiente
+### ✅ CERRADO (21 agosto 2026, mismo día) -- confirmado por el dueño en producción real
 
-Ninguno técnico. Confirmar con el dueño, con una conversación real por
-Messenger contra el tenant Dueño, que el loop ya no aparece -- no se
-pudo hacer esa confirmación específica desde este entorno (requiere el
-Messenger real del dueño). El hallazgo lateral ya documentado de que
+El dueño probó una conversación real por Messenger contra el tenant
+Dueño después del deploy y confirmó explícitamente: "Messenger quedó
+muy bien, ya fue probado, está OK". Cierra el único punto que había
+quedado sin verificar desde este entorno (requería su Messenger real).
+
+**Sin pendiente técnico.** El hallazgo lateral ya documentado de que
 `platform: 'meta'` (WhatsApp Cloud API/360dialog vía la ruta `/meta`)
 tampoco está en la whitelist de `logToDB()` -- por lo tanto tampoco
 tiene mensajes guardados de los que este mismo fix pueda recuperar
