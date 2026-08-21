@@ -12963,3 +12963,94 @@ la carga. Después de correrla: entrar a SuperAdmin → Salud del Sistema
 confirmar que el gasto estimado empieza a acumularse con tráfico real
 (ya no depende de nada más de este lado -- el bug de tracking que lo
 hubiera dejado en $0 para 3 de 4 proveedores queda cerrado).
+
+---
+
+## 118. 🔴 BUG CRÍTICO -- MESSENGER/INSTAGRAM/TIKTOK NUNCA CARGABAN HISTORIAL REAL, CAUSABA LOOP EN PRODUCCIÓN (21 agosto 2026)
+
+El dueño reportó, con captura real de Messenger contra el tenant Dueño:
+manda "200" respondiendo a una pregunta real del bot ("¿Cuántos
+mensajes... recibís por día?"), y el bot vuelve a arrancar con el saludo
+genérico de apertura en vez de seguir la conversación.
+
+### Causa real
+
+`server/services/messageRouter.js` -- el pipeline **compartido** de
+Messenger, Instagram, Meta Cloud API (WhatsApp Cloud vía `/meta`) y
+TikTok -- armaba `history` con este fallback:
+```js
+const history = (msg.history && msg.history.length > 0)
+    ? msg.history
+    : [{ role: 'user', content: msg.text }];
+```
+El comentario original decía "webchat manda su propio historial
+completo" -- cierto, pero **ningún otro canal de los 4 que pasan por
+este archivo lo manda nunca**. Confirmado leyendo `webhooks-multi.js`:
+`createStandardizedMessage(platform, senderId, text, metadata)` no tiene
+ningún parámetro de historial. Resultado real: cada mensaje entrante por
+Messenger/Instagram/Meta Cloud/TikTok se procesaba como si fuera el
+primer turno de la conversación, siempre, sin memoria real de nada dicho
+antes -- exactamente el síntoma reportado (mismo bug de fondo ya
+encontrado y corregido dos veces antes en este proyecto para OTROS
+canales: Baileys en la sección 25, Telegram en la sección 79 -- nunca se
+aplicó el mismo fix a este pipeline compartido).
+
+### Fix
+
+Mismo patrón exacto ya usado en `telegramWebhook.js` (confirmado línea
+por línea antes de replicarlo): si el mensaje no trae su propio
+historial, se consultan los últimos 10 turnos reales de `messages`
+(`instance_id` + `remote_jid`, orden descendente, `limit(10)`), se
+invierte, se mapea `direction` → `role` (`OUTBOUND`→`assistant`,
+`INBOUND`→`user`). Se le saca además el prefijo `[plataforma] ` que el
+propio `logToDB()` de este archivo agrega al guardar cada mensaje
+(`content: [${msg.platform}] ${ipInfo}` + content`) -- sin este strip, el
+modelo vería ese prefijo repetido en cada línea del historial, ruido
+innecesario que ningún otro canal del proyecto tiene en su historial.
+Fail-safe: si la consulta falla o no hay historial real, cae al mismo
+turno único de antes (nunca rompe, en el peor caso vuelve al
+comportamiento previo).
+
+### Verificado (evidencia real, en 2 pasos -- el primero reveló el mismo
+problema de cuentas sin crédito ya documentado en las secciones 116/117)
+
+**Intento 1 -- LLM real, sin mocks:** servidor Express real montando el
+router real de `webhooks-multi.js`, 2 turnos reales vía webhook firmado
+contra un tenant/bot descartable, turno 1 diciendo un dato inventado
+verificable ("...a nombre de Roberto Fenwick"), turno 2 preguntando por
+ese dato. Confirmado real: el turno 1 SÍ quedó logueado en `messages`
+con el prefijo `[messenger]` (confirma que el strip hacía falta), pero
+**las 3 cuentas de IA configuradas en este entorno local siguen sin
+crédito/con key inválida** (mismo problema ya documentado, no nuevo) --
+ningún proveedor real respondió, así que no se pudo confirmar la
+memoria por esta vía. 5/6 checks (el único que no se pudo confirmar fue
+justamente el que depende de una respuesta real de IA).
+
+**Intento 2 -- mismo criterio ya usado en la sección 117 (mockear
+`axios.post` para no depender de que las cuentas reales tengan saldo),
+esta vez capturando el payload real en vez de solo confirmar que no
+crashea:** **4/4 checks** -- se capturó el payload REAL que
+`tryCallModel()` arma para DeepSeek en el turno 2, y ese payload **ya
+incluye "Fenwick"** (dicho en el turno 1, recuperado de `messages`),
+incluye la pregunta actual del turno 2, y **no incluye el prefijo crudo
+`[messenger]`** -- confirma que la memoria real llega limpia al modelo,
+sin necesidad de que ninguna cuenta real tenga saldo para probarlo.
+
+- `node -c` en el archivo tocado. Test suite completo: **29/29**.
+- Ambos scripts descartables borrados al terminar, datos de prueba
+  (tenant, sesión, bot, mensajes) limpiados de la base real.
+- Commit `763cac4`, pusheado a `origin/main`. Deploy confirmado por
+  reset real de `uptime` en `/health` (6313s → 36s).
+
+### Pendiente
+
+Ninguno técnico. Confirmar con el dueño, con una conversación real por
+Messenger contra el tenant Dueño, que el loop ya no aparece -- no se
+pudo hacer esa confirmación específica desde este entorno (requiere el
+Messenger real del dueño). El hallazgo lateral ya documentado de que
+`platform: 'meta'` (WhatsApp Cloud API/360dialog vía la ruta `/meta`)
+tampoco está en la whitelist de `logToDB()` -- por lo tanto tampoco
+tiene mensajes guardados de los que este mismo fix pueda recuperar
+historial -- queda anotado, no corregido en esta pasada (no es parte
+del bug reportado, es un canal distinto sin evidencia de estar en uso
+real hoy).
