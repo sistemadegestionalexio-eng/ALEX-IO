@@ -338,8 +338,18 @@
   });
 
   // Close on outside click
+  // 22 agosto 2026: `e.target !== btn` solo matcheaba un click en el
+  // <button> exacto -- pero btn contiene un <svg><path> (el ícono del
+  // chat), y el click real del usuario cae sobre ESE elemento interno,
+  // no sobre el <button> en sí. Resultado: el propio listener del botón
+  // abría el panel y, en el MISMO evento (bubble hasta document), este
+  // listener lo detectaba como "click afuera" y lo volvía a cerrar --
+  // el panel abría y cerraba en el mismo click, sin que el usuario viera
+  // nada. Confirmado real embebiendo el widget en un sitio de cliente
+  // real. Fix: btn.contains(e.target) cubre cualquier click dentro del
+  // botón, ícono incluido.
   document.addEventListener('click', (e) => {
-    if (isOpen && !panel.contains(e.target) && e.target !== btn) {
+    if (isOpen && !panel.contains(e.target) && !btn.contains(e.target)) {
       togglePanel();
     }
   });
