@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { useNavigate } from 'react-router-dom';
+import apiClient from '../api/apiClient';
 
 // Import all the business logic components (same as SaasDashboard)
 import EnterpriseWizard from './EnterpriseWizard';
@@ -42,6 +43,14 @@ const WhiteLabelDashboard = () => {
     });
     const navigate = useNavigate();
 
+    // 21 agosto 2026: LiveChat/CrmProTab necesitan saber a qué bot/instancia
+    // corresponde la conversación -- este dashboard nunca cargaba la lista
+    // de bots del tenant, así que <LiveChat> se montaba sin instanceId y su
+    // useEffect principal cortaba en seco (`if (!instanceId) return;`) --
+    // el tab de Live Inbox nunca mostraba nada, para ninguna agencia.
+    const [bots, setBots] = useState([]);
+    const [selectedBotId, setSelectedBotId] = useState(null);
+
     useEffect(() => {
         const loadConfig = async () => {
             const data = await fetchWLConfig();
@@ -56,6 +65,20 @@ const WhiteLabelDashboard = () => {
             setLoading(false);
         };
         loadConfig();
+
+        const loadBots = async () => {
+            try {
+                const { data } = await apiClient.get('/api/saas/bots', { retry: 3 });
+                const botsList = (data.bots || data || []).filter(b => b && (b.instance_id || b.id) !== 'null');
+                setBots(botsList);
+                if (botsList.length > 0) {
+                    setSelectedBotId(botsList[0].instance_id || botsList[0].id);
+                }
+            } catch (err) {
+                console.error('Error fetching bots (White Label):', err);
+            }
+        };
+        loadBots();
     }, []);
 
     const handleLogout = async () => {
@@ -159,6 +182,20 @@ const WhiteLabelDashboard = () => {
                         </h1>
                     </div>
                     <div className="flex items-center gap-3">
+                        {bots.length > 0 && activeTab === 'livechat' && (
+                            <select
+                                value={selectedBotId || ''}
+                                onChange={(e) => setSelectedBotId(e.target.value)}
+                                className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 text-gray-700 bg-white focus:outline-none focus:border-gray-400"
+                                title="Bot / instancia activa"
+                            >
+                                {bots.map(b => (
+                                    <option key={b.instance_id || b.id} value={b.instance_id || b.id}>
+                                        {b.name || b.company_name || (b.instance_id || b.id)}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
                         <div className="h-8 w-8 rounded-full bg-gray-200 flex items-center justify-center text-sm font-medium text-gray-600">
                             Me
                         </div>
@@ -172,7 +209,11 @@ const WhiteLabelDashboard = () => {
                         {activeTab === 'analytics' && <EnterpriseAnalytics />}
                         {activeTab === 'init' && <EnterpriseWizard />}
                         {activeTab === 'rag' && <KnowledgeBase />}
-                        {activeTab === 'livechat' && <LiveChat brandColor={brand.primaryColor} />}
+                        {activeTab === 'livechat' && (
+                            selectedBotId
+                                ? <LiveChat instanceId={selectedBotId} brandColor={brand.primaryColor} />
+                                : <div className="text-center text-gray-400 mt-20">No hay ningún bot activo todavía para este cliente.</div>
+                        )}
                         {activeTab === 'crm' && <CrmProTab />}
                         {activeTab === 'growth' && <BroadcastCampaign />}
                         {activeTab === 'channels' && <ChannelHub />}

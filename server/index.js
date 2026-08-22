@@ -1207,9 +1207,13 @@ console.log('✅ SAAS API Routes registered inline (V5)');
 const paymentsRouter = require('./routes/payments');
 app.use('/api/payments', authenticateTenant, tenantLimiter, paymentsRouter);
 
-// Live Chat Routes
-const livechatRouter = require('./routes/livechat');
-app.use('/api/livechat', authenticateTenant, tenantLimiter, livechatRouter);
+// 21 agosto 2026: se sacó el mount de routes/livechat.js -- confirmado con
+// grep completo de client/src que cero componentes lo llaman (el Live Chat
+// real vive en routes/saas.js: /conversations, /leads, /messages,
+// /messages/send, /instance/:id/pause, usados por LiveChat.jsx). El archivo
+// tenía además 2 bugs reales sin impacto porque nunca se ejecutaba (firma
+// incorrecta de alexBrain.generateResponse(), direction en minúscula
+// inconsistente con el resto de la base) -- ver informe de sesión. Borrado.
 
 // ── PUBLIC widget endpoint (no JWT — used by external widget.js on client sites) ──
 // Validates tenant by tenantId in body + rate limits by IP

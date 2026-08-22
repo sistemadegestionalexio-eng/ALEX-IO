@@ -58,9 +58,9 @@ export default function LiveChat({ instanceId, tenantId }) {
 
         setTranslations(prev => ({ ...prev, [msgId]: { loading: true } }));
         try {
-            const { data } = await apiClient.post('/api/saas/translate', { 
-                text: clean, 
-                targetLang: 'es' 
+            const { data } = await apiClient.post('/api/saas/translate', {
+                text: clean,
+                targetLang: 'es'
             });
             if (data.translated) {
                 setTranslations(prev => ({ ...prev, [msgId]: { translated: data.translated, model: data.model } }));
@@ -104,7 +104,7 @@ export default function LiveChat({ instanceId, tenantId }) {
             try {
                 const { response, data } = await fetchJsonWithApiFallback(`/api/saas/conversations`);
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                
+
                 const formattedLeads = (data.conversations || []).map(conv => ({
                     jid: conv.remote_jid,
                     lastMessageAt: conv.last_message_at,
@@ -179,7 +179,7 @@ export default function LiveChat({ instanceId, tenantId }) {
                 // Reverse: DB returns newest-first, but chat UI needs oldest-first (top to bottom)
                 setMessages((data.messages || []).reverse());
                 setIsPaused(false);
-                
+
                 // Auto-translate non-Spanish inbound messages
                 (data.messages || []).forEach(msg => {
                     if (msg.direction === 'INBOUND' && msg.id) {
@@ -258,80 +258,80 @@ export default function LiveChat({ instanceId, tenantId }) {
     };
 
     return (
-        <div className="flex h-full bg-slate-800 rounded-xl border border-slate-700 overflow-hidden">
+        <div className="flex h-full bg-white rounded-3xl border border-slate-200 overflow-hidden">
             {/* Sidebar Leads */}
-            <div className="w-1/4 border-r border-slate-700 flex flex-col bg-slate-900">
-                <div className="p-4 border-b border-slate-700 bg-slate-950">
-                    <h3 className="font-bold text-white flex items-center gap-2">
-                        <Clock size={18} className="text-blue-500" /> Conversaciones
+            <div className="w-1/4 border-r border-slate-200 flex flex-col bg-slate-50">
+                <div className="p-4 border-b border-slate-200 bg-white">
+                    <h3 className="font-bold text-slate-900 flex items-center gap-2">
+                        <Clock size={18} className="text-[#F97316]" /> Conversaciones
                     </h3>
                 </div>
                 <div className="flex-1 overflow-y-auto">
                     {leads.length === 0 ? (
-                        <p className="text-sm text-slate-500 p-4 text-center mt-10">Sin chats recientes</p>
+                        <p className="text-sm text-slate-400 p-4 text-center mt-10">Sin chats recientes</p>
                     ) : (
                         leads.map(lead => {
                             const meta = leadsMeta[lead.jid];
                             const temp = meta?.temperature || 'COLD';
-                            
+
                             const getTempBadge = (t) => {
-                                if (t === 'HOT') return <span className="bg-red-500/20 text-red-400 px-1.5 py-0.5 rounded text-[9px] border border-red-500/50">🔥 HOT</span>;
-                                if (t === 'WARM') return <span className="bg-yellow-500/20 text-yellow-500 px-1.5 py-0.5 rounded text-[9px] border border-yellow-500/50">🟡 WARM</span>;
-                                return <span className="bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded text-[9px] border border-blue-500/50">❄️ COLD</span>;
+                                if (t === 'HOT') return <span className="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[9px] border border-emerald-200">🔥 HOT</span>;
+                                if (t === 'WARM') return <span className="bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded text-[9px] border border-amber-200">🟡 WARM</span>;
+                                return <span className="bg-slate-100 text-slate-500 px-1.5 py-0.5 rounded text-[9px] border border-slate-200">❄️ COLD</span>;
                             };
 
                             return (
                                 <button
                                     key={lead.jid}
                                     onClick={() => setSelectedLead(lead.jid)}
-                                    className={`w-full text-left p-4 border-b border-slate-800 transition-colors ${selectedLead === lead.jid ? 'bg-blue-900/40 border-l-4 border-l-blue-500' : 'hover:bg-slate-800'}`}
+                                    className={`w-full text-left p-4 border-b border-slate-100 transition-colors ${selectedLead === lead.jid ? 'bg-orange-50 border-l-4 border-l-[#F97316]' : 'hover:bg-white'}`}
                                 >
-                                    <div className="font-mono text-xs text-slate-300 mb-1 flex justify-between items-center">
+                                    <div className="font-mono text-xs text-slate-700 mb-1 flex justify-between items-center">
                                         <div className="flex items-center gap-2">
                                             {getPlatformIcon(lead.preview, 14)}
                                             {meta?.name !== 'desconocido' && meta?.name ? meta.name : lead.jid.split('@')[0]}
                                         </div>
                                         {meta && getTempBadge(temp)}
                                     </div>
-                                    <div className="text-xs text-slate-500 truncate">{cleanContent(lead.preview)}</div>
+                                    <div className="text-xs text-slate-400 truncate">{cleanContent(lead.preview)}</div>
                                 </button>
                             );
                         })
                     )}
                 </div>
             </div>
-            <div className="flex-1 flex flex-col bg-slate-950 relative">
+            <div className="flex-1 flex flex-col bg-white relative">
                 {!selectedLead ? (
-                    <div className="flex-1 flex flex-col items-center justify-center text-slate-500">
+                    <div className="flex-1 flex flex-col items-center justify-center text-slate-400">
                         <User size={48} className="mb-4 opacity-20" />
                         <p>Selecciona un chat para interactuar</p>
                     </div>
                 ) : (
                     <>
-                        <div className="p-4 border-b border-slate-700 bg-slate-900 flex justify-between items-center">
+                        <div className="p-4 border-b border-slate-200 bg-white flex justify-between items-center">
                             <div className="flex items-center gap-4">
-                                <span className="font-mono font-bold text-slate-200 flex items-center gap-2">
+                                <span className="font-mono font-bold text-slate-900 flex items-center gap-2">
                                     {getPlatformIcon(messages[0]?.content || '', 18)}
-                                    {leadsMeta[selectedLead]?.name !== 'desconocido' && leadsMeta[selectedLead]?.name 
-                                        ? leadsMeta[selectedLead].name 
+                                    {leadsMeta[selectedLead]?.name !== 'desconocido' && leadsMeta[selectedLead]?.name
+                                        ? leadsMeta[selectedLead].name
                                         : selectedLead.split('@')[0]}
                                 </span>
-                                <div className="flex items-center gap-2 bg-black/40 rounded-full px-3 py-1 border border-white/5">
-                                    <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shadow-[0_0_8px_#3b82f6]" />
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Live Translation Active</span>
+                                <div className="flex items-center gap-2 bg-slate-50 rounded-full px-3 py-1 border border-slate-200">
+                                    <div className="w-1.5 h-1.5 rounded-full bg-[#F97316]" />
+                                    <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Live Translation Active</span>
                                 </div>
                             </div>
 
                             <div className="flex items-center gap-3">
                                 {leadsMeta[selectedLead]?.summary && (
-                                    <div className="hidden lg:flex text-xs bg-slate-800 text-slate-400 px-3 py-1 rounded-full border border-slate-700 max-w-[200px] truncate" title={leadsMeta[selectedLead].summary}>
+                                    <div className="hidden lg:flex text-xs bg-slate-50 text-slate-500 px-3 py-1 rounded-full border border-slate-200 max-w-[200px] truncate" title={leadsMeta[selectedLead].summary}>
                                         🤖 IA: {leadsMeta[selectedLead].summary}
                                     </div>
                                 )}
 
                                 <button
                                     onClick={togglePauseBot}
-                                    className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${isPaused ? 'bg-red-900/40 text-red-400 border border-red-500/30' : 'bg-emerald-900/40 text-emerald-400 border border-emerald-500/30'}`}
+                                    className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${isPaused ? 'bg-red-50 text-red-600 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}
                                 >
                                     {isPaused ? <ZapOff size={14} /> : <Zap size={14} />}
                                     {isPaused ? 'Halt IA' : 'IA Listening'}
@@ -339,45 +339,45 @@ export default function LiveChat({ instanceId, tenantId }) {
                             </div>
                         </div>
 
-                        <div className="flex-1 overflow-y-auto p-4 space-y-4" aria-live="polite" aria-label="Mensajes de la conversación" role="log">
+                        <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-[#F8FAFC]" aria-live="polite" aria-label="Mensajes de la conversación" role="log">
                             {messages.map((msg, idx) => {
                                 const isUser = msg.direction === 'INBOUND';
                                 const content = cleanContent(msg.content);
                                 const translation = translations[msg.id];
-                                
+
                                 return (
                                     <div key={msg.id || idx} className={`flex ${isUser ? 'justify-start' : 'justify-end'}`}>
-                                        <div className={`max-w-[70%] rounded-xl p-3 text-sm flex flex-col ${isUser ? 'bg-slate-800 text-slate-200 rounded-tl-none' : 'bg-blue-600 text-white rounded-tr-none'}`}>
+                                        <div className={`max-w-[70%] rounded-xl p-3 text-sm flex flex-col shadow-sm ${isUser ? 'bg-white text-slate-800 border border-slate-200 rounded-tl-none' : 'bg-[#F97316] text-white rounded-tr-none'}`}>
                                             <span>{content}</span>
-                                            
+
                                             {/* Translation Display */}
                                             {translation && translation.translated && (
-                                                <div className={`mt-2 pt-2 border-t ${isUser ? 'border-slate-700' : 'border-blue-500'}`}>
+                                                <div className={`mt-2 pt-2 border-t ${isUser ? 'border-slate-200' : 'border-white/30'}`}>
                                                     <div className="flex items-center gap-1.5 mb-1">
-                                                        <span className="text-[9px] font-bold uppercase tracking-wider opacity-60">🇪🇸 Traducción</span>
+                                                        <span className="text-[9px] font-bold uppercase tracking-wider opacity-70">🇪🇸 Traducción</span>
                                                     </div>
-                                                    <span className={`text-xs italic ${isUser ? 'text-slate-400' : 'text-blue-200'}`}>
+                                                    <span className={`text-xs italic ${isUser ? 'text-slate-500' : 'text-white/90'}`}>
                                                         {translation.translated}
                                                     </span>
                                                 </div>
                                             )}
-                                            
+
                                             {/* Translate button for untranslated messages */}
                                             {isUser && !translation && content.length > 3 && (
-                                                <button 
+                                                <button
                                                     onClick={() => handleTranslate(msg.id, content)}
-                                                    className="mt-1.5 text-[9px] text-slate-500 hover:text-blue-400 transition-colors self-start flex items-center gap-1"
+                                                    className="mt-1.5 text-[9px] text-slate-400 hover:text-[#F97316] transition-colors self-start flex items-center gap-1"
                                                 >
                                                     🌐 Traducir
                                                 </button>
                                             )}
-                                            
+
                                             {/* Loading indicator */}
                                             {translation && translation.loading && (
-                                                <span className="text-[9px] text-slate-500 mt-1 animate-pulse">Traduciendo...</span>
+                                                <span className="text-[9px] text-slate-400 mt-1 animate-pulse">Traduciendo...</span>
                                             )}
 
-                                            <span className={`text-[9px] mt-1 text-right ${isUser ? 'text-slate-500' : 'text-blue-300'}`}>
+                                            <span className={`text-[9px] mt-1 text-right ${isUser ? 'text-slate-400' : 'text-white/80'}`}>
                                                 {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                                 {!isUser && msg.translation_model === 'none' && ' (Manual)'}
                                                 {translation?.model && ` · ${translation.model}`}
@@ -389,12 +389,12 @@ export default function LiveChat({ instanceId, tenantId }) {
                             <div ref={messagesEndRef} />
                         </div>
 
-                        <form onSubmit={handleSendMessage} className="p-4 border-t border-slate-700 bg-slate-900 flex gap-2">
+                        <form onSubmit={handleSendMessage} className="p-4 border-t border-slate-200 bg-white flex gap-2">
                             <select
                                 value={targetLang}
                                 onChange={e => setTargetLang(e.target.value)}
                                 title="Idioma del cliente"
-                                className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-2 text-xs text-slate-400 focus:outline-none focus:border-blue-500 shrink-0"
+                                className="bg-white border border-slate-200 rounded-lg px-2 py-2 text-xs text-slate-500 focus:outline-none focus:border-[#F97316] shrink-0"
                             >
                                 <option value="es">🇦🇷 ES</option>
                                 <option value="en">🇺🇸 EN</option>
@@ -410,13 +410,13 @@ export default function LiveChat({ instanceId, tenantId }) {
                                 value={input}
                                 onChange={(e) => setInput(e.target.value)}
                                 placeholder={targetLang !== 'es' ? `Escribe en ES → cliente recibe en ${targetLang.toUpperCase()}...` : 'Escribe un mensaje como Agente Humano...'}
-                                className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-4 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
+                                className="flex-1 bg-white border border-slate-200 rounded-lg px-4 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#F97316]"
                                 disabled={sending}
                             />
                             <button
                                 type="submit"
                                 disabled={!input.trim() || sending}
-                                className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg px-4 transition-colors flex items-center justify-center gap-2 font-bold"
+                                className="bg-[#F97316] hover:bg-[#EA6A0C] disabled:opacity-50 text-white rounded-lg px-4 transition-colors flex items-center justify-center gap-2 font-bold"
                             >
                                 <Send size={18} />
                             </button>
@@ -427,10 +427,10 @@ export default function LiveChat({ instanceId, tenantId }) {
 
             {/* Right Sidebar: Long-Term Memory */}
             {selectedLead && (
-                <div className="w-1/4 border-l border-slate-700 bg-slate-900 flex flex-col overflow-hidden animate-in slide-in-from-right duration-300">
-                    <div className="p-4 border-b border-slate-700 bg-slate-950 flex items-center gap-2">
-                        <Zap size={16} className="text-amber-400" />
-                        <h3 className="font-bold text-xs text-white uppercase tracking-wider">Memoria del Cliente</h3>
+                <div className="w-1/4 border-l border-slate-200 bg-slate-50 flex flex-col overflow-hidden animate-in slide-in-from-right duration-300">
+                    <div className="p-4 border-b border-slate-200 bg-white flex items-center gap-2">
+                        <Zap size={16} className="text-[#F97316]" />
+                        <h3 className="font-bold text-xs text-slate-900 uppercase tracking-wider">Memoria del Cliente</h3>
                     </div>
                     <div className="flex-1 overflow-y-auto p-4 space-y-4">
                         <CustomerMemoryList customerId={selectedLead} />
@@ -469,30 +469,30 @@ function CustomerMemoryList({ customerId }) {
         fetchMemories();
     }, [customerId]);
 
-    if (loading) return <div className="text-[10px] text-slate-500 animate-pulse text-center mt-10">Cargando memoria semántica...</div>;
+    if (loading) return <div className="text-[10px] text-slate-400 animate-pulse text-center mt-10">Cargando memoria semántica...</div>;
 
-    if (memories.length === 0) return <div className="text-[10px] text-slate-600 text-center italic mt-10">No hay hechos registrados para este cliente.</div>;
+    if (memories.length === 0) return <div className="text-[10px] text-slate-400 text-center italic mt-10">No hay hechos registrados para este cliente.</div>;
 
     return (
         <div className="space-y-3">
             {memories.map(m => (
-                <div key={m.id} className="p-3 rounded-lg bg-white/5 border border-white/5 hover:border-amber-500/30 transition-all group">
+                <div key={m.id} className="p-3 rounded-lg bg-white border border-slate-200 hover:border-[#F97316]/40 transition-all group shadow-sm">
                     <div className="flex justify-between items-start mb-1">
                         <span className={`text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase ${
-                            m.category === 'preference' ? 'bg-purple-500/20 text-purple-400' :
-                            m.category === 'issue' ? 'bg-red-500/20 text-red-400' :
-                            'bg-amber-500/20 text-amber-400'
+                            m.category === 'preference' ? 'bg-purple-50 text-purple-700' :
+                            m.category === 'issue' ? 'bg-red-50 text-red-700' :
+                            'bg-amber-50 text-amber-700'
                         }`}>
                             {m.category}
                         </span>
                         <div className="flex gap-0.5">
                             {[...Array(m.importance)].map((_, i) => (
-                                <div key={i} className="w-1 h-1 rounded-full bg-amber-500" />
+                                <div key={i} className="w-1 h-1 rounded-full bg-[#F97316]" />
                             ))}
                         </div>
                     </div>
-                    <p className="text-[11px] text-slate-200 leading-relaxed">{m.content}</p>
-                    <div className="mt-2 text-[8px] text-slate-600 flex justify-between">
+                    <p className="text-[11px] text-slate-700 leading-relaxed">{m.content}</p>
+                    <div className="mt-2 text-[8px] text-slate-400 flex justify-between">
                         <span>{m.source === 'auto' ? '🤖' : '👤'} {new Date(m.created_at).toLocaleDateString()}</span>
                         <span className="opacity-0 group-hover:opacity-100 transition-opacity">#{m.access_count} usos</span>
                     </div>
