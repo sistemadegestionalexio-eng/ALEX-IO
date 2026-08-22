@@ -1,5 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
+
+// 22 agosto 2026: el camino de JWT local del middleware ahora revuelve el
+// plan real vía resolveTenantPlan() en cada request (mismo fix que ya tenía
+// el camino de Supabase Auth) en vez de confiar en decoded.plan -- un JWT
+// viejo, emitido antes de que SuperAdmin subiera de plan a un tenant, ya no
+// puede quedar "pegado" mostrando candados de un plan vencido. Se mockea
+// planResolver.js para poder probar esto de forma determinística, sin
+// depender de una conexión real a Supabase (que este entorno de test no
+// tiene -- ver nota en el resto de la suite).
+function mockModule(relFromServer, exportsObj) {
+    const full = require.resolve(path.join(__dirname, '..', relFromServer));
+    require.cache[full] = { id: full, filename: full, loaded: true, exports: exportsObj };
+}
 
 let jwt;
 let authenticateTenant;
@@ -8,6 +22,9 @@ let loadError = null;
 
 try {
     jwt = require('jsonwebtoken');
+    mockModule('utils/planResolver.js', {
+        resolveTenantPlan: async () => 'PRO'
+    });
     ({ authenticateTenant, getJwtSecret } = require('../middleware/auth'));
 } catch (error) {
     loadError = error;
@@ -100,4 +117,29 @@ test('authenticateTenant injects tenant and calls next when token is valid', asy
     assert.equal(req.tenant.email, 'owner@example.com');
     assert.equal(req.tenant.plan, 'PRO');
     assert.equal(req.tenant.role, 'OWNER');
+});
+
+test('authenticateTenant ignores a stale plan baked into the JWT and uses the real one instead', async () => {
+    // El token dice 'FREE' -- simula un tenant que se logueó ANTES de que
+    // SuperAdmin lo subiera de plan. resolveTenantPlan() está mockeado acá
+    // arriba para devolver 'PRO' -- si el middleware siguiera confiando en
+    // decoded.plan, este assert fallaría con 'FREE'.
+    const token = jwt.sign(
+        { tenantId: 'tenant_stale', email: 'stale@example.com', plan: 'FREE', role: 'OWNER' },
+        getJwtSecret(),
+        { expiresIn: '1h' }
+    );
+
+    const req = { headers: { authorization: `Bearer ${token}` } };
+    const res = createRes();
+
+    await new Promise((resolve, reject) => {
+        authenticateTenant(req, res, (err) => {
+            if (err) reject(err);
+            else resolve();
+        }).catch(reject);
+    });
+
+    assert.equal(req.tenant.id, 'tenant_stale');
+    assert.equal(req.tenant.plan, 'PRO');
 });

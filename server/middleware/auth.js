@@ -227,9 +227,21 @@ const authenticateTenant = async (req, res, next) => {
         }
         const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
 
+        // 22 agosto 2026: igual que el camino B (Supabase Auth, arriba) --
+        // `decoded.plan` es una FOTO tomada al momento de emitir este JWT
+        // (buildToken() en index.js), no se actualiza sola. Si SuperAdmin
+        // sube de plan a un tenant DESPUÉS de que ya inició sesión, el
+        // token sigue diciendo el plan viejo hasta por 24hs -- causaba que
+        // gates que leen req.tenant.plan directo (ej. /my-connectors,
+        // isChannelAllowedForPlan) siguieran mostrando el candado aunque
+        // el plan real ya hubiera cambiado. Mismo bug de fondo ya arreglado
+        // puntualmente para hasAddon() (sección 48) -- acá se arregla en la
+        // fuente para que ningún gate futuro herede el mismo problema.
+        const realPlan = await resolveTenantPlan(supabaseAdmin || supabase, decoded.tenantId, decoded.role === 'SUPERADMIN');
+
         await setAuthContext({
             id: decoded.tenantId,
-            plan: decoded.plan || 'FREE',
+            plan: realPlan,
             email: decoded.email,
             role: decoded.role || 'USER',
             isTeamMember: !!decoded.isTeamMember
