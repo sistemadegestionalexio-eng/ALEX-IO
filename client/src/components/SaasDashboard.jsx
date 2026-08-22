@@ -47,7 +47,7 @@ import ManychatConnect from './ManychatConnect';
 import ChannelHub from './ChannelHub';
 import CustomerSupport from './CustomerSupport';
 import AppointmentsTab from './AppointmentsTab';
-import WelcomeVideoModal from './WelcomeVideoModal';
+import WelcomeSlidesModal from './WelcomeSlidesModal';
 
 const getAuthHeaders = () => {
   const token = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
@@ -492,7 +492,7 @@ const SaasDashboard = ({ isTeamMember = false }) => {
 
   return (
     <div style={LAYOUT.wrapper}>
-      <WelcomeVideoModal />
+      <WelcomeSlidesModal />
       {/* Sidebar */}
       <div style={LAYOUT.sidebar}>
         {/* Logo */}
