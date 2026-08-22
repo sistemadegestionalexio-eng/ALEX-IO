@@ -313,7 +313,9 @@ router.get('/stats', async (req, res) => {
 
         const stats = {
             total_tenants:   users.length,
-            paid_tenants:    users.filter(u => u.plan === 'pro' || u.plan === 'enterprise').length,
+            // 22 agosto 2026: mismo bug de casing mixto ya documentado más
+            // abajo en /billing-overview -- normalizar antes de comparar.
+            paid_tenants:    users.filter(u => ['pro', 'enterprise'].includes(String(u.plan || '').toLowerCase())).length,
             at_risk:         users.filter(u => u.subscription_status === 'suspended' || u.subscription_status === 'expired').length,
             bots_online:     bots.filter(b => (b.status || '').toUpperCase() === 'ONLINE' || (b.status || '').toUpperCase() === 'CONNECTED').length,
             bots_total:      bots.length,
@@ -592,15 +594,24 @@ router.get('/billing-overview', async (req, res) => {
             recent_payments: paymentsByTenant[u.id] || []
         }));
 
+        // 22 agosto 2026: users.plan tiene mayúscula y minúscula mezcladas en
+        // la base -- activatePlan() (pagos reales vía webhook) escribe en
+        // minúscula, /set-plan (SuperAdmin manual) escribe en MAYÚSCULA a
+        // propósito. Comparar sin normalizar dejaba tenants uppercase fuera
+        // de "paid" Y de "free" a la vez (desaparecían de las 2 métricas),
+        // y el MRR quedaba subestimado. Mismo bug/fix ya aplicado hoy en
+        // BillingTab.jsx, WebBotConnect.jsx y EnterpriseMeta.tsx.
+        const planLower = u => String(u.plan || '').toLowerCase();
+
         // Summary stats
         const stats = {
             total:       enriched.length,
-            paid:        enriched.filter(u => ['pro', 'enterprise'].includes(u.plan)).length,
-            free:        enriched.filter(u => !u.plan || u.plan === 'free' || u.plan === 'starter').length,
+            paid:        enriched.filter(u => ['pro', 'enterprise'].includes(planLower(u))).length,
+            free:        enriched.filter(u => !u.plan || planLower(u) === 'free' || planLower(u) === 'starter').length,
             expired:     enriched.filter(u => u.subscription_status === 'expired').length,
             grace:       enriched.filter(u => u.subscription_status === 'grace_period').length,
-            mrr_usd:     enriched.filter(u => u.plan === 'pro').length * 147 +
-                         enriched.filter(u => u.plan === 'enterprise').length * 297
+            mrr_usd:     enriched.filter(u => planLower(u) === 'pro').length * 147 +
+                         enriched.filter(u => planLower(u) === 'enterprise').length * 297
         };
 
         res.json({ tenants: enriched, stats });

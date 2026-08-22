@@ -97,7 +97,12 @@ export default function WebBotConnect({ instanceId, botName }) {
             const { data } = await api.get('/api/billing/status');
             setEnabled(!!data.webchat_enabled);
             // Auto-enable for Pro/Enterprise tenants who haven't activated yet
-            if (!data.webchat_enabled && ['pro', 'enterprise'].includes(data.plan)) {
+            // 22 agosto 2026: data.plan viene de users.plan tal cual está en la
+            // base -- SuperAdmin lo guarda en MAYÚSCULA a propósito
+            // (superadmin.js /set-plan), así que hay que normalizar acá antes
+            // de comparar. Mismo bug/fix ya aplicado hoy en BillingTab.jsx.
+            const normalizedPlan = String(data.plan || '').toLowerCase();
+            if (!data.webchat_enabled && ['pro', 'enterprise'].includes(normalizedPlan)) {
                 setEnabled(true); // Show as enabled — they're entitled to it
             }
             if (data.webchat_config) {

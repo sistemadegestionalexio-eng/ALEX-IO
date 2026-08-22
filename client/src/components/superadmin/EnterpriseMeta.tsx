@@ -5,7 +5,14 @@ import MetaConnect from '../MetaConnect';
 
 export default function EnterpriseMeta({ tenants }) {
     // Filtrar solo tenants enterprise o los que tienen meta conectado
-    const enterpriseTenants = tenants.filter(t => t.plan === 'enterprise' || t.meta_connected);
+    // 22 agosto 2026: t.plan viene tal cual está en users.plan -- SuperAdmin
+    // lo guarda en MAYÚSCULA a propósito (superadmin.js /set-plan), así que
+    // comparar contra 'enterprise' en minúscula nunca matcheaba y este panel
+    // solo mostraba tenants con meta_connected, ocultando a los Enterprise
+    // reales que todavía no habían conectado Meta -- justo lo que este panel
+    // debería mostrar. Mismo bug/fix ya aplicado hoy en BillingTab.jsx y
+    // WebBotConnect.jsx.
+    const enterpriseTenants = tenants.filter(t => String(t.plan || '').toLowerCase() === 'enterprise' || t.meta_connected);
 
     const handleForceRefresh = async (tenantId) => {
         if (!window.confirm('¿Forzar renovación de token para este tenant?')) return;
