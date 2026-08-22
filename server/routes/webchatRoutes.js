@@ -97,6 +97,17 @@ router.get('/widget.js', (req, res) => {
     res.setHeader('Content-Type', 'application/javascript');
     res.setHeader('Cache-Control', 'public, max-age=300'); // 5 min cache
     res.setHeader('Access-Control-Allow-Origin', '*'); // Required for cross-origin embedding
+    // 22 agosto 2026: el Access-Control-Allow-Origin de arriba ya estaba
+    // bien puesto, pero Helmet (app.use(helmet(...)) en index.js) manda
+    // Cross-Origin-Resource-Policy: same-origin por default en TODA la
+    // app, y nadie lo sobreescribía acá -- CORP es un mecanismo del
+    // navegador separado de CORS, así que el <script src> de cualquier
+    // sitio de un tercero se bloqueaba igual con ERR_BLOCKED_BY_RESPONSE
+    // aunque el header de CORS ya estuviera correcto. Confirmado real: el
+    // WebChat embebible nunca se había probado antes desde un navegador
+    // en un dominio de verdad, solo con curl/servidor directo, que no
+    // aplica estas protecciones.
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.sendFile(filePath);
 });
 

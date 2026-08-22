@@ -330,7 +330,40 @@ if (isSupabaseEnabled) {
 }
 
 const { corsOptions, invalidateDomainsCache } = require('./middleware/corsConfig');
-app.use(cors(corsOptions));
+
+// 22 agosto 2026: el widget embebible (/api/widget/message, cargado por
+// GET /widget.js) está pensado para correr desde CUALQUIER sitio de un
+// tercero -- el propio negocio del tenant, un dominio que la plataforma
+// nunca conoce de antemano -- pero el cors(corsOptions) global de abajo
+// solo permite dominios propios de ALEX IO o de White Label ya
+// registrados (corsConfig.js). Confirmado real probando el widget desde
+// un hosting de cliente simulado: el fetch() del widget se rechazaba con
+// un error de CORS porque el dominio del cliente nunca puede estar en esa
+// whitelist por diseño. Se excluye este único endpoint público del
+// chequeo estricto -- no lleva cookies/credenciales (auth es por
+// tenantId en el body, no por sesión), así que abrir el origen acá no
+// expone nada que el resto de la API no siga protegiendo. La restricción
+// OPCIONAL por dominio que un tenant puede configurar (`webchat_allowed_
+// origins`, sección 83) sigue aplicando dentro del propio handler.
+// /widget.js entra acá también -- aunque un <script src> normal no manda
+// header Origin (y por eso el cors() global lo dejaría pasar igual, vía su
+// propio `if (!origin) return callback(null, true)`), no hay garantía de
+// que TODOS los navegadores/casos se comporten así -- si alguno manda
+// Origin, el middleware estricto lo rechazaría antes de llegar siquiera a
+// la ruta real (webchatRoutes.js), donde vive el fix del header CORP.
+const PUBLIC_WIDGET_PATHS = new Set(['/api/widget/message', '/widget.js']);
+app.use((req, res, next) => {
+    if (!PUBLIC_WIDGET_PATHS.has(req.path)) return cors(corsOptions)(req, res, next);
+
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') {
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        return res.sendStatus(204);
+    }
+    next();
+});
 
 // Endpoint para refrescar cache de CORS manualmente
 app.post('/api/superadmin/refresh-cors-cache', authenticateTenant, requireRole('SUPERADMIN'), async (req, res) => {
