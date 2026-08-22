@@ -616,6 +616,36 @@ router.post('/broadcast', async (req, res) => {
         if (!instanceId || !recipients || !Array.isArray(recipients) || !message) {
             return res.status(400).json({ error: 'Faltan parámetros requeridos' });
         }
+        if (recipients.length === 0) {
+            return res.status(400).json({ error: 'La lista de destinatarios está vacía' });
+        }
+
+        // Créditos de campaña -- recurso consumible comprado aparte ($49 cada
+        // 1000, ver billingRoutes.js POST /buy-credits), distinto del addon de
+        // arriba (que solo desbloquea la feature en sí). middleware/campaignLimit.js
+        // existía para esto pero nunca se conectó a ninguna ruta y leía nombres
+        // de campo que no coinciden con el body real (contacts/recipients_count
+        // en vez de recipients) -- se reemplaza por este chequeo inline, con los
+        // nombres reales. Mismo criterio simple de lectura-luego-escritura que
+        // ya usan los webhooks de pago para acreditar (stripeWebhook.js/
+        // mercadopagoWebhook.js) -- no es atómico contra una carga concurrente
+        // de créditos, pero sí lo es contra dos campañas del mismo tenant
+        // corriendo en simultáneo, que es el caso real a evitar acá.
+        const { data: creditUser, error: creditErr } = await supabase
+            .from('users')
+            .select('campaign_credits_balance')
+            .eq('id', tenantId)
+            .single();
+        if (creditErr) return res.status(500).json({ error: safeError(creditErr) });
+        const creditsBalance = creditUser?.campaign_credits_balance || 0;
+        if (creditsBalance < recipients.length) {
+            return res.status(402).json({
+                error: `Créditos insuficientes: esta campaña necesita ${recipients.length} y tenés ${creditsBalance}. Comprá más créditos para enviarla.`,
+                code: 'INSUFFICIENT_CAMPAIGN_CREDITS',
+                required: recipients.length,
+                balance: creditsBalance
+            });
+        }
 
         // Verify bot belongs to this tenant (tenant isolation fix)
         const { data: session } = await supabase
@@ -642,6 +672,13 @@ router.post('/broadcast', async (req, res) => {
             message_template: message.substring(0, 500),
             created_at: new Date().toISOString()
         });
+
+        // Descontar los créditos recién ahora que la campaña quedó persistida
+        // de verdad -- si `saveCampaignState` hubiera fallado, no se cobra nada.
+        await supabase
+            .from('users')
+            .update({ campaign_credits_balance: creditsBalance - recipients.length })
+            .eq('id', tenantId);
 
         // Respond immediately
         res.json({ success: true, campaignId, message: 'Campaña iniciada' });
