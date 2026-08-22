@@ -29,7 +29,8 @@ router.post('/generate-prompt', async (req, res) => {
         hours,
         location,
         socials,
-        extra
+        extra,
+        brainMode
     } = req.body || {};
 
     if (!businessName && !businessType) {
@@ -74,9 +75,25 @@ router.post('/generate-prompt', async (req, res) => {
         .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`)
         .join('\n');
 
+    // 22 agosto 2026: brainMode ("Brain Mode del Orchestrator" en el UI del
+    // wizard, 3 tarjetas seleccionables) se mandaba desde el frontend pero
+    // nunca se usaba acá -- estaba en KNOWN_FIELDS solo para EXCLUIRLO del
+    // volcado genérico de industryExtras, sin ningún efecto real en el
+    // prompt generado (confirmado con grep en todo server/, cero usos fuera
+    // de esa exclusión). Se conecta de verdad acá con una línea de framing
+    // -- no se rediseña el resto del wizard (las 11 industrias/preguntas
+    // siguen siendo de mensajería conversacional, cambiarían fuera de
+    // alcance de "sin romper nada"), pero ahora la elección sí influye en
+    // cómo se enmarca el rol del bot para modos no-conversacionales.
+    const brainModeFraming = {
+        productivity: 'Este bot es un asistente INTERNO de productividad/operaciones para el propio equipo del negocio (no conversa con clientes finales) -- enfocate en tareas, automatización y claridad operativa, no en técnicas de venta.',
+        research: 'Este bot es un asistente de ANÁLISIS/INVESTIGACIÓN (no conversa con clientes finales) -- enfocate en estructurar hallazgos, datos e insights con precisión, no en técnicas de venta.'
+    }[brainMode] || 'Este bot conversa directamente con clientes/leads reales por WhatsApp (mensajería conversacional, modo por defecto).';
+
     const dataContext = [
         `Nombre del negocio: ${businessName || 'N/D'}`,
         `Industria: ${businessType || 'N/D'}`,
+        `Modo del bot: ${brainModeFraming}`,
         `Objetivo comercial: ${objective || 'N/D'}`,
         `Tono: ${tone || 'N/D'}`,
         `Formalidad: ${formality || 'N/D'}`,

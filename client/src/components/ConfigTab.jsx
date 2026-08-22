@@ -5,6 +5,7 @@ import EnterpriseWizard from './EnterpriseWizard';
 import MetaWizard from './MetaWizard';
 import PromptWizard from './PromptWizard';
 import PromptRefinementPanel from './PromptRefinementPanel';
+import PromptVersionHistory from './PromptVersionHistory';
 import LearningInsightsPanel from './LearningInsightsPanel';
 import VoiceAgentPanel from './VoiceAgentPanel';
 import MetaConnect from './MetaConnect';
@@ -559,6 +560,14 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                     </div>
                 </div>
 
+                <PromptVersionHistory
+                    instanceId={selected?.instance_id || selected?.id}
+                    onRestore={(promptText) => {
+                        setLocalPrompt(promptText);
+                        setConfigDraft(p => ({ ...p, customPrompt: promptText }));
+                    }}
+                />
+
                 <PromptRefinementPanel instanceId={selected?.instance_id || selected?.id} />
 
                 <LearningInsightsPanel instanceId={selected?.instance_id || selected?.id} />
@@ -624,6 +633,7 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                 <PromptWizard
                     instanceName={configDraft.name || selected?.company_name || 'ALEX IO'}
                     initialBusinessType={presetBusinessType}
+                    instanceId={selected?.instance_id || selected?.id}
                     onClose={() => setShowPromptWizard(false)}
                     onPromptGenerated={(prompt, hotLeadCriteria) => {
                         setConfigDraft(p => ({ ...p, customPrompt: prompt, hotLeadCriteria }));

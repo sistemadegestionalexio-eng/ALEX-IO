@@ -176,6 +176,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
             {showPromptWizard && (
                 <PromptWizard
                     instanceName={data.botName}
+                    instanceId={config?.instance_id || config?.id}
                     onClose={() => setShowPromptWizard(false)}
                     onPromptGenerated={(prompt) => {
                         handleChange('systemPrompt', prompt);

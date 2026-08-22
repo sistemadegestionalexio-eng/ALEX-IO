@@ -323,7 +323,7 @@ function buildSteps(businessType) {
     return [...BASE_STEPS.slice(0, idx + 1), ...extra, ...BASE_STEPS.slice(idx + 1)];
 }
 
-export default function PromptWizard({ onClose, onPromptGenerated, instanceName, initialBusinessType }) {
+export default function PromptWizard({ onClose, onPromptGenerated, instanceName, initialBusinessType, instanceId }) {
     const [step, setStep] = useState(0);
     const [answers, setAnswers] = useState({
         businessType: initialBusinessType || '',
@@ -537,11 +537,40 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
         }
     };
 
-    const handleUsePrompt = () => {
+    // 22 agosto 2026: el sistema de versiones (POST/GET/PATCH
+    // /api/saas/prompt-versions*, server/services/promptService.js) ya
+    // existía completo del lado del backend -- tabla real en Supabase,
+    // guardar/listar/promover/archivar -- pero ningún componente del
+    // frontend lo llamaba nunca (confirmado con grep). Se conecta acá: al
+    // adoptar un prompt generado, se guarda como versión 'test' y se
+    // promueve a 'active' en el mismo paso (reusa promotePromptVersion, que
+    // ya archiva cualquier versión activa previa -- no se duplica esa
+    // lógica). Sin instanceId (bot nuevo, todavía no existe) se salta
+    // directo -- mismo criterio que ya usa el propio backend
+    // (savePromptVersion exige instanceId). Nunca bloquea ni rompe el flujo
+    // principal si falla -- es un historial auxiliar, no el dato real (el
+    // dato real sigue siendo customPrompt en el draft del bot).
+    const handleUsePrompt = async () => {
         const criteria = {
             keywords: answers.hotLeadKeywords ? answers.hotLeadKeywords.split(',').map(k => k.trim()).filter(Boolean) : [],
             questions: answers.hotLeadQuestions ? answers.hotLeadQuestions.split(',').map(q => q.trim()).filter(Boolean) : []
         };
+
+        if (instanceId) {
+            try {
+                const { data: saveRes } = await fetchJsonWithApiFallback('/api/saas/prompt-versions', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ instanceId, prompt: generatedPrompt, super_prompt_json: generatedPromptMeta, status: 'test' })
+                });
+                if (saveRes?.version?.id) {
+                    await fetchJsonWithApiFallback(`/api/saas/prompt-versions/${instanceId}/${saveRes.version.id}/promote`, { method: 'PATCH' });
+                }
+            } catch (err) {
+                console.warn('[PromptWizard] No se pudo guardar el historial de versiones (no bloquea el uso del prompt):', err.message);
+            }
+        }
+
         onPromptGenerated(generatedPrompt, criteria);
         onClose();
     };
