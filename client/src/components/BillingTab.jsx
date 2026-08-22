@@ -42,8 +42,9 @@ const BillingTab = () => {
       // Load current subscription status
       const { data: statusData } = await fetchJsonWithApiFallback('/api/billing/status');
       setStatus(statusData);
-      if (statusData && statusData.plan && statusData.plan !== 'free') {
-        setSelectedPlan(statusData.plan);
+      const normalizedPlan = statusData?.plan ? String(statusData.plan).toLowerCase() : null;
+      if (normalizedPlan && normalizedPlan !== 'free') {
+        setSelectedPlan(normalizedPlan);
       }
 
       // Load plans

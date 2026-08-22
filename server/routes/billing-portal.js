@@ -248,7 +248,13 @@ router.post('/create-checkout', async (req, res) => {
     const tenantId = req.tenant?.id;
     if (!tenantId) return res.status(401).json({ error: 'Not authenticated' });
 
-    const { plan = 'starter', provider = 'stripe', currency = 'usd', couponCode } = req.body;
+    const { plan: planRaw = 'starter', provider = 'stripe', currency = 'usd', couponCode } = req.body;
+    // 22 agosto 2026: users.plan se guarda en MAYÚSCULA desde el fix de
+    // set-plan/apply-promo (ver CLAUDE.md sección 27) -- normalizar acá
+    // para que un caller que reenvíe ese valor tal cual (ej. BillingTab.jsx
+    // leyendo GET /status) no choque contra las claves en minúscula de
+    // PLAN_CONFIG.
+    const plan = String(planRaw).toLowerCase();
 
     if (!PLAN_CONFIG[plan] || plan === 'free') {
         return res.status(400).json({ error: 'Invalid plan' });
