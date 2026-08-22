@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Mic, ShieldAlert, CheckCircle2, ArrowRight, ArrowLeft, Save, Info, Globe as GlobeIcon, Smartphone, Zap, Cloud, MessageSquare, Loader, Play, Mail, ChevronDown, ChevronUp } from 'lucide-react';
 import apiClient from '../api/apiClient';
@@ -38,8 +38,24 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
     );
   }
 
-  const [step, setStep] = useState(0);
-  const [data, setData] = useState({
+  // 22 agosto 2026: mismo problema/fix que PromptWizard.jsx -- este wizard
+  // tampoco guardaba nada, así que cualquier interrupción real (pestaña
+  // descartada en mobile, refresh accidental) tiraba el progreso a cero.
+  // Autoguardado en localStorage, scopeado por el bot (o 'new' si todavía
+  // no existe, caso típico del onboarding).
+  const draftKey = `alexio_enterprise_wizard_draft_${config?.instance_id || config?.id || 'new'}`;
+  const [initialDraft] = useState(() => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [draftRestored, setDraftRestored] = useState(!!initialDraft);
+
+  const [step, setStep] = useState(() => initialDraft?.step ?? 0);
+  const [data, setData] = useState(() => ({
     botName: config?.botName || config?.companyName || '',
     systemPrompt: config?.systemPrompt || config?.customPrompt || '',
     voiceEnabled: config?.voiceEnabled || false,
@@ -51,8 +67,9 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
     metaPhoneNumberId: config?.metaPhoneNumberId || '',
     d360ApiKey: config?.d360ApiKey || '',
     manychatToken: config?.manychatToken || '',
-    targetLanguage: config?.targetLanguage || 'es'
-  });
+    targetLanguage: config?.targetLanguage || 'es',
+    ...(initialDraft?.data || {})
+  }));
 
   const [validating, setValidating] = useState(null);
   const [expandedCard, setExpandedCard] = useState(null);
@@ -63,6 +80,29 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
   // rediseño del wizard de prompts); acá solo queda la config técnica real
   // (nombre, idioma, canales, voz).
   const [showPromptWizard, setShowPromptWizard] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ step, data, savedAt: Date.now() }));
+    } catch {
+      // localStorage lleno/deshabilitado -- no bloquea el uso del wizard.
+    }
+  }, [draftKey, step, data]);
+
+  const clearDraft = () => {
+    try { localStorage.removeItem(draftKey); } catch {}
+  };
+
+  const handleDiscardDraft = () => {
+    clearDraft();
+    setStep(0);
+    setData(prev => ({
+      ...prev,
+      botName: config?.botName || config?.companyName || '',
+      systemPrompt: config?.systemPrompt || config?.customPrompt || ''
+    }));
+    setDraftRestored(false);
+  };
 
   const toggleCard = (cardId) => {
     setExpandedCard(prev => prev === cardId ? null : cardId);
@@ -581,6 +621,18 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
         </div>
       </div>
 
+      {draftRestored && (
+        <div className="px-6 py-2 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between gap-3">
+          <p className="text-xs text-amber-300">📝 Recuperamos tu progreso anterior de este asistente.</p>
+          <button
+            onClick={handleDiscardDraft}
+            className="text-[10px] font-bold uppercase tracking-widest text-amber-400 hover:text-amber-200 whitespace-nowrap"
+          >
+            Empezar de cero
+          </button>
+        </div>
+      )}
+
       {/* Body */}
       <div className="p-8 min-h-[400px]">
         <div className="flex items-center gap-4 mb-8">
@@ -613,7 +665,7 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
         </button>
         
         <button
-          onClick={step === STEPS.length - 1 ? () => onSave(data) : next}
+          onClick={step === STEPS.length - 1 ? () => { clearDraft(); onSave(data); } : next}
           disabled={!canAdvance()}
           className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
             step === STEPS.length - 1 

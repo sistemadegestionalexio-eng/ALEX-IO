@@ -324,8 +324,25 @@ function buildSteps(businessType) {
 }
 
 export default function PromptWizard({ onClose, onPromptGenerated, instanceName, initialBusinessType, instanceId }) {
-    const [step, setStep] = useState(0);
-    const [answers, setAnswers] = useState({
+    // 22 agosto 2026: el wizard no guardaba nada -- cualquier interrupción
+    // (pestaña descartada por el navegador en mobile, refresh accidental,
+    // cerrar el modal sin querer) tiraba todo el progreso a cero. Se
+    // autoguarda step+answers en localStorage, scopeado por instanceId (o
+    // 'new' si todavía no existe un bot, caso típico del onboarding) para
+    // no mezclar el borrador de un bot con el de otro.
+    const draftKey = `alexio_prompt_wizard_draft_${instanceId || 'new'}`;
+    const [initialDraft] = useState(() => {
+        try {
+            const raw = localStorage.getItem(draftKey);
+            return raw ? JSON.parse(raw) : null;
+        } catch {
+            return null;
+        }
+    });
+    const [draftRestored, setDraftRestored] = useState(!!initialDraft);
+
+    const [step, setStep] = useState(() => initialDraft?.step ?? 0);
+    const [answers, setAnswers] = useState(() => ({
         businessType: initialBusinessType || '',
         objective: '',
         tone: '',
@@ -357,8 +374,9 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
         // Educación/Cursos
         courseCatalog: '', courseModality: [], enrollmentPolicy: '',
         // Taller Mecánico/Reparación
-        repairServices: [], quotePolicy: '', quoteRequirements: []
-    });
+        repairServices: [], quotePolicy: '', quoteRequirements: [],
+        ...(initialDraft?.answers || {})
+    }));
     const [generating, setGenerating] = useState(false);
     const [generatedPrompt, setGeneratedPrompt] = useState('');
     const [generatedPromptMeta, setGeneratedPromptMeta] = useState(null);
@@ -374,6 +392,35 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
     const isReviewStep = step === steps.length;
 
     const setAnswer = (field, value) => setAnswers(prev => ({ ...prev, [field]: value }));
+
+    // Autoguardado del borrador -- corre en cada cambio de step/answers,
+    // así una interrupción real (pestaña descartada en mobile, refresh
+    // accidental) recupera exactamente donde quedó, no desde cero.
+    useEffect(() => {
+        try {
+            localStorage.setItem(draftKey, JSON.stringify({ step, answers, savedAt: Date.now() }));
+        } catch {
+            // localStorage lleno/deshabilitado -- no bloquea el uso del wizard.
+        }
+    }, [draftKey, step, answers]);
+
+    const clearDraft = () => {
+        try { localStorage.removeItem(draftKey); } catch {}
+    };
+
+    const handleDiscardDraft = () => {
+        clearDraft();
+        setStep(0);
+        setAnswers(prev => ({
+            ...prev,
+            businessType: initialBusinessType || '',
+            objective: '', tone: '', formality: 'Tutear (vos/tú)', emojis: 'Sí, moderado 😊',
+            faqs: [{ question: '', answer: '' }], hotLeadKeywords: '', hotLeadQuestions: '',
+            limits: [], humanHandoff: '', businessName: instanceName || '', hours: '',
+            location: '', socials: '', extra: '', targetCustomer: ''
+        }));
+        setDraftRestored(false);
+    };
 
     // Clínica/Salud: pre-marcar la restricción médica en el paso de Reglas
     // (el usuario puede sacarla igual) para que no quede en blanco por
@@ -571,6 +618,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
             }
         }
 
+        clearDraft();
         onPromptGenerated(generatedPrompt, criteria);
         onClose();
     };
@@ -596,6 +644,18 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                     </div>
                     <button onClick={onClose} aria-label="Cerrar" className="text-blue-100 hover:text-white text-sm">✕</button>
                 </div>
+
+                {draftRestored && (
+                    <div className="px-5 py-2 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between gap-3">
+                        <p className="text-xs text-amber-300">📝 Recuperamos tu progreso anterior de este asistente.</p>
+                        <button
+                            onClick={handleDiscardDraft}
+                            className="text-[10px] font-bold uppercase tracking-widest text-amber-400 hover:text-amber-200 whitespace-nowrap"
+                        >
+                            Empezar de cero
+                        </button>
+                    </div>
+                )}
 
                 {/* Brain Mode Selector */}
                 <div className="px-5 pt-4 pb-2">
