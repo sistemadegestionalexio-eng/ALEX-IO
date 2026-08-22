@@ -10,7 +10,12 @@ const Dialog360Connect = () => {
   const [error, setError] = useState(null);
 
   const getHeaders = () => {
-    const t = localStorage.getItem('token');
+    // 21 agosto 2026: leía la clave equivocada de localStorage ('token')
+    // -- el resto del proyecto guarda la sesión bajo 'alex_io_token'
+    // (localStorage o sessionStorage). Sin esto, el header Authorization
+    // nunca se mandaba y authenticateTenant rechazaba con 401 siempre --
+    // nadie podía guardar credenciales de 360dialog desde este panel.
+    const t = localStorage.getItem('alex_io_token') || sessionStorage.getItem('alex_io_token');
     return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
   };
 

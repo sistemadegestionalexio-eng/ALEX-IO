@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
 const { supabaseAdmin: supabase } = require('../services/supabaseClient');
-const { clientConfigs } = require('../services/whatsappSaas');
+const { loadInstanceConfig } = require('../services/instanceLoader');
 const campaignQueueService = require('../services/campaignQueueService');
 const fs = require('fs');
 const path = require('path');
@@ -40,32 +40,19 @@ function blockPremiumChannelForFreePlan(req, res) {
     return blocked;
 }
 
-// --- HELPER: Resolve Instance Config ---
-async function getInstanceConfig(instanceId, tenantId) {
-    let config = clientConfigs.get(instanceId);
-    if (!config) {
-        // Hydrate from bot_configs
-        const { data: session } = await supabase
-            .from('bot_configs')
-            .select(`
-                *,
-                bots (name, prompt, tone, industry, objective)
-            `)
-            .eq('instance_id', instanceId)
-            .single();
-        
-        if (session) {
-            config = {
-                instanceId: session.instance_id,
-                provider: session.channel || 'baileys',
-                tenantId: tenantId, // bot_configs doesn't have tenant_id in some versions, using param
-                companyName: session.bots?.name || 'ALEX IO Agent',
-                settings: session.settings || {}
-            };
-        }
-    }
-    return config;
-}
+// 21 agosto 2026: acá vivía una función local `getInstanceConfig()`
+// (idéntica, copy-pasteada, a la que había en campaignQueueService.js) que
+// leía `bot_configs.channel` -- columna que nunca existió (la migración
+// real de bot_configs agregó `provider`, no `channel`) -- así que cuando
+// el mapa en memoria `clientConfigs` no tenía la instancia (justo después
+// de un reinicio del backend, el caso más probable), el fallback siempre
+// resolvía 'baileys' sin importar el proveedor real, y nunca desencriptaba
+// credenciales (config.credentials quedaba undefined). Reemplazada por
+// loadInstanceConfig() (instanceLoader.js), el resolver real ya usado por
+// followUpAgentService.js/messageRouter.js: lee whatsapp_sessions.provider
+// (la fuente de verdad real en todo el resto del proyecto) y desencripta
+// credentials_encrypted en config.credentials, la forma exacta que
+// adapterFactory.getAdapter() espera para cada proveedor no-baileys.
 
 // --- GET /api/saas/bots ---
 router.get('/bots', async (req, res) => {
@@ -639,7 +626,7 @@ router.post('/broadcast', async (req, res) => {
             .single();
         if (!session) return res.status(403).json({ error: 'Bot no encontrado o no tenés permisos para usarlo.' });
 
-        const config = await getInstanceConfig(instanceId, tenantId);
+        const config = await loadInstanceConfig(instanceId, tenantId);
         if (!config) return res.status(404).json({ error: 'Bot no encontrado' });
 
         const campaignId = `bc_${Date.now()}`;

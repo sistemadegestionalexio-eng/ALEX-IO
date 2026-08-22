@@ -8,8 +8,10 @@
 
 const Queue = require('bull');
 const { supabase, supabaseAdmin } = require('./supabaseClient');
-const { clientConfigs, whatsappSockets } = require('./whatsappSaas');
+const { whatsappSockets } = require('./whatsappSaas');
 const { getAdapter } = require('./adapterFactory');
+const { loadInstanceConfig } = require('./instanceLoader');
+const { getTemplateConfig, buildTemplateComponents } = require('./followUpAgentService');
 const optOutService = require('./optOutService');
 const redisService = require('./redisService');
 
@@ -66,7 +68,21 @@ campaignQueue.process(5, async (job) => {
     }
 
     // 2. Resolve instance configuration
-    const config = await getInstanceConfig(instanceId, tenantId);
+    // 21 agosto 2026: acá vivía una función local `getInstanceConfig()`
+    // (idéntica, copy-pasteada, a la de leadsAndBroadcast.js) que leía
+    // `bot_configs.channel` -- columna que nunca existió (la migración
+    // real agregó `provider`, no `channel`) -- así que su fallback (usado
+    // cuando el mapa en memoria no tenía la instancia, típicamente justo
+    // después de un reinicio) siempre resolvía 'baileys' sin importar el
+    // proveedor real, y encima nunca desencriptaba credenciales
+    // (config.credentials quedaba undefined) -- getAdapter() para
+    // cualquier proveedor no-baileys fallaba en silencio en ese escenario.
+    // loadInstanceConfig() (instanceLoader.js) es el resolver real ya
+    // usado por followUpAgentService.js/messageRouter.js: lee
+    // whatsapp_sessions.provider (la fuente de verdad real) y desencripta
+    // credentials_encrypted en config.credentials, la forma exacta que
+    // getAdapter() espera para cada proveedor.
+    const config = await loadInstanceConfig(instanceId, tenantId);
     if (!config) {
         throw new Error(`Instance config not found for ${instanceId}`);
     }
@@ -103,7 +119,7 @@ campaignQueue.process(5, async (job) => {
         if (!adapter) throw new Error('No se pudo inicializar el conector de la plataforma');
 
         const rawPhone = String(recipient.phone).replace(/\D/g, '');
-        
+
         // Variable replacement
         const personalizedMsg = message
             .replace(/{nombre}/gi, recipient.name || 'cliente')
@@ -112,7 +128,39 @@ campaignQueue.process(5, async (job) => {
             .replace(/{etiqueta}/gi, recipient.tag || '')
             .replace(/{temperatura}/gi, recipient.temp || '');
 
-        await adapter.sendMessage(rawPhone, personalizedMsg, { mediaUrl, mediaType });
+        // 21 agosto 2026: `isTemplate` se guardaba en cada job pero nunca se
+        // leía acá -- toda campaña se mandaba como texto libre sin importar
+        // el checkbox "¿Es un Template oficial?" del frontend, así que un
+        // envío marcado como template a un contacto fuera de la ventana de
+        // 24hs de Meta/360dialog se rechazaba en destino sin ningún aviso
+        // claro. Reusa el mismo catálogo de templates ya configurado por
+        // tenant para el Agente de Seguimiento (reengagementTemplate,
+        // misma categoría MARKETING -- "Hola {{1}}, en {{2}} todavía
+        // tenemos lugar para vos...") en vez de inventar un mecanismo
+        // nuevo. Baileys no pasa por la API oficial de Meta, así que
+        // isTemplate no le aplica -- sigue mandando texto libre siempre.
+        if (isTemplate && provider !== 'baileys') {
+            const tplConfig = await getTemplateConfig(tenantId, new Map());
+            if (!tplConfig.reengagementTemplate) {
+                await client.from('campaign_jobs').update({
+                    status: 'skipped',
+                    error_message: 'Marcado como Template pero el tenant no tiene whatsapp_template_reengagement_name configurado en business_settings.'
+                }).eq('id', jobId);
+                console.warn(`⚠️ [CampaignQueue] Job ${jobId}: sin template de re-enganche configurado para este tenant. Saltando en vez de mandar texto libre que Meta rechazaría.`);
+                await updateCampaignProgress(campaignId, tenantId);
+                return { status: 'skipped', reason: 'template_not_configured' };
+            }
+            const components = buildTemplateComponents([recipient.name || 'cliente', config.companyName || 'nuestro negocio']);
+            if (typeof adapter.sendTemplateMessage === 'function') {
+                await adapter.sendTemplateMessage(rawPhone, tplConfig.reengagementTemplate, components, tplConfig.language);
+            } else if (typeof adapter.sendTemplate === 'function') {
+                await adapter.sendTemplate(rawPhone, tplConfig.reengagementTemplate, tplConfig.language, components);
+            } else {
+                throw new Error('El conector no soporta el envío de templates.');
+            }
+        } else {
+            await adapter.sendMessage(rawPhone, personalizedMsg, { mediaUrl, mediaType });
+        }
 
         // Update campaign_jobs log
         await client.from('campaign_jobs').update({
@@ -142,34 +190,6 @@ campaignQueue.process(5, async (job) => {
         await updateCampaignProgress(campaignId, tenantId);
     }
 });
-
-/**
- * Helper: Resolve Bot Instance Config
- */
-async function getInstanceConfig(instanceId, tenantId) {
-    let config = clientConfigs.get(instanceId);
-    if (!config) {
-        const { data: session } = await supabase
-            .from('bot_configs')
-            .select(`
-                *,
-                bots (name, prompt, tone, industry, objective)
-            `)
-            .eq('instance_id', instanceId)
-            .single();
-        
-        if (session) {
-            config = {
-                instanceId: session.instance_id,
-                provider: session.channel || 'baileys',
-                tenantId: tenantId,
-                companyName: session.bots?.name || 'ALEX IO Agent',
-                settings: session.settings || {}
-            };
-        }
-    }
-    return config;
-}
 
 /**
  * Aggregates campaign progress and updates the campaigns table in Supabase.

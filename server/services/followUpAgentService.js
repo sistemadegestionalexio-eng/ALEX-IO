@@ -1415,6 +1415,12 @@ module.exports = {
     getRulesByTenant,
     RULES,
     OVERRIDABLE_RULE_KEYS,
+    // 21 agosto 2026: reusados por campaignQueueService.js para que las
+    // campañas de Growth también respeten el catálogo de templates ya
+    // configurado por tenant en vez de mandar siempre texto libre fuera
+    // de la ventana de 24hs (ver informe de sesión, hallazgo de Campañas).
+    getTemplateConfig,
+    buildTemplateComponents,
     // Exportado para testing con mocks, no para uso externo normal
     _internal: {
         checkLeadEngagement, checkAppointmentFollowUp, checkStaleEscalation, checkDailySummary,
