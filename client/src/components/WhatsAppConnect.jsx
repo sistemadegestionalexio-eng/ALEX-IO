@@ -20,7 +20,16 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
     const [loading, setLoading] = useState(true);
     const [logs, setLogs] = useState([]);
     const [diagnostics, setDiagnostics] = useState(null);
-    
+
+    // 21 agosto 2026: la pestaña Cloud API no tenía ningún formulario para
+    // cargar credenciales -- solo mostraba estado (siempre "Pendiente",
+    // porque GET /status/:id tampoco devolvía esos campos hasta este fix).
+    const [metaAccessTokenInput, setMetaAccessTokenInput] = useState('');
+    const [metaPhoneNumberIdInput, setMetaPhoneNumberIdInput] = useState('');
+    const [savingMeta, setSavingMeta] = useState(false);
+    const [metaSaveMessage, setMetaSaveMessage] = useState('');
+    const [editingMeta, setEditingMeta] = useState(false);
+
     const socketRef = useRef(null);
     const pollIntervalRef = useRef(null);
     const autoConnectAttemptedRef = useRef(false);
@@ -91,6 +100,36 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
             console.warn("Could not fetch Cloud API status:", e.message);
         }
     }, []);
+
+    // 21 agosto 2026: guarda el Access Token + Phone Number ID de Meta Cloud
+    // API para este bot puntual (POST /connect ya soporta esto por bot --
+    // provider:'meta' -- solo faltaba el formulario). No es una credencial
+    // de tenant como 360dialog: cada bot puede tener su propio número.
+    const handleSaveMeta = useCallback(async () => {
+        if (!metaAccessTokenInput.trim() || !metaPhoneNumberIdInput.trim()) {
+            setMetaSaveMessage('Completá el Access Token y el Phone Number ID.');
+            return;
+        }
+        setSavingMeta(true);
+        setMetaSaveMessage('');
+        try {
+            await api.post('/api/saas/connect', {
+                instanceId,
+                companyName: initialCompanyName || 'Alex Bot',
+                provider: 'meta',
+                metaAccessToken: metaAccessTokenInput.trim(),
+                metaPhoneNumberId: metaPhoneNumberIdInput.trim()
+            });
+            setMetaSaveMessage('✅ Credenciales guardadas.');
+            setMetaAccessTokenInput('');
+            setEditingMeta(false);
+            await fetchCloudStatus(instanceId);
+        } catch (e) {
+            setMetaSaveMessage('❌ ' + (e.response?.data?.error || e.message || 'No se pudo guardar'));
+        } finally {
+            setSavingMeta(false);
+        }
+    }, [instanceId, initialCompanyName, metaAccessTokenInput, metaPhoneNumberIdInput, fetchCloudStatus]);
 
     // Initial load and instance sync
     useEffect(() => {
@@ -434,14 +473,66 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                     </div>
                                     <h2 className="text-2xl font-bold mb-2 text-white">WhatsApp Cloud API</h2>
                                     <p className="text-sm text-slate-400 mb-8 max-w-sm mx-auto">Infraestructura oficial escalable para grandes volúmenes de tráfico.</p>
-                                    
+
                                     <div className="grid grid-cols-1 gap-3 max-w-xs mx-auto">
                                         <StatusBadge label="Estado Cloud" value={cloudStatus.configured ? 'Configurado' : 'Pendiente'} ok={cloudStatus.configured} />
                                         <StatusBadge label="Phone Number ID" value={cloudStatus.phoneNumberId || 'No detectado'} ok={!!cloudStatus.phoneNumberId} />
-                                        <button className="mt-4 py-4 px-6 bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all">
-                                            Ver Documentación Meta
-                                        </button>
                                     </div>
+
+                                    {(!cloudStatus.configured || editingMeta) ? (
+                                        <div className="mt-6 max-w-xs mx-auto text-left space-y-3">
+                                            <div>
+                                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Access Token</label>
+                                                <input
+                                                    type="password"
+                                                    value={metaAccessTokenInput}
+                                                    onChange={(e) => setMetaAccessTokenInput(e.target.value)}
+                                                    placeholder="EAAG..."
+                                                    className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Phone Number ID</label>
+                                                <input
+                                                    type="text"
+                                                    value={metaPhoneNumberIdInput}
+                                                    onChange={(e) => setMetaPhoneNumberIdInput(e.target.value)}
+                                                    placeholder="1058..."
+                                                    className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                                                />
+                                            </div>
+                                            <p className="text-[10px] text-slate-500">
+                                                Conseguí ambos datos en tu app de Meta Business (Meta for Developers → WhatsApp → API Setup).
+                                            </p>
+                                            {metaSaveMessage && (
+                                                <div className="text-[11px] text-slate-300">{metaSaveMessage}</div>
+                                            )}
+                                            <div className="flex gap-2">
+                                                <button
+                                                    onClick={handleSaveMeta}
+                                                    disabled={savingMeta}
+                                                    className="flex-1 py-3 px-4 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
+                                                >
+                                                    {savingMeta ? 'Guardando...' : 'Guardar'}
+                                                </button>
+                                                {cloudStatus.configured && (
+                                                    <button
+                                                        onClick={() => { setEditingMeta(false); setMetaSaveMessage(''); }}
+                                                        className="py-3 px-4 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
+                                                    >
+                                                        Cancelar
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <button
+                                            onClick={() => setEditingMeta(true)}
+                                            className="mt-4 py-4 px-6 bg-white/5 hover:bg-white/10 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all"
+                                        >
+                                            Reconfigurar credenciales
+                                        </button>
+                                    )}
                                 </motion.div>
                             ) : (
                                 <motion.div 

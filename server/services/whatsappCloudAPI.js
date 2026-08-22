@@ -14,11 +14,20 @@ class WhatsAppCloudAPI {
      * @param {string} [config.webhookVerifyToken]
      */
     constructor(config = {}) {
-        this.accessToken = config.accessToken;
-        this.phoneNumberId = config.phoneNumberId;
+        // 21 agosto 2026: adapterFactory.getAdapter() pasa config.credentials
+        // directo (la forma decriptada por instanceLoader.js), que para un
+        // bot conectado vía POST /connect trae metaAccessToken/
+        // metaPhoneNumberId (los nombres reales que ese endpoint guarda) --
+        // este constructor solo leía accessToken/phoneNumberId sin prefijo,
+        // así que CUALQUIER bot Meta Cloud API conectado por ese camino
+        // tenía credenciales siempre undefined, sin importar que estuvieran
+        // bien guardadas. Acepta ambas formas, mismo criterio ya usado en
+        // telnyxAdapter.js (telnyx_api_key || telnyxApiKey).
+        this.accessToken = config.accessToken || config.metaAccessToken;
+        this.phoneNumberId = config.phoneNumberId || config.metaPhoneNumberId;
         this.apiVersion = config.apiVersion || 'v18.0';
         this.baseUrl = `https://graph.facebook.com/${this.apiVersion}`;
-        this.webhookVerifyToken = config.webhookVerifyToken;
+        this.webhookVerifyToken = config.webhookVerifyToken || config.metaVerifyToken;
 
         if (!this.accessToken || !this.phoneNumberId) {
             console.warn(`⚠️ WhatsApp Cloud API [${this.phoneNumberId || 'unknown'}] credentials missing in config`);

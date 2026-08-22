@@ -229,7 +229,7 @@ router.get('/status/:instanceId', async (req, res) => {
             let lookupId = instanceId;
             let { data, error } = await supabase
                 .from('whatsapp_sessions')
-                .select('instance_id,status,qr_code,tenant_id,updated_at,provider')
+                .select('instance_id,status,qr_code,tenant_id,updated_at,provider,external_mapping_key,credentials_encrypted')
                 .eq('instance_id', lookupId)
                 .maybeSingle();
 
@@ -242,7 +242,7 @@ router.get('/status/:instanceId', async (req, res) => {
                 const altLookupId = alternativeId;
                 const { data: altData, error: altError } = await supabase
                     .from('whatsapp_sessions')
-                    .select('instance_id,status,qr_code,tenant_id,updated_at,provider')
+                    .select('instance_id,status,qr_code,tenant_id,updated_at,provider,external_mapping_key,credentials_encrypted')
                     .eq('instance_id', altLookupId)
                     .maybeSingle();
                 if (altData) {
@@ -258,14 +258,24 @@ router.get('/status/:instanceId', async (req, res) => {
                     tenantId: data.tenant_id || null,
                     updated_at: data.updated_at || null,
                     provider: data.provider || 'baileys',
-                    resolved_from_instance: lookupId
+                    resolved_from_instance: lookupId,
+                    // 21 agosto 2026: la pestaña "Cloud API" de WhatsAppConnect.jsx
+                    // leía cloudStatus.configured/phoneNumberId de este mismo
+                    // endpoint, pero nunca se devolvían -- siempre mostraba
+                    // "Pendiente"/"No detectado" aunque el bot ya tuviera
+                    // credenciales de Meta guardadas. external_mapping_key
+                    // (= metaPhoneNumberId, guardado en claro por POST /connect,
+                    // no es secreto) sirve para mostrarlo; credentials_encrypted
+                    // nunca se devuelve tal cual, solo si existe (nunca el token).
+                    configured: (data.provider === 'meta' || data.provider === 'whatsapp_cloud') && !!data.credentials_encrypted,
+                    phoneNumberId: (data.provider === 'meta' || data.provider === 'whatsapp_cloud') ? (data.external_mapping_key || null) : null
                 };
             } else if (tenantId) {
                 // Compatibility bridge: if frontend asks for bot UUID while runtime session uses alex_<timestamp>,
                 // return the most recent session for this tenant to avoid QR deadlock.
                 const { data: tenantLatest, error: latestErr } = await supabase
                     .from('whatsapp_sessions')
-                    .select('instance_id,status,qr_code,tenant_id,updated_at,provider')
+                    .select('instance_id,status,qr_code,tenant_id,updated_at,provider,external_mapping_key,credentials_encrypted')
                     .eq('tenant_id', tenantId)
                     .order('updated_at', { ascending: false })
                     .limit(1)
@@ -282,7 +292,9 @@ router.get('/status/:instanceId', async (req, res) => {
                         tenantId: tenantLatest.tenant_id || null,
                         updated_at: tenantLatest.updated_at || null,
                         provider: tenantLatest.provider || 'baileys',
-                        resolved_from_instance: tenantLatest.instance_id
+                        resolved_from_instance: tenantLatest.instance_id,
+                        configured: (tenantLatest.provider === 'meta' || tenantLatest.provider === 'whatsapp_cloud') && !!tenantLatest.credentials_encrypted,
+                        phoneNumberId: (tenantLatest.provider === 'meta' || tenantLatest.provider === 'whatsapp_cloud') ? (tenantLatest.external_mapping_key || null) : null
                     };
                 }
             }
