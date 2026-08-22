@@ -104,6 +104,17 @@ export default function WebBotConnect({ instanceId, botName }) {
             const normalizedPlan = String(data.plan || '').toLowerCase();
             if (!data.webchat_enabled && ['pro', 'enterprise'].includes(normalizedPlan)) {
                 setEnabled(true); // Show as enabled — they're entitled to it
+                // 22 agosto 2026: lo de arriba es solo estado local de React --
+                // el gate real (POST /api/widget/message, el que de verdad
+                // atiende al cliente final) chequea la columna cruda
+                // users.webchat_enabled en la base, no el plan. Sin este POST,
+                // la pantalla mostraba "activo" y dejaba copiar el código, pero
+                // el widget embebido real respondía 403 "Módulo WebChat no
+                // activado" apenas alguien le escribía -- confirmado en vivo
+                // con un tenant Enterprise real. Fire-and-forget: no bloquea
+                // el render, y activate() ya es idempotente (solo prende el
+                // booleano) si por algún motivo corre más de una vez.
+                api.post('/api/saas/webchat-activate', { instanceId }).catch(() => {});
             }
             if (data.webchat_config) {
                 setConfig(prev => ({ ...prev, ...data.webchat_config }));
