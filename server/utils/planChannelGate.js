@@ -2,19 +2,25 @@
  * planChannelGate.js
  * Decisión de negocio (18 julio 2026, ampliada el mismo día): escalera de
  * 3 niveles de canales por plan --
- *   Nivel 0 (FREE, STARTER)  -- solo WhatsApp (Baileys).
+ *   Nivel 0 (FREE, STARTER)  -- WhatsApp (Baileys) + WebBot (Bot en tu Web).
  *   Nivel 1 (PRO)            -- + Discord, Telegram, Email.
  *   Nivel 2 (ENTERPRISE)     -- todos los conectores (Meta oficial,
  *                                ManyChat, 360dialog, LINE, Kakao,
- *                                Telnyx, TikTok, WebBot).
+ *                                Telnyx, TikTok).
  * Reemplaza el gate binario original (FREE vs. cualquier plan pago) --
  * antes de esto no existía ninguna restricción por plan en absoluto.
+ *
+ * `webbot` bajado a nivel 0 (21 agosto 2026, decisión explícita del dueño
+ * -- "el tres lo dejamos gratis también"): queda gratis en cualquier plan,
+ * incluido FREE. Reemplaza el nivel 2 que se le había puesto acá mismo el
+ * 18 de julio -- ese cambio nunca reflejó una decisión de negocio nueva,
+ * quedó así por arrastre al construir la escalera de 3 niveles.
  */
 
 const CHANNEL_TIERS = {
-    baileys: 0, whatsapp: 0,
+    baileys: 0, whatsapp: 0, webbot: 0,
     discord: 1, telegram: 1, email: 1,
-    webbot: 2, meta: 2, manychat: 2, '360dialog': 2,
+    meta: 2, manychat: 2, '360dialog': 2,
     line: 2, kakao: 2, telnyx: 2, tiktok: 2
 };
 
