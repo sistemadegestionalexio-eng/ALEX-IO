@@ -8,10 +8,22 @@ import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 // VITE_ONBOARDING_VIDEO_URL apunta a donde lo hosteó (Supabase Storage,
 // YouTube, Vimeo, lo que sea). Sin esa variable, se muestra un aviso en
 // vez de un <video> roto.
+// 21 agosto 2026: detecta un link de YouTube (watch?v=..., youtu.be/...,
+// o ya en formato embed) y lo convierte a la URL de embed real -- un
+// <video src="https://youtube.com/watch?v=..."> nunca funciona (YouTube
+// no sirve el archivo crudo en esa URL, sirve una página HTML), así que
+// el video que grabaste con OBS y subiste a YouTube nunca se hubiera
+// reproducido en este modal sin este fix.
+function getYoutubeEmbedUrl(url) {
+    const match = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/);
+    return match ? `https://www.youtube.com/embed/${match[1]}` : null;
+}
+
 export default function WelcomeVideoModal() {
     const [show, setShow] = useState(false);
     const [dismissing, setDismissing] = useState(false);
     const videoUrl = import.meta.env.VITE_ONBOARDING_VIDEO_URL || '';
+    const youtubeEmbedUrl = videoUrl ? getYoutubeEmbedUrl(videoUrl) : null;
 
     useEffect(() => {
         let cancelled = false;
@@ -67,7 +79,17 @@ export default function WelcomeVideoModal() {
                     Antes de arrancar, mirá este video corto de cómo conectar tu WhatsApp (Baileys) escaneando el código QR.
                 </p>
 
-                {videoUrl ? (
+                {youtubeEmbedUrl ? (
+                    <div className="w-full rounded-xl overflow-hidden" style={{ aspectRatio: '16/9' }}>
+                        <iframe
+                            className="w-full h-full"
+                            src={youtubeEmbedUrl}
+                            title="Video de bienvenida"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                        />
+                    </div>
+                ) : videoUrl ? (
                     <video controls className="w-full rounded-xl" src={videoUrl} />
                 ) : (
                     <div className="w-full rounded-xl border border-white/10 bg-white/5 py-16 text-center text-white/40 text-sm">

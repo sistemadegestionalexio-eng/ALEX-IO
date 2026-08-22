@@ -372,7 +372,12 @@ app.use(helmet({
                 "https://www.facebook.com",
                 "https://web.facebook.com",
                 "https://staticxx.facebook.com",
-                "https://challenges.cloudflare.com"
+                "https://challenges.cloudflare.com",
+                // 21 agosto 2026: video de bienvenida embebido de YouTube
+                // (WelcomeVideoModal.jsx) -- sin esto el iframe se bloquea
+                // igual aunque el código del componente ya arme la URL de
+                // embed correcta.
+                "https://www.youtube.com"
             ],
             imgSrc: [
                 "'self'", "data:",
