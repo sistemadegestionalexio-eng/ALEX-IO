@@ -7,7 +7,6 @@ import PromptWizard from './PromptWizard';
 import PromptRefinementPanel from './PromptRefinementPanel';
 import LearningInsightsPanel from './LearningInsightsPanel';
 import VoiceAgentPanel from './VoiceAgentPanel';
-import PromptCopilot from './PromptCopilot';
 import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
 import GhlConnect from './GhlConnect';
@@ -52,8 +51,7 @@ const BUSINESS_TYPES = [
 
 export default function ConfigTab({ selected, configDraft, setConfigDraft, onSave, analytics, connectionStatus, theme }) {
     const C = makeTokens(theme);
-    const [phase, setPhase] = useState('select'); // select | wizard | generating | advanced | copilot
-    const [showCopilot, setShowCopilot] = useState(false);
+    const [phase, setPhase] = useState('select'); // select | wizard | generating | advanced
     const [showPromptWizard, setShowPromptWizard] = useState(false);
     const [presetBusinessType, setPresetBusinessType] = useState('');
     const [copiedUrl, setCopiedUrl] = useState(false);
@@ -235,9 +233,15 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                             <MessageSquare size={16} style={{ color: C.indigo }} /> System Prompt (Instrucciones)
                         </h3>
                         <div className="flex gap-2">
-                            <button onClick={() => setShowCopilot(true)}
+                            {/* 22 agosto 2026: reemplaza el botón "Co-Piloto AI" (abría
+                                PromptCopilot.jsx, un editor de diffs que el dueño pidió
+                                sacar de acá -- "no sirve para nada") por el acceso directo
+                                al Asistente de Prompt real (mismo PromptWizard ya usado en
+                                el resto de este archivo vía "Regenerar Kernel" en el panel
+                                lateral) -- era lo que el dueño esperaba encontrar acá. */}
+                            <button onClick={() => setShowPromptWizard(true)}
                                 className="text-[10px] font-bold px-3 py-1.5 rounded-lg bg-indigo-600/10 text-indigo-400 border border-indigo-500/20 hover:bg-indigo-600 hover:text-white transition-all flex items-center gap-1.5">
-                                <Sparkles size={12} /> Co-Piloto AI
+                                <Sparkles size={12} /> Asistente de Prompt
                             </button>
                             <button onClick={() => setPhase('select')}
                                 className="text-[10px] font-bold px-3 py-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-all">
@@ -625,17 +629,6 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                         setConfigDraft(p => ({ ...p, customPrompt: prompt, hotLeadCriteria }));
                         setPhase('advanced');
                         setShowPromptWizard(false);
-                    }}
-                />
-            )}
-
-            {showCopilot && (
-                <PromptCopilot 
-                    currentPrompt={configDraft.customPrompt}
-                    onClose={() => setShowCopilot(false)}
-                    onPromptImproved={(prompt) => {
-                        setConfigDraft(p => ({ ...p, customPrompt: prompt }));
-                        setShowCopilot(false);
                     }}
                 />
             )}
