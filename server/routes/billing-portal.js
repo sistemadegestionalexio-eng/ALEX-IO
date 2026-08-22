@@ -41,10 +41,14 @@ function paypalBase() {
         : 'https://api.sandbox.paypal.com';
 }
 
+function cleanEnvCred(raw) {
+    return (raw || '').replace(/['"]/g, '').trim();
+}
+
 async function getPayPalAccessToken() {
-    const creds = Buffer.from(
-        `${process.env.PAYPAL_CLIENT_ID}:${process.env.PAYPAL_CLIENT_SECRET}`
-    ).toString('base64');
+    const clientId = cleanEnvCred(process.env.PAYPAL_CLIENT_ID);
+    const secret    = cleanEnvCred(process.env.PAYPAL_CLIENT_SECRET);
+    const creds = Buffer.from(`${clientId}:${secret}`).toString('base64');
 
     const res = await fetch(`${paypalBase()}/v1/oauth2/token`, {
         method:  'POST',
@@ -52,6 +56,9 @@ async function getPayPalAccessToken() {
         body:    'grant_type=client_credentials',
     });
     const json = await res.json();
+    if (!res.ok || !json.access_token) {
+        throw new Error(`PayPal OAuth token exchange failed (${res.status}): ${json.error_description || json.error || 'sin access_token'}`);
+    }
     return json.access_token;
 }
 

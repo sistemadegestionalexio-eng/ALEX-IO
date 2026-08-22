@@ -127,7 +127,7 @@ const BillingTab = () => {
     setCheckingOut(true);
     setCheckoutError('');
     try {
-      const { data } = await fetchJsonWithApiFallback('/api/billing/create-checkout', {
+      const { response, data } = await fetchJsonWithApiFallback('/api/billing/create-checkout', {
         method: 'POST',
         body: JSON.stringify({
           plan: selectedPlan,
@@ -136,10 +136,10 @@ const BillingTab = () => {
           couponCode: couponData ? couponData.code : undefined
         })
       });
-      if (data.url) {
+      if (response.ok && data.url) {
         window.location.href = data.url;
       } else {
-        setCheckoutError('Error al redirigir al checkout.');
+        setCheckoutError(data?.error || `Error al redirigir al checkout (HTTP ${response.status}).`);
       }
     } catch (err) {
       setCheckoutError(err.message || 'Error al procesar el pago.');
