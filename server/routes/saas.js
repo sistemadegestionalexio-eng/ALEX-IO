@@ -960,7 +960,19 @@ router.post('/channels/:channel/activate', async (req, res) => {
     try {
         const tenantId = req.tenant.id;
         const { channel } = req.params;
-        const GATED = ['telegram','line','discord','kakao','telnyx'];
+        // 21 agosto 2026: 'telnyx' se sacó de este flujo genérico -- solo
+        // marcaba un flag decorativo (sin comprar ningún número real, sin
+        // pegarle a la API de Telnyx en absoluto). La activación real con
+        // compra de número vive en telnyxSmsRoutes.js
+        // (POST /api/saas/telnyx-sms/activate), addon pago con
+        // requireTenantOwner, mismo patrón que el Agente de Voz.
+        const GATED = ['telegram','line','discord','kakao'];
+
+        if (channel === 'telnyx') {
+            return res.status(410).json({
+                error: 'Activá Telnyx desde el panel de Telnyx SMS/WhatsApp (POST /api/saas/telnyx-sms/activate) -- esta ruta ya no lo maneja.'
+            });
+        }
 
         if (!GATED.includes(channel)) {
             return res.status(400).json({ error: 'Canal no válido' });
@@ -979,7 +991,6 @@ router.post('/channels/:channel/activate', async (req, res) => {
             line:     !!(process.env.LINE_CHANNEL_ACCESS_TOKEN && process.env.LINE_CHANNEL_SECRET),
             discord:  !!(process.env.DISCORD_BOT_TOKEN && process.env.DISCORD_PUBLIC_KEY),
             kakao:    !!process.env.KAKAO_REST_API_KEY,
-            telnyx:   !!process.env.TELNYX_API_KEY,
         }[channel];
 
         if (!globalConfigured) {

@@ -658,7 +658,7 @@ router.post('/set-plan', async (req, res) => {
 // donde hoy se puede activar cualquiera de los dos sin tocar Supabase a
 // mano. Enterprise ya los tiene incluidos automáticamente (ver
 // server/services/addonAccess.js) y no necesita pasar por acá.
-const VALID_ADDONS = ['followup_agent_purchased', 'campaigns_purchased', 'voice_agent_purchased'];
+const VALID_ADDONS = ['followup_agent_purchased', 'campaigns_purchased', 'voice_agent_purchased', 'telnyx_sms_purchased'];
 router.post('/set-addon', async (req, res) => {
     const { tenantId, addon, enabled } = req.body;
 

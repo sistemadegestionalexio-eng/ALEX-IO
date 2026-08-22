@@ -12,6 +12,7 @@ import EmailConnect from './EmailConnect';
 import MetaConnect from './MetaConnect';
 import Dialog360Connect from './Dialog360Connect';
 import TikTokConnect from './TikTokConnect';
+import TelnyxSmsConnect from './TelnyxSmsConnect';
 
 const CHANNELS = [
   {
@@ -334,10 +335,23 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
     );
   }
 
+  // 21 agosto 2026: Telnyx salió de GATED_CHANNELS/GlobalChannelActivate --
+  // ese flujo genérico (pensado para deep link/QR de bots compartidos como
+  // Telegram/LINE) solo marcaba un flag sin comprar ningún número real.
+  // TelnyxConnect es el flujo real: addon pago + compra real de número vía
+  // la API de Telnyx.
+  if (activeChannel === 'telnyx') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <TelnyxSmsConnect />
+      </div>
+    );
+  }
+
   const GATED_CHANNELS = {
     kakao:    { name: 'KakaoTalk', icon: '🟡' },
     qq:       { name: 'QQ Chat', icon: '🐧' },
-    telnyx:   { name: 'SMS / Telnyx', icon: '📱' },
   };
 
   if (GATED_CHANNELS[activeChannel]) {
