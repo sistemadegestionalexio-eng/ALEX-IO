@@ -338,38 +338,58 @@ async function handleQRMessage(sock, msg, instanceId) {
             return { profile_type: 'standard' };
         });
 
-        const result = await alexBrain.generateResponse({
-            message: text,
-            history: history,
-            botConfig: {
-                bot_name:     config.companyName,
-                companyName:  config.companyName,
-                // Cross-prompting fix: pass customPrompt directly so alexBrain
-                // uses it as primary identity, not as "additional instructions"
-                customPrompt: config.customPrompt || config.prompt || null,
-                prompt:       config.customPrompt || config.prompt || null,
-                personality: {
-                    botName:      config.companyName,
-                    systemPrompt: config.customPrompt || config.prompt || null,
-                    constitution: config.personality?.constitution || null,
-                    demoMode:     config.personality?.demoMode || false,
-                    conversionGoal: config.personality?.conversionGoal || null,
-                    ctaLink:      config.personality?.ctaLink || null,
+        // 22 agosto 2026 (informe técnico RAG/auto-aprendizaje): a diferencia
+        // de messageRouter.js (WebChat/Messenger/Instagram/Meta Cloud/TikTok,
+        // que ya envuelve esta misma llamada en un Promise.race de 20s con
+        // fallback), Baileys -- el canal de MAYOR volumen -- llamaba a
+        // generateResponse() sin ningún timeout ni fallback: si colgaba
+        // (ej. una llamada de embedding del RAG sin timeout propio) o tiraba
+        // una excepción real, el catch general de más abajo (línea ~607)
+        // solo logueaba el error -- el cliente de WhatsApp se quedaba sin
+        // ninguna respuesta, en silencio. Mismo patrón de timeout+fallback ya
+        // probado en messageRouter.js, replicado acá.
+        const AI_TIMEOUT_MS = 20000;
+        let result;
+        try {
+            const aiPromise = alexBrain.generateResponse({
+                message: text,
+                history: history,
+                botConfig: {
+                    bot_name:     config.companyName,
+                    companyName:  config.companyName,
+                    // Cross-prompting fix: pass customPrompt directly so alexBrain
+                    // uses it as primary identity, not as "additional instructions"
+                    customPrompt: config.customPrompt || config.prompt || null,
+                    prompt:       config.customPrompt || config.prompt || null,
+                    personality: {
+                        botName:      config.companyName,
+                        systemPrompt: config.customPrompt || config.prompt || null,
+                        constitution: config.personality?.constitution || null,
+                        demoMode:     config.personality?.demoMode || false,
+                        conversionGoal: config.personality?.conversionGoal || null,
+                        ctaLink:      config.personality?.ctaLink || null,
+                    },
+                    voice:      config.voice,
+                    tenantId:   config.tenantId,
+                    instanceId: instanceId,
+                    customerId: remoteJid,
+                    remoteJid:  remoteJid,
                 },
-                voice:      config.voice,
-                tenantId:   config.tenantId,
-                instanceId: instanceId,
-                customerId: remoteJid,
-                remoteJid:  remoteJid,
-            },
-            // ALEX Inclusive: si el perfil de accesibilidad marcó
-            // audio_first: false (perfil senior, sordo/hipoacúsico o con
-            // dificultad del habla), nunca responder con nota de voz,
-            // sin importar cómo escribió el cliente o si el bot tiene
-            // voz activada. Antes este flag se calculaba y se guardaba
-            // pero nunca se consultaba acá — el bot igual mandaba audio.
-            isAudio: (isAudioMessage || config.voiceEnabled === true) && accessProfile.audio_first !== false
-        });
+                // ALEX Inclusive: si el perfil de accesibilidad marcó
+                // audio_first: false (perfil senior, sordo/hipoacúsico o con
+                // dificultad del habla), nunca responder con nota de voz,
+                // sin importar cómo escribió el cliente o si el bot tiene
+                // voz activada. Antes este flag se calculaba y se guardaba
+                // pero nunca se consultaba acá — el bot igual mandaba audio.
+                isAudio: (isAudioMessage || config.voiceEnabled === true) && accessProfile.audio_first !== false
+            });
+            const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('AI_TIMEOUT')), AI_TIMEOUT_MS));
+            result = await Promise.race([aiPromise, timeoutPromise]);
+        } catch (aiErr) {
+            const isTimeout = aiErr.message === 'AI_TIMEOUT';
+            console.error(`❌ [${instanceId}] ${isTimeout ? 'AI TIMEOUT (20s)' : 'Error en alexBrain'} -- respondiendo con fallback en vez de dejar al cliente sin respuesta:`, aiErr.message);
+            result = { text: '¡Hola! Disculpame la demora, se me cortó la señal un segundo. Contame, ¿en qué te puedo ayudar?', quotePdfBuffer: null };
+        }
 
         // --- ALEX Inclusive: Adapt Response ---
         if (result && result.text) {

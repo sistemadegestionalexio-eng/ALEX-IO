@@ -12,6 +12,15 @@ const ragService = require('../../services/ragService');
 const { extractTextFromPDF } = require('../../services/pdfService');
 const { verifyInstanceOwnership } = require('../../services/whatsapp/instanceOwnership');
 
+// 22 agosto 2026 (informe técnico RAG): este archivo se extrajo de
+// whatsappSaas.js en el refactor de julio (sección 71), después de la
+// primera ronda de saneado de errores crudos (sección 89/115) -- quedó
+// afuera de esa auditoría. Mismo patrón ya aplicado en los otros 8
+// archivos: no filtrar detalle de implementación/schema a un usuario ya
+// autenticado en producción.
+const isProd = process.env.NODE_ENV === 'production';
+const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fallback : (err?.message || fallback);
+
 router.get('/knowledge/:instanceId', async (req, res) => {
     const { instanceId } = req.params;
     const tenantId = req.tenant?.id;
@@ -58,8 +67,7 @@ router.post('/knowledge/:instanceId/upload', upload.single('file'), async (req, 
 
     } catch (err) {
         console.error('❌ Error processing document upload:', err);
-        const errorMsg = err.message || 'Error desconocido';
-        res.status(500).json({ error: `Error procesando el archivo: ${errorMsg}` });
+        res.status(500).json({ error: `Error procesando el archivo: ${safeError(err, 'error desconocido')}` });
     }
 });
 
@@ -92,7 +100,7 @@ router.post('/upload-media', upload.single('file'), async (req, res) => {
 
         if (error) {
             console.error('❌ Supabase Upload Error:', error);
-            return res.status(500).json({ error: `Error de almacenamiento: ${error.message}` });
+            return res.status(500).json({ error: `Error de almacenamiento: ${safeError(error)}` });
         }
 
         const { data: { publicUrl } } = storageClient.storage

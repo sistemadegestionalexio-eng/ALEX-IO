@@ -73,6 +73,14 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
 
   const [validating, setValidating] = useState(null);
   const [expandedCard, setExpandedCard] = useState(null);
+  // 23 agosto 2026: "Finalizar" nunca se deshabilitaba mientras esperaba la
+  // respuesta de POST /api/saas/bots -- un doble-click (o un click
+  // impaciente mientras la request real tardaba) disparaba 2 creaciones de
+  // bot en paralelo. Confirmado con evidencia real contra producción
+  // (whatsapp_sessions_audit de un tenant real: 2 filas "MENTORIAS ONLINE"
+  // creadas con 0.2s de diferencia). No bloqueaba nada del límite de bots
+  // por plan, pero dejaba filas huérfanas y un comportamiento confuso.
+  const [isSaving, setIsSaving] = useState(false);
   const [copilotInstruction, setCopilotInstruction] = useState('');
   // 17 julio 2026: se saca INDUSTRY_TEMPLATES/applyTemplate/selectedTemplate --
   // esos campos (industry/salesStyle/tone/targetCustomer/products) ahora los
@@ -665,15 +673,26 @@ export default function EnterpriseWizard({ config, onSave, onCancel }) {
         </button>
         
         <button
-          onClick={step === STEPS.length - 1 ? () => { clearDraft(); onSave(data); } : next}
-          disabled={!canAdvance()}
+          onClick={step === STEPS.length - 1 ? async () => {
+            if (isSaving) return;
+            setIsSaving(true);
+            try {
+              clearDraft();
+              await onSave(data);
+            } finally {
+              setIsSaving(false);
+            }
+          } : next}
+          disabled={!canAdvance() || isSaving}
           className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm transition-all disabled:opacity-30 disabled:cursor-not-allowed ${
-            step === STEPS.length - 1 
-            ? 'bg-emerald-500 text-white hover:bg-emerald-600' 
+            step === STEPS.length - 1
+            ? 'bg-emerald-500 text-white hover:bg-emerald-600'
             : 'bg-indigo-500 text-white hover:bg-indigo-600'
           }`}
         >
-          {step === STEPS.length - 1 ? <><Save size={16} /> Finalizar</> : <>Siguiente <ArrowRight size={16} /></>}
+          {step === STEPS.length - 1
+            ? (isSaving ? <><Loader size={16} className="animate-spin" /> Guardando...</> : <><Save size={16} /> Finalizar</>)
+            : <>Siguiente <ArrowRight size={16} /></>}
         </button>
       </div>
     </div>

@@ -483,6 +483,23 @@ const SaasDashboard = ({ isTeamMember = false }) => {
                     </div>
                   </div>
                 ))}
+                {/* 23 agosto 2026: antes, la única forma de crear un bot
+                    nuevo era el botón "Inicializar Agente" pegado arriba
+                    del todo, junto a "Carga Neural Total" -- con 1+ bots
+                    ya creados, scrollear hasta las tarjetas lo deja fuera
+                    de vista y no queda ningún otro lugar visible para
+                    agregar uno (confirmado con captura real de un tenant
+                    real). Se agrega esta tarjeta al final de la grilla,
+                    mismo lugar donde el usuario ya está mirando. */}
+                <button
+                  onClick={() => setShowWizard(true)}
+                  className="flex flex-col items-center justify-center gap-4 bg-transparent border-2 border-dashed border-[var(--border)] rounded-[3rem] p-8 hover:border-indigo-500/60 hover:bg-[var(--bg-card)] transition-all min-h-[180px]"
+                >
+                  <div className="w-16 h-16 rounded-[1.5rem] bg-indigo-500/10 flex items-center justify-center text-indigo-400 border border-indigo-500/20">
+                    <Plus size={32} />
+                  </div>
+                  <span className="text-sm font-black text-[var(--text-secondary)] uppercase tracking-widest">{t('dashboard.initAgent')}</span>
+                </button>
               </div>
             )}
           </div>
@@ -591,6 +608,35 @@ const SaasDashboard = ({ isTeamMember = false }) => {
                   <option key={b.id} value={b.instance_id || b.id} style={{ background: 'var(--bg-surface)' }}>{b.name}</option>
                 ))}
               </select>
+              {/* 23 agosto 2026: "1. Inicializar Bot" en el sidebar en
+                  realidad abre la edicion del bot ya seleccionado (case
+                  'config' -> ConfigTab de selectedBotId), no crea uno
+                  nuevo -- confirmado por captura real del usuario
+                  ("si le doy a iniciar bot me trae el que ya tengo para
+                  modificar"). Este "+" vive en el header persistente
+                  (se renderiza en TODAS las pestañas, no solo Command
+                  Center) para que siempre haya una forma inequívoca de
+                  crear un bot nuevo sin depender de en qué pantalla o
+                  scroll esté el usuario. */}
+              <button
+                onClick={() => setShowWizard(true)}
+                title="Crear otro bot"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 22,
+                  height: 22,
+                  borderRadius: '50%',
+                  border: 'none',
+                  background: 'var(--accent)',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                <Plus size={14} />
+              </button>
             </div>
           </div>
         </header>
