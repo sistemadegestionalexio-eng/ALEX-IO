@@ -1,0 +1,172 @@
+// Conector WhatsApp vía YCloud (BSP) -- flujo de "WhatsApp Business App
+// Coexistence" (Embedded Signup de Meta con YCloud como Technical
+// Development Partner). El cliente escanea un QR con su propia app de
+// WhatsApp Business real -- gratis, sin verificación de negocio de Meta.
+// Reserva de plan: STARTER en adelante (planChannelGate.js), no FREE.
+//
+// 24 agosto 2026. API real de YCloud confirmada contra docs.ycloud.com /
+// helpdocs.ycloud.com (no inventada):
+//   - Bind:  POST https://api.ycloud.com/v2/whatsapp/businessAccounts/{wabaId}/smb/bind
+//            header X-API-Key
+//   - Envío: POST https://api.ycloud.com/v2/whatsapp/messages
+//            body {from, to, type:'text', text:{body}}
+// 2 detalles NO confirmados por documentación pública (honesto, no
+// asumido como cierto): el body exacto del bind, y si YCloud devuelve el
+// número real de WhatsApp (para usarlo como `from` al enviar) o solo el
+// phoneNumberId. Se loguea la respuesta CRUDA del bind completa para
+// poder confirmar/ajustar con la primera prueba real.
+const express = require('express');
+const router = express.Router();
+const crypto = require('crypto');
+const axios = require('axios');
+
+const { supabase, isSupabaseEnabled } = require('../../services/supabaseClient');
+const { encrypt } = require('../../utils/encryptionHelper');
+const { isChannelAllowedForPlan } = require('../../utils/planChannelGate');
+const { getBotLimit, countTenantBots } = require('../../utils/planBotLimit');
+
+const isDev = process.env.NODE_ENV !== 'production';
+const safeError = (err, fallback = 'Error interno del servidor') => (isDev ? (err?.message || fallback) : fallback);
+
+const YCLOUD_API_BASE = 'https://api.ycloud.com/v2';
+
+function getYcloudApiKey() {
+    return (process.env.YCLOUD_API_KEY || '').replace(/['"]/g, '').trim();
+}
+
+// Config para el frontend -- nunca hardcodeada del lado del cliente, mismo
+// criterio que metaConfigHandler() (metaOAuth.js).
+router.get('/ycloud-config', (req, res) => {
+    const appId = (process.env.META_APP_ID || process.env.FB_APP_ID || '').replace(/['"]/g, '').trim();
+    const configId = (process.env.META_LOGIN_CONFIG_ID_YCLOUD || '').replace(/['"]/g, '').trim();
+    const solutionID = (process.env.YCLOUD_SOLUTION_ID || '').replace(/['"]/g, '').trim();
+
+    if (!appId || !configId || !solutionID) {
+        return res.status(500).json({
+            error: 'YCloud no está configurado en el servidor (falta META_APP_ID, META_LOGIN_CONFIG_ID_YCLOUD o YCLOUD_SOLUTION_ID).',
+            code: 'YCLOUD_CONFIG_MISSING'
+        });
+    }
+
+    res.json({
+        appId,
+        configId,
+        solutionID,
+        version: process.env.META_API_VERSION || 'v19.0'
+    });
+});
+
+router.post('/ycloud/bind', async (req, res) => {
+    if (!isSupabaseEnabled) return res.status(500).json({ error: 'Supabase no está disponible' });
+
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'Tenant no autenticado' });
+
+    if (!isChannelAllowedForPlan('ycloud', req.tenant?.plan)) {
+        return res.status(403).json({
+            error: 'Este canal requiere plan Starter o superior. Actualizá tu plan en alexio.online para activarlo.',
+            code: 'INSUFFICIENT_PLAN'
+        });
+    }
+
+    const { wabaId, phoneNumberId, businessId, companyName } = req.body || {};
+    if (!wabaId || !phoneNumberId) {
+        return res.status(400).json({ error: 'wabaId y phoneNumberId son requeridos' });
+    }
+
+    const apiKey = getYcloudApiKey();
+    if (!apiKey) {
+        return res.status(500).json({ error: 'YCLOUD_API_KEY no configurada en el servidor', code: 'YCLOUD_API_KEY_MISSING' });
+    }
+
+    let instanceId = req.body?.instanceId;
+    let isReconnectingOwnBot = false;
+
+    if (instanceId) {
+        try {
+            const { data: existingSession } = await supabase
+                .from('whatsapp_sessions')
+                .select('instance_id, tenant_id')
+                .eq('instance_id', instanceId)
+                .maybeSingle();
+
+            if (existingSession?.tenant_id && existingSession.tenant_id !== tenantId) {
+                return res.status(403).json({ error: 'No tenés permisos para reutilizar esta instancia.' });
+            }
+            isReconnectingOwnBot = !!existingSession;
+        } catch (e) {
+            console.warn('⚠️ [YCLOUD-BIND] No se pudo validar la instancia solicitada:', e.message);
+        }
+    } else {
+        instanceId = `v5_${crypto.randomUUID()}`;
+    }
+
+    // Mismo criterio que POST /connect (Baileys): reconectar un bot propio
+    // ya existente no cuenta como "crear otro bot" contra el límite del plan.
+    if (!isReconnectingOwnBot) {
+        try {
+            const botLimit = getBotLimit(req.tenant?.plan);
+            const currentBotCount = await countTenantBots(supabase, tenantId);
+            if (currentBotCount >= botLimit) {
+                return res.status(403).json({
+                    error: `Tu plan permite hasta ${botLimit} bot${botLimit === 1 ? '' : 's'}. Actualizá tu plan en alexio.online para crear más.`,
+                    code: 'BOT_LIMIT_REACHED'
+                });
+            }
+        } catch (e) {
+            console.warn('⚠️ [YCLOUD-BIND] No se pudo verificar el límite de bots, se permite por defecto:', e.message);
+        }
+    }
+
+    let bindResponse = null;
+    try {
+        const bindRes = await axios.post(
+            `${YCLOUD_API_BASE}/whatsapp/businessAccounts/${encodeURIComponent(wabaId)}/smb/bind`,
+            { phoneNumberId, businessId },
+            { headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' }, timeout: 15000 }
+        );
+        bindResponse = bindRes.data;
+        console.log(`[YCLOUD-BIND] Respuesta cruda de YCloud para waba ${wabaId}:`, JSON.stringify(bindResponse));
+    } catch (err) {
+        const detail = err.response?.data?.message || err.response?.data?.error || err.message;
+        console.error('[YCLOUD-BIND] Error en el bind con YCloud:', detail);
+        return res.status(502).json({ error: 'Error conectando con YCloud', detail: safeError(err, detail) });
+    }
+
+    // Número real de WhatsApp -- si YCloud lo devuelve en el bind, se usa
+    // como `from` al enviar mensajes; si no, el adapter cae a phoneNumberId
+    // (ver ycloudAdapter.js) con un warning explícito y diagnosticable.
+    const phoneNumber = bindResponse?.phoneNumber || bindResponse?.displayPhoneNumber || bindResponse?.phone_number || null;
+
+    const credentials = { wabaId, phoneNumberId, businessId: businessId || null, phoneNumber, bindResponse };
+
+    try {
+        const { error: upsertErr } = await supabase
+            .from('whatsapp_sessions')
+            .upsert({
+                instance_id: instanceId,
+                session_id: instanceId,
+                key_type: 'metadata',
+                key_id: 'status',
+                value: JSON.stringify({ wabaId, phoneNumberId }),
+                credentials_encrypted: encrypt(JSON.stringify(credentials)),
+                tenant_id: tenantId,
+                owner_email: req.tenant?.email || '',
+                company_name: companyName || 'Alex Bot',
+                provider: 'ycloud',
+                status: 'online',
+                external_mapping_key: wabaId,
+                updated_at: new Date().toISOString()
+            }, { onConflict: 'instance_id' });
+
+        if (upsertErr) throw upsertErr;
+    } catch (err) {
+        console.error('[YCLOUD-BIND] Error guardando la sesión:', err.message);
+        return res.status(500).json({ error: 'Error guardando la conexión', detail: safeError(err) });
+    }
+
+    console.log(`[YCLOUD-BIND] ✅ WhatsApp conectado vía YCloud para tenant ${tenantId.substring(0, 8)}... (waba ${wabaId})`);
+    res.json({ success: true, instanceId, wabaId, phoneNumberId, status: 'online' });
+});
+
+module.exports = router;

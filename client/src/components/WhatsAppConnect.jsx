@@ -6,6 +6,7 @@ import api from '../services/api';
 import { getPreferredApiBase } from '../api';
 import { motion, AnimatePresence } from 'framer-motion';
 import { QrCode, Cloud, Activity, Loader2, CheckCircle2, AlertCircle, RefreshCw, Smartphone, Zap, ShieldCheck } from 'lucide-react';
+import YCloudConnect from './YCloudConnect';
 
 const getSocketUrl = () => {
     return getPreferredApiBase() || import.meta.env.VITE_API_URL || 'http://localhost:3000';
@@ -336,6 +337,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                 {[
                     { id: 'QR', icon: QrCode, label: 'WhatsApp Web' },
                     { id: 'CLOUD', icon: Cloud, label: 'Cloud API' },
+                    { id: 'WA_BIZ', icon: Smartphone, label: 'WA Business' },
                     { id: 'DIAG', icon: Activity, label: 'Salud' }
                 ].map((tab) => (
                     <button
@@ -534,6 +536,15 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                         </button>
                                     )}
                                 </motion.div>
+                            ) : mode === 'WA_BIZ' ? (
+                                <YCloudConnect
+                                    instanceId={instanceId}
+                                    companyName={initialCompanyName}
+                                    onConnected={(result) => {
+                                        addLog('YCloud', `✅ WhatsApp Business conectado (${result.wabaId})`);
+                                        setStatus('READY');
+                                    }}
+                                />
                             ) : (
                                 <motion.div 
                                     key="diag-view"

@@ -1032,6 +1032,10 @@ app.use('/api/qq/webhook', qqWebhookRouter);
 const discordWebhookRouter = require('./routes/discordWebhook');
 app.use('/api/discord/webhook', discordWebhookRouter);
 
+// ── YCLOUD WEBHOOK (public — HMAC-SHA256 signature, no JWT) ──────────────────
+const ycloudWebhookRouter = require('./routes/ycloudWebhook');
+app.use('/api/webhooks/ycloud', ycloudWebhookRouter);
+
 // ── BILLING WEBHOOKS (public — no auth) ──────────────────────────────────────
 // NOTE: req.rawBody is captured globally by express.json({ verify }) above,
 //       so Stripe signature verification works without special route ordering.
@@ -1090,6 +1094,10 @@ app.use('/api/saas/appointments', authenticateTenant, tenantLimiter, appointment
 app.use('/api/saas', authenticateTenant, tenantLimiter, enterpriseRouter); // Prioritize Leads and Broadcast (NEW v5 system)
 app.use('/api/saas', authenticateTenant, tenantLimiter, whatsappRouter);   // Prioritize WhatsApp SaaS
 app.use('/api/saas', authenticateTenant, tenantLimiter, saasRouter);       // Fallback for other saas routes
+
+// ── YCLOUD SAAS ROUTES (authenticated — Embedded Signup + bind) ──────────────
+const ycloudSaasRouter = require('./routes/saas/ycloudRoutes');
+app.use('/api/saas', authenticateTenant, tenantLimiter, ycloudSaasRouter);
 
 // META OAUTH
 const { metaConfigHandler, metaConnectHandler, metaDisconnectHandler, metaDisconnectAllHandler, metaPagesHandler } = require('./services/metaOAuth');

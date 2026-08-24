@@ -1,0 +1,109 @@
+/**
+ * server/services/ycloudAdapter.js
+ *
+ * Adapter de envío para WhatsApp conectado vía YCloud (BSP, WhatsApp
+ * Business App Coexistence -- ver routes/saas/ycloudRoutes.js para el
+ * flujo de conexión). Mismo patrón de clase que TelnyxWhatsAppAdapter/
+ * Dialog360Service.
+ *
+ * Endpoint confirmado contra docs.ycloud.com (24 agosto 2026, no
+ * inventado): `POST /v2/whatsapp/messages`, body
+ * `{from, to, type, text:{body}}`, respuesta `{id, status}`.
+ *
+ * La API Key (`YCLOUD_API_KEY`) es GLOBAL de la cuenta, no por tenant --
+ * YCloud gestiona la relación técnica con Meta de forma centralizada; cada
+ * tenant solo aporta su `wabaId`/`phoneNumberId` propios (bindeados en
+ * ycloudRoutes.js).
+ *
+ * `from`: la documentación pública dice "tu número de WhatsApp Business"
+ * (string E.164), no confirmado si YCloud acepta también el phoneNumberId
+ * ahí -- se usa `phoneNumber` si el bind lo devolvió, si no se cae a
+ * `phoneNumberId` con un warning explícito para poder diagnosticar el
+ * primer envío real.
+ */
+
+const axios = require('axios');
+
+class YCloudAdapter {
+    /**
+     * @param {Object} config
+     * @param {string} config.wabaId
+     * @param {string} config.phoneNumberId
+     * @param {string} [config.phoneNumber] - Número real E.164, si el bind lo devolvió
+     */
+    constructor(config = {}) {
+        this.apiKey = process.env.YCLOUD_API_KEY;
+        this.wabaId = config.wabaId;
+        this.phoneNumberId = config.phoneNumberId;
+        this.fromNumber = config.phoneNumber || config.phoneNumberId;
+        this.baseUrl = config.baseUrl || 'https://api.ycloud.com/v2';
+
+        if (!config.phoneNumber && config.phoneNumberId) {
+            console.warn(`⚠️ [YCloudAdapter] Sin número real (phoneNumber) para waba ${this.wabaId} -- usando phoneNumberId como 'from'. Confirmar contra el primer envío real si esto funciona.`);
+        }
+    }
+
+    async sendMessage(to, text, options = {}) {
+        if (!this.apiKey || !this.fromNumber) {
+            throw new Error('YCloudAdapter: faltan credenciales (apiKey / fromNumber)');
+        }
+
+        const message = options.mediaUrl
+            ? { type: this._mediaTypeFor(options.mediaType), [this._mediaTypeFor(options.mediaType)]: { link: options.mediaUrl, caption: text || undefined } }
+            : { type: 'text', text: { body: text, preview_url: false } };
+
+        try {
+            const response = await axios.post(`${this.baseUrl}/whatsapp/messages`, {
+                from: this.fromNumber,
+                to,
+                ...message
+            }, {
+                headers: { 'X-API-Key': this.apiKey, 'Content-Type': 'application/json' },
+                timeout: 15000
+            });
+            return response.data;
+        } catch (error) {
+            const errMsg = error.response?.data?.message || error.response?.data?.error || error.message;
+            console.error('❌ [YCloudAdapter] Error enviando mensaje:', errMsg);
+            throw error;
+        }
+    }
+
+    async sendTemplateMessage(to, templateName, components = [], language = 'es') {
+        if (!this.apiKey || !this.fromNumber) {
+            throw new Error('YCloudAdapter: faltan credenciales (apiKey / fromNumber)');
+        }
+
+        try {
+            const response = await axios.post(`${this.baseUrl}/whatsapp/messages`, {
+                from: this.fromNumber,
+                to,
+                type: 'template',
+                template: {
+                    name: templateName,
+                    language: { code: language },
+                    components: components && components.length > 0 ? components : undefined
+                }
+            }, {
+                headers: { 'X-API-Key': this.apiKey, 'Content-Type': 'application/json' },
+                timeout: 15000
+            });
+            return response.data;
+        } catch (error) {
+            const errMsg = error.response?.data?.message || error.response?.data?.error || error.message;
+            console.error('❌ [YCloudAdapter] Error enviando template:', errMsg);
+            throw error;
+        }
+    }
+
+    capabilities() {
+        return { platform: 'ycloud', audio: false, templates: true, buttons: false, sms: false };
+    }
+
+    _mediaTypeFor(mediaType) {
+        if (['image', 'video', 'document', 'audio', 'sticker'].includes(mediaType)) return mediaType;
+        return 'document';
+    }
+}
+
+module.exports = YCloudAdapter;
