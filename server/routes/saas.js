@@ -885,6 +885,21 @@ router.get('/available-channels', async (req, res) => {
             .maybeSingle();
         const tiktokActivated = !tiktokResult.error && !!tiktokResult.data;
 
+        // Zernio (BSP unificado WhatsApp/Instagram/Facebook) -- mismo
+        // criterio que TikTok: credenciales propias del tenant, se lee de
+        // whatsapp_sessions en vez de bots/permisos. Cubre las 3
+        // plataformas bajo un solo 'zernio' -- activo si el tenant conectó
+        // al menos una.
+        const zernioResult = await supabase
+            .from('whatsapp_sessions')
+            .select('instance_id')
+            .eq('tenant_id', tenantId)
+            .in('provider', ['zernio_whatsapp', 'zernio_instagram', 'zernio_facebook'])
+            .eq('status', 'online')
+            .limit(1)
+            .maybeSingle();
+        const zernioActivated = !zernioResult.error && !!zernioResult.data;
+
         const PLAN_LOCK_MESSAGE = '🔒 Disponible en planes pagos';
 
         const channels = [
@@ -946,6 +961,21 @@ router.get('/available-channels', async (req, res) => {
                     id: 'tiktok', always_on: false,
                     available: true, activated: tiktokActivated,
                     ui_status: tiktokActivated ? 'active' : 'available',
+                };
+            })(),
+            (() => {
+                if (!isChannelAllowedForPlan('zernio', tenantPlan) && !zernioActivated) {
+                    return {
+                        id: 'zernio', always_on: false,
+                        available: false, activated: false,
+                        ui_status: 'locked_plan',
+                        lock_message: PLAN_LOCK_MESSAGE,
+                    };
+                }
+                return {
+                    id: 'zernio', always_on: false,
+                    available: true, activated: zernioActivated,
+                    ui_status: zernioActivated ? 'active' : 'available',
                 };
             })()
         ];

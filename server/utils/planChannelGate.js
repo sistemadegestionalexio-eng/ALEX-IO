@@ -1,10 +1,11 @@
 /**
  * planChannelGate.js
  * Decisión de negocio (18 julio 2026, ampliada el mismo día): escalera de
- * 3 niveles de canales por plan --
+ * canales por plan --
  *   Nivel 0 (FREE, STARTER)  -- WhatsApp (Baileys) + WebBot (Bot en tu Web).
- *   Nivel 1 (PRO)            -- + Discord, Telegram, Email.
- *   Nivel 2 (ENTERPRISE)     -- todos los conectores (Meta oficial,
+ *   Nivel 1 (STARTER+)       -- + YCloud (WhatsApp Business App Coexistence).
+ *   Nivel 2 (PRO)            -- + Discord, Telegram, Email.
+ *   Nivel 3 (ENTERPRISE)     -- todos los conectores (Meta oficial,
  *                                ManyChat, 360dialog, LINE, Kakao,
  *                                Telnyx, TikTok).
  * Reemplaza el gate binario original (FREE vs. cualquier plan pago) --
@@ -15,13 +16,24 @@
  * incluido FREE. Reemplaza el nivel 2 que se le había puesto acá mismo el
  * 18 de julio -- ese cambio nunca reflejó una decisión de negocio nueva,
  * quedó así por arrastre al construir la escalera de 3 niveles.
+ *
+ * 24 agosto 2026: se agrega un nivel nuevo (1) para YCloud -- hasta acá
+ * FREE y STARTER compartían el mismo nivel (0), sin ninguna forma de
+ * distinguirlos para gating de canales. YCloud es gratis/sin verificación
+ * de Meta, pero el dueño decidió reservarlo para STARTER en adelante (no
+ * regalarlo también en FREE, a diferencia de Baileys/WebBot). El resto de
+ * los canales (Discord/Telegram/Email, y los de Enterprise) conservan
+ * exactamente el mismo comportamiento real -- solo se corrió su número de
+ * nivel un lugar para hacerle espacio a STARTER en el medio; la
+ * comparación `nivel_plan >= nivel_canal` sigue dando igual para todos.
  */
 
 const CHANNEL_TIERS = {
     baileys: 0, whatsapp: 0, webbot: 0,
-    discord: 1, telegram: 1, email: 1,
-    meta: 2, manychat: 2, '360dialog': 2,
-    line: 2, kakao: 2, telnyx: 2, tiktok: 2
+    ycloud: 1,
+    discord: 2, telegram: 2, email: 2, zernio: 2,
+    meta: 3, manychat: 3, '360dialog': 3,
+    line: 3, kakao: 3, telnyx: 3, tiktok: 3
 };
 
 // Campos de body que configuran credenciales de un canal/proveedor de un
@@ -29,27 +41,32 @@ const CHANNEL_TIERS = {
 // correspondiente, se bloquea -- sin importar qué diga `channel`/
 // `provider` (evita que alguien cree un bot "baileys" pero le cuele un
 // token de otro canal en el mismo body).
+// 24 agosto 2026: números corridos un nivel (igual que CHANNEL_TIERS de
+// arriba) para hacerle lugar a STARTER -- discordToken sigue exigiendo el
+// mismo plan real (PRO), el resto sigue exigiendo Enterprise real, ninguno
+// cambió de comportamiento, solo de número interno.
 const PREMIUM_FIELD_TIERS = {
-    discordToken: 1,
+    discordToken: 2,
 
-    accessToken: 2, access_token: 2, meta_access_token: 2, metaAccessToken: 2, metaVerifyToken: 2,
-    metaPhoneNumberId: 2, meta_phone_number_id: 2, phone_number_id: 2,
-    d360ApiKey: 2, d360_api_key: 2, dialogApiKey: 2,
-    tiktokAccessToken: 2, tiktokSellerId: 2,
-    manychatToken: 2,
-    redditClientId: 2, redditClientSecret: 2, redditUsername: 2, redditPassword: 2
+    accessToken: 3, access_token: 3, meta_access_token: 3, metaAccessToken: 3, metaVerifyToken: 3,
+    metaPhoneNumberId: 3, meta_phone_number_id: 3, phone_number_id: 3,
+    d360ApiKey: 3, d360_api_key: 3, dialogApiKey: 3,
+    tiktokAccessToken: 3, tiktokSellerId: 3,
+    manychatToken: 3,
+    redditClientId: 3, redditClientSecret: 3, redditUsername: 3, redditPassword: 3
 };
 
 // Escala local de este gate -- distinta de la de `middleware/auth.js`'s
-// `requirePlan()` (que usa 4 niveles para otras features, ej. límite de
-// mensajes). Acá FREE y STARTER pesan lo mismo a propósito: para efectos
-// de canales, STARTER solo tiene WhatsApp igual que FREE.
+// `requirePlan()` (que usa su propia escala de 4 niveles para otras
+// features, ej. límite de mensajes -- coincide en cantidad de niveles pero
+// son escalas independientes, no compartir el número entre archivos).
 function getPlanLevel(plan) {
     const p = String(plan || 'FREE').toUpperCase();
-    if (p === 'PRO') return 1;
-    if (p === 'ENTERPRISE') return 2;
-    // FREE, STARTER, o cualquier valor no reconocido -- fail closed al
-    // nivel más restrictivo (mismo criterio que el bug ya corregido de
+    if (p === 'STARTER') return 1;
+    if (p === 'PRO') return 2;
+    if (p === 'ENTERPRISE') return 3;
+    // FREE, o cualquier valor no reconocido -- fail closed al nivel más
+    // restrictivo (mismo criterio que el bug ya corregido de
     // requirePlan(): un plan desconocido nunca debe colar silenciosamente).
     return 0;
 }
@@ -62,7 +79,7 @@ function getChannelTier(channel) {
     const key = String(channel || 'baileys').toLowerCase();
     // Canal no mapeado -- fail closed al nivel más alto (Enterprise) en
     // vez de dejarlo pasar por default.
-    return Object.prototype.hasOwnProperty.call(CHANNEL_TIERS, key) ? CHANNEL_TIERS[key] : 2;
+    return Object.prototype.hasOwnProperty.call(CHANNEL_TIERS, key) ? CHANNEL_TIERS[key] : 3;
 }
 
 function isChannelAllowedForPlan(channel, plan) {

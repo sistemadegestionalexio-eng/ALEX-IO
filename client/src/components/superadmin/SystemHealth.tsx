@@ -174,6 +174,25 @@ export default function SystemHealth() {
         }
     };
 
+    // 29 agosto 2026: registrar/actualizar el webhook único de Zernio
+    // (WhatsApp/Instagram/Facebook) directo por su API, sin curl/dashboard.
+    // Ver server/routes/adminRoutes.js, POST /api/admin/zernio-webhook-register.
+    const [zernioWebhookResult, setZernioWebhookResult] = useState(null);
+    const [registeringZernioWebhook, setRegisteringZernioWebhook] = useState(false);
+
+    const registerZernioWebhook = async () => {
+        setRegisteringZernioWebhook(true);
+        setZernioWebhookResult(null);
+        try {
+            const { data } = await api.post('/api/admin/zernio-webhook-register');
+            setZernioWebhookResult(data);
+        } catch (err) {
+            setZernioWebhookResult({ success: false, error: err.response?.data?.error || err.message, detail: err.response?.data?.detail });
+        } finally {
+            setRegisteringZernioWebhook(false);
+        }
+    };
+
     // 18 julio 2026: mismo patrón que checkAIProviders -- confirmar en vivo
     // si el token de HubSpot/GHL que un tenant guardó realmente funciona
     // contra la API real, sin curl/Postman. Crea un contacto de PRUEBA
@@ -709,6 +728,46 @@ export default function SystemHealth() {
                             ))}
                             <p className="text-[11px] text-slate-500 mt-1">Después de reparar, mandá un mensaje de prueba de nuevo.</p>
                         </>
+                    )}
+                </div>
+            </div>
+
+            {/* Registrar webhook de Zernio (WhatsApp/Instagram/Facebook) */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <MessageSquare size={16} className="text-purple-400" />
+                        <h3 className="font-bold text-white text-sm">Webhook de Zernio (WhatsApp/Instagram/Facebook)</h3>
+                    </div>
+                    <button
+                        onClick={registerZernioWebhook}
+                        disabled={registeringZernioWebhook}
+                        className="text-xs bg-purple-800 hover:bg-purple-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {registeringZernioWebhook ? <RefreshCw size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                        Registrar webhook
+                    </button>
+                </div>
+                <div className="p-4 space-y-2">
+                    {!zernioWebhookResult ? (
+                        <p className="text-xs text-slate-500 italic">
+                            Corré esto UNA VEZ (después de cargar ZERNIO_API_KEY y ZERNIO_WEBHOOK_SECRET
+                            en Render) para darle de alta a Zernio la URL donde tiene que mandar los
+                            mensajes entrantes. Es seguro tocarlo de nuevo -- si ya existe, lo actualiza
+                            en vez de duplicarlo.
+                        </p>
+                    ) : zernioWebhookResult.success ? (
+                        <div className="p-2 rounded-lg border text-[11px] bg-emerald-950/40 border-emerald-900">
+                            <span className="text-emerald-400 font-bold">
+                                {zernioWebhookResult.result?.action === 'updated' ? 'Actualizado ✓' : 'Creado ✓'}
+                            </span>
+                            <p className="text-slate-400 mt-1">{zernioWebhookResult.callbackUrl}</p>
+                        </div>
+                    ) : (
+                        <div className="p-2 rounded-lg border text-[11px] bg-red-950/40 border-red-900">
+                            <p className="text-red-400 font-bold">{zernioWebhookResult.error}</p>
+                            {zernioWebhookResult.detail && <p className="text-slate-400 mt-1">{zernioWebhookResult.detail}</p>}
+                        </div>
                     )}
                 </div>
             </div>

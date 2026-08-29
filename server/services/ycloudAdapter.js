@@ -15,11 +15,11 @@
  * tenant solo aporta su `wabaId`/`phoneNumberId` propios (bindeados en
  * ycloudRoutes.js).
  *
- * `from`: la documentación pública dice "tu número de WhatsApp Business"
- * (string E.164), no confirmado si YCloud acepta también el phoneNumberId
- * ahí -- se usa `phoneNumber` si el bind lo devolvió, si no se cae a
- * `phoneNumberId` con un warning explícito para poder diagnosticar el
- * primer envío real.
+ * `from`: CONFIRMADO (29 agosto 2026, doc real de Partner Center) que la
+ * respuesta del bind (`ycloudRoutes.js`) siempre trae `phoneNumber` (el
+ * E.164 real) -- se usa ese valor como `from`. El fallback a
+ * `phoneNumberId` solo debería activarse si una integración vieja quedó
+ * bindeada antes de este fix, sin `phoneNumber` guardado.
  */
 
 const axios = require('axios');

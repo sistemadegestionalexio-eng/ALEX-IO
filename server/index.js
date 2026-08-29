@@ -1036,6 +1036,10 @@ app.use('/api/discord/webhook', discordWebhookRouter);
 const ycloudWebhookRouter = require('./routes/ycloudWebhook');
 app.use('/api/webhooks/ycloud', ycloudWebhookRouter);
 
+// ── ZERNIO WEBHOOK (public — HMAC-SHA256 signature via X-Zernio-Signature, no JWT) ──
+const zernioWebhookRouter = require('./routes/zernioWebhook');
+app.use('/api/webhooks/zernio', zernioWebhookRouter);
+
 // ── BILLING WEBHOOKS (public — no auth) ──────────────────────────────────────
 // NOTE: req.rawBody is captured globally by express.json({ verify }) above,
 //       so Stripe signature verification works without special route ordering.
@@ -1079,6 +1083,14 @@ const ghlOAuthRouter = require('./routes/ghlOAuth');
 app.use('/api/ghl', ghlOAuthRouter);
 const ghlOAuthAdminRouter = require('./routes/ghlOAuthAdmin');
 app.use('/api/saas/ghl', authenticateTenant, ghlOAuthAdminRouter);
+
+// ── ZERNIO (BSP unificado: WhatsApp/Instagram/Facebook, público callback + autenticado start) ──
+// Público: GET /api/zernio/oauth/callback (Zernio redirige el navegador acá directo)
+// Autenticado: POST /api/saas/zernio/oauth/start
+const zernioOAuthCallbackRouter = require('./routes/zernioOAuthCallback');
+app.use('/api/zernio', zernioOAuthCallbackRouter);
+const zernioConnectAdminRouter = require('./routes/saas/zernioConnectAdmin');
+app.use('/api/saas/zernio', authenticateTenant, zernioConnectAdminRouter);
 
 // ============================================
 // ENTERPRISE SAAS API - CONSOLIDATED (V5)

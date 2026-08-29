@@ -201,7 +201,10 @@ const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
                         <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">Conectar WA Business</span>
                     </button>
                     <p className="text-[10px] text-slate-500 max-w-xs text-center">
-                        Se abrirá una ventana de Meta para vincular tu cuenta de WhatsApp Business App.
+                        Se abrirá una ventana de Meta. Ahí vas a ingresar tu número y va a aparecer un
+                        <strong className="text-slate-300"> código QR</strong> -- escaneálo con la app de
+                        WhatsApp Business de tu celular (Ajustes → Dispositivos vinculados), igual que
+                        cuando vinculás WhatsApp Web. No cierres la ventana hasta que termine.
                     </p>
                 </div>
             )}

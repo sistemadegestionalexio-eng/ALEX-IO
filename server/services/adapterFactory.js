@@ -12,6 +12,8 @@ const DiscordAdapter      = require('./discordAdapter');      // renamed from Di
 const TelegramAdapter     = require('./telegramAdapter');
 const TelnyxAdapter       = require('./telnyxAdapter');
 const TelnyxWhatsAppAdapter = require('./telnyxWhatsAppAdapter');
+const YCloudAdapter         = require('./ycloudAdapter');
+const ZernioAdapter         = require('./zernioAdapter');
 const LineAdapter         = require('./lineAdapter');
 const KakaoAdapter        = require('./kakaoAdapter');
 const QQAdapter           = require('./qqAdapter');
@@ -163,6 +165,25 @@ function getAdapter(config, socketMap = null, hooks = {}) {
                     apiKey: config.credentials?.telnyx_api_key || config.credentials?.telnyxApiKey,
                     fromNumber: config.credentials?.telnyx_phone_number || config.credentials?.telnyxPhoneNumber,
                     language: config.credentials?.language
+                });
+                break;
+
+            case 'ycloud':
+                logInfo(`[AdapterFactory] Creating YCloud adapter for ${config.instanceId}`);
+                instance = new YCloudAdapter({
+                    wabaId: config.credentials?.wabaId,
+                    phoneNumberId: config.credentials?.phoneNumberId,
+                    phoneNumber: config.credentials?.phoneNumber
+                });
+                break;
+
+            case 'zernio_whatsapp':
+            case 'zernio_instagram':
+            case 'zernio_facebook':
+                logInfo(`[AdapterFactory] Creating Zernio adapter (${config.provider}) for ${config.instanceId}`);
+                instance = new ZernioAdapter({
+                    accountId: config.credentials?.zernioAccountId,
+                    platform: config.credentials?.zernioPlatform || config.provider.replace('zernio_', '')
                 });
                 break;
 

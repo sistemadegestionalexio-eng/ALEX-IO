@@ -775,6 +775,62 @@ router.post('/test-crm-sync', async (req, res) => {
 // APP directamente por la Graph API, usando el app access token
 // (`{app_id}|{app_secret}`) -- no depende del panel. SUPERADMIN-only (ya
 // gateado por el mount de /api/admin).
+// 29 agosto 2026: registro del webhook de Zernio -- a diferencia de Meta
+// (donde uno se suscribe por objeto/página), Zernio tiene un único webhook
+// por cuenta (POST/PUT /v1/webhooks/settings) que recibe eventos de TODAS
+// las plataformas conectadas (WhatsApp/Instagram/Facebook). Idempotente:
+// si ya existe un webhook apuntando a nuestra URL, lo actualiza (PUT) en
+// vez de crear uno duplicado -- re-ejecutable sin efectos secundarios,
+// mismo criterio que meta-webhook-fix.
+router.post('/zernio-webhook-register', async (req, res) => {
+    const apiKey = (process.env.ZERNIO_API_KEY || '').replace(/['"]/g, '').trim();
+    const secret = (process.env.ZERNIO_WEBHOOK_SECRET || '').replace(/['"]/g, '').trim();
+    const BASE = (process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com').replace(/\/+$/, '');
+    const ZERNIO_API_BASE = 'https://zernio.com/api/v1';
+    const callbackUrl = `${BASE}/api/webhooks/zernio`;
+
+    if (!apiKey) {
+        return res.status(500).json({ error: 'ZERNIO_API_KEY no configurada en el servidor' });
+    }
+    if (!secret) {
+        return res.status(500).json({ error: 'ZERNIO_WEBHOOK_SECRET no configurada en el servidor (hace falta para registrar el webhook)' });
+    }
+
+    const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
+    const out = { callbackUrl };
+
+    try {
+        const listRes = await axios.get(`${ZERNIO_API_BASE}/webhooks/settings`, { headers, timeout: 15000 });
+        const existing = (listRes.data?.webhooks || []).find(w => w.url === callbackUrl);
+        out.existing = existing ? { _id: existing._id, isActive: existing.isActive, events: existing.events } : null;
+
+        const payload = {
+            name: 'ALEX IO - mensajes',
+            url: callbackUrl,
+            secret,
+            events: ['message.received'],
+            isActive: true
+        };
+
+        let result;
+        if (existing) {
+            const putRes = await axios.put(`${ZERNIO_API_BASE}/webhooks/settings`, { _id: existing._id, ...payload }, { headers, timeout: 15000 });
+            result = { action: 'updated', webhook: putRes.data?.webhook };
+        } else {
+            const postRes = await axios.post(`${ZERNIO_API_BASE}/webhooks/settings`, payload, { headers, timeout: 15000 });
+            result = { action: 'created', webhook: postRes.data?.webhook };
+        }
+
+        out.result = result;
+        console.log(`[ZERNIO-WEBHOOK-REGISTER] ✅ ${result.action} -- ${callbackUrl}`);
+        res.json({ success: true, ...out });
+    } catch (err) {
+        const detail = err.response?.data?.error || err.response?.data?.message || err.message;
+        console.error('[ZERNIO-WEBHOOK-REGISTER] Error:', detail);
+        res.status(502).json({ error: 'Error registrando el webhook en Zernio', detail: safeError(err, detail), ...out });
+    }
+});
+
 router.post('/meta-webhook-fix', async (req, res) => {
     const APP_ID = (process.env.META_APP_ID || process.env.FB_APP_ID || '').replace(/['"]/g, '').trim();
     const APP_SECRET = (process.env.META_APP_SECRET || process.env.FB_APP_SECRET || '').replace(/['"]/g, '').trim();

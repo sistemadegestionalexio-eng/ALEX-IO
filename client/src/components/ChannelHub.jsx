@@ -13,6 +13,7 @@ import MetaConnect from './MetaConnect';
 import Dialog360Connect from './Dialog360Connect';
 import TikTokConnect from './TikTokConnect';
 import TelnyxSmsConnect from './TelnyxSmsConnect';
+import ZernioConnect from './ZernioConnect';
 
 const CHANNELS = [
   {
@@ -144,6 +145,15 @@ const CHANNELS = [
     color: '#1b365d',
     status: 'available',
     tag: 'SMS API',
+  },
+  {
+    id: 'zernio',
+    name: 'Zernio (WhatsApp/IG/FB)',
+    desc: 'BSP unificado: conectá WhatsApp, Instagram y Facebook con un solo login, sin tokens ni App Review.',
+    icon: '⚡',
+    color: '#7C3AED',
+    status: 'available',
+    tag: 'Pro+',
   }
 ];
 
@@ -331,6 +341,18 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
         <TikTokConnect />
+      </div>
+    );
+  }
+
+  // 29 agosto 2026: Zernio -- BSP unificado nuevo, se agrega COMO OPCIÓN
+  // ADICIONAL a los conectores directos de Meta/TikTok (MetaConnect,
+  // TikTokConnect) que ya funcionan en producción -- no los reemplaza.
+  if (activeChannel === 'zernio') {
+    return (
+      <div>
+        <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+        <ZernioConnect instanceId={instanceId} />
       </div>
     );
   }

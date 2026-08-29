@@ -114,15 +114,31 @@ router.post('/ycloud/bind', async (req, res) => {
                 });
             }
         } catch (e) {
-            console.warn('⚠️ [YCLOUD-BIND] No se pudo verificar el límite de bots, se permite por defecto:', e.message);
+            console.error('❌ [YCLOUD-BIND] No se pudo verificar el límite de bots, se rechaza por seguridad:', e.message);
+            return res.status(503).json({
+                error: 'No se pudo verificar el límite de bots. Intentá de nuevo en unos segundos.',
+                code: 'BOT_LIMIT_CHECK_FAILED'
+            });
         }
     }
 
+    // 29 agosto 2026 -- CONFIRMADO contra la documentación real de YCloud
+    // (Partner Center, guía de Technology Development Partner /
+    // Embedded Signup): el endpoint smb/bind NO espera body, solo el
+    // wabaId en la URL -- "the binding appears to occur via the URL
+    // parameter alone". Antes se mandaba {phoneNumberId, businessId} en
+    // el body: si YCloud valida el schema del body de forma estricta
+    // (additionalProperties:false), cualquier campo inesperado hace que
+    // la llamada falle SIEMPRE con 400 -- esto explica por qué el bind
+    // podía no funcionar nunca en producción. Se manda body vacío.
+    // La respuesta real confirmada trae `id` (= el phoneNumberId real) y
+    // `phoneNumber` (el número E.164 real) -- ya no son campos "no
+    // confirmados", quedan usados como fuente de verdad.
     let bindResponse = null;
     try {
         const bindRes = await axios.post(
             `${YCLOUD_API_BASE}/whatsapp/businessAccounts/${encodeURIComponent(wabaId)}/smb/bind`,
-            { phoneNumberId, businessId },
+            {},
             { headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' }, timeout: 15000 }
         );
         bindResponse = bindRes.data;
@@ -133,12 +149,13 @@ router.post('/ycloud/bind', async (req, res) => {
         return res.status(502).json({ error: 'Error conectando con YCloud', detail: safeError(err, detail) });
     }
 
-    // Número real de WhatsApp -- si YCloud lo devuelve en el bind, se usa
-    // como `from` al enviar mensajes; si no, el adapter cae a phoneNumberId
-    // (ver ycloudAdapter.js) con un warning explícito y diagnosticable.
+    // El `id` de la respuesta del bind ES el phoneNumberId real (confirmado
+    // en la doc oficial) -- se prioriza sobre el que mandó el frontend desde
+    // el postMessage de Meta, que puede venir vacío/desactualizado.
+    const resolvedPhoneNumberId = bindResponse?.id || phoneNumberId;
     const phoneNumber = bindResponse?.phoneNumber || bindResponse?.displayPhoneNumber || bindResponse?.phone_number || null;
 
-    const credentials = { wabaId, phoneNumberId, businessId: businessId || null, phoneNumber, bindResponse };
+    const credentials = { wabaId, phoneNumberId: resolvedPhoneNumberId, businessId: businessId || null, phoneNumber, bindResponse };
 
     try {
         const { error: upsertErr } = await supabase
@@ -148,7 +165,7 @@ router.post('/ycloud/bind', async (req, res) => {
                 session_id: instanceId,
                 key_type: 'metadata',
                 key_id: 'status',
-                value: JSON.stringify({ wabaId, phoneNumberId }),
+                value: JSON.stringify({ wabaId, phoneNumberId: resolvedPhoneNumberId }),
                 credentials_encrypted: encrypt(JSON.stringify(credentials)),
                 tenant_id: tenantId,
                 owner_email: req.tenant?.email || '',
@@ -166,7 +183,7 @@ router.post('/ycloud/bind', async (req, res) => {
     }
 
     console.log(`[YCLOUD-BIND] ✅ WhatsApp conectado vía YCloud para tenant ${tenantId.substring(0, 8)}... (waba ${wabaId})`);
-    res.json({ success: true, instanceId, wabaId, phoneNumberId, status: 'online' });
+    res.json({ success: true, instanceId, wabaId, phoneNumberId: resolvedPhoneNumberId, status: 'online' });
 });
 
 module.exports = router;
