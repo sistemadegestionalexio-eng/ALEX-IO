@@ -13057,3 +13057,69 @@ tiene mensajes guardados de los que este mismo fix pueda recuperar
 historial -- queda anotado, no corregido en esta pasada (no es parte
 del bug reportado, es un canal distinto sin evidencia de estar en uso
 real hoy).
+
+---
+
+## 119. YCLOUD Y ZERNIO -- YA ESTABAN CONSTRUIDOS, NUNCA SE DOCUMENTARON (30 agosto 2026)
+
+El dueño pidió reemplazar la dependencia de Meta directa (Business/App
+Review) por **YCloud** para WhatsApp API y **Zernio** para Instagram/
+Facebook, como si fuera trabajo nuevo a planificar. Investigando el plan
+guardado (`elegant-pondering-babbage.md`, solo cubría YCloud) antes de
+tocar código, se encontró algo que el plan y el propio `CLAUDE.md` no
+reflejaban: **ambos conectores ya están construidos y en `origin/main`**,
+en 2 commits reales que nunca se documentaron acá:
+
+- `dd921a7` (24 agosto 2026) -- YCloud completo: `routes/saas/ycloudRoutes.js`,
+  `routes/ycloudWebhook.js`, `services/ycloudAdapter.js`,
+  `YCloudConnect.jsx` + pestaña "WhatsApp Business" en `WhatsAppConnect.jsx`.
+- `5c2a673` (29 agosto 2026) -- Zernio completo (BSP unificado WhatsApp/
+  Instagram/Facebook, gate PRO+): `utils/zernioConnect.js` (perfil por
+  tenant + flujo OAuth redirect -- Zernio aloja la UI de Meta, sin
+  `FB.login()` propio, confirmado contra el spec real de
+  `github.com/zernio-dev`), `services/zernioAdapter.js`,
+  `routes/zernioOAuthCallback.js`, `routes/zernioWebhook.js` (firma HMAC
+  fail-closed), `routes/saas/zernioConnectAdmin.js`, botón "Registrar
+  webhook" en SuperAdmin/Salud del Sistema (`POST
+  /api/admin/zernio-webhook-register`, idempotente), `ZernioConnect.jsx`
+  en `ChannelHub.jsx`. De paso corrigió un bug real en el `bind` de
+  YCloud (mandaba `{phoneNumberId, businessId}` de más, que la validación
+  de schema de YCloud podía rechazar -- ahora manda el body vacío según
+  la doc real de Partner Center).
+
+**Por qué no aparecía acá:** ninguna de las 2 sesiones que hicieron este
+trabajo actualizó `CLAUDE.md` -- confirmado con `grep -c "zernio"
+CLAUDE.md` → 0 antes de esta sección. Rompe la convención del proyecto;
+se documenta ahora para que no se repita el error de "planificarlo de
+nuevo" en una futura sesión.
+
+### Verificado hoy (evidencia real, no solo lectura de los commits)
+
+- `node -c` en los 13 archivos backend involucrados (YCloud + Zernio +
+  `adapterFactory.js`/`planChannelGate.js`/`saas.js`/`adminRoutes.js`/
+  `index.js`) -- limpio.
+- Test suite completo: **30/30** reales.
+- `planChannelGate.js` confirmado con `zernio: 2` (PRO+) y `ycloud: 1`
+  (STARTER+) -- coincide con lo documentado en los commits.
+- **Migración `43_ZERNIO_PROFILE_ID.sql` (business_settings.zernio_profile_id)
+  confirmada PENDIENTE contra la base real** -- sin ella, `ensureZernioProfile()`
+  sigue funcionando (crea el profile en Zernio con éxito) pero **no puede
+  persistirlo**, así que cada intento de conexión crearía un profile
+  nuevo en vez de reusar el existente (el propio código ya loguea un
+  warning explícito para este caso, no falla en silencio del todo).
+
+### Pendiente real para activar (nada de código, todo configuración/cuenta)
+
+1. **Correr `43_ZERNIO_PROFILE_ID.sql`** en el SQL Editor de Supabase.
+2. Cargar en Render: `YCLOUD_API_KEY`, `YCLOUD_WEBHOOK_SECRET`,
+   `YCLOUD_SOLUTION_ID`, `META_LOGIN_CONFIG_ID_YCLOUD` (YCloud) y
+   `ZERNIO_API_KEY`, `ZERNIO_WEBHOOK_SECRET` (Zernio) -- no verificable
+   si ya están cargadas desde este entorno.
+3. Una vez cargado `ZERNIO_API_KEY`/`ZERNIO_WEBHOOK_SECRET`, tocar
+   "Registrar webhook" en SuperAdmin → Salud del Sistema para dar de alta
+   el webhook de Zernio (idempotente, se puede tocar más de una vez).
+4. Probar de punta a punta con una cuenta real: conectar WhatsApp vía
+   YCloud desde la pestaña "WhatsApp Business", e Instagram/Facebook vía
+   Zernio desde `ChannelHub` -- ninguno de los dos se probó todavía contra
+   una cuenta real (mismo tipo de límite ya documentado para Meta/Telnyx
+   en el resto de este archivo).
