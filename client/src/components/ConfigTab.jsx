@@ -431,16 +431,24 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                 <p className="text-slate-400 text-sm">Para conectar Meta (Facebook/IG) o Email Inteligente, primero debes completar y desplegar la configuración básica del bot.</p>
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                {/* min-w-0: sin esto, el layout interno de MetaConnect
-                                    (max-w-4xl + flex md:flex-row, pensado como panel
-                                    standalone -- ver MetaConnect.jsx) se niega a
-                                    achicarse por debajo de su ancho de contenido y se
-                                    desborda de su columna del grid, pisando visualmente
-                                    a EmailConnect al lado -- bug real reportado por el
-                                    dueño ("se pisa con el conector de Meta Cloud API"). */}
-                                <div className="min-w-0"><MetaConnect instanceId={selected?.instance_id || selected?.id} companyName={configDraft.name || ''} /></div>
-                                <div className="min-w-0"><EmailConnect companyName={configDraft.name || ''} /></div>
+                            <div className="grid grid-cols-1 gap-6">
+                                {/* 30 agosto 2026: eran 2 columnas (lg:grid-cols-2) con
+                                    min-w-0 en cada celda -- eso evita que las COLUMNAS del
+                                    grid se pisen (confirmado con getBoundingClientRect: 0px
+                                    de overlap entre columnas), pero no alcanza: MetaConnect
+                                    tiene ADENTRO su propio panel "Beneficios + Conectar con
+                                    Facebook" en flex md:flex-row (pensado como panel
+                                    standalone de ancho completo, ver MetaConnect.jsx), y ese
+                                    box interno necesita ~250px que no entran en una columna
+                                    de ~320px -- se desborda por overflow visual (sin
+                                    overflow-hidden ni min-width:0 en sus hijos) y se pinta
+                                    por detrás de EmailConnect al lado. Confirmado en vivo
+                                    contra producción real (captura del dueño) pese al fix
+                                    anterior. En vez de forzar a MetaConnect a achicarse por
+                                    debajo de lo que necesita, se apila 1 columna -- cada
+                                    componente recibe su ancho completo esperado. */}
+                                <MetaConnect instanceId={selected?.instance_id || selected?.id} companyName={configDraft.name || ''} />
+                                <EmailConnect companyName={configDraft.name || ''} />
                             </div>
                         )}
                         
