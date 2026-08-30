@@ -11,6 +11,7 @@ import VoiceAgentPanel from './VoiceAgentPanel';
 import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
 import GhlConnect from './GhlConnect';
+import YCloudConnect from './YCloudConnect';
 
 const CONFIG_TAB_VERSION = 'v2.1.0-STABLE';
 
@@ -277,7 +278,7 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         {/* Baileys Card */}
                         <button 
                             onClick={() => setConfigDraft(p => ({ ...p, provider: 'baileys' }))}
@@ -343,6 +344,29 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                 ))}
                             </ul>
                         </button>
+
+                        {/* YCloud Card -- WhatsApp Business App Coexistence, sin
+                            Business Verification de Meta, gratis (ver YCloudConnect.jsx) */}
+                        <button
+                            onClick={() => setConfigDraft(p => ({ ...p, provider: 'ycloud' }))}
+                            className={`group relative p-5 rounded-3xl border transition-all hover:scale-[1.02] active:scale-[0.98] text-left overflow-hidden ${configDraft.provider === 'ycloud' ? 'ring-2 ring-green-500 ring-offset-4 ring-offset-slate-900 shadow-2xl' : ''}`}
+                            style={{ background: configDraft.provider === 'ycloud' ? 'linear-gradient(135deg, #14532d 0%, #052e16 100%)' : C.bg, borderColor: configDraft.provider === 'ycloud' ? '#22c55e' : C.border }}>
+                            <div className="flex justify-between items-start mb-4">
+                                <div className={`p-3 rounded-2xl ${configDraft.provider === 'ycloud' ? 'bg-green-600 text-white' : 'bg-slate-800 text-slate-400'}`}>
+                                    <Smartphone size={20} />
+                                </div>
+                                <span className="text-[9px] font-black px-2 py-1 rounded-md bg-green-500/20 text-green-400 uppercase tracking-tighter">Free · No Verify</span>
+                            </div>
+                            <h4 className="font-bold text-white mb-1">YCloud</h4>
+                            <p className="text-[10px] text-slate-500 leading-tight mb-4">Tu WhatsApp Business App real, vía QR. Sin verificación de Meta.</p>
+                            <ul className="space-y-1.5 mb-2">
+                                {['Zero Verification', 'Real WABA', 'No Ban Risk'].map(feat => (
+                                    <li key={feat} className="flex items-center gap-1.5 text-[9px] font-bold text-slate-400">
+                                        <Check size={10} className="text-green-400" /> {feat}
+                                    </li>
+                                ))}
+                            </ul>
+                        </button>
                     </div>
 
                 {/* Dynamic Config Fields */}
@@ -385,6 +409,19 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                         </div>
                     )}
 
+                    {configDraft.provider === 'ycloud' && (
+                        <div className="pt-4 border-t border-white/5">
+                            <p className="text-xs font-bold text-green-400 uppercase tracking-widest mb-4">YCloud -- WhatsApp Business App</p>
+                            <div className="bg-black/40 border border-white/10 rounded-2xl p-4">
+                                <YCloudConnect
+                                    instanceId={selected?.instance_id || selected?.id}
+                                    companyName={configDraft.name || ''}
+                                    onConnected={() => {}}
+                                />
+                            </div>
+                        </div>
+                    )}
+
                     <div className="pt-8 border-t border-white/5 mt-4">
                         <label className="block text-[10px] font-black text-slate-500 uppercase tracking-[0.2em] mb-4">Centro Omnicanal</label>
                         
@@ -395,8 +432,15 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                             </div>
                         ) : (
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                <MetaConnect instanceId={selected?.instance_id || selected?.id} companyName={configDraft.name || ''} />
-                                <EmailConnect companyName={configDraft.name || ''} />
+                                {/* min-w-0: sin esto, el layout interno de MetaConnect
+                                    (max-w-4xl + flex md:flex-row, pensado como panel
+                                    standalone -- ver MetaConnect.jsx) se niega a
+                                    achicarse por debajo de su ancho de contenido y se
+                                    desborda de su columna del grid, pisando visualmente
+                                    a EmailConnect al lado -- bug real reportado por el
+                                    dueño ("se pisa con el conector de Meta Cloud API"). */}
+                                <div className="min-w-0"><MetaConnect instanceId={selected?.instance_id || selected?.id} companyName={configDraft.name || ''} /></div>
+                                <div className="min-w-0"><EmailConnect companyName={configDraft.name || ''} /></div>
                             </div>
                         )}
                         
