@@ -618,7 +618,7 @@ async function handleQRMessage(sock, msg, instanceId) {
         // Analyze the conversation to classify the lead for CRM
         try {
             const { processLeadAsync } = require('./leadProcessor');
-            processLeadAsync(tenantId, instanceId, remoteJid, history).catch(e => {
+            processLeadAsync(tenantId, instanceId, remoteJid, history, 'baileys').catch(e => {
                 console.warn(`⚠️ [${instanceId}] Lead processing error (non-blocking):`, e.message);
             });
         } catch (lpErr) {

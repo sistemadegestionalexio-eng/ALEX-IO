@@ -28,7 +28,7 @@ router.post('/test-sync/:instanceId', async (req, res) => {
         ];
 
         // Trigger asynchronous lead processing (IA Extraction + CRM Sync)
-        processLeadAsync(req.tenant?.id, instanceId, `TEST_CONTACT_${Date.now()}@s.whatsapp.net`, mockMessageHistory);
+        processLeadAsync(req.tenant?.id, instanceId, `TEST_CONTACT_${Date.now()}@s.whatsapp.net`, mockMessageHistory, 'baileys');
 
         return res.json({
             success: true,

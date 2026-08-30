@@ -288,7 +288,7 @@ router.post('/respond', authenticateManychatToken, async (req, res) => {
           { role: 'user', content: last_input },
           { role: 'assistant', content: responseText }
         ];
-        processLeadAsync(tenantId, session?.instance_id, remoteJid, fullHistory)
+        processLeadAsync(tenantId, session?.instance_id, remoteJid, fullHistory, 'manychat')
           .catch(e => console.warn('[MANYCHAT] Lead scoring non-critical error:', e.message));
       } catch (e) {
         // Non-critical

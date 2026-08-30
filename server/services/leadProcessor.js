@@ -21,10 +21,33 @@ const supabase = supabaseAdmin || supabaseAnon;
 // o si ya se había capturado antes -- nunca los dígitos crudos del LID,
 // que no son un número marcable. Para @s.whatsapp.net (el caso normal) el
 // JID YA es el número real -- sin cambios de comportamiento ahí.
-function resolveLeadPhone(remoteJid, extractedPhone, existingPhone) {
-    const isLidChat = (remoteJid || '').endsWith('@lid');
-    const jidDigits = (remoteJid || '').split('@')[0];
-    if (!isLidChat) return jidDigits;
+//
+// 30 agosto 2026: el mismo bug existía para CUALQUIER canal donde
+// `remoteJid` no es un número de teléfono real -- WebChat (ID sintético
+// del widget, ej. `web_chvarpxwt_1788008051xxx`), Messenger (PSID),
+// Instagram (IGSID), Discord (snowflake), ManyChat (subscriber_id) -- el
+// código viejo solo especializaba `@lid`, así que para cualquier otro
+// formato sin `@` (todos estos) devolvía el ID crudo de la plataforma
+// como si fuera un teléfono marcable. Generalizado: solo se confía en
+// `remoteJid` como teléfono real si viene de un canal donde el propio
+// proveedor entrega un E.164 real (WhatsApp vía Baileys, 360dialog, Meta
+// Cloud API, Telnyx Voice/WhatsApp) Y el identificador es puramente
+// numérico -- cualquier otro canal sigue la misma regla que ya existía
+// para @lid: solo guardar el teléfono si el cliente lo escribió
+// explícito en el chat, o si ya se había capturado antes.
+const PHONE_BASED_PLATFORMS = new Set(['360dialog', 'meta', 'telnyx_voice', 'telnyx_whatsapp', 'ycloud', 'zernio_whatsapp']);
+
+function resolveLeadPhone(remoteJid, extractedPhone, existingPhone, platform) {
+    const jid = remoteJid || '';
+    const localPart = jid.split('@')[0];
+    const isLidChat = jid.endsWith('@lid');
+    const isRealWhatsappJid = jid.endsWith('@s.whatsapp.net');
+    const isNumericLocalPart = /^\+?\d{7,15}$/.test(localPart);
+
+    const isRealPhoneSource = (isRealWhatsappJid && isNumericLocalPart) ||
+        (!isLidChat && !jid.includes('@') && isNumericLocalPart && PHONE_BASED_PLATFORMS.has(platform));
+
+    if (isRealPhoneSource) return localPart.replace(/\D/g, '');
 
     const cleanExtracted = String(extractedPhone || '').replace(/\D/g, '');
     const hasPlausibleExtracted = cleanExtracted.length >= 7 && cleanExtracted.length <= 15;
@@ -34,12 +57,16 @@ function resolveLeadPhone(remoteJid, extractedPhone, existingPhone) {
 
 /**
  * Analiza una conversación usando IA para extraer información de contacto e intención de compra.
- * @param {string} tenantId 
- * @param {string} instanceId 
- * @param {string} remoteJid 
+ * @param {string} tenantId
+ * @param {string} instanceId
+ * @param {string} remoteJid
  * @param {Array} messageHistory - Ej: [{ role: 'user', content: 'hola' }, ...]
+ * @param {string} [platform] - Canal de origen ('baileys'/'web'/'messenger'/'instagram'/
+ *   'discord'/'manychat'/'360dialog'/'meta'/'telnyx_voice'/etc.) -- usado por
+ *   resolveLeadPhone() para saber si remoteJid es un teléfono real o un ID de
+ *   plataforma. Si se omite, se asume que NO es un teléfono real (fail-safe).
  */
-async function processLeadAsync(tenantId, instanceId, remoteJid, messageHistory) {
+async function processLeadAsync(tenantId, instanceId, remoteJid, messageHistory, platform) {
     if (!OPENAI_API_KEY) {
         console.warn('⚠️ [LeadProcessor] No OPENAI_API_KEY available. Skipping extraction.');
         return;
@@ -155,7 +182,7 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
             is_lead:     extraction.is_lead || false,
             name:        extraction.name    || 'desconocido',
             email:       extraction.email   || null,
-            phone:       resolveLeadPhone(remoteJid, extraction.phone, existingPhone),
+            phone:       resolveLeadPhone(remoteJid, extraction.phone, existingPhone, platform),
             temperature: temp,
             score,
             score_grade:   scoreResult.grade,

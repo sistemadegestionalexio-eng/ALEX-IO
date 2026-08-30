@@ -281,7 +281,7 @@ const processMessageWithAI = async (msg) => {
         logToDB('OUTBOUND', answer);
         
         const fullHistoryContext = [...history, { role: 'assistant', content: answer }];
-        processLeadAsync(tenantId, instanceId, msg.senderId, fullHistoryContext).catch(e => logError('[MessageRouter] Lead process error', e));
+        processLeadAsync(tenantId, instanceId, msg.senderId, fullHistoryContext, msg.platform).catch(e => logError('[MessageRouter] Lead process error', e));
 
         // 30 jul 2026: el Módulo Premium de cotizaciones (alexBrain.js,
         // `[GENERATE_QUOTE_PDF: ...]`) ya generaba el PDF real en

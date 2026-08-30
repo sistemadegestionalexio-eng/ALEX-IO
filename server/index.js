@@ -1431,7 +1431,8 @@ app.post('/api/widget/message', async (req, res) => {
                 tenantId,
                 resolvedInstanceId,
                 senderId || 'web_anon',
-                [...safeHistory, { role: 'assistant', content: adapted.text }]
+                [...safeHistory, { role: 'assistant', content: adapted.text }],
+                'web'
             ).catch(e => console.warn('⚠️ [Widget] Lead process error:', e.message));
         }
 

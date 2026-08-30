@@ -63,7 +63,7 @@ async function persistCallTranscript(tenantContext, callMeta, turnHistory, sessi
     }
 
     try {
-        await processLeadAsync(tenantId, instanceId, remoteJid, turnHistory);
+        await processLeadAsync(tenantId, instanceId, remoteJid, turnHistory, 'telnyx_voice');
     } catch (err) {
         console.warn(`⚠️ [ConversationRelay] (${sessionId}) error procesando lead de la llamada:`, err.message);
     }
