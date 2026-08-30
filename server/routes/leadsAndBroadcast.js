@@ -742,26 +742,48 @@ router.get('/broadcast/status/:id', async (req, res) => {
 router.post('/leads/bulk', async (req, res) => {
     try {
         const tenantId = req.tenant.id;
-        const { leads } = req.body;
+        const { leads, instanceId } = req.body;
 
         if (!Array.isArray(leads) || leads.length === 0) {
             return res.status(400).json({ error: 'Formato de leads inválido' });
         }
 
-        // Sanitizar y preparar para inserción
-        const toInsert = leads.map(l => ({
-            tenant_id: tenantId,
-            phone: String(l.phone).replace(/\D/g, ''),
-            name: l.name || 'Importado',
-            temperature: l.temperature || 'COLD',
-            tags: l.tags || ['Importado_Externo'],
-            instance_id: l.instanceId || null,
-            created_at: new Date().toISOString()
-        })).filter(l => l.phone.length >= 8);
+        if (!instanceId) {
+            return res.status(400).json({ error: 'Elegí un bot de origen antes de importar (leads.instance_id no admite nulos).' });
+        }
+
+        // instance_id es NOT NULL en `leads` -- verificar pertenencia antes de escribir nada.
+        const { data: ownedSession, error: checkErr } = await supabase
+            .from('whatsapp_sessions')
+            .select('instance_id')
+            .eq('instance_id', instanceId)
+            .eq('tenant_id', tenantId)
+            .maybeSingle();
+
+        if (checkErr || !ownedSession) {
+            return res.status(404).json({ error: 'Bot no encontrado' });
+        }
+
+        // Sanitizar y preparar para inserción. La restricción UNIQUE real de `leads`
+        // es (tenant_id, remote_jid) -- no (tenant_id, phone), que nunca existió --
+        // así que el onConflict tiene que apuntar a remote_jid, derivado del teléfono.
+        const toInsert = leads.map(l => {
+            const phone = String(l.phone).replace(/\D/g, '');
+            return {
+                tenant_id: tenantId,
+                phone,
+                remote_jid: `${phone}@s.whatsapp.net`,
+                name: l.name || 'Importado',
+                temperature: l.temperature || 'COLD',
+                tags: l.tags || ['Importado_Externo'],
+                instance_id: instanceId,
+                created_at: new Date().toISOString()
+            };
+        }).filter(l => l.phone.length >= 8);
 
         const { data, error } = await supabase
             .from('leads')
-            .upsert(toInsert, { onConflict: 'tenant_id,phone' });
+            .upsert(toInsert, { onConflict: 'tenant_id,remote_jid' });
 
         if (error) throw error;
 

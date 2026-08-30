@@ -255,12 +255,17 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
         return;
       }
 
+      if (selectedBot === "all") {
+        alert("Elegí un Bot Origen específico (arriba) antes de importar -- cada lead importado queda asociado a ese bot.");
+        return;
+      }
+
       if (window.confirm(`¿Importar ${importedLeads.length} leads a la base de datos?`)) {
         try {
           const { response, data } = await fetchJsonWithApiFallback('/api/saas/leads/bulk', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-            body: JSON.stringify({ leads: importedLeads })
+            body: JSON.stringify({ leads: importedLeads, instanceId: selectedBot })
           });
           if (response.ok) {
             alert(`Éxito: ${data.count} leads importados.`);
