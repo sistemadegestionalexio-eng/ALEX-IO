@@ -14,6 +14,7 @@ const { resolveInstanceId } = require('../services/webhookBroker');
 
 const ManyChatAPI = require('../services/manychatAPI.js');
 const { loadInstanceConfig } = require('../services/instanceLoader');
+const { verifyKey } = require('discord-interactions');
 const messageRouterModule = require('../services/messageRouter.js');
 const messageRouter = messageRouterModule.default || messageRouterModule;
 const manychatService = new ManyChatAPI(messageRouter);
@@ -59,28 +60,40 @@ function checkWebchatRateLimit(req, tenantId) {
 
 /**
  * Discord Signature Verification (Ed25519)
+ *
+ * 31 agosto 2026 -- reescrita tras encontrar 2 bugs reales confirmados con
+ * una reproducción empírica (mismo criterio de la sección 108, que ya había
+ * arreglado este patrón en otros 4 webhooks pero nunca tocó este archivo):
+ *   1. `crypto.verify('ed25519', data, {key, format:'der', type:'public'}, sig)`
+ *      TIRA EXCEPCIÓN SIEMPRE -- `type: 'public'` no es un valor válido para
+ *      ese objeto de opciones (Node espera 'spki'/'pkcs1', no 'public').
+ *      Confirmado generando un par de claves real y una firma genuinamente
+ *      válida: la llamada explota antes de comparar nada. Como el catch
+ *      externo devuelve `false` ante cualquier excepción, esto significa que
+ *      con `publicKey` configurada el endpoint SIEMPRE rechazaba, tráfico
+ *      real incluido -- no solo era inseguro, estaba directamente roto.
+ *   2. El `if (publicKey)` de más abajo no tenía ningún `else` -- si
+ *      `publicKey` no estaba configurada (ni por tenant ni global), la
+ *      verificación se saltaba entera y CUALQUIER webhook forjado se
+ *      procesaba sin validar nada (mismo patrón fail-open ya corregido en
+ *      discordWebhook.js/qqWebhook.js/kakaoWebhook.js/telnyxWebhook.js/
+ *      telnyxCallWebhook.js en la sección 89 -- este archivo quedó afuera
+ *      de esa ronda por ser un webhook de Discord DISTINTO al que se
+ *      auditó ahí).
+ * Se reemplaza por `verifyKey` de `discord-interactions` (la misma librería
+ * ya probada y en uso real en discordWebhook.js, sección 114) en vez de una
+ * tercera implementación manual de Ed25519 -- es async, hay que awaitearla
+ * (discordWebhook.js ya tuvo ese mismo bug de olvidar el `await`).
  */
-const verifyDiscordSignature = (req, publicKey) => {
-    const crypto = require('crypto');
+const verifyDiscordSignature = async (req, publicKey) => {
     const signature = req.headers['x-signature-ed25519'];
     const timestamp = req.headers['x-signature-timestamp'];
-    // For Discord, we need the RAW body
-    const body = req.rawBody || req.body.toString();
+    const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body || {}));
 
-    if (!signature || !timestamp || !body) return false;
+    if (!signature || !timestamp || !rawBody) return false;
 
     try {
-        // Native Node 18.x+ verification
-        return crypto.verify(
-            'ed25519',
-            Buffer.from(timestamp + body),
-            {
-                key: Buffer.from(publicKey, 'hex'),
-                format: 'der',
-                type: 'public',
-            },
-            Buffer.from(signature, 'hex')
-        );
+        return await verifyKey(rawBody, signature, timestamp, publicKey);
     } catch (e) {
         console.warn('[Discord] Verification failed:', e.message);
         return false;
@@ -725,10 +738,17 @@ router.post('/discord', async (req, res) => {
 
         const config = await loadInstanceConfig(instanceId, tenantId);
         
-        // 2. Security: Verify Ed25519 Signature
+        // 2. Security: Verify Ed25519 Signature -- fail-closed en producción
+        // si no hay publicKey configurada (ver comentario de
+        // verifyDiscordSignature arriba, sección 89/31 ago 2026).
         const publicKey = config?.credentials?.discordPublicKey || process.env.DISCORD_PUBLIC_KEY;
-        if (publicKey) {
-            const isValid = verifyDiscordSignature(req, publicKey);
+        if (!publicKey) {
+            if (process.env.NODE_ENV === 'production') {
+                console.warn('[Discord] Sin DISCORD_PUBLIC_KEY configurada -- rechazando en producción');
+                return res.status(401).send('Discord signature verification not configured');
+            }
+        } else {
+            const isValid = await verifyDiscordSignature(req, publicKey);
             if (!isValid && process.env.NODE_ENV === 'production') {
                 return res.status(401).send('Invalid request signature');
             }

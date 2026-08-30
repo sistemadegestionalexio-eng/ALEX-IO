@@ -49,7 +49,10 @@ async function authenticateManychatToken(req, res, next) {
       .maybeSingle();
 
     if (error || !tenant) {
-      console.warn(`[MANYCHAT] ❌ Token inválido: ${token.substring(0, 12)}...`);
+      // No loguear ningún fragmento del token real (mismo criterio ya
+      // aplicado en el resto del proyecto, sección 2bis FIX P0-1) -- antes
+      // se logueaban los primeros 12 caracteres reales del secreto.
+      console.warn('[MANYCHAT] ❌ Intento con token inválido (longitud: %d)', token.length);
       return res.status(401).json(manychatError('Token inválido. Verificá tu configuración en el panel de ALEX IO.'));
     }
 

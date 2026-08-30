@@ -344,7 +344,15 @@ router.post('/create-checkout', async (req, res) => {
                         description: `ALEX IO ${config.name}`,
                         return_url: successUrl,
                         cancel_url: cancelUrl,
-                        callback_url: `${process.env.BACKEND_URL || 'https://alex-io-backend.onrender.com'}/api/webhooks/astropay/webhook`,
+                        // 31 agosto 2026: el fallback apuntaba a
+                        // "alex-io-backend.onrender.com" -- dominio real
+                        // pero SIN servicio bindeado (confirmado con curl:
+                        // 404 de Render, "no hay nada acá"), distinto del
+                        // resto de los fallbacks de este mismo archivo que
+                        // sí apuntan al backend real. Si BACKEND_URL faltara
+                        // en Render, AstroPay mandaría la confirmación de
+                        // pago a un dominio muerto, en silencio.
+                        callback_url: `${process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/api/webhooks/astropay/webhook`,
                         metadata: {
                             tenant_id: tenantId,
                             plan: plan
