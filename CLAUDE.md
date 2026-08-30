@@ -6640,6 +6640,92 @@ con el bot). Bug cerrado por completo, sin ningún pendiente.
 
 ---
 
+## 120. AUDITORÍA CODEX #2 (CON PROVENIENCIA DUDOSA, PERO CÓDIGO REAL) -- 3 HALLAZGOS CONFIRMADOS Y CORREGIDOS (30 agosto 2026)
+
+El dueño pegó un segundo informe de Codex, esta vez honesto sobre sus
+propias limitaciones (no pudo confirmar `origin/main` por bloqueo de
+proxy en su propio entorno de auditoría, sin clon de GitHub). A
+diferencia del primer informe de esta sesión (que resultó describir
+código de 8 semanas atrás, ya corregido -- ver puntos 2 y 3 de la
+sección 12), el hash de commit que citó este segundo informe (`a95f67d`)
+coincidía con uno recién pusheado en esta misma sesión -- confirma que
+el snapshot de código SÍ era real y actual, aunque el informe mismo no
+pudiera probarlo. Se verificó cada hallazgo contra el repo real antes de
+tocar nada, mismo criterio de siempre.
+
+### Hallazgos reales, confirmados y corregidos (commit `b44313e`)
+
+1. **`server/routes/webhooks-multi.js` -- `POST /discord` (webhook de
+   Discord SEPARADO del ya arreglado en `discordWebhook.js`, sección
+   114) con 2 bugs reales, nunca tocado por esas rondas previas porque
+   nadie sabía que este SEGUNDO handler existía**:
+   - `verifyDiscordSignature()` usaba
+     `crypto.verify('ed25519', data, {key, format:'der', type:'public'},
+     sig)` -- `type: 'public'` no es válido en Node
+     (`type` debe ser `'spki'`/`'pkcs1'` para claves públicas), confirmado
+     con una firma real generada en el momento: la llamada **tira
+     excepción siempre**. El `catch` externo devolvía `false`, así que
+     con `DISCORD_PUBLIC_KEY` configurada el endpoint **rechazaba TODO
+     tráfico, legítimo incluido**.
+   - Cuando la key faltaba, no había ningún `else` -- fail-open completo,
+     mismo patrón ya corregido en 5 webhooks en la sección 89 (STRIDE)
+     pero nunca aplicado a este handler específico.
+   Fix: reemplazado por `verifyKey()` de `discord-interactions` (misma
+   librería ya probada en `discordWebhook.js`), correctamente `await`ada
+   y fail-closed en producción si falta la key.
+2. **`server/routes/manychat-bridge.js`** -- logueaba los primeros 12
+   caracteres reales del token de ManyChat en cada intento fallido de
+   auth. Mismo tipo de fuga ya corregido en otros archivos (sección
+   2bis, FIX P0-1) pero nunca aplicado acá.
+3. **`server/routes/billing-portal.js`** -- el fallback de `callback_url`
+   de AstroPay apuntaba a `alex-io-backend.onrender.com`, un dominio que
+   resuelve pero **no tiene ningún servicio bindeado** (confirmado con
+   `curl`: 404 real de Render) -- distinto del resto de fallbacks del
+   mismo archivo, que sí apuntan al backend real
+   (`whatsapp-fullstack-ylsx.onrender.com`). Si `BACKEND_URL` faltara en
+   Render, AstroPay mandaría la confirmación de pago a un dominio
+   muerto, en silencio.
+
+De paso: agregado `"test"` al `package.json` de la raíz (delega a
+`server && npm test`) -- Codex reportó `Missing script: "test"` al
+correr desde la raíz.
+
+### Hallazgos investigados y descartados como NO-bugs
+
+- **Webhooks que ackean 200 antes de verificar firma** (Meta/Telegram):
+  ya investigado y confirmado intencional en sesiones anteriores
+  (sección 61) -- Meta/Telegram exigen un ack rápido (~20-30s) para no
+  generar reintentos; el `return` posterior a firma inválida sí corta el
+  procesamiento real. No es fail-open, es el patrón correcto para estos
+  proveedores.
+- **Webchat cross-tenant** (`/webchat` OR de `tenant_id`/`instanceId`):
+  ya documentado y clasificado como riesgo de abuso de cuota (no fuga de
+  datos), decisión de negocio pendiente del dueño desde la sección 62.
+  No es un hallazgo nuevo.
+- **JWT algorithm pinning**: confirmado ya correcto en los 3 puntos
+  reales (sección 2/14).
+
+### Verificado (evidencia real)
+
+- `node -c` en `webhooks-multi.js`, `manychat-bridge.js`,
+  `billing-portal.js` -- limpio.
+- Test suite completo: **30/30**.
+- **Prueba real de punta a punta contra un servidor Express real**
+  (sin mocks) con un par de claves Ed25519 real generado en el momento:
+  4/4 checks -- firma válida → `200` (PING→PONG real); firma inválida en
+  producción → `401`; sin `DISCORD_PUBLIC_KEY` en producción → `401`
+  (antes: procesaba igual, fail-open confirmado y ahora cerrado).
+- Commit `b44313e`, pusheado a `origin/main`.
+
+### Pendiente
+
+Confirmar si `YCLOUD_API_KEY`/`ZERNIO_API_KEY` y el resto de las
+variables de la sección 119 ya están cargadas en Render, o si hace falta
+que el dueño las consiga primero -- pregunta hecha, sin respuesta
+todavía al momento de cerrar esta ronda.
+
+---
+
 ## Cómo usar este documento
 
 - Si sos Claude (u otro asistente) retomando este proyecto: leé este archivo
