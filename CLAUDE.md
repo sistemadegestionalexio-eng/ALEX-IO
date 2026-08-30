@@ -1493,24 +1493,25 @@ aparecer un dato que se contradiga entre reportes.
    punto del commit `2ef7469` quedó con una nota de duda menor (explicación
    de Antigravity técnicamente floja) pero sin impacto práctico — ver
    detalle completo en sección 2quinquies. No requiere más acción.
-2. **[VERIFICAR — posiblemente ya aplicado, sin evidencia confirmada]** Fix
-   final 1: el commit `5491af3` (`security: reject legacy telegram deep
-   link in production, never log tenantId`) ya aparece en `origin/main`
-   según el log de git compartido el 6 julio 2026, pero nunca llegó la
-   evidencia de grep que se había pedido. Confirmar con
-   `grep -n "tenantId: startPayload" server/routes/telegramWebhook.js`
-   (debe dar 0) y `grep -n "NODE_ENV !== 'production'" server/routes/telegramWebhook.js`
-   (debe aparecer).
-3. **[RESUELTO]** Fix final 2: el commit `d5e598b` (`fix(security): remove
-   silent connector fallbacks, return 503 if missing config`) está en
-   `origin/main`, y se confirmó por captura de Render (6 julio 2026) que
-   las 3 variables necesarias están cargadas: `TELEGRAM_BOT_USERNAME`,
-   `LINE_CHANNEL_ID` y `DISCORD_APPLICATION_ID`. Riesgo de `503` en
-   producción descartado. Pendiente menor, no bloqueante: correr
-   `grep -rn "Alexio_saas_bot\|LINE_CHANNEL_ID || ''\|DISCORD_APPLICATION_ID || ''" server/routes/saas.js`
-   (debe dar 0) para tener la confirmación de código además de la de
-   configuración, y probar la activación en vivo de cada canal cuando haya
-   oportunidad.
+2. **[RESUELTO — confirmado con evidencia real, 30 agosto 2026]** Fix final 1:
+   el dueño pegó un informe externo (Codex u otra herramienta) marcando este
+   punto como bloqueante para "100% producción" — el informe describía el
+   código de ANTES del fix (`5491af3`, 5 julio 2026), no el actual.
+   Confirmado leyendo `server/routes/telegramWebhook.js` real hoy:
+   `resolveTenantFromStart()` implementa exactamente la Opción B ya descrita
+   acá — el fallback legacy sin firmar solo se acepta con
+   `NODE_ENV !== 'production'`, y el único `console.warn` que corre en
+   producción (`'[telegram] legacy unsigned deep link rejected in production
+   policy'`) **nunca** incluye el valor de `tenantId`. `grep -n "tenantId:
+   startPayload"` → 0 matches reales. No requiere más acción.
+3. **[RESUELTO — confirmado con evidencia real, 30 agosto 2026]** Fix final 2:
+   mismo informe externo desactualizado que el punto 2 (describía el código
+   de antes de `d5e598b`, 5 julio 2026). Confirmado hoy contra
+   `server/routes/saas.js` real: `grep -rn "Alexio_saas_bot\|LINE_CHANNEL_ID
+   || ''\|DISCORD_APPLICATION_ID || ''"` → **0 matches**. Los 3 canales
+   (Telegram/LINE/Discord) devuelven `503` explícito con el nombre de la
+   variable faltante si no está configurada — código real verificado línea
+   por línea (`saas.js:1075-1103`). No requiere más acción.
 4. **[URGENTE]** Una vez aplicados los fixes anteriores, confirmar el health
    check en vivo (`curl .../health` y `.../health/ready`) desde un entorno
    sin bloqueo de proxy — Codex no pudo verificarlo por un 403 de su propia
