@@ -211,6 +211,47 @@ router.get('/test-ai-providers', async (req, res) => {
 });
 
 // ==========================================
+// DIAGNÓSTICO DE VOZ (TTS) -- solo SUPERADMIN
+// ==========================================
+// 21 agosto 2026: el dueño reportó una conversación real donde el
+// cliente mandó una nota de voz y el bot respondió solo texto -- el
+// mecanismo real (ver alexBrain.js, LAYER "4. VOZ") es que OpenAI TTS
+// se intenta primero, y si falla, alexBrain.js lo marca "muerto" en un
+// circuit breaker propio (separado del de chat) por 1 HORA -- durante
+// esa hora, TODOS los tenants con voz activada se degradan a solo-texto
+// en silencio. Sin acceso a los logs de Render no había forma de
+// confirmar si eso fue lo que pasó, así que se agrega este chequeo:
+// primero mira si el breaker está actualmente en cooldown (barato, sin
+// llamar a la API), y después hace una llamada REAL a OpenAI TTS (texto
+// corto) para confirmar si la cuenta/key funcionan ahora mismo -- nunca
+// expone la key.
+router.get('/test-openai-tts', async (req, res) => {
+    try {
+        const alexBrain = require('../services/alexBrain');
+        const circuitState = alexBrain.getTtsCircuitState();
+
+        const openaiKey = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
+        if (!openaiKey) {
+            return res.json({ success: true, circuitState, liveTest: { ok: false, error: 'OPENAI_API_KEY no configurada' } });
+        }
+
+        try {
+            const audioBuffer = await alexBrain.generateTTS('Hola, esto es una prueba de voz.', 'onyx');
+            return res.json({
+                success: true,
+                circuitState,
+                liveTest: { ok: true, audioBytes: audioBuffer.length }
+            });
+        } catch (err) {
+            const msg = extractErrorMessage(err, 'OpenAI TTS');
+            return res.json({ success: true, circuitState, liveTest: { ok: false, error: msg } });
+        }
+    } catch (err) {
+        res.status(500).json({ error: safeError(err) });
+    }
+});
+
+// ==========================================
 // CRÉDITOS DE IA (solo SUPERADMIN)
 // ==========================================
 // 21 agosto 2026: complementa el diagnóstico de arriba (que solo dice

@@ -1769,5 +1769,20 @@ async function generateTTS(text, voice = 'onyx') {
     return Buffer.from(await mp3.arrayBuffer());
 }
 
-module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental, selectModel };
+// 21 agosto 2026: diagnóstico real de por qué una nota de voz de un
+// cliente real terminó respondida solo con texto -- `generateResponse()`
+// (arriba, "4. VOZ") tiene su PROPIO circuit breaker en memoria para TTS
+// (`deadKeys`/`markProviderDead`, separado del de chat/`circuitBreaker.js`),
+// con 1 HORA de cooldown. Si OpenAI TTS falla una sola vez (rate limit,
+// timeout, lo que sea), el sistema queda degradado a solo-texto para
+// TODOS los tenants durante esa hora, en silencio -- sin este getter no
+// había forma de confirmar desde afuera si eso es lo que pasó, ni cuándo.
+function getTtsCircuitState() {
+    return {
+        openaiTtsDead: deadKeys.has('OPENAI_TTS'),
+        lastError: providerLastError['OPENAI_TTS'] || null
+    };
+}
+
+module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental, selectModel, getTtsCircuitState };
 

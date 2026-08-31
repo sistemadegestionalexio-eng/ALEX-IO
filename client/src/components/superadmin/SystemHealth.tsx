@@ -23,6 +23,30 @@ export default function SystemHealth() {
     const [aiResults, setAiResults] = useState(null);
     const [checkingAi, setCheckingAi] = useState(false);
 
+    // 31 agosto 2026: reporte real del dueño -- un cliente mandó una nota
+    // de voz y el bot respondió solo texto. Causa real (alexBrain.js,
+    // LAYER "4. VOZ"): TTS de OpenAI se intenta SIEMPRE primero, sin
+    // importar qué proveedor de texto respondió (hoy DeepSeek va primero
+    // para el chat, ver PRIORITY), y si OpenAI TTS falla, alexBrain.js lo
+    // marca "muerto" 1 hora entera -- degradación silenciosa a solo-texto
+    // para TODOS los tenants durante ese tiempo. Este chequeo confirma
+    // contra la cuenta REAL de Render (nunca expone la key) si eso es lo
+    // que está pasando ahora mismo.
+    const [ttsResult, setTtsResult] = useState(null);
+    const [checkingTts, setCheckingTts] = useState(false);
+
+    const checkOpenAiTts = async () => {
+        setCheckingTts(true);
+        try {
+            const { data } = await api.get('/api/admin/test-openai-tts');
+            setTtsResult(data);
+        } catch (err) {
+            alert('Error chequeando TTS de OpenAI: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setCheckingTts(false);
+        }
+    };
+
     const checkAIProviders = async () => {
         setCheckingAi(true);
         try {
@@ -406,6 +430,52 @@ export default function SystemHealth() {
                                 </div>
                             ))}
                         </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Diagnóstico de Voz (TTS) -- OpenAI */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <Send size={16} className="text-sky-400" />
+                        <h3 className="font-bold text-white text-sm">Voz (TTS) -- OpenAI</h3>
+                    </div>
+                    <button
+                        onClick={checkOpenAiTts}
+                        disabled={checkingTts}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {checkingTts ? <RefreshCw size={12} className="animate-spin" /> : <Send size={12} />}
+                        Chequear ahora
+                    </button>
+                </div>
+                <div className="p-4 space-y-3">
+                    {!ttsResult ? (
+                        <p className="text-xs text-slate-500 italic">Tocá "Chequear ahora" para confirmar si una nota de voz real generaría audio ahora mismo, o si se está degradando a solo-texto en silencio.</p>
+                    ) : (
+                        <>
+                            <div className={`p-3 rounded-lg border ${ttsResult.circuitState?.openaiTtsDead ? 'bg-red-950/40 border-red-900' : 'bg-emerald-950/40 border-emerald-900'}`}>
+                                <div className="flex items-center gap-2 mb-1">
+                                    {ttsResult.circuitState?.openaiTtsDead ? <XCircle size={14} className="text-red-400" /> : <CheckCircle size={14} className="text-emerald-400" />}
+                                    <span className="text-xs font-bold text-white">Circuit breaker interno</span>
+                                </div>
+                                <p className={`text-[11px] ${ttsResult.circuitState?.openaiTtsDead ? 'text-red-400' : 'text-emerald-400'}`}>
+                                    {ttsResult.circuitState?.openaiTtsDead
+                                        ? `Marcado como caído (degradando a solo-texto durante 1h). Último error: ${ttsResult.circuitState?.lastError?.reason || 'desconocido'} (${ttsResult.circuitState?.lastError?.timestamp || ''})`
+                                        : 'Sano -- no está en cooldown por una falla previa.'}
+                                </p>
+                            </div>
+                            <div className={`p-3 rounded-lg border ${ttsResult.liveTest?.ok ? 'bg-emerald-950/40 border-emerald-900' : 'bg-red-950/40 border-red-900'}`}>
+                                <div className="flex items-center gap-2 mb-1">
+                                    {ttsResult.liveTest?.ok ? <CheckCircle size={14} className="text-emerald-400" /> : <XCircle size={14} className="text-red-400" />}
+                                    <span className="text-xs font-bold text-white">Prueba real ahora (voz "onyx")</span>
+                                </div>
+                                <p className={`text-[11px] ${ttsResult.liveTest?.ok ? 'text-emerald-400' : 'text-red-400'} break-words`}>
+                                    {ttsResult.liveTest?.ok ? `Audio generado OK (${ttsResult.liveTest.audioBytes} bytes)` : ttsResult.liveTest?.error}
+                                </p>
+                            </div>
+                        </>
                     )}
                 </div>
             </div>
