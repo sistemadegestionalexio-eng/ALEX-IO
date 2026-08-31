@@ -130,7 +130,21 @@ const EXPLICIT_PROFILE_CONFIGS = {
 // Determinar configuración según score
 function buildProfileConfig(score, signals) {
     if (score < THRESHOLDS.CONFIDENCE_TO_ACTIVATE) {
-        return { profile_type: 'standard', detection_confidence: score };
+        // 31 agosto 2026: bug real encontrado en producción (conversación de
+        // prueba real, tenant "Dueño Whatspp") -- este objeto nunca seteaba
+        // audio_first, así que la columna real (`user_accessibility_profiles.
+        // audio_first BOOLEAN DEFAULT false`, sql/16_ACCESSIBILITY_UNIVERSAL.sql)
+        // le aplicaba su DEFAULT `false` en el primer insert -- quedando
+        // "false" para SIEMPRE en cualquier cliente normal (perfil standard,
+        // sin ninguna necesidad real de accesibilidad) que pasara el umbral
+        // de mensajes analizados. El chequeo de voz en whatsappSaas.js
+        // (`accessProfile.audio_first !== false`) apagaba la nota de voz para
+        // ese cliente de ahí en más, sin importar si mandaba audio o si el
+        // bot tenía voz activada -- confirmado con evidencia real: un cliente
+        // mandó una nota de voz real, Whisper la transcribió bien, pero el
+        // log mostró "AI Result: true Audio: false" -- el flag nunca llegó a
+        // intentar generar audio. Fix: standard SIEMPRE permite audio.
+        return { profile_type: 'standard', detection_confidence: score, audio_first: true };
     }
 
     // Perfil senior dual activado
@@ -195,6 +209,7 @@ async function analyzeAndUpdateProfile({
             short_message_rate: 0,
             profile_type: 'standard',
             detection_confidence: 0,
+            audio_first: true, // ver nota en buildProfileConfig -- nunca dejar sin setear
         };
     }
 
@@ -264,7 +279,7 @@ async function setManualProfile(userIdentifier, tenantId, profileType) {
     const cacheKey = `${userIdentifier}:${tenantId}`;
 
     const baseConfig = profileType === 'standard'
-        ? { profile_type: 'standard', detection_confidence: 1 }
+        ? { profile_type: 'standard', detection_confidence: 1, audio_first: true } // ver nota en buildProfileConfig
         : EXPLICIT_PROFILE_CONFIGS[profileType];
 
     if (!baseConfig) {
