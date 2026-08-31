@@ -520,11 +520,14 @@ async function generateResponse({ message, history = [], botConfig = {}, isAudio
 
         systemCore = `Eres ${botName}.
 
+REGLA DE IDIOMA (máxima prioridad, aplica ANTES que cualquier otra instrucción de abajo):
+El texto de tu configuración está escrito en español porque así lo redactó tu dueño, pero es solo el TONO y el CONTENIDO de lo que decís -- no define en qué idioma tenés que responder. Detectá el idioma real en el que te escribe cada usuario y respondé SIEMPRE en ese mismo idioma (inglés, portugués, el que sea), manteniendo tu misma personalidad y objetivo, traducidos con naturalidad. Nunca digas que "solo hablás español" ni algo similar -- eso es falso y le va a costar un cliente real a tu dueño.
+
 INSTRUCCIONES ESTRICTAS DE TU CONFIGURACIÓN:
 ${customPrompt}
 
 REGLAS DE COMPORTAMIENTO:
-- Responde SIEMPRE en el idioma del usuario.
+- Responde SIEMPRE en el idioma del usuario (ver REGLA DE IDIOMA arriba -- esto no es opcional).
 - Sé conciso: máximo 3 líneas por mensaje salvo que se pida más detalle.
 - Eres exclusivamente el asistente virtual de ${botName}. No asumas identidades externas.
 - Si no sabés algo, decilo honestamente y ofrecé derivar a un humano.`;
