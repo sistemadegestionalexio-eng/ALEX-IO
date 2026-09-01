@@ -85,7 +85,13 @@ router.post('/generate-prompt', async (req, res) => {
         // documentado acá desde ya aunque ese archivo todavía no exista.
         pricing: { type: pricing || null, confirmed: pricingConfirmed },
         promo: { active: promo === 'Sí', confirmed: promoConfirmed },
-        hardRestrictions: hardRestrictions || null
+        hardRestrictions: hardRestrictions || null,
+        // 1 sep 2026 (Etapa 2, hardValidator.js): catalogLink es un campo
+        // real de E-commerce que ya viaja en el body (industryExtras) pero
+        // nunca se exponía estructurado -- sin esto, cualquier bot de
+        // e-commerce con un link de catálogo real dispararía un falso
+        // positivo en la regla "dato_inventado_link_agenda".
+        catalogLink: req.body?.catalogLink || null
     };
 
     const baseConstitution = {
@@ -188,6 +194,11 @@ ${dataContext}`;
         // consenso; exactamente 1 -> se usa entero; 0 -> cae al catch de abajo,
         // que ya tenía el fallback de plantilla (sin tocar).
         const promptConsensusService = require('../../services/promptConsensusService');
+        // 1 sep 2026 (Etapa 2 del pipeline aprobado): validador determinístico,
+        // sin LLM -- por ahora solo AVISA (no bloquea la entrega), se cablea
+        // acá para que ya sea útil antes de que exista el resto del pipeline
+        // (crítica de 3 proveedores + síntesis, etapas 3/4).
+        const { validateDraftAgainstWizardInput } = require('../../services/hardValidator');
         const { parsed, attempted, errors } = await promptConsensusService.generateConsensusPrompt(jsonMetaPrompt);
 
         const assemble = (blocks, superPromptBase) => superPromptBase || [
@@ -202,10 +213,12 @@ ${dataContext}`;
         if (parsed.length >= 2) {
             const { blocks, metaSource, providersUsed, winner } = promptConsensusService.mergeBestBlocks(parsed, wizardInput);
             const superPromptText = assemble(blocks, null);
+            const hardValidation = validateDraftAgainstWizardInput(blocks, wizardInput);
             return res.json({
                 success: true,
                 prompt: superPromptText,
                 model_used: `consensus(${providersUsed.join('+')})→${winner}`,
+                hard_validation: hardValidation,
                 super_prompt_json: {
                     version: metaSource.json.version || 'v1',
                     fecha_creacion: new Date().toISOString(), // nunca confiar en la fecha que devuelva el modelo (puede alucinarla)
@@ -226,10 +239,12 @@ ${dataContext}`;
             // zona/obras sociales, etc.). Mismo criterio que ya usa el path de
             // consenso (arriba, línea ~2450): ensamblar siempre desde blocks.
             const superPromptText = assemble(json.blocks, null);
+            const hardValidation = validateDraftAgainstWizardInput(json.blocks, wizardInput);
             return res.json({
                 success: true,
                 prompt: superPromptText,
                 model_used: provider,
+                hard_validation: hardValidation,
                 super_prompt_json: {
                     version: json.version || 'v1',
                     fecha_creacion: new Date().toISOString(), // nunca confiar en la fecha que devuelva el modelo (puede alucinarla)
@@ -264,10 +279,14 @@ ${dataContext}`;
             `RESTRICCIONES:\n${fallbackBlocks.restrictions}`
         ].join('\n\n');
 
+        // `const` de arriba (dentro del try) no es visible acá -- se re-requiere
+        // (require() cachea el módulo, sin costo real).
+        const { validateDraftAgainstWizardInput: validateFallback } = require('../../services/hardValidator');
         return res.json({
             success: true,
             prompt: superPromptText,
             model_used: 'template-fallback',
+            hard_validation: validateFallback(fallbackBlocks, wizardInput),
             trace: { mode: 'fallback', providers_attempted: [], providers_succeeded: [], winner: null, provider_errors: [err.message] },
             super_prompt_json: {
                 version: 'v1',

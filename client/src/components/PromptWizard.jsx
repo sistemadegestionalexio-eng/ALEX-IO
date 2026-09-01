@@ -422,6 +422,10 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
     const [generating, setGenerating] = useState(false);
     const [generatedPrompt, setGeneratedPrompt] = useState('');
     const [generatedPromptMeta, setGeneratedPromptMeta] = useState(null);
+    // Etapa 2 del pipeline aprobado (hardValidator.js) -- por ahora solo un
+    // aviso visual, no bloquea "Usar este Prompt" (el gate real de bloqueo
+    // es la Etapa 4, needs_human_review).
+    const [hardValidation, setHardValidation] = useState(null);
     const [copied, setCopied] = useState(false);
     const [customInput, setCustomInput] = useState('');
     const [qaResult, setQaResult] = useState(null);
@@ -542,6 +546,8 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                 timeoutMs: 30000
             });
 
+            setHardValidation(data.hard_validation || null);
+
             if (data.super_prompt_json) {
                 const promptText = data.prompt || buildPromptFromMeta(data.super_prompt_json);
                 setGeneratedPrompt(promptText);
@@ -557,6 +563,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
 
             throw new Error(data.error || 'No se generó el prompt');
         } catch (err) {
+            setHardValidation(null);
             const fallbackMeta = generateLocalPromptMeta(answers);
             setGeneratedPromptMeta(fallbackMeta);
             setGeneratedPrompt(buildPromptFromMeta(fallbackMeta));
@@ -757,6 +764,25 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                 <Sparkles size={20} />
                                 <h3 className="text-lg font-bold">¡Super Prompt generado!</h3>
                             </div>
+                            {hardValidation && !hardValidation.passed && (
+                                <div className="bg-amber-950/40 border border-amber-600 rounded-lg p-3 space-y-1.5">
+                                    <p className="text-amber-300 text-sm font-bold flex items-center gap-1.5">
+                                        <Shield size={14} /> El chequeo automático encontró {hardValidation.violations.length} posible{hardValidation.violations.length === 1 ? '' : 's'} problema{hardValidation.violations.length === 1 ? '' : 's'}
+                                    </p>
+                                    <ul className="text-xs text-amber-200/90 space-y-1 pl-5 list-disc">
+                                        {hardValidation.violations.map((v, i) => (
+                                            <li key={i}>
+                                                {v.rule === 'dato_inventado_precio' && 'Menciona un precio que no confirmaste en el paso de Precio.'}
+                                                {v.rule === 'dato_inventado_promo' && 'Menciona una promoción/trial/garantía que no confirmaste.'}
+                                                {v.rule === 'dato_inventado_link_agenda' && 'Menciona un link/reserva sin que hayas confirmado un proceso real.'}
+                                                {v.rule === 'bucle_insistencia' && 'El flujo puede insistir aunque el cliente ya dijo que no.'}
+                                                {' '}(en "{v.blockKey}": "{v.evidence}")
+                                            </li>
+                                        ))}
+                                    </ul>
+                                    <p className="text-[10px] text-amber-400/80 italic">Revisá el texto abajo antes de usarlo -- esto es un aviso, no bloquea el uso del prompt.</p>
+                                </div>
+                            )}
                             <div className="bg-slate-900 border border-slate-700 rounded-lg p-4 max-h-64 overflow-auto">
                                 {generatedPromptMeta?.version && (
                                     <p className="text-xs text-cyan-300 mb-2">Versión: {generatedPromptMeta.version} · {generatedPromptMeta?.fecha_creacion ? safeDateTime(generatedPromptMeta.fecha_creacion) : ''}</p>
@@ -787,7 +813,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                     </div>
                                 </div>
                             )}
-                            <button onClick={() => { setGeneratedPrompt(''); setGeneratedPromptMeta(null); setStep(0); setQaResult(null); }} className="text-slate-500 text-sm hover:text-white transition-colors w-full text-center">
+                            <button onClick={() => { setGeneratedPrompt(''); setGeneratedPromptMeta(null); setHardValidation(null); setStep(0); setQaResult(null); }} className="text-slate-500 text-sm hover:text-white transition-colors w-full text-center">
                                 Empezar de nuevo
                             </button>
                         </div>
