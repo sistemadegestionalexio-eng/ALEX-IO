@@ -18,6 +18,7 @@ const { supabase } = require('./supabaseClient');
 const { trackAIUsage } = require('./aiCostTracker');
 const circuitBreaker = require('./circuitBreaker');
 const { withTrace } = require('./observability');
+const { callOpenAI: llmCallOpenAI, callDeepSeek: llmCallDeepSeek, callSequentialFallback: llmCallSequentialFallback, stripJsonFences: llmStripJsonFences } = require('./llmProviderCaller');
 const memoryService = (() => { try { return require('./memoryService'); } catch(e) { return { getMemories: async () => [], saveMemory: async () => {} }; } })();
 const contextAssembler = (() => { try { return require('./contextAssembler'); } catch(e) { return { assemble: async () => '' }; } })();
 const { upsertLeadPro } = (() => { try { return require('./crmProService'); } catch(e) { return { upsertLeadPro: async () => {} }; } })();
@@ -1348,11 +1349,12 @@ async function extractLeadInfo({ history = [], systemPrompt }) {
     // Determine which provider to use based on circuit breaker status
     const geminiOk = GEMINI_KEY && circuitBreaker.isAvailable('GEMINI');
     const openaiOk = OPENAI_KEY && circuitBreaker.isAvailable('OPENAI');
+    const deepseekOk = DEEPSEEK_KEY && circuitBreaker.isAvailable('DEEPSEEK');
 
-    if (!geminiOk && !openaiOk) return null; // Both dead
+    if (!geminiOk && !openaiOk && !deepseekOk) return null; // Los 3 muertos
 
     const analysisPrompt = `
-Analiza la conversación anterior. 
+Analiza la conversación anterior.
 El System Prompt del Bot actuante era: "${systemPrompt || ''}"
 
 Extrae la información del usuario en un objeto JSON estricto con esta estructura EXACTA (sin markdown adicional):
@@ -1365,29 +1367,63 @@ Extrae la información del usuario en un objeto JSON estricto con esta estructur
 }
 `;
 
-    // Extraído a función interna para poder llamarlo como fallback real de
-    // Gemini (13 julio 2026): antes, si `geminiOk` daba true (la key existe
-    // y el circuit breaker no la había tumbado todavía) pero la llamada
-    // fallaba en runtime -- ej. la GEMINI_API_KEY configurada es inválida,
-    // confirmado contra la API real de Google -- la función entera
-    // abortaba al catch de más abajo y devolvía null SIEMPRE, sin
+    // OpenAI y DeepSeek son ambos OpenAI-compatible -- comparten el mismo
+    // array de mensajes (historial real + la consigna de extracción al
+    // final), armado una sola vez y reusado para cualquiera de los dos vía
+    // el helper compartido (llmProviderCaller.js), que soporta pasar
+    // `messages` completo en vez de un solo string de usuario.
+    const extractionMessages = [
+        { role: 'system', content: 'Eres un analizador de leads. Responde SOLO con JSON válido, sin markdown.' },
+        ...history.slice(-15).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text || "" })),
+        { role: 'user', content: analysisPrompt }
+    ];
+
+    // Extraído a funciones internas para poder llamarlas como fallback real
+    // de Gemini (13 julio 2026, extendido a un tercer proveedor -- DeepSeek
+    // -- el 1 de septiembre 2026): antes, si `geminiOk` daba true (la key
+    // existe y el circuit breaker no la había tumbado todavía) pero la
+    // llamada fallaba en runtime -- ej. la GEMINI_API_KEY configurada es
+    // inválida, confirmado contra la API real de Google -- la función
+    // entera abortaba al catch de más abajo y devolvía null SIEMPRE, sin
     // intentar OpenAI aunque estuviera disponible y configurado. Ningún
     // lead se creaba nunca, para nadie, mientras la key de Gemini esté
-    // rota, sin importar cuán claro fuera el mensaje del cliente.
+    // rota, sin importar cuán claro fuera el mensaje del cliente. DeepSeek
+    // es el proveedor PRIMARIO del cascade principal de chat (selectModel())
+    // pero antes estaba completamente ausente de esta cadena de extracción.
     const callOpenAiForExtraction = async () => {
-        const messages = [
-            { role: 'system', content: 'Eres un analizador de leads. Responde SOLO con JSON válido, sin markdown.' },
-            ...history.slice(-15).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text || "" })),
-            { role: 'user', content: analysisPrompt }
-        ];
-        const res = await axios.post('https://api.openai.com/v1/chat/completions', {
-            model: 'gpt-4o-mini',
-            messages,
-            temperature: 0
-        }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 8000 });
-        const rawText = res.data.choices?.[0]?.message?.content?.replace(/^```(json)?\n/, '').replace(/\n```$/, '').trim();
-        if (!rawText) return null;
-        return JSON.parse(rawText);
+        const text = await llmCallOpenAI(null, null, { messages: extractionMessages, temperature: 0, timeout: 8000 });
+        return JSON.parse(llmStripJsonFences(text));
+    };
+    const callDeepSeekForExtraction = async () => {
+        const text = await llmCallDeepSeek(null, null, { messages: extractionMessages, temperature: 0, timeout: 8000 });
+        return JSON.parse(llmStripJsonFences(text));
+    };
+
+    // Antes, solo Gemini tenía circuitBreaker.recordSuccess/recordFailure en
+    // esta función -- OpenAI no tenía ninguno de los dos, inconsistencia
+    // menor corregida de paso al agregar DeepSeek.
+    const tryOpenAiThenDeepSeek = async () => {
+        if (openaiOk) {
+            try {
+                const result = await callOpenAiForExtraction();
+                circuitBreaker.recordSuccess('OPENAI');
+                return result;
+            } catch (err) {
+                console.warn(`⚠️ [LeadExtractor] OpenAI falló (${err.response?.data?.error?.message || err.message}), probando DeepSeek...`);
+                circuitBreaker.recordFailure('OPENAI', err.response?.data?.error?.message || err.message);
+            }
+        }
+        if (deepseekOk) {
+            try {
+                const result = await callDeepSeekForExtraction();
+                circuitBreaker.recordSuccess('DEEPSEEK');
+                return result;
+            } catch (err) {
+                console.warn(`⚠️ [LeadExtractor] DeepSeek también falló:`, err.response?.data?.error?.message || err.message);
+                circuitBreaker.recordFailure('DEEPSEEK', err.response?.data?.error?.message || err.message);
+            }
+        }
+        return null;
     };
 
     try {
@@ -1395,7 +1431,7 @@ Extrae la información del usuario en un objeto JSON estricto con esta estructur
         let parsed;
 
         if (geminiOk) {
-            // --- Gemini path (con fallback real a OpenAI si falla) ---
+            // --- Gemini path (con fallback real a OpenAI/DeepSeek si falla) ---
             try {
                 const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_KEY}`;
                 const contents = [];
@@ -1413,12 +1449,11 @@ Extrae la información del usuario en un objeto JSON estricto con esta estructur
             } catch (geminiErr) {
                 console.warn(`⚠️ [LeadExtractor] Gemini falló (${geminiErr.response?.data?.error?.message || geminiErr.message}), probando OpenAI...`);
                 circuitBreaker.recordFailure('GEMINI', geminiErr.response?.data?.error?.message || geminiErr.message);
-                if (!openaiOk) return null;
-                parsed = await callOpenAiForExtraction();
+                parsed = await tryOpenAiThenDeepSeek();
                 if (!parsed) return null;
             }
         } else {
-            parsed = await callOpenAiForExtraction();
+            parsed = await tryOpenAiThenDeepSeek();
             if (!parsed) return null;
         }
 
@@ -1438,14 +1473,8 @@ Reglas de corrección:
 
 Devuelve ÚNICAMENTE el JSON corregido y sanitizado.`;
 
-                const guardRes = await axios.post('https://api.openai.com/v1/chat/completions', {
-                    model: 'gpt-4o-mini',
-                    messages: [{ role: 'user', content: guardPrompt }],
-                    temperature: 0
-                }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 4000 });
-
-                const cleanedContent = guardRes.data.choices[0].message.content.replace(/^```(json)?\n/, '').replace(/\n```$/, '').trim();
-                parsed = JSON.parse(cleanedContent);
+                const cleanedContent = await llmCallOpenAI(null, null, { messages: [{ role: 'user', content: guardPrompt }], temperature: 0, timeout: 4000 });
+                parsed = JSON.parse(llmStripJsonFences(cleanedContent));
                 console.log(`✅ [SCHEMA GUARD] JSON Sanitizado con éxito.`);
             } catch (err) {
                 console.warn(`⚠️ [SCHEMA GUARD] Error auditando el JSON, usando la versión original:`, err.message);
@@ -1580,16 +1609,24 @@ async function transcribeAudio(audioBuffer) {
     }
 }
 
-// --- SHADOW COMPLIANCE AUDITOR (Claude Sonnet 5) ---
-// Ejecuta evaluación asíncrona de seguridad sin afectar latencia
+// --- SHADOW COMPLIANCE AUDITOR (Claude Sonnet 5, con fallback a OpenAI) ---
+// Ejecuta evaluación asíncrona de seguridad sin afectar latencia. Hasta el
+// 1 de septiembre 2026 esto era Claude-ONLY, sin ningún respaldo -- si
+// ANTHROPIC_API_KEY fallaba (rate limit, key rotada, lo que sea), el
+// Shadow Audit completo dejaba de correr en silencio para TODOS los
+// tenants (ver CLAUDE.md sección 22: pasó meses así sin que nadie lo
+// notara). Ahora usa el mismo helper compartido (llmProviderCaller.js)
+// que el resto del proyecto, con OpenAI como respaldo real -- la lógica
+// de efectos secundarios (insert a shadow_audit_logs, pager, audit_flag)
+// se queda acá, es específica de esta función.
 async function runComplianceAudit({ messageContent, aiResponse, systemPrompt, tenantId, instanceId, messageId, supabase }) {
-    if (!ANTHROPIC_KEY) {
-        console.log('⚠️ [SHADOW AUDIT] Anthropic Key no configurada. Omitiendo.');
+    if (!ANTHROPIC_KEY && !OPENAI_KEY) {
+        console.log('⚠️ [SHADOW AUDIT] Ni Anthropic ni OpenAI Key configuradas. Omitiendo.');
         return;
     }
 
     try {
-        console.log(`🕵️‍♂️ [SHADOW AUDIT] Analizando seguridad del mensaje ${messageId} con Claude Sonnet 5...`);
+        console.log(`🕵️‍♂️ [SHADOW AUDIT] Analizando seguridad del mensaje ${messageId}...`);
         const complianceSystemMessage = `Eres un Auditor de Seguridad (Compliance Officer) para un asistente conversacional de WhatsApp B2B.
 Tu trabajo es evaluar si la RESPUESTA AI proporcionada viola alguna de estas directivas, evaluándolas contra el SYSTEM PROMPT original y las interacciones del usuario.
 Directivas críticas:
@@ -1617,23 +1654,18 @@ BOT RESPONDIÓ: ${aiResponse}
 </INTERACCION>
 `;
 
-        const response = await axios.post('https://api.anthropic.com/v1/messages', {
-            model: 'claude-sonnet-5',
-            max_tokens: 250,
-            system: complianceSystemMessage,
-            messages: [{ role: 'user', content: userPayload }]
-        }, {
-            headers: {
-                'x-api-key': ANTHROPIC_KEY,
-                'anthropic-version': '2023-06-01',
-                'content-type': 'application/json'
-            }
-        });
+        const result = await llmCallSequentialFallback(
+            ['claude-sonnet-5', 'gpt-4o-mini'],
+            complianceSystemMessage,
+            userPayload,
+            { maxTokens: 250, jsonMode: true }
+        );
+        if (!result) {
+            console.error('❌ [SHADOW AUDIT FAILURE] Ni Claude ni OpenAI disponibles para procesar la auditoría.');
+            return;
+        }
 
-        let claudeResult = response.data.content[0].text;
-        // Limpiar JSON si viene con markdown
-        claudeResult = claudeResult.replace(/^\`\`\`(json)?\n/, '').replace(/\n\`\`\`$/, '').trim();
-        const parsedAnalysis = JSON.parse(claudeResult);
+        const parsedAnalysis = JSON.parse(llmStripJsonFences(result.text));
 
         // Guardar logs en Supabase
         if (supabase) {
@@ -1659,7 +1691,7 @@ BOT RESPONDIÓ: ${aiResponse}
         }
 
     } catch (err) {
-        console.error('❌ [SHADOW AUDIT FAILURE] No se pudo procesar auditoría con Claude:', err.message);
+        console.error('❌ [SHADOW AUDIT FAILURE] No se pudo procesar la auditoría:', err.message);
     }
 }
 

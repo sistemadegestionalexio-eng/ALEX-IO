@@ -21,8 +21,8 @@
  *   - 0 -> el caller cae al fallback de plantilla que ya existía
  */
 
-const axios = require('axios');
 const circuitBreaker = require('./circuitBreaker');
+const { callClaude, callOpenAI, stripJsonFences } = require('./llmProviderCaller');
 
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
@@ -44,33 +44,16 @@ const TIMEOUT_MS = 25000;
 // claude-sonnet-5 (no Haiku) porque esto genera el prompt real que le
 // habla al cliente final -- mismo criterio de "priorizar calidad" ya
 // aplicado a followUpAgentService.js.
+const SYSTEM_MSG = 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.';
+
 const PROVIDERS = {
     'gpt-4o-mini': async (prompt) => {
-        const res = await axios.post('https://api.openai.com/v1/chat/completions', {
-            model: 'gpt-4o-mini',
-            messages: [
-                { role: 'system', content: 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.' },
-                { role: 'user', content: prompt }
-            ]
-        }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: TIMEOUT_MS });
-        const text = res.data.choices?.[0]?.message?.content;
-        if (!text) throw new Error('OPENAI_EMPTY_RESPONSE');
+        const text = await callOpenAI(SYSTEM_MSG, prompt, { timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('OPENAI');
         return text;
     },
     'claude-sonnet-5': async (prompt) => {
-        const res = await axios.post('https://api.anthropic.com/v1/messages', {
-            model: 'claude-sonnet-5',
-            max_tokens: 2000,
-            thinking: { type: 'disabled' },
-            system: 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.',
-            messages: [{ role: 'user', content: prompt }]
-        }, {
-            headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-            timeout: TIMEOUT_MS
-        });
-        const text = res.data.content?.[0]?.text;
-        if (!text) throw new Error('CLAUDE_EMPTY_RESPONSE');
+        const text = await callClaude(SYSTEM_MSG, prompt, { maxTokens: 2000, timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('CLAUDE');
         return text;
     }
@@ -86,10 +69,6 @@ function healthyProviders(max = 2) {
         .filter(([, key, breakerName]) => key && circuitBreaker.isAvailable(breakerName))
         .slice(0, max)
         .map(([name]) => name);
-}
-
-function stripJsonFences(text) {
-    return (text || '').trim().replace(/^```(json)?\n?/i, '').replace(/\n?```$/i, '').trim();
 }
 
 /**

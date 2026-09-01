@@ -19,9 +19,9 @@
 // reescritura completa de /generate-prompt). Se construye y verifica en
 // aislamiento primero, mismo criterio ya usado en las etapas 1 y 2.
 
-const axios = require('axios');
 const { z } = require('zod');
 const circuitBreaker = require('./circuitBreaker');
+const { callClaude, callOpenAI, callDeepSeek, stripJsonFences } = require('./llmProviderCaller');
 
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
@@ -90,44 +90,19 @@ Respondé SOLO con este JSON exacto, sin markdown:
 Si no encontrás ningún problema real, devolvé {"findings": []} -- no inventes hallazgos para tener algo que decir.`;
 }
 
-function stripJsonFences(text) {
-    return (text || '').trim().replace(/^```(json)?\n?/i, '').replace(/\n?```$/i, '').trim();
-}
-
 const PROVIDERS = {
     'gpt-4o-mini': async (prompt) => {
-        const res = await axios.post('https://api.openai.com/v1/chat/completions', {
-            model: 'gpt-4o-mini',
-            messages: [{ role: 'system', content: CRITIC_SYSTEM_MSG }, { role: 'user', content: prompt }]
-        }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: TIMEOUT_MS });
-        const text = res.data.choices?.[0]?.message?.content;
-        if (!text) throw new Error('OPENAI_EMPTY_RESPONSE');
+        const text = await callOpenAI(CRITIC_SYSTEM_MSG, prompt, { timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('OPENAI');
         return text;
     },
     'claude-sonnet-5': async (prompt) => {
-        const res = await axios.post('https://api.anthropic.com/v1/messages', {
-            model: 'claude-sonnet-5',
-            max_tokens: 2000,
-            thinking: { type: 'disabled' },
-            system: CRITIC_SYSTEM_MSG,
-            messages: [{ role: 'user', content: prompt }]
-        }, {
-            headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-            timeout: TIMEOUT_MS
-        });
-        const text = res.data.content?.[0]?.text;
-        if (!text) throw new Error('CLAUDE_EMPTY_RESPONSE');
+        const text = await callClaude(CRITIC_SYSTEM_MSG, prompt, { maxTokens: 2000, timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('CLAUDE');
         return text;
     },
     'deepseek-chat': async (prompt) => {
-        const res = await axios.post('https://api.deepseek.com/v1/chat/completions', {
-            model: 'deepseek-chat',
-            messages: [{ role: 'system', content: CRITIC_SYSTEM_MSG }, { role: 'user', content: prompt }]
-        }, { headers: { Authorization: `Bearer ${DEEPSEEK_KEY}` }, timeout: TIMEOUT_MS });
-        const text = res.data.choices?.[0]?.message?.content;
-        if (!text) throw new Error('DEEPSEEK_EMPTY_RESPONSE');
+        const text = await callDeepSeek(CRITIC_SYSTEM_MSG, prompt, { timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('DEEPSEEK');
         return text;
     }

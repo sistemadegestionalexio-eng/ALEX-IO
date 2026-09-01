@@ -38,7 +38,6 @@
  * existe, quedan para una fase posterior.
  */
 
-const axios = require('axios');
 const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { redis } = require('./redisService');
 const { withLock } = require('../utils/redisLock');
@@ -47,15 +46,9 @@ const { loadInstanceConfig } = require('./instanceLoader');
 const optOutService = require('./optOutService');
 const { sendOwnerAlertEmail } = require('./emailChannel');
 const { createApprovalToken } = require('../utils/followupApprovalToken');
+const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
 
 const BACKEND_URL = process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
-
-const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
-// Fallback si Anthropic falla (13 julio 2026, mismo criterio que
-// extractLeadInfo en alexBrain.js) -- antes, si Claude fallaba (key
-// inválida, rate limit, lo que sea), la redacción/clasificación
-// simplemente no pasaba, sin intentar otro proveedor.
-const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
 const db = () => supabaseAdmin || supabase;
 
 // Reglas por defecto -- ajustables, ver CLAUDE.md sección 22 punto 4
@@ -197,11 +190,6 @@ async function getAllTenantIdsForDailySummary() {
 }
 
 async function draftFollowUpMessage({ reason, leadName, companyName, context, customPrompt }) {
-    if (!ANTHROPIC_KEY && !OPENAI_KEY) {
-        console.warn('[FollowUpAgent] Ni ANTHROPIC_API_KEY ni OPENAI_API_KEY configuradas, no se puede redactar. Saltando.');
-        return null;
-    }
-
     // 15 julio 2026: customPrompt (business_settings.followup_agent_prompt,
     // configurable desde el dashboard) se agrega como instrucciones de
     // tono/estilo ENCIMA de las reglas de formato fijas -- no las reemplaza,
@@ -216,50 +204,21 @@ Respondé ÚNICAMENTE con el texto del mensaje final, sin comillas ni explicaci�
 Nombre del cliente: ${leadName || 'sin nombre registrado (no lo inventes, saludá genérico)'}
 Contexto adicional: ${context || 'ninguno'}`;
 
-    if (ANTHROPIC_KEY) {
-        try {
-            const response = await axios.post('https://api.anthropic.com/v1/messages', {
-                model: 'claude-sonnet-5',
-                max_tokens: 150,
-                // Sin thinking: esto es redacción corta y rápida, no una tarea que
-                // se beneficie de razonamiento extendido -- lo apaga explícito
-                // porque Sonnet 5 corre thinking adaptativo por default si se omite.
-                thinking: { type: 'disabled' },
-                system: systemPrompt,
-                messages: [{ role: 'user', content: userPayload }]
-            }, {
-                headers: {
-                    'x-api-key': ANTHROPIC_KEY,
-                    'anthropic-version': '2023-06-01',
-                    'content-type': 'application/json'
-                },
-                timeout: 15000
-            });
-            return (response.data.content[0].text || '').trim();
-        } catch (err) {
-            console.warn('[FollowUpAgent] Falló la redacción con Claude, probando OpenAI:', err.response?.data?.error?.message || err.message);
-        }
-    }
+    // Sin thinking: esto es redacción corta y rápida, no una tarea que se
+    // beneficie de razonamiento extendido -- lo apaga explícito porque
+    // Sonnet 5 corre thinking adaptativo por default si se omite.
+    const result = await callSequentialFallback(
+        ['claude-sonnet-5', 'gpt-4o-mini'],
+        systemPrompt,
+        userPayload,
+        { maxTokens: 150, timeout: 15000 }
+    );
 
-    if (!OPENAI_KEY) return null;
-
-    try {
-        const response = await axios.post('https://api.openai.com/v1/chat/completions', {
-            model: 'gpt-4o-mini',
-            messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPayload }
-            ],
-            max_tokens: 150
-        }, {
-            headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'content-type': 'application/json' },
-            timeout: 15000
-        });
-        return (response.data.choices?.[0]?.message?.content || '').trim();
-    } catch (err) {
-        console.error('[FollowUpAgent] Falló la redacción con OpenAI también:', err.response?.data?.error?.message || err.message);
+    if (!result) {
+        console.error('[FollowUpAgent] Falló la redacción con Claude y con OpenAI -- ningún proveedor disponible.');
         return null;
     }
+    return result.text;
 }
 
 async function logCampaignJob({ tenantId, instanceId, phone, message, status, error }) {
@@ -1047,7 +1006,7 @@ async function checkRenewalAlert(tenantIds, sessionCache, templateCache, rulesBy
 // que es un diseño viejo sin uso real). ---
 
 async function classifyChurnRisk(recentInboundTexts, companyName) {
-    if ((!ANTHROPIC_KEY && !OPENAI_KEY) || !recentInboundTexts || recentInboundTexts.length === 0) return null;
+    if (!recentInboundTexts || recentInboundTexts.length === 0) return null;
 
     const systemPrompt = `Sos un analista que revisa los últimos mensajes de un cliente de WhatsApp para "${companyName || 'este negocio'}" y evalúa si muestra señales CLARAS de querer irse/cancelar/dejar de ser cliente.
 Respondé ÚNICAMENTE con JSON estricto, sin texto adicional ni markdown:
@@ -1056,50 +1015,24 @@ Marcá at_risk=true SOLO ante señales claras (queja explícita, pedido de cance
 
     const userPayload = `Últimos mensajes del cliente (más antiguo primero, más reciente al final):\n${recentInboundTexts.map(t => `- ${t}`).join('\n')}`;
 
-    if (ANTHROPIC_KEY) {
-        try {
-            const response = await axios.post('https://api.anthropic.com/v1/messages', {
-                model: 'claude-sonnet-5',
-                max_tokens: 150,
-                thinking: { type: 'disabled' },
-                system: systemPrompt,
-                messages: [{ role: 'user', content: userPayload }]
-            }, {
-                headers: {
-                    'x-api-key': ANTHROPIC_KEY,
-                    'anthropic-version': '2023-06-01',
-                    'content-type': 'application/json'
-                },
-                timeout: 15000
-            });
-            let text = (response.data.content[0].text || '').trim();
-            text = text.replace(/^```(json)?\n/, '').replace(/\n```$/, '').trim();
-            return JSON.parse(text);
-        } catch (err) {
-            console.warn('[FollowUpAgent] Falló la clasificación con Claude, probando OpenAI:', err.response?.data?.error?.message || err.message);
-        }
+    // temperature:0 solo aplica a la llamada de OpenAI -- callClaude ignora
+    // cualquier opción que no reconoce (Sonnet 5 rechaza temperature no-default).
+    const result = await callSequentialFallback(
+        ['claude-sonnet-5', 'gpt-4o-mini'],
+        systemPrompt,
+        userPayload,
+        { maxTokens: 150, timeout: 15000, jsonMode: true, temperature: 0 }
+    );
+
+    if (!result) {
+        console.error('[FollowUpAgent] Falló la clasificación con Claude y con OpenAI -- ningún proveedor disponible.');
+        return null;
     }
 
-    if (!OPENAI_KEY) return null;
-
     try {
-        const response = await axios.post('https://api.openai.com/v1/chat/completions', {
-            model: 'gpt-4o-mini',
-            messages: [
-                { role: 'system', content: systemPrompt + '\nDevolvé SOLO el JSON, sin markdown.' },
-                { role: 'user', content: userPayload }
-            ],
-            max_tokens: 150,
-            temperature: 0
-        }, {
-            headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'content-type': 'application/json' },
-            timeout: 15000
-        });
-        let text = (response.data.choices?.[0]?.message?.content || '').trim();
-        text = text.replace(/^```(json)?\n/, '').replace(/\n```$/, '').trim();
-        return JSON.parse(text);
+        return JSON.parse(stripJsonFences(result.text));
     } catch (err) {
-        console.error('[FollowUpAgent] Falló la clasificación con OpenAI también:', err.response?.data?.error?.message || err.message);
+        console.error(`[FollowUpAgent] Respuesta de ${result.provider} no es JSON válido:`, err.message);
         return null;
     }
 }

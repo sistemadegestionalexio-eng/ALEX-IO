@@ -1,0 +1,136 @@
+// llmProviderCaller.js -- 1 septiembre 2026
+//
+// Consolida el patrón "Claude Sonnet 5 primero, OpenAI gpt-4o-mini como
+// respaldo" (y, en algunos casos, DeepSeek como tercer respaldo) que
+// estaba duplicado A MANO en 7 lugares distintos del proyecto:
+// promptConsensusService.js, promptCritiqueService.js,
+// promptSynthesisService.js, promptRefinementService.js,
+// followUpAgentService.js (x2: draftFollowUpMessage/classifyChurnRisk), y
+// el Shadow Audit de alexBrain.js (que ni siquiera tenía el respaldo de
+// OpenAI). Deuda técnica identificada y resuelta con calma, antes de que
+// se volviera dolorosa el día que hiciera falta cambiar algo urgente (un
+// modelo deprecado, un timeout) en los 7 lugares a la vez.
+//
+// Diseño: expone los llamadores CRUDOS de cada proveedor (una sola
+// implementación real de "cómo se llama a Claude/OpenAI/DeepSeek/Gemini"),
+// más un orquestador genérico de fallback secuencial para el caso más
+// común (probar proveedores en orden hasta que uno responda). Los sitios
+// que necesitan un patrón DISTINTO (ej. promptConsensusService.js llama a
+// 2 proveedores EN PARALELO y combina lo mejor de cada uno,
+// promptCritiqueService.js llama a 3 EN PARALELO) siguen con su propia
+// orquestación -- lo que consolidan acá es solo la llamada HTTP cruda,
+// para no tener 7 copias ligeramente distintas del mismo payload.
+
+const axios = require('axios');
+const circuitBreaker = require('./circuitBreaker');
+
+const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
+const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
+const DEEPSEEK_KEY = (process.env.DEEPSEEK_API_KEY || '').trim();
+const GEMINI_KEY = (process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '').trim();
+
+function stripJsonFences(text) {
+    return (text || '').trim().replace(/^```(json)?\n?/i, '').replace(/\n?```$/i, '').trim();
+}
+
+/** Claude Sonnet 5, vía api.anthropic.com/v1/messages. Devuelve texto crudo (sin parsear), recortado. Tira excepción si falla o viene vacío. */
+async function callClaude(systemMsg, userPrompt, { maxTokens = 2000, timeout = 15000, thinkingDisabled = true } = {}) {
+    if (!ANTHROPIC_KEY) throw new Error('ANTHROPIC_KEY_NOT_CONFIGURED');
+    const res = await axios.post('https://api.anthropic.com/v1/messages', {
+        model: 'claude-sonnet-5',
+        max_tokens: maxTokens,
+        ...(thinkingDisabled ? { thinking: { type: 'disabled' } } : {}),
+        system: systemMsg,
+        messages: [{ role: 'user', content: userPrompt }]
+    }, {
+        headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        timeout
+    });
+    const text = res.data.content?.[0]?.text;
+    if (!text) throw new Error('CLAUDE_EMPTY_RESPONSE');
+    return text.trim();
+}
+
+/** OpenAI gpt-4o-mini, vía api.openai.com/v1/chat/completions. Mismo contrato que callClaude.
+ * Si se pasa `messages` en opts (array multi-turno completo), se usa tal
+ * cual en vez de construir [{system},{user}] -- necesario para funciones
+ * que arman el historial de conversación como mensajes separados
+ * (ej. extractLeadInfo en alexBrain.js), no como un solo string de usuario. */
+async function callOpenAI(systemMsg, userPrompt, { maxTokens, timeout = 15000, temperature, jsonMode = false, messages } = {}) {
+    if (!OPENAI_KEY) throw new Error('OPENAI_KEY_NOT_CONFIGURED');
+    const body = {
+        model: 'gpt-4o-mini',
+        messages: messages || [{ role: 'system', content: systemMsg }, { role: 'user', content: userPrompt }]
+    };
+    if (maxTokens) body.max_tokens = maxTokens;
+    if (temperature !== undefined) body.temperature = temperature;
+    if (jsonMode) body.response_format = { type: 'json_object' };
+    const res = await axios.post('https://api.openai.com/v1/chat/completions', body, {
+        headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout
+    });
+    const text = res.data.choices?.[0]?.message?.content;
+    if (!text) throw new Error('OPENAI_EMPTY_RESPONSE');
+    return text.trim();
+}
+
+/** DeepSeek deepseek-chat, vía api.deepseek.com/v1/chat/completions (OpenAI-compatible). Mismo contrato (incluido el soporte de `messages` multi-turno). */
+async function callDeepSeek(systemMsg, userPrompt, { timeout = 15000, temperature, messages } = {}) {
+    if (!DEEPSEEK_KEY) throw new Error('DEEPSEEK_KEY_NOT_CONFIGURED');
+    const body = {
+        model: 'deepseek-chat',
+        messages: messages || [{ role: 'system', content: systemMsg }, { role: 'user', content: userPrompt }]
+    };
+    if (temperature !== undefined) body.temperature = temperature;
+    const res = await axios.post('https://api.deepseek.com/v1/chat/completions', body, {
+        headers: { Authorization: `Bearer ${DEEPSEEK_KEY}` }, timeout
+    });
+    const text = res.data.choices?.[0]?.message?.content;
+    if (!text) throw new Error('DEEPSEEK_EMPTY_RESPONSE');
+    return text.trim();
+}
+
+/** Gemini gemini-3.5-flash, con un único texto de usuario ya armado (system+user combinados) -- shape distinto a los otros 3, no comparte firma. */
+async function callGemini(fullUserPrompt, { timeout = 15000, jsonMode = false } = {}) {
+    if (!GEMINI_KEY) throw new Error('GEMINI_KEY_NOT_CONFIGURED');
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_KEY}`;
+    const payload = {
+        contents: [{ role: 'user', parts: [{ text: fullUserPrompt }] }],
+        generationConfig: { thinkingConfig: { thinkingBudget: 0 }, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) }
+    };
+    const res = await axios.post(url, payload, { timeout });
+    const text = res.data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error('GEMINI_EMPTY_RESPONSE');
+    return text.trim();
+}
+
+const RAW_CALLERS = {
+    'claude-sonnet-5': { fn: callClaude, breaker: 'CLAUDE' },
+    'gpt-4o-mini': { fn: callOpenAI, breaker: 'OPENAI' },
+    'deepseek-chat': { fn: callDeepSeek, breaker: 'DEEPSEEK' }
+};
+
+/**
+ * Orquestador genérico de fallback SECUENCIAL -- prueba cada candidato en
+ * orden hasta que uno responda. Para el patrón "probar 2-3 EN PARALELO"
+ * (consenso, crítica), los callers de arriba se usan directo sin pasar
+ * por acá.
+ * @param {Array<'claude-sonnet-5'|'gpt-4o-mini'|'deepseek-chat'>} candidates
+ * @returns {Promise<{provider:string, text:string}|null>} null si todos fallan
+ */
+async function callSequentialFallback(candidates, systemMsg, userPrompt, opts = {}) {
+    for (const name of candidates) {
+        const entry = RAW_CALLERS[name];
+        if (!entry) continue;
+        if (!circuitBreaker.isAvailable(entry.breaker)) continue;
+        try {
+            const text = await entry.fn(systemMsg, userPrompt, opts);
+            circuitBreaker.recordSuccess(entry.breaker);
+            return { provider: name, text };
+        } catch (err) {
+            circuitBreaker.recordFailure(entry.breaker, err.response?.data?.error?.message || err.message);
+        }
+    }
+    return null;
+}
+
+module.exports = { callClaude, callOpenAI, callDeepSeek, callGemini, callSequentialFallback, stripJsonFences };

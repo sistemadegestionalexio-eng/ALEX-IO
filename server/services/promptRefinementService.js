@@ -17,7 +17,6 @@
  * extendido con un campo `kind` para distinguir las dos colas).
  */
 
-const axios = require('axios');
 const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { redis } = require('./redisService');
 const { withLock } = require('../utils/redisLock');
@@ -26,10 +25,9 @@ const { sendOwnerAlertEmail } = require('./emailChannel');
 const { createApprovalToken } = require('../utils/followupApprovalToken');
 const { applyPromptToBotTables } = require('./botConfigService');
 const conversationAnalysisService = require('./conversationAnalysisService');
+const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
 
 const BACKEND_URL = process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
-const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
-const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
 const db = () => supabaseAdmin || supabase;
 
 // Valores de partida, no una decisión de negocio cerrada -- mismo criterio
@@ -77,11 +75,6 @@ async function markChecked(instanceId) {
  * classifyChurnRisk() de followUpAgentService.js.
  */
 async function synthesizeRefinement({ currentPrompt, notes, sampleSize }) {
-    if (!ANTHROPIC_KEY && !OPENAI_KEY) {
-        console.warn('[PromptRefinement] Ni ANTHROPIC_API_KEY ni OPENAI_API_KEY configuradas, no se puede sintetizar. Saltando.');
-        return null;
-    }
-
     const systemPrompt = `Sos un editor senior de prompts para bots de WhatsApp conversacionales. Te paso el prompt actual de un bot y una lista de fricciones reales detectadas en conversaciones recientes con clientes reales. Tu tarea es decidir si hace falta un ajuste concreto al prompt, y si sí, proponer el prompt COMPLETO revisado (no un fragmento, no un diff).
 
 Reglas:
@@ -95,45 +88,22 @@ Respondé ÚNICAMENTE con JSON estricto, sin markdown:
 
     const userPayload = `PROMPT ACTUAL DEL BOT:\n${currentPrompt}\n\nFRICCIONES DETECTADAS EN ${sampleSize} CONVERSACIONES RECIENTES:\n${notes.map(n => `- ${n}`).join('\n')}`;
 
-    if (ANTHROPIC_KEY) {
-        try {
-            const response = await axios.post('https://api.anthropic.com/v1/messages', {
-                model: 'claude-sonnet-5',
-                max_tokens: 3000,
-                thinking: { type: 'disabled' },
-                system: systemPrompt,
-                messages: [{ role: 'user', content: userPayload }]
-            }, {
-                headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-                timeout: 25000
-            });
-            let text = (response.data.content?.[0]?.text || '').trim();
-            text = text.replace(/^```(json)?\n?/i, '').replace(/\n?```$/i, '').trim();
-            return JSON.parse(text);
-        } catch (err) {
-            console.warn('[PromptRefinement] Falló la síntesis con Claude, probando OpenAI:', err.response?.data?.error?.message || err.message);
-        }
+    const result = await callSequentialFallback(
+        ['claude-sonnet-5', 'gpt-4o-mini'],
+        systemPrompt,
+        userPayload,
+        { maxTokens: 3000, timeout: 25000, jsonMode: true }
+    );
+
+    if (!result) {
+        console.error('[PromptRefinement] Falló la síntesis con Claude y con OpenAI -- ningún proveedor disponible.');
+        return null;
     }
 
-    if (!OPENAI_KEY) return null;
-
     try {
-        const response = await axios.post('https://api.openai.com/v1/chat/completions', {
-            model: 'gpt-4o-mini',
-            messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPayload }
-            ],
-            max_tokens: 3000,
-            response_format: { type: 'json_object' }
-        }, {
-            headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'content-type': 'application/json' },
-            timeout: 25000
-        });
-        const text = (response.data.choices?.[0]?.message?.content || '').trim();
-        return JSON.parse(text);
+        return JSON.parse(stripJsonFences(result.text));
     } catch (err) {
-        console.error('[PromptRefinement] Falló la síntesis con OpenAI también:', err.response?.data?.error?.message || err.message);
+        console.error(`[PromptRefinement] Respuesta de ${result.provider} no es JSON válido:`, err.message);
         return null;
     }
 }

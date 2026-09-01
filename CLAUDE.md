@@ -13209,3 +13209,190 @@ nuevo" en una futura sesión.
    Zernio desde `ChannelHub` -- ninguno de los dos se probó todavía contra
    una cuenta real (mismo tipo de límite ya documentado para Meta/Telnyx
    en el resto de este archivo).
+
+---
+
+## 121. DEUDA TÉCNICA RESUELTA -- HELPER COMPARTIDO DE PROVEEDORES DE IA + FALLBACK DE DEEPSEEK EN EXTRACCIÓN DE LEADS (1 septiembre 2026)
+
+Cierre de dos pedidos dados juntos por el dueño: (1) el Priority 1 de un
+informe técnico anterior sobre los roles de cada LLM en AlexBrain --
+agregar DeepSeek como respaldo en `extractLeadInfo()`, que hasta ahora
+solo intentaba Gemini→OpenAI, pese a que DeepSeek es el proveedor
+PRIMARIO del cascade principal de chat (`selectModel()`); y (2) la deuda
+técnica de fondo que motivó no escribir ese fix como una séptima copia
+manual del mismo patrón: el patrón "Claude Sonnet 5 → OpenAI gpt-4o-mini"
+(y variantes) estaba duplicado a mano en 6 archivos distintos, cada uno
+con pequeñas divergencias (timeouts, si usaban `thinking:disabled`, si
+tenían circuitBreaker, formato de respuesta JSON vs texto plano) --
+exactamente el tipo de deuda que se vuelve dolorosa el día que hay que
+cambiar algo urgente (un modelo deprecado, un timeout) bajo presión en
+6 lugares a la vez, en vez de resolverlo con calma ahora que no era una
+emergencia.
+
+### Lo construido: `server/services/llmProviderCaller.js` (nuevo)
+
+Un solo módulo con la implementación REAL y canónica de cómo llamar a
+cada proveedor -- separando "cómo se llama a Claude/OpenAI/DeepSeek" (una
+sola vez) de "en qué orden/patrón se usan los resultados" (que legítimamente
+difiere por caso de uso, y no se forzó a converger):
+
+- `callClaude(systemMsg, userPrompt, opts)`, `callOpenAI(...)`,
+  `callDeepSeek(...)`, `callGemini(fullPrompt, opts)` -- llamadores crudos,
+  un solo lugar por proveedor. `callOpenAI`/`callDeepSeek` aceptan un
+  `messages` completo en `opts` (además del par systemMsg/userPrompt) para
+  los casos que necesitan un historial multi-turno real, no un solo string
+  de usuario -- necesario para `extractLeadInfo()` (ver abajo).
+- `callSequentialFallback(candidates, systemMsg, userPrompt, opts)` --
+  orquestador genérico para el patrón más común: probar proveedores EN
+  ORDEN hasta que uno responda, con `circuitBreaker.isAvailable`/
+  `recordSuccess`/`recordFailure` integrado por defecto. Devuelve
+  `{provider, text}` o `null` si todos fallan.
+- `stripJsonFences(text)` -- el limpiador de fences de markdown
+  (```json ... ```) que estaba copiado a mano en 8+ lugares distintos del
+  proyecto, ahora en uno solo.
+
+**A propósito NO se forzó a `promptConsensusService.js`/
+`promptCritiqueService.js` (los 2 servicios que llaman a 2-3 proveedores
+EN PARALELO para consenso/crítica) a usar `callSequentialFallback`** --
+su patrón real es fan-out paralelo con `Promise.allSettled`, estructuralmente
+distinto de un fallback secuencial. En su lugar, se migraron sus
+`PROVIDERS[name]` internos para usar los llamadores crudos
+(`callClaude`/`callOpenAI`/`callDeepSeek`) en vez de su propio
+`axios.post` copiado, preservando intacta su orquestación paralela y su
+manejo propio de circuitBreaker (que ya tenían).
+
+### Los 8 sitios migrados/arreglados
+
+1. **`promptSynthesisService.js`** (`generateDraft`/`synthesizePrompt`) --
+   su `callWithFallback()` interno (Claude→OpenAI secuencial, ya tenía
+   circuitBreaker) se reemplazó por `callSequentialFallback()` completo --
+   este archivo se había escrito ESTA MISMA SESIÓN como el patrón más
+   cercano al ideal; ahora usa el helper real en vez de ser su propia
+   copia.
+2. **`promptRefinementService.js`** (`synthesizeRefinement()`) -- Claude→
+   OpenAI secuencial, sin circuitBreaker antes; ahora lo tiene gratis por
+   usar el helper.
+3. **`followUpAgentService.js`** (`draftFollowUpMessage()`) -- Claude→
+   OpenAI secuencial, devuelve texto plano (no JSON); sin circuitBreaker
+   antes, ahora sí.
+4. **`followUpAgentService.js`** (`classifyChurnRisk()`) -- mismo patrón,
+   devuelve JSON; la instrucción extra que solo tenía la rama de OpenAI
+   ("Devolvé SOLO el JSON, sin markdown") se retiró -- el `jsonMode:true`
+   compartido (`response_format:{type:'json_object'}`) ya cubre esa
+   necesidad de forma más robusta que una instrucción de texto.
+5. **`promptConsensusService.js`** -- migrado a los llamadores crudos
+   compartidos, orquestación paralela intacta.
+6. **`promptCritiqueService.js`** -- mismo criterio, 3 proveedores en
+   paralelo, orquestación intacta.
+7. **`alexBrain.js`'s `runComplianceAudit()` (Shadow Audit)** -- este era
+   el caso más urgente de arreglar de los 6 originales: era **Claude-ÚNICO,
+   sin ningún respaldo**, a diferencia de todos los demás. Si
+   `ANTHROPIC_API_KEY` fallaba (rate limit, key rotada), el Shadow Audit
+   completo dejaba de correr en silencio para TODOS los tenants -- de
+   hecho ya había pasado meses así una vez en esta misma sesión (ver
+   sección 22, el bug del modelo `claude-3-5-sonnet-20241022` retirado).
+   Ahora usa `callSequentialFallback(['claude-sonnet-5','gpt-4o-mini'], ...)`
+   -- la lógica de efectos secundarios (insert a `shadow_audit_logs`,
+   `sendPagerAlert()`, actualizar `messages.audit_flag`) se quedó
+   intacta y local a `alexBrain.js`, como corresponde (no es parte del
+   patrón de llamada al LLM, es lógica de negocio de esta función
+   puntual).
+8. **`alexBrain.js`'s `extractLeadInfo()`** -- el fix pedido explícitamente
+   como prioridad 1 (ver abajo).
+
+### El fix de `extractLeadInfo()` (Priority 1)
+
+Antes: `Gemini (si geminiOk) → OpenAI (único fallback) → null`. Con
+`GEMINI_API_KEY` inválida confirmada en producción desde hace meses
+(secciones 32/33/52), la cadena real era efectivamente
+"OpenAI o nada" -- y si además OpenAI se queda sin crédito (ya
+confirmado que pasa en este entorno, secciones 106/110/117), la
+extracción de leads fallaba por completo, silenciosamente, sin que
+DeepSeek (el proveedor PRIMARIO y mejor aprovisionado del resto del
+proyecto) tuviera ninguna oportunidad de intentarlo.
+
+Ahora: `Gemini → OpenAI → DeepSeek → null`. El llamado a Gemini se
+mantuvo tal cual (formato bespoke de Google `generateContent`, con
+historial multi-turno armado como `contents[]` -- no es OpenAI-compatible,
+no se fuerza a converger con el resto). OpenAI y DeepSeek comparten el
+mismo array de mensajes (`extractionMessages`, con el historial real +
+la consigna de extracción), armado una sola vez y pasado al helper
+compartido vía la opción `messages` nueva de `callOpenAI`/`callDeepSeek`.
+De paso se corrigió una inconsistencia menor: antes solo Gemini tenía
+`circuitBreaker.recordSuccess`/`recordFailure` en esta función -- OpenAI
+no tenía ninguno de los dos. Ahora los 3 proveedores (Gemini, OpenAI,
+DeepSeek) registran éxito/fallo real en el circuit breaker compartido.
+
+El "LEAD SCHEMA GUARD" (segunda llamada a OpenAI que sanitiza el JSON ya
+extraído) se dejó igual en su lógica -- solo se reescribió para pegarle
+al helper compartido en vez de su propio `axios.post`, mismo
+comportamiento externo (si falla, cae al `parsed` sin sanitizar, no
+tira la extracción entera).
+
+### Impacto real en el objetivo de negocio (leads con temperatura para el cierre)
+
+El dueño planteó como objetivo de fondo: "AlexBrain con un buen prompt
+genere buenos leads con temperatura para el cierre". `scoringService.js`
+(el cálculo determinístico de score 0-100 a partir de la temperatura +
+señales de texto, confirmado sin ningún LLM de por medio) nunca fue el
+punto débil real -- el riesgo estaba río arriba, en `extractLeadInfo()`,
+la única función que le asigna la temperatura inicial (COLD/WARM/HOT) a
+un lead antes de que `scoringService.js` sume sus puntos. Con Gemini
+roto y OpenAI con crédito inestable, la cadena vieja podía silenciosamente
+dejar de generar leads nuevos para CUALQUIER tenant (mismo síntoma exacto
+ya diagnosticado y resuelto una vez para Gemini en la sección 32 -- este
+fix cierra el mismo tipo de gap para cuando además falla OpenAI). Ahora
+la cadena tiene 3 intentos reales antes de rendirse, usando el proveedor
+con mejor historial de disponibilidad del proyecto (DeepSeek) como
+último recurso antes de `null`.
+
+### Informe técnico -- roles actuales de los proveedores de IA en AlexBrain (post-fix)
+
+| Función | Proveedores (orden) | Fallback real | Notas |
+|---|---|---|---|
+| `generateResponse()` (cascade principal de chat, `selectModel()`) | DeepSeek → OpenAI → MiniMax → Gemini (simple/conversational); mismo orden para complex desde la sección 106 | ✅ Cascade completa, un solo `PRIORITY` (sección 110 -- ya no hay una segunda lista de fallback desincronizada) | MiniMax confirmado sin configurar en producción (sección 106) -- efectivamente Deepseek→OpenAI→Gemini hoy. |
+| `extractLeadInfo()` (temperatura/score inicial del lead) | Gemini → OpenAI → **DeepSeek (nuevo)** | ✅ 3 intentos reales | Arreglado en esta sección. Gemini roto en producción desde hace meses -- en la práctica hoy es OpenAI→DeepSeek. |
+| `runComplianceAudit()` (Shadow Audit) | **Claude → OpenAI (nuevo)** | ✅ Antes era Claude-único sin ningún respaldo | Arreglado en esta sección -- el más urgente de los 7 sitios originales. |
+| `getEmbedding()` (RAG + memoria de largo plazo) | OpenAI únicamente | ❌ Sin fallback | Punto único de falla real, no tocado en esta pasada -- si OpenAI cae, RAG/memoria dejan de funcionar en silencio para toda la plataforma. |
+| `transcribeAudio()` (STT de notas de voz) | OpenAI Whisper únicamente | ❌ Sin fallback | Mismo tipo de gap que embeddings -- si OpenAI cae, las notas de voz fallan con el mensaje genérico ya documentado (`whatsappSaas.js`). |
+| `generateTTS()` (voz saliente) | OpenAI TTS primario, MiniMax TTS codeado pero sin key configurada | ⚠️ Fallback de papel | Sin cambios en esta pasada. |
+| `promptConsensusService.js`/`promptCritiqueService.js` (Wizard) | 2-3 proveedores en PARALELO (OpenAI+Claude[+DeepSeek]) | ✅ Ya tenían degradación por diseño | Migrados a los llamadores crudos compartidos, sin cambio de comportamiento. |
+| `promptSynthesisService.js`/`promptRefinementService.js` (Wizard) | Claude → OpenAI secuencial | ✅ | Migrados a `callSequentialFallback`, ganan circuitBreaker donde no lo tenían. |
+| `followUpAgentService.js` (redacción de seguimiento + detección de churn) | Claude → OpenAI secuencial | ✅ | Migrados a `callSequentialFallback`. |
+
+**Conclusión honesta:** de los 2 puntos únicos de falla real que quedan
+(`getEmbedding()`, `transcribeAudio()`, ambos OpenAI-únicos), ninguno se
+tocó en esta pasada -- no eran parte del pedido (Priority 1 era
+específicamente `extractLeadInfo()`), y agregar un fallback a embeddings
+requeriría manejar que Gemini/otros proveedores devuelven vectores de
+dimensión distinta a `text-embedding-3-small` (1536), lo cual rompería
+cualquier búsqueda vectorial ya indexada con la dimensión vieja -- un
+cambio de mayor alcance, no una simple sustitución de llamador. Quedan
+anotados como el siguiente hallazgo de mayor valor si se repite el mismo
+ejercicio de auditoría de roles de LLM en el futuro.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 8 archivos backend tocados
+  (`llmProviderCaller.js` nuevo, `promptRefinementService.js`,
+  `followUpAgentService.js`, `promptSynthesisService.js`,
+  `promptConsensusService.js`, `promptCritiqueService.js`,
+  `alexBrain.js`).
+- Test suite completo: **44/44** reales, sin regresiones.
+- **Script descartable con `axios.post` mockeado** (sin gastar crédito
+  real, dado que OpenAI/DeepSeek están confirmados con problemas de
+  saldo en este entorno) forzando el fallo secuencial de Gemini y OpenAI
+  para `extractLeadInfo()` -- **6/6 checks**: Gemini se intenta primero y
+  falla, OpenAI se intenta segundo y falla, **DeepSeek responde y el lead
+  se extrae correctamente** (`name: "Roberto Fenwick"`, dato real del
+  mensaje de prueba), y el LEAD SCHEMA GUARD se intenta después (falla
+  con gracia, conserva el resultado de DeepSeek en vez de perderlo).
+  Script borrado al terminar, sin dejar nada descartable en el repo.
+
+### Pendiente
+
+Ninguno técnico de esta pasada. Los 2 puntos únicos de falla real
+(`getEmbedding()`/`transcribeAudio()`, ambos OpenAI-únicos) quedan
+documentados arriba como el siguiente hallazgo de valor, no resueltos --
+requieren una decisión de diseño sobre dimensión de embeddings antes de
+poder tocarse, fuera del alcance de "agregar un fallback simple".

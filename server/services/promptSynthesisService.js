@@ -17,11 +17,8 @@
 // Claude->OpenAI. Soporta un reintento (extraViolationsContext) para el
 // gate de la Etapa 4 en promptWizardRoutes.js.
 
-const axios = require('axios');
-const circuitBreaker = require('./circuitBreaker');
+const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
 
-const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
-const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
 const TIMEOUT_MS = 25000; // mismo margen que promptConsensusService.js/promptCritiqueService.js
 
 const SYNTH_SCHEMA_INSTRUCTIONS = `Respondé SOLO con este JSON exacto, sin markdown, sin texto fuera del JSON:
@@ -44,60 +41,24 @@ const SYNTH_SCHEMA_INSTRUCTIONS = `Respondé SOLO con este JSON exacto, sin mark
   }
 }`;
 
-function stripJsonFences(text) {
-    return (text || '').trim().replace(/^```(json)?\n?/i, '').replace(/\n?```$/i, '').trim();
-}
-
-async function callClaude(systemMsg, userPrompt) {
-    const res = await axios.post('https://api.anthropic.com/v1/messages', {
-        model: 'claude-sonnet-5',
-        max_tokens: 2500,
-        thinking: { type: 'disabled' },
-        system: systemMsg,
-        messages: [{ role: 'user', content: userPrompt }]
-    }, {
-        headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        timeout: TIMEOUT_MS
-    });
-    const text = res.data.content?.[0]?.text;
-    if (!text) throw new Error('CLAUDE_EMPTY_RESPONSE');
-    return text;
-}
-
-async function callOpenAI(systemMsg, userPrompt) {
-    const res = await axios.post('https://api.openai.com/v1/chat/completions', {
-        model: 'gpt-4o-mini',
-        messages: [{ role: 'system', content: systemMsg }, { role: 'user', content: userPrompt }],
-        response_format: { type: 'json_object' }
-    }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: TIMEOUT_MS });
-    const text = res.data.choices?.[0]?.message?.content;
-    if (!text) throw new Error('OPENAI_EMPTY_RESPONSE');
-    return text;
-}
-
 /** Claude primero, OpenAI como respaldo -- devuelve null si ambos fallan (el caller decide el siguiente fallback). */
 async function callWithFallback(systemMsg, userPrompt) {
-    if (ANTHROPIC_KEY && circuitBreaker.isAvailable('CLAUDE')) {
-        try {
-            const text = await callClaude(systemMsg, userPrompt);
-            circuitBreaker.recordSuccess('CLAUDE');
-            return { provider: 'claude-sonnet-5', json: JSON.parse(stripJsonFences(text)) };
-        } catch (err) {
-            circuitBreaker.recordFailure('CLAUDE', err.message);
-            console.warn('[PromptSynthesis] Falló Claude, probando OpenAI:', err.response?.data?.error?.message || err.message);
-        }
+    const result = await callSequentialFallback(
+        ['claude-sonnet-5', 'gpt-4o-mini'],
+        systemMsg,
+        userPrompt,
+        { maxTokens: 2500, timeout: TIMEOUT_MS, jsonMode: true }
+    );
+    if (!result) {
+        console.warn('[PromptSynthesis] Falló Claude y OpenAI también -- ningún proveedor disponible.');
+        return null;
     }
-    if (OPENAI_KEY && circuitBreaker.isAvailable('OPENAI')) {
-        try {
-            const text = await callOpenAI(systemMsg, userPrompt);
-            circuitBreaker.recordSuccess('OPENAI');
-            return { provider: 'gpt-4o-mini', json: JSON.parse(stripJsonFences(text)) };
-        } catch (err) {
-            circuitBreaker.recordFailure('OPENAI', err.message);
-            console.warn('[PromptSynthesis] Falló OpenAI también:', err.response?.data?.error?.message || err.message);
-        }
+    try {
+        return { provider: result.provider, json: JSON.parse(stripJsonFences(result.text)) };
+    } catch (err) {
+        console.warn(`[PromptSynthesis] Respuesta de ${result.provider} no es JSON válido:`, err.message);
+        return null;
     }
-    return null;
 }
 
 /**
