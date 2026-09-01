@@ -13668,6 +13668,138 @@ seguimiento, no solo el aprendizaje.
 
 ---
 
+## 125. EL BOT PARTICIPA EN GRUPOS DE WHATSAPP -- CONTENIDO PROPIO, Q&A POR MENCIÓN, RED DE SEGURIDAD MÍNIMA (1 septiembre 2026)
+
+El dueño pidió que ALEX IO pueda entrar a un grupo de WhatsApp y ser
+"el moderador" -- lo planteó como que el bot entre como admin. Antes de
+construir nada se investigó y se planificó (Plan Mode), con 2 rondas de
+`AskUserQuestion` para no adivinar el alcance real. El diseño terminó
+siendo bastante distinto del pedido original ("moderador que expulsa
+gente") -- el dueño confirmó explícitamente que el eje real es que el
+bot **sume valor real a la conversación**, no que sea un policía:
+
+1. El bot **también postea contenido propio** de tanto en tanto (tips,
+   novedades del negocio), no solo responde cuando le hablan.
+2. Responde cuando lo **@mencionan**, con el mismo prompt/IA que ya
+   tiene ese bot configurado.
+3. Un **mínimo de red de seguridad** (avisar, nunca expulsar sola) ante
+   palabras prohibidas -- chico, no es el foco.
+
+### Grounding real (antes de escribir código)
+
+- **Baileys 6.17.16** (instalado) expone `groupFetchAllParticipating()`,
+  `groupAcceptInvite(code)`, `groupMetadata(jid)` -- ninguna requiere que
+  el bot sea admin. **El bot NO puede auto-promoverse a admin** -- eso
+  solo lo hace un humano desde WhatsApp. Como el diseño confirmado no
+  necesita admin para nada, esto no bloqueó nada.
+- Hoy el pipeline ignora TODO mensaje de grupo por diseño
+  (`WHATSAPP_IGNORE_GROUPS`, default `true`, `whatsappSaas.js` línea
+  ~93) -- cero infraestructura de grupos existía antes de esto.
+- Se agregó un **segundo** `sock.ev.on('messages.upsert', ...)` dentro
+  de `connectToWhatsApp()`, sin tocar `handleQRMessage()` ni el motor de
+  conexión -- Node's EventEmitter soporta varios listeners del mismo
+  evento sin conflicto, evitando por completo la "fase riesgosa" del
+  refactor pendiente (sección 71).
+
+### Lo construido
+
+- **`server/sql/48_WHATSAPP_GROUP_SETTINGS.sql`** (nueva, **pendiente de
+  correr en Supabase**): tabla `whatsapp_group_settings` (una fila por
+  `instance_id`+`group_jid`, con `enabled`/`mention_qa_enabled`/
+  `content_posting_enabled`+cooldown/`safety_net_enabled`+
+  `banned_words`) + `business_settings.whatsapp_groups_purchased`
+  (addon pago, mismo patrón exacto que Seguimiento/Campañas/Voz --
+  `services/addonAccess.js`, `VALID_ADDONS` en `routes/superadmin.js`).
+  Sin tabla de auditoría aparte -- se reusa `bot_events` (ya existente,
+  `services/whatsapp/botTelemetry.js`'s `logBotEvent()`).
+- **`server/services/whatsapp/whatsappGroupService.js`** (nuevo):
+  - `handleGroupMessage(sock, msg, instanceId)` -- red de seguridad
+    (banned words, whole-word case-insensitive, cooldown de 5 min en
+    memoria por `(groupJid, senderJid)` para no avisar en ráfaga, nunca
+    expulsa/borra) + Q&A por mención (`alexBrain.generateResponse()` con
+    el `botConfig` real vía `loadInstanceConfig()`, solo ese mensaje
+    como historial -- sin arrastrar el chat del grupo).
+  - `draftGroupContentPost()`/`checkGroupContentPosts()` -- contenido
+    propio periódico vía `callSequentialFallback(['claude-sonnet-5',
+    'gpt-4o-mini', 'deepseek-chat'], ...)` (el helper compartido de la
+    sección 121), respetando el cooldown configurable por grupo (default
+    24hs). `startWhatsAppGroupContentProcessor()` registrado en
+    `lifecycle/backgroundJobs.js` junto a los otros 4 processors,
+    corriendo cada 30 min.
+- **`server/routes/saas/whatsappGroupRoutes.js`** (nuevo, montado en
+  `/api/saas/whatsapp-groups`): `GET /` (mergea
+  `groupFetchAllParticipating()` en vivo con la config guardada),
+  `POST /:groupJid/settings` (upsert), `POST /join` (extrae el código de
+  un link `chat.whatsapp.com/...` y llama `groupAcceptInvite()`). Los 3
+  gateados por `hasAddon(req, 'whatsapp_groups_purchased')` +
+  `verifyInstanceOwnership()` (mismo helper ya usado en el resto de
+  `routes/saas/*`).
+- **`client/src/components/WhatsAppGroupPanel.jsx`** (nuevo), insertado
+  en `ConfigTab.jsx` justo debajo de `<VoiceAgentPanel />`, **solo
+  visible para bots Baileys** (`selected?.provider === 'baileys'`, Meta
+  Cloud/360dialog no exponen grupos). Nota fija y honesta: "El bot
+  participa como miembro normal del grupo -- no puede expulsar a nadie
+  por ahora."
+
+### Fuera de alcance (confirmado explícitamente con el dueño)
+
+Expulsar/banear, borrar mensajes ajenos (aunque Baileys sí lo soporta
+técnicamente como admin -- confirmado en el código instalado: comentario
+real en `messages-send.js` sobre borrar "como admin" si el chat es
+grupo y el bot no es el autor), mensaje de bienvenida a nuevos miembros,
+detección de spam/flood más allá de palabras prohibidas.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 4 archivos backend tocados/nuevos. Transform-check
+  con esbuild en `WhatsAppGroupPanel.jsx`/`ConfigTab.jsx`. Test suite
+  completo: **44/44**.
+- **Lógica pura** (matcher de palabras prohibidas + extractor de código
+  de invitación desde distintos formatos de URL): **14/14 checks**.
+- **Llamada real a la cascada de IA** (sin mocks) para
+  `draftGroupContentPost()` -- confirmado que corre el flujo completo
+  (Claude→OpenAI→DeepSeek) y degrada a `null` sin crashear cuando
+  ninguno responde (mismo problema de crédito/keys ya documentado
+  repetidas veces en este entorno local, secciones 106/110/117 -- no un
+  bug de este código).
+- **Round-trip HTTP real** (servidor Express real montando el router
+  real + Supabase real + 2 tenants descartables): **4/4 checks reales**
+  -- gate del addon (403 sin comprar), aislamiento por tenant confirmado
+  en `GET` y `POST /settings` (404 genérico para el bot de otro
+  tenant, sin tocar su fila real), `POST /join` con `instanceId` ajeno
+  → 404. **2 checks se saltearon honestamente** (CRUD real de
+  `whatsapp_group_settings`) porque la migración 48 todavía no corrió --
+  confirmado con el error real de Postgrest, no simulado.
+- **Boot real del servidor completo** (conectado a la Supabase real de
+  producción): `System Online`, el processor nuevo
+  (`[WhatsAppGroup] Procesador de contenido propio de grupos
+  iniciado...`) arrancó junto a los otros 4, sin errores. Se detuvo el
+  proceso apenas se confirmó el boot limpio -- una instancia local sin
+  `PROCESS_ROLE=backup` corre `restoreSessions()` como cualquier
+  "primary" (sección 55/99), y dejarla viva de más hubiera arriesgado el
+  mismo problema de sesión duplicada ya documentado; el log confirmó
+  "0 sesiones únicas para restaurar" antes de detenerlo, así que no hubo
+  ningún intento real de reconexión contra WhatsApp de producción.
+
+### Pendiente
+
+1. **El dueño tiene que correr `48_WHATSAPP_GROUP_SETTINGS.sql`** en el
+   SQL Editor de Supabase -- sin eso, el gate de addon y el ownership
+   check ya funcionan (no dependen de la tabla nueva), pero listar/
+   guardar grupos falla con un error real de columna/tabla faltante.
+2. Prender el addon para al menos un tenant real vía
+   `POST /api/superadmin/set-addon` (`{tenantId, addon:
+   'whatsapp_groups_purchased', enabled: true}`) -- no hay panel de
+   SuperAdmin dedicado para esto todavía, mismo patrón que los otros
+   addons al momento de lanzarse.
+3. Lo que NO se puede probar desde este entorno (requiere el dueño con
+   un número/grupo real de WhatsApp): unirse a un grupo real por invite
+   link, confirmar que el mensaje de mención/contenido propio realmente
+   llega y se ve bien, confirmar que `groupFetchAllParticipating()`
+   lista los grupos reales de ese número.
+
+---
+
 ## 124. CRM PRO PIPELINE — AUTO-TAG POR TEMPERATURA + SIDEBAR COLAPSABLE + CONTACTO MULTICANAL DESDE LA TARJETA (1 septiembre 2026)
 
 Ejecución del plan aprobado por el dueño para "terminar el día" con 3
