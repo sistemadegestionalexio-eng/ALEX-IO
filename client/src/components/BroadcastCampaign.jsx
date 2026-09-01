@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Send, Filter, Users, Calendar, Tag, Thermometer, CheckCircle2, AlertTriangle, Loader, Zap, Plus, X, Image as ImageIcon, Video, FileText, Music, Lock } from 'lucide-react';
-import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
+import { Send, Filter, Users, Calendar, Tag, Thermometer, CheckCircle2, AlertTriangle, Loader, Zap, Plus, X, Image as ImageIcon, Video, FileText, Music, Lock, UploadCloud, Clock } from 'lucide-react';
+import { fetchJsonWithApiFallback, getAuthHeaders, getPreferredApiBase } from '../api';
 
 // --- Constantes Estéticas ---
 const TEMP_COLORS = {
@@ -9,8 +9,8 @@ const TEMP_COLORS = {
   COLD: { bg: "rgba(59, 130, 246, 0.15)", border: "rgba(59, 130, 246, 0.4)", text: "#60a5fa", icon: "❄️" },
 };
 
-const DELAY_MIN = 35000;
-const DELAY_MAX = 60000;
+const MEDIA_ACCEPT = { image: 'image/*', video: 'video/*', audio: 'audio/*', document: '.pdf,.doc,.docx' };
+const MAX_VARIANTS = 5;
 
 // --- Sub-componentes ---
 function TempBadge({ temp }) {
@@ -50,11 +50,23 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
   const [bots, setBots]                 = useState([]);
   const [tags, setTags]                 = useState([]);
 
-  // Mensaje
-  const [message, setMessage]           = useState("");
+  // Mensaje -- lista de variantes (1 sep 2026: mandar el mismo texto exacto
+  // a muchos destinatarios también dispara bloqueos de WhatsApp, así que
+  // en vez de un solo mensaje se rota entre varias redacciones).
+  const [variants, setVariants]         = useState([""]);
+  const [activeVariantIndex, setActiveVariantIndex] = useState(0);
+  const variantRefs                     = useRef([]);
   const [mediaType, setMediaType]       = useState("image");
   const [mediaUrl, setMediaUrl]         = useState("");
-  const textareaRef                     = useRef(null);
+  const [mediaFileName, setMediaFileName] = useState("");
+  const [mediaUploading, setMediaUploading] = useState(false);
+  const mediaFileInputRef               = useRef(null);
+
+  // Tiempos de envío (anti-ban) -- visibles y configurables por el usuario,
+  // con ramp de calentamiento para líneas nuevas/frías (1 sep 2026).
+  const [delayConfig, setDelayConfig]   = useState(null); // null mientras carga
+  const [warmupMessagesSent, setWarmupMessagesSent] = useState(null);
+  const [delaySaving, setDelaySaving]   = useState(false);
 
   // Campaña
   const [preflight, setPreflight]       = useState(null); // null | "loading" | "ok" | "error"
@@ -108,6 +120,59 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
     }
   }, [selectedBot, isTemplate, bots]);
 
+  // El anti-ban solo aplica a Baileys (los proveedores de API oficial no lo
+  // necesitan) -- un bot sin `provider` seteado se asume Baileys, mismo
+  // criterio que usa el backend (`config.provider || 'baileys'`).
+  const currentBotProvider = bots.find(b => b.id === selectedBot)?.provider;
+  const showAntiBanPanel = selectedBot === "all" || !currentBotProvider || currentBotProvider === "baileys";
+
+  // --- Cargar config de tiempos de envío (anti-ban / warm-up) ---
+  useEffect(() => {
+    if (!showAntiBanPanel) return;
+    const loadDelayConfig = async () => {
+      try {
+        const instanceParam = selectedBot !== "all" ? `?instanceId=${encodeURIComponent(selectedBot)}` : "";
+        const { data } = await fetchJsonWithApiFallback(`/api/saas/campaigns/delay-config${instanceParam}`, {
+          headers: getAuthHeaders()
+        });
+        setDelayConfig(data.config);
+        setWarmupMessagesSent(data.warmupMessagesSent ?? null);
+      } catch (e) {
+        console.error("Error loading delay config", e);
+        setDelayConfig({ coldLineMode: false, steadyMinSeconds: 35, steadyMaxSeconds: 60, warmupStages: [] });
+      }
+    };
+    loadDelayConfig();
+  }, [selectedBot, showAntiBanPanel]);
+
+  const saveDelayConfig = async () => {
+    setDelaySaving(true);
+    try {
+      const { response, data } = await fetchJsonWithApiFallback("/api/saas/campaigns/delay-config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify(delayConfig),
+      });
+      if (response.ok && data.success) {
+        setDelayConfig(data.config);
+      } else {
+        alert(data.error || "No se pudo guardar la configuración de tiempos.");
+      }
+    } catch (e) {
+      alert("Falló la conexión al guardar los tiempos.");
+    } finally {
+      setDelaySaving(false);
+    }
+  };
+
+  const updateWarmupStage = (idx, field, value) => {
+    setDelayConfig(prev => {
+      const stages = [...prev.warmupStages];
+      stages[idx] = { ...stages[idx], [field]: value };
+      return { ...prev, warmupStages: stages };
+    });
+  };
+
   // --- Buscar leads con filtros ---
   const fetchLeads = useCallback(async () => {
     setLoading(true);
@@ -148,18 +213,67 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
     }
   };
 
-  // --- Insertar variable en el textarea ---
+  // --- Insertar variable en la variante activa ---
   const insertVar = (variable) => {
-    const ta    = textareaRef.current;
+    const idx = activeVariantIndex;
+    const ta  = variantRefs.current[idx];
     if (!ta) return;
     const start = ta.selectionStart;
     const end   = ta.selectionEnd;
-    const next  = message.slice(0, start) + variable + message.slice(end);
-    setMessage(next);
+    setVariants(prev => {
+      const next = [...prev];
+      next[idx] = next[idx].slice(0, start) + variable + next[idx].slice(end);
+      return next;
+    });
     setTimeout(() => {
       ta.selectionStart = ta.selectionEnd = start + variable.length;
       ta.focus();
     }, 0);
+  };
+
+  // --- Variantes de mensaje ---
+  const updateVariant = (idx, value) => {
+    setVariants(prev => prev.map((v, i) => (i === idx ? value : v)));
+  };
+  const addVariant = () => {
+    setVariants(prev => (prev.length >= MAX_VARIANTS ? prev : [...prev, ""]));
+  };
+  const removeVariant = (idx) => {
+    setVariants(prev => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
+  };
+
+  // --- Subir archivo real para el adjunto multimedia ---
+  const handleMediaFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setMediaUploading(true);
+    const formData = new FormData();
+    formData.append("file", file);
+    try {
+      const apiBase = getPreferredApiBase();
+      const res = await fetch(`${apiBase}/api/saas/upload-media`, {
+        method: "POST",
+        headers: { ...getAuthHeaders() }, // sin Content-Type: el browser arma el boundary multipart solo
+        body: formData,
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setMediaUrl(data.url);
+        setMediaFileName(file.name);
+      } else {
+        alert(data.error || "Error subiendo el archivo.");
+      }
+    } catch (err) {
+      alert("Falló la conexión al subir el archivo.");
+    } finally {
+      setMediaUploading(false);
+      e.target.value = "";
+    }
+  };
+
+  const clearMedia = () => {
+    setMediaUrl("");
+    setMediaFileName("");
   };
 
   // --- Preflight ---
@@ -188,12 +302,13 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
   // --- Lanzar campaña ---
   const startCampaign = async () => {
     const selectedPhones = Array.from(checked);
+    const nonEmptyVariants = variants.map(v => v.trim()).filter(Boolean);
 
     if (selectedPhones.length === 0) {
       alert("Seleccioná al menos un lead.");
       return;
     }
-    if (!message.trim()) {
+    if (nonEmptyVariants.length === 0) {
       alert("El mensaje no puede estar vacío.");
       return;
     }
@@ -216,7 +331,8 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
               tag: lead?.tag || ''
             };
           }),
-          message,
+          message: nonEmptyVariants[0],
+          variants: nonEmptyVariants,
           isTemplate,
           mediaType:  mediaUrl ? mediaType : null,
           mediaUrl:   mediaUrl || null,
@@ -478,14 +594,36 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
                     ))}
                 </div>
             </div>
-            <textarea
-                ref={textareaRef}
-                value={message}
-                onChange={e => setMessage(e.target.value)}
-                placeholder="Hola {nombre}, un gusto saludarte. Soy {bot}..."
-                className="w-full h-40 bg-slate-950 border border-slate-700 rounded-xl p-4 text-sm text-slate-200 placeholder-slate-600 focus:border-fuchsia-500 outline-none transition-all resize-none"
-            />
-            
+            <div className="space-y-2">
+                {variants.map((v, idx) => (
+                    <div key={idx} className="relative">
+                        <textarea
+                            ref={el => { variantRefs.current[idx] = el; }}
+                            value={v}
+                            onFocus={() => setActiveVariantIndex(idx)}
+                            onChange={e => updateVariant(idx, e.target.value)}
+                            placeholder={idx === 0 ? "Hola {nombre}, un gusto saludarte. Soy {bot}..." : `Variante ${idx + 1} -- redacción distinta para no repetir el mismo texto`}
+                            className="w-full h-24 bg-slate-950 border border-slate-700 rounded-xl p-3 pr-9 text-sm text-slate-200 placeholder-slate-600 focus:border-fuchsia-500 outline-none transition-all resize-none"
+                        />
+                        {variants.length > 1 && (
+                            <button onClick={() => removeVariant(idx)} title="Quitar variante" className="absolute top-2 right-2 text-slate-500 hover:text-red-400 transition-colors">
+                                <X size={14} />
+                            </button>
+                        )}
+                    </div>
+                ))}
+                {variants.length < MAX_VARIANTS && (
+                    <button onClick={addVariant} className="w-full py-2 rounded-lg text-[10px] font-bold bg-slate-800/60 border border-slate-700 text-slate-400 hover:text-fuchsia-400 hover:border-fuchsia-500/40 transition-all flex items-center justify-center gap-1">
+                        <Plus size={12} /> Agregar variante ({variants.length}/{MAX_VARIANTS})
+                    </button>
+                )}
+                {variants.length > 1 && (
+                    <p className="text-[10px] text-slate-500 leading-relaxed">
+                        Cada destinatario recibe una variante distinta, rotando en orden -- mandar el mismo texto exacto a muchos también dispara bloqueos de WhatsApp.
+                    </p>
+                )}
+            </div>
+
             <div className="space-y-2">
                 <label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Adjunto Multimedia</label>
                 <div className="flex gap-2">
@@ -495,8 +633,20 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
                         <option value="audio">Audio</option>
                         <option value="document">PDF</option>
                     </select>
-                    <input type="text" value={mediaUrl} onChange={e => setMediaUrl(e.target.value)} placeholder="Pegar URL pública del archivo..." className="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200 outline-none focus:border-fuchsia-500" />
+                    <input type="file" ref={mediaFileInputRef} onChange={handleMediaFileChange} accept={MEDIA_ACCEPT[mediaType]} className="hidden" />
+                    <button onClick={() => mediaFileInputRef.current?.click()} disabled={mediaUploading} className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-slate-800 border border-slate-700 text-slate-300 hover:border-fuchsia-500/50 transition-all disabled:opacity-60">
+                        {mediaUploading ? <Loader size={13} className="animate-spin" /> : <UploadCloud size={13} />}
+                        {mediaUploading ? "Subiendo..." : "Subir archivo"}
+                    </button>
                 </div>
+                {mediaFileName ? (
+                    <div className="flex items-center justify-between bg-slate-950 border border-slate-700 rounded-lg px-3 py-2">
+                        <span className="text-[11px] text-emerald-400 font-mono truncate">{mediaFileName}</span>
+                        <button onClick={clearMedia} title="Quitar archivo" className="text-slate-500 hover:text-red-400 transition-colors"><X size={13} /></button>
+                    </div>
+                ) : (
+                    <input type="text" value={mediaUrl} onChange={e => setMediaUrl(e.target.value)} placeholder="...o pegar una URL pública del archivo" className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200 outline-none focus:border-fuchsia-500" />
+                )}
             </div>
             <div className="flex items-center gap-4 pt-2">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -510,16 +660,76 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
         {/* Panel de Control y Anti-ban */}
         <div className="space-y-4">
             <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-5 space-y-4">
-                <div className="bg-amber-900/20 border border-amber-600/30 rounded-xl p-4 flex gap-3">
-                    <AlertTriangle size={20} className="text-amber-500 shrink-0 mt-1" />
-                    <div>
-                        <h4 className="text-xs font-bold text-amber-500 uppercase tracking-wider mb-1">Estrategia Anti-Ban</h4>
-                        <p className="text-[10px] text-amber-200/70 leading-relaxed">
-                            Retraso aleatorio de 35-60 segundos activo. 
-                            Recomendamos no enviar más de 50 mensajes diarios desde cuentas nuevas en Baileys.
-                        </p>
+                {showAntiBanPanel && delayConfig ? (
+                    <div className="bg-amber-900/20 border border-amber-600/30 rounded-xl p-4 space-y-3">
+                        <h4 className="text-xs font-bold text-amber-500 uppercase tracking-wider flex items-center gap-2">
+                            <Clock size={14} /> Tiempos de envío (Anti-Ban)
+                        </h4>
+
+                        <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={delayConfig.coldLineMode}
+                                onChange={e => setDelayConfig(prev => ({ ...prev, coldLineMode: e.target.checked }))}
+                                className="accent-amber-500"
+                            />
+                            <span className="text-[11px] font-bold text-amber-200/90">Esta línea es nueva / fría (recomendado en números recién conectados)</span>
+                        </label>
+
+                        {delayConfig.coldLineMode && (
+                            <div className="bg-black/20 rounded-lg p-3 space-y-2">
+                                <p className="text-[9px] text-amber-200/60 uppercase tracking-widest font-bold">Ritmo de calentamiento (bajando de a poco)</p>
+                                {delayConfig.warmupStages.map((stage, idx) => (
+                                    <div key={idx} className="flex items-center gap-2 text-[11px] text-amber-100/80">
+                                        <span>Primeros</span>
+                                        <input
+                                            type="number" min={1} value={stage.untilMessageCount}
+                                            onChange={e => updateWarmupStage(idx, 'untilMessageCount', Number(e.target.value))}
+                                            className="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-center text-slate-200"
+                                        />
+                                        <span>msjs cada</span>
+                                        <input
+                                            type="number" min={1} value={Math.round(stage.delaySeconds / 60)}
+                                            onChange={e => updateWarmupStage(idx, 'delaySeconds', Number(e.target.value) * 60)}
+                                            className="w-12 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-center text-slate-200"
+                                        />
+                                        <span>min</span>
+                                    </div>
+                                ))}
+                                {warmupMessagesSent !== null && selectedBot !== "all" && (
+                                    <p className="text-[10px] text-emerald-400 font-bold pt-1">
+                                        Esta línea ya mandó {warmupMessagesSent} mensaje(s) de campaña.
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
+                        <div className="flex items-center gap-2 text-[11px] text-amber-100/80 flex-wrap">
+                            <span>Ritmo normal (línea ya calentada):</span>
+                            <input
+                                type="number" min={1} value={delayConfig.steadyMinSeconds}
+                                onChange={e => setDelayConfig(prev => ({ ...prev, steadyMinSeconds: Number(e.target.value) }))}
+                                className="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-center text-slate-200"
+                            />
+                            <span>a</span>
+                            <input
+                                type="number" min={1} value={delayConfig.steadyMaxSeconds}
+                                onChange={e => setDelayConfig(prev => ({ ...prev, steadyMaxSeconds: Number(e.target.value) }))}
+                                className="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-center text-slate-200"
+                            />
+                            <span>seg</span>
+                        </div>
+
+                        <button onClick={saveDelayConfig} disabled={delaySaving} className="w-full py-2 rounded-lg text-[11px] font-bold bg-amber-600/20 border border-amber-500/40 text-amber-400 hover:bg-amber-600/30 transition-all disabled:opacity-60">
+                            {delaySaving ? "Guardando..." : "Guardar tiempos"}
+                        </button>
                     </div>
-                </div>
+                ) : showAntiBanPanel ? (
+                    <div className="bg-amber-900/20 border border-amber-600/30 rounded-xl p-4 flex gap-3">
+                        <Loader size={16} className="text-amber-500 animate-spin shrink-0 mt-1" />
+                        <p className="text-[10px] text-amber-200/70">Cargando tiempos de envío...</p>
+                    </div>
+                ) : null}
 
                 {preflight && (
                     <div className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${preflight === 'ok' ? 'bg-green-900/20 border-green-500/30 text-green-400' : 'bg-red-900/20 border-red-500/30 text-red-400'}`}>

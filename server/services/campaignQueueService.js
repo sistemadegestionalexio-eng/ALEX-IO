@@ -15,6 +15,131 @@ const { getTemplateConfig, buildTemplateComponents } = require('./followUpAgentS
 const optOutService = require('./optOutService');
 const redisService = require('./redisService');
 
+// --- Config de delay anti-ban, configurable por tenant + warm-up de
+// línea fría (1 sep 2026, pedido explícito del dueño) ---
+//
+// Los defaults viven en código, no en la fila -- un tenant con
+// `campaign_delay_config: {}` ya los tiene; solo las claves presentes en
+// el override pisan el default correspondiente. `warmupStages` es un
+// ramp escalonado: mientras `whatsapp_sessions.warmup_messages_sent`
+// (contador acumulado por LÍNEA, no por campaña -- un warm-up real es
+// sobre el historial del número) no supere el umbral de una etapa, se
+// usa el delay de esa etapa; una vez superadas todas, la línea "se
+// graduó" y cae al rango steady (el mismo 35-60s de siempre, ahora
+// configurable).
+const DEFAULT_DELAY_CONFIG = {
+    coldLineMode: false,
+    steadyMinSeconds: 35,
+    steadyMaxSeconds: 60,
+    warmupStages: [
+        { untilMessageCount: 10, delaySeconds: 1200 }, // primeros 10 mensajes: cada 20 min
+        { untilMessageCount: 25, delaySeconds: 600 },  // siguientes 15: cada 10 min
+        { untilMessageCount: 50, delaySeconds: 300 },  // siguientes 25: cada 5 min
+        { untilMessageCount: 100, delaySeconds: 120 }  // siguientes 50: cada 2 min
+    ]
+};
+
+function mergeDelayConfig(overrides) {
+    const o = overrides || {};
+    const merged = {
+        coldLineMode: DEFAULT_DELAY_CONFIG.coldLineMode,
+        steadyMinSeconds: DEFAULT_DELAY_CONFIG.steadyMinSeconds,
+        steadyMaxSeconds: DEFAULT_DELAY_CONFIG.steadyMaxSeconds,
+        warmupStages: DEFAULT_DELAY_CONFIG.warmupStages
+    };
+    if (typeof o.coldLineMode === 'boolean') merged.coldLineMode = o.coldLineMode;
+    if (Number.isFinite(o.steadyMinSeconds) && o.steadyMinSeconds > 0) merged.steadyMinSeconds = o.steadyMinSeconds;
+    if (Number.isFinite(o.steadyMaxSeconds) && o.steadyMaxSeconds > 0) merged.steadyMaxSeconds = o.steadyMaxSeconds;
+    if (Array.isArray(o.warmupStages) && o.warmupStages.length > 0) {
+        const validStages = o.warmupStages.filter(s =>
+            Number.isFinite(s?.untilMessageCount) && s.untilMessageCount > 0 &&
+            Number.isFinite(s?.delaySeconds) && s.delaySeconds > 0
+        );
+        if (validStages.length > 0) {
+            merged.warmupStages = [...validStages].sort((a, b) => a.untilMessageCount - b.untilMessageCount);
+        }
+    }
+    return merged;
+}
+
+async function getDelayConfig(tenantId) {
+    const client = supabaseAdmin || supabase;
+    try {
+        const { data, error } = await client
+            .from('business_settings')
+            .select('campaign_delay_config')
+            .eq('tenant_id', tenantId)
+            .maybeSingle();
+        if (error) throw error;
+        return mergeDelayConfig(data?.campaign_delay_config);
+    } catch (e) {
+        // Migración 46 puede no haber corrido todavía -- fail-safe a los
+        // defaults en vez de bloquear el envío de la campaña.
+        console.warn('[CampaignQueue] No se pudo leer campaign_delay_config, usando defaults:', e.message);
+        return mergeDelayConfig(null);
+    }
+}
+
+function randomSteadyDelayMs(config) {
+    const minMs = config.steadyMinSeconds * 1000;
+    const maxMs = config.steadyMaxSeconds * 1000;
+    return minMs + Math.floor(Math.random() * Math.max(1, maxMs - minMs));
+}
+
+// +/-10% de jitter -- para que el ramp de warm-up no sea perfectamente
+// robótico (un intervalo exacto y repetido es en sí mismo un patrón
+// detectable).
+function withJitter(seconds) {
+    return Math.round(seconds * (0.9 + Math.random() * 0.2));
+}
+
+/**
+ * Delay anti-ban real para el próximo mensaje de esta instancia. Si
+ * `coldLineMode` está activo, sigue el ramp de warm-up escalonado según
+ * cuántos mensajes de campaña ya mandó ESTA línea (acumulado, no por
+ * campaña); si no, usa el rango steady configurado (o el default 35-60s).
+ * @returns {Promise<number>} delay en milisegundos
+ */
+async function computeAntiBanDelay({ tenantId, instanceId }) {
+    const config = await getDelayConfig(tenantId);
+    if (!config.coldLineMode) {
+        return randomSteadyDelayMs(config);
+    }
+
+    const client = supabaseAdmin || supabase;
+    let messagesSent = 0;
+    try {
+        const { data, error } = await client
+            .from('whatsapp_sessions')
+            .select('warmup_messages_sent')
+            .eq('instance_id', instanceId)
+            .maybeSingle();
+        if (error) throw error;
+        messagesSent = data?.warmup_messages_sent || 0;
+    } catch (e) {
+        console.warn(`[CampaignQueue] No se pudo leer warmup_messages_sent de ${instanceId}, asumiendo línea recién arrancada:`, e.message);
+    }
+
+    // Fire-and-forget, mismo patrón que aiCostTracker.trackAIUsage() --
+    // nunca debe retrasar ni romper el envío del mensaje real.
+    setImmediate(async () => {
+        try {
+            await client.from('whatsapp_sessions')
+                .update({ warmup_messages_sent: messagesSent + 1 })
+                .eq('instance_id', instanceId);
+        } catch (e) {
+            console.warn(`[CampaignQueue] No se pudo incrementar warmup_messages_sent de ${instanceId}:`, e.message);
+        }
+    });
+
+    const stage = config.warmupStages.find(s => messagesSent < s.untilMessageCount);
+    if (!stage) {
+        // Superó todas las etapas -- la línea "se graduó", ritmo normal.
+        return randomSteadyDelayMs(config);
+    }
+    return withJitter(stage.delaySeconds) * 1000;
+}
+
 // Create the Bull Queue for campaigns
 const REDIS_URL = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 const campaignQueue = new Queue('campaigns', REDIS_URL, {
@@ -90,7 +215,7 @@ campaignQueue.process(5, async (job) => {
     // 3. Rate-Limit / Anti-Ban Lock (Sequential delay per WhatsApp instance)
     const provider = config.provider || 'baileys';
     if (provider === 'baileys') {
-        const delay = 35000 + Math.floor(Math.random() * 25000); // 35-60s anti-ban
+        const delay = await computeAntiBanDelay({ tenantId, instanceId });
         const lockKey = `campaign_lock:${instanceId}`;
         
         let acquired = false;
@@ -267,5 +392,9 @@ async function enqueueCampaignMessage(tenantId, campaignId, instanceId, recipien
 
 module.exports = {
     campaignQueue,
-    enqueueCampaignMessage
+    enqueueCampaignMessage,
+    DEFAULT_DELAY_CONFIG,
+    mergeDelayConfig,
+    getDelayConfig,
+    computeAntiBanDelay
 };

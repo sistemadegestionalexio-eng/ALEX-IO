@@ -611,7 +611,7 @@ router.post('/broadcast', async (req, res) => {
         }
 
         const tenantId = req.tenant.id;
-        const { instanceId, recipients, message, mediaUrl, mediaType, isTemplate } = req.body;
+        const { instanceId, recipients, message, mediaUrl, mediaType, isTemplate, variants } = req.body;
 
         if (!instanceId || !recipients || !Array.isArray(recipients) || !message) {
             return res.status(400).json({ error: 'Faltan parámetros requeridos' });
@@ -619,6 +619,17 @@ router.post('/broadcast', async (req, res) => {
         if (recipients.length === 0) {
             return res.status(400).json({ error: 'La lista de destinatarios está vacía' });
         }
+
+        // Variantes de mensaje (1 sep 2026, pedido explícito del dueño: mandar
+        // el mismo texto exacto a muchos destinatarios también dispara
+        // bloqueos de WhatsApp) -- si no vienen variantes reales, cae al
+        // `message` único de siempre, compatible con cualquier otro caller de
+        // este endpoint que todavía no mande `variants`.
+        let resolvedVariants = Array.isArray(variants)
+            ? variants.map(v => (typeof v === 'string' ? v.trim() : '')).filter(Boolean)
+            : [];
+        if (resolvedVariants.length === 0) resolvedVariants = [message];
+        if (resolvedVariants.length > 5) resolvedVariants = resolvedVariants.slice(0, 5);
 
         // Créditos de campaña -- recurso consumible comprado aparte ($49 cada
         // 1000, ver billingRoutes.js POST /buy-credits), distinto del addon de
@@ -683,21 +694,26 @@ router.post('/broadcast', async (req, res) => {
         // Respond immediately
         res.json({ success: true, campaignId, message: 'Campaña iniciada' });
 
-        // Queue all campaign messages via Bull
+        // Queue all campaign messages via Bull -- cada destinatario recibe una
+        // variante en round-robin (variants[i % variants.length]) en vez de
+        // siempre el mismo texto exacto, para no disparar la detección de
+        // contenido idéntico repetido de WhatsApp.
         (async () => {
-            for (const recipient of recipients) {
+            for (let i = 0; i < recipients.length; i++) {
+                const recipient = recipients[i];
+                const variantMessage = resolvedVariants[i % resolvedVariants.length];
                 await campaignQueueService.enqueueCampaignMessage(
                     tenantId,
                     campaignId,
                     instanceId,
                     recipient,
-                    message,
+                    variantMessage,
                     mediaUrl || null,
                     mediaType || null,
                     isTemplate || false
                 );
             }
-            console.log(`📡 [Campaign] Campaign ${campaignId} successfully enqueued in Bull (${recipients.length} messages).`);
+            console.log(`📡 [Campaign] Campaign ${campaignId} successfully enqueued in Bull (${recipients.length} messages, ${resolvedVariants.length} variante(s)).`);
         })().catch(err => {
             console.error(`❌ [Campaign] Error enqueuing campaign ${campaignId}:`, err.message);
         });

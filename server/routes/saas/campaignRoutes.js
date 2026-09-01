@@ -16,6 +16,16 @@ const axios = require('axios');
 
 const { supabase, isSupabaseEnabled } = require('../../services/supabaseClient');
 const { activeSessions, clientConfigs } = require('../../services/whatsapp/whatsappRuntimeState');
+// campaignQueueService se requiere DENTRO de cada handler (no acá arriba)
+// a propósito: este archivo se carga como parte de la cadena de requires
+// de whatsappSaas.js (whatsappSaas.js -> campaignRoutes.js), y
+// campaignQueueService.js a su vez requiere whatsappSaas.js (para
+// whatsappSockets) -- requerirlo acá arriba crearía un require circular
+// real (whatsappSaas -> campaignRoutes -> campaignQueueService ->
+// whatsappSaas, mid-carga) que devolvería un módulo a medio cargar.
+// Mismo patrón ya usado en este proyecto para el mismo problema
+// (adminRoutes.js:639, leadsAndBroadcast.js:416) -- requerir dentro del
+// handler, cuando toda la app ya terminó de arrancar.
 
 const sessionsDir = './sessions';
 const sessionsTable = process.env.WHATSAPP_SESSIONS_TABLE || 'whatsapp_sessions';
@@ -103,6 +113,86 @@ router.post('/broadcast/preflight', async (req, res) => {
         return res.status(500).json({ valid: false, error: 'Error interno validando la campaña.' });
     }
 });
+// --- CONFIG DE DELAY ANTI-BAN / WARM-UP DE LÍNEA FRÍA ---
+// (1 sep 2026, pedido explícito del dueño: tiempos visibles y
+// configurables, con un ramp escalonado para líneas de WhatsApp nuevas.)
+router.get('/campaigns/delay-config', async (req, res) => {
+    try {
+        const tenantId = req.tenant?.id;
+        if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
+
+        const campaignQueueService = require('../../services/campaignQueueService');
+        const config = await campaignQueueService.getDelayConfig(tenantId);
+
+        let warmupMessagesSent = null;
+        const { instanceId } = req.query;
+        if (instanceId && isSupabaseEnabled) {
+            const { data } = await supabase
+                .from(sessionsTable)
+                .select('warmup_messages_sent')
+                .eq('instance_id', instanceId)
+                .eq('tenant_id', tenantId)
+                .maybeSingle();
+            warmupMessagesSent = data?.warmup_messages_sent ?? 0;
+        }
+
+        res.json({ success: true, config, warmupMessagesSent });
+    } catch (err) {
+        console.error('❌ Error leyendo delay-config:', err.message);
+        res.status(500).json({ error: 'Error interno leyendo la configuración' });
+    }
+});
+
+router.post('/campaigns/delay-config', async (req, res) => {
+    try {
+        const tenantId = req.tenant?.id;
+        if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
+        if (!isSupabaseEnabled) return res.status(500).json({ error: 'Supabase no está configurado' });
+
+        const { coldLineMode, steadyMinSeconds, steadyMaxSeconds, warmupStages } = req.body;
+
+        const patch = {};
+        if (typeof coldLineMode === 'boolean') patch.coldLineMode = coldLineMode;
+        if (Number.isFinite(steadyMinSeconds) && steadyMinSeconds > 0) patch.steadyMinSeconds = steadyMinSeconds;
+        if (Number.isFinite(steadyMaxSeconds) && steadyMaxSeconds > 0) patch.steadyMaxSeconds = steadyMaxSeconds;
+        if (patch.steadyMinSeconds && patch.steadyMaxSeconds && patch.steadyMinSeconds > patch.steadyMaxSeconds) {
+            return res.status(400).json({ error: 'El mínimo no puede ser mayor que el máximo' });
+        }
+        if (Array.isArray(warmupStages)) {
+            const validStages = warmupStages
+                .filter(s => Number.isFinite(s?.untilMessageCount) && s.untilMessageCount > 0 && Number.isFinite(s?.delaySeconds) && s.delaySeconds > 0)
+                .map(s => ({ untilMessageCount: s.untilMessageCount, delaySeconds: s.delaySeconds }));
+            if (validStages.length > 0) patch.warmupStages = validStages;
+        }
+
+        // Read-merge-write sobre el JSONB existente -- mismo patrón que
+        // followupDashboard.js's POST /settings (nunca reemplaza el objeto
+        // entero, solo las claves que vinieron en este request).
+        const { data: existing } = await supabase
+            .from('business_settings')
+            .select('campaign_delay_config')
+            .eq('tenant_id', tenantId)
+            .maybeSingle();
+
+        const merged = { ...(existing?.campaign_delay_config || {}), ...patch };
+
+        const { error } = await supabase
+            .from('business_settings')
+            .upsert({ tenant_id: tenantId, campaign_delay_config: merged }, { onConflict: 'tenant_id' });
+
+        if (error) {
+            console.error('❌ Error guardando delay-config:', error.message);
+            return res.status(500).json({ error: 'No se pudo guardar la configuración' });
+        }
+
+        const campaignQueueService = require('../../services/campaignQueueService');
+        res.json({ success: true, config: campaignQueueService.mergeDelayConfig(merged) });
+    } catch (err) {
+        console.error('❌ Error guardando delay-config:', err.message);
+        res.status(500).json({ error: 'Error interno guardando la configuración' });
+    }
+});
+
 // --- BROADCAST JOBS (in-memory tracking) ---
 const broadcastJobs = new Map(); // key: campaignId, value: { instanceId, tenantId, total, sent, failed, status, startedAt, finishedAt, errors[] }
 
