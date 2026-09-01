@@ -426,6 +426,13 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
     // aviso visual, no bloquea "Usar este Prompt" (el gate real de bloqueo
     // es la Etapa 4, needs_human_review).
     const [hardValidation, setHardValidation] = useState(null);
+    // Etapa 4 del pipeline aprobado -- a diferencia del aviso de la Etapa 2
+    // (que nunca bloqueaba nada), esto SÍ bloquea "Usar este Prompt": el
+    // dueño confirmó explícitamente que si el prompt sigue violando una
+    // regla dura después del reintento automático del backend, no se
+    // entrega para uso directo -- se muestra igual para que se pueda
+    // revisar/corregir a mano, pero no se activa con un click.
+    const [needsHumanReview, setNeedsHumanReview] = useState(false);
     const [copied, setCopied] = useState(false);
     const [customInput, setCustomInput] = useState('');
     const [qaResult, setQaResult] = useState(null);
@@ -547,6 +554,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
             });
 
             setHardValidation(data.hard_validation || null);
+            setNeedsHumanReview(!!data.needs_human_review);
 
             if (data.super_prompt_json) {
                 const promptText = data.prompt || buildPromptFromMeta(data.super_prompt_json);
@@ -564,6 +572,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
             throw new Error(data.error || 'No se generó el prompt');
         } catch (err) {
             setHardValidation(null);
+            setNeedsHumanReview(false);
             const fallbackMeta = generateLocalPromptMeta(answers);
             setGeneratedPromptMeta(fallbackMeta);
             setGeneratedPrompt(buildPromptFromMeta(fallbackMeta));
@@ -765,11 +774,14 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                 <h3 className="text-lg font-bold">¡Super Prompt generado!</h3>
                             </div>
                             {hardValidation && !hardValidation.passed && (
-                                <div className="bg-amber-950/40 border border-amber-600 rounded-lg p-3 space-y-1.5">
-                                    <p className="text-amber-300 text-sm font-bold flex items-center gap-1.5">
-                                        <Shield size={14} /> El chequeo automático encontró {hardValidation.violations.length} posible{hardValidation.violations.length === 1 ? '' : 's'} problema{hardValidation.violations.length === 1 ? '' : 's'}
+                                <div className={`rounded-lg p-3 space-y-1.5 border ${needsHumanReview ? 'bg-red-950/40 border-red-600' : 'bg-amber-950/40 border-amber-600'}`}>
+                                    <p className={`text-sm font-bold flex items-center gap-1.5 ${needsHumanReview ? 'text-red-300' : 'text-amber-300'}`}>
+                                        <Shield size={14} />
+                                        {needsHumanReview
+                                            ? `Bloqueado: el chequeo automático (y un reintento) no lograron corregir ${hardValidation.violations.length} problema${hardValidation.violations.length === 1 ? '' : 's'}`
+                                            : `El chequeo automático encontró ${hardValidation.violations.length} posible${hardValidation.violations.length === 1 ? '' : 's'} problema${hardValidation.violations.length === 1 ? '' : 's'}`}
                                     </p>
-                                    <ul className="text-xs text-amber-200/90 space-y-1 pl-5 list-disc">
+                                    <ul className={`text-xs space-y-1 pl-5 list-disc ${needsHumanReview ? 'text-red-200/90' : 'text-amber-200/90'}`}>
                                         {hardValidation.violations.map((v, i) => (
                                             <li key={i}>
                                                 {v.rule === 'dato_inventado_precio' && 'Menciona un precio que no confirmaste en el paso de Precio.'}
@@ -780,7 +792,11 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                             </li>
                                         ))}
                                     </ul>
-                                    <p className="text-[10px] text-amber-400/80 italic">Revisá el texto abajo antes de usarlo -- esto es un aviso, no bloquea el uso del prompt.</p>
+                                    <p className={`text-[10px] italic ${needsHumanReview ? 'text-red-400/80' : 'text-amber-400/80'}`}>
+                                        {needsHumanReview
+                                            ? 'No podés usar este prompt tal cual -- corregí manualmente el texto de abajo (o volvé a generar) antes de activarlo.'
+                                            : 'Revisá el texto abajo antes de usarlo -- esto es un aviso, no bloquea el uso del prompt.'}
+                                    </p>
                                 </div>
                             )}
                             <div className="bg-slate-900 border border-slate-700 rounded-lg p-4 max-h-64 overflow-auto">
@@ -798,8 +814,15 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                     {qaLoading ? <Loader size={16} className="animate-spin" /> : <Shield size={16} />}
                                     Validar Prompt (QA)
                                 </button>
-                                <button onClick={handleUsePrompt} className="flex-1 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 px-4 py-2 rounded-lg font-bold transition-all line-clamp-1">
-                                    ✨ Usar este Prompt
+                                <button
+                                    onClick={handleUsePrompt}
+                                    disabled={needsHumanReview}
+                                    title={needsHumanReview ? 'Bloqueado -- corregí el texto o volvé a generar antes de usarlo' : undefined}
+                                    className={`flex-1 px-4 py-2 rounded-lg font-bold transition-all line-clamp-1 ${needsHumanReview
+                                        ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
+                                        : 'bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500'}`}
+                                >
+                                    {needsHumanReview ? '🔒 Revisá el prompt antes de usarlo' : '✨ Usar este Prompt'}
                                 </button>
                             </div>
                             {qaResult && (
@@ -813,7 +836,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                     </div>
                                 </div>
                             )}
-                            <button onClick={() => { setGeneratedPrompt(''); setGeneratedPromptMeta(null); setHardValidation(null); setStep(0); setQaResult(null); }} className="text-slate-500 text-sm hover:text-white transition-colors w-full text-center">
+                            <button onClick={() => { setGeneratedPrompt(''); setGeneratedPromptMeta(null); setHardValidation(null); setNeedsHumanReview(false); setStep(0); setQaResult(null); }} className="text-slate-500 text-sm hover:text-white transition-colors w-full text-center">
                                 Empezar de nuevo
                             </button>
                         </div>

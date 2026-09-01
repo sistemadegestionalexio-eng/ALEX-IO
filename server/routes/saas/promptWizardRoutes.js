@@ -184,6 +184,116 @@ Reglas:
 Datos del Wizard:
 ${dataContext}`;
 
+    // 1 sep 2026 (Etapa 4 del pipeline aprobado, plan en
+    // elegant-pondering-babbage.md) -- CAPA 1: pipeline nuevo (draft ->
+    // crítica de 3 proveedores en paralelo -> validación determinística ->
+    // síntesis -> reintento único -> gate de bloqueo, ya confirmado con el
+    // dueño). Si no puede producir un resultado ENTREGABLE (draft caído por
+    // completo, o síntesis caída Y el draft ya venía con violaciones), esta
+    // capa simplemente no hace `return` -- cae al try/catch de abajo (CAPA
+    // 2: el consenso de 2 proveedores ya existente desde el 17 de julio,
+    // sin tocar su lógica interna) y, si ese también falla, a la CAPA 3
+    // (fallback de plantilla, tampoco tocada). Nunca peor que antes.
+    try {
+        const promptCritiqueService = require('../../services/promptCritiqueService');
+        const promptSynthesisService = require('../../services/promptSynthesisService');
+        const { validateDraftAgainstWizardInput: hardValidatePipeline } = require('../../services/hardValidator');
+
+        const assemblePipeline = (blocks) => [
+            `ROL Y PERSONALIDAD:\n${blocks?.role_personality || ''}`,
+            `MISIÓN:\n${blocks?.mission || ''}`,
+            `FLUJO DE CONVERSACIÓN:\n${blocks?.conversation_flow || ''}`,
+            `MANEJO DE OBJECIONES:\n${blocks?.objection_handling || ''}`,
+            `REGLAS DE FORMATO:\n${blocks?.format_rules || ''}`,
+            `RESTRICCIONES:\n${blocks?.restrictions || ''}`
+        ].join('\n\n');
+
+        const draftResult = await promptSynthesisService.generateDraft(jsonMetaPrompt);
+
+        if (draftResult?.json?.blocks) {
+            const draftBlocks = draftResult.json.blocks;
+            const hardValidationPre = hardValidatePipeline(draftBlocks, wizardInput);
+            const critique = await promptCritiqueService.generateCritiques(draftBlocks, wizardInput);
+
+            let synthesis = await promptSynthesisService.synthesizePrompt({ draftBlocks, critiqueReports: critique.reports, hardValidationPre });
+            let retried = false;
+            let finalBlocks = null;
+            let finalProvider = null;
+            let hardValidationPost = null;
+
+            if (synthesis?.json?.blocks) {
+                finalBlocks = synthesis.json.blocks;
+                finalProvider = synthesis.provider;
+                hardValidationPost = hardValidatePipeline(finalBlocks, wizardInput);
+
+                if (!hardValidationPost.passed) {
+                    retried = true;
+                    const violationsContext = hardValidationPost.violations.map(v => `- ${v.rule} en "${v.blockKey}": "${v.evidence}"`).join('\n');
+                    const retrySynthesis = await promptSynthesisService.synthesizePrompt({ draftBlocks, critiqueReports: critique.reports, hardValidationPre, extraViolationsContext: violationsContext });
+                    if (retrySynthesis?.json?.blocks) {
+                        finalBlocks = retrySynthesis.json.blocks;
+                        finalProvider = retrySynthesis.provider;
+                        hardValidationPost = hardValidatePipeline(finalBlocks, wizardInput);
+                    }
+                }
+            } else if (hardValidationPre.passed) {
+                // Síntesis totalmente caída (Claude Y OpenAI fallaron) pero el
+                // draft ya venía limpio según el validador determinístico --
+                // se entrega el draft tal cual en vez de forzar una síntesis
+                // que no puede correr, o caer a la Capa 2 (que repetiría el
+                // trabajo desde cero con una técnica más vieja sin necesidad).
+                finalBlocks = draftBlocks;
+                finalProvider = draftResult.provider;
+                hardValidationPost = hardValidationPre;
+            }
+            // Si síntesis cayó Y el draft ya tenía violaciones, finalBlocks
+            // queda null a propósito -- cae a la Capa 2 de abajo, no hay
+            // nada entregable en esta capa.
+
+            if (finalBlocks) {
+                const superPromptText = assemblePipeline(finalBlocks);
+                const needsHumanReview = !hardValidationPost.passed;
+
+                return res.json({
+                    success: true,
+                    // Se entrega el texto SIEMPRE (aunque needs_human_review
+                    // sea true) -- alguien tiene que poder VER qué se generó
+                    // para revisarlo. El bloqueo real es que
+                    // PromptWizard.jsx deshabilita "Usar este Prompt" cuando
+                    // needs_human_review===true (decisión confirmada con el
+                    // dueño: no se activa automáticamente, no que quede
+                    // oculto sin poder revisarlo).
+                    prompt: superPromptText,
+                    model_used: `pipeline(draft:${draftResult.provider}→synthesis:${finalProvider})`,
+                    hard_validation: hardValidationPost,
+                    needs_human_review: needsHumanReview,
+                    super_prompt_json: {
+                        version: 'v1',
+                        fecha_creacion: new Date().toISOString(),
+                        super_prompt_base: superPromptText,
+                        constitution: baseConstitution,
+                        blocks: finalBlocks,
+                        wizard_input: wizardInput
+                    },
+                    trace: {
+                        mode: needsHumanReview ? 'pipeline_blocked' : 'pipeline',
+                        draft_provider: draftResult.provider,
+                        critique_providers_attempted: critique.attempted,
+                        critique_providers_succeeded: critique.reports.map(r => r.provider),
+                        critique_unavailable: critique.critique_unavailable,
+                        critique_errors: critique.errors,
+                        synthesis_provider: finalProvider,
+                        retried,
+                        hard_validation_pre: hardValidationPre,
+                        hard_validation_post: hardValidationPost
+                    }
+                });
+            }
+        }
+    } catch (pipelineErr) {
+        console.warn('⚠️ [PromptPipeline] Capa 1 (draft→crítica→síntesis) falló con excepción, cayendo a Capa 2 (consenso):', pipelineErr.message);
+    }
+
     try {
         // 17 julio 2026 (Fase A, consenso multi-LLM): en vez de un solo modelo
         // vía alexBrain.generateResponse() (que hace su propia selección y
