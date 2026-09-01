@@ -13563,3 +13563,105 @@ el esquema.
    entorno. Una vez corrida la migración, probar con un tenant real: 2+
    variantes, activar línea fría, y confirmar que el contador
    `warmup_messages_sent` sube con cada mensaje real enviado.
+
+---
+
+## 123. CAMPANA DE NOTIFICACIONES EN EL DASHBOARD + BOTÓN PARA DESCARTAR UN PATRÓN APRENDIDO (1 septiembre 2026)
+
+El dueño notó, revisando el informe técnico de arquitectura, que el
+aprendizaje continuo (`patternLearningService.js`, sección 65) aplica
+patrones sintetizados por IA directo al prompt en vivo **sin ningún paso
+de aprobación** -- confirmado contra el código real: `upsertPattern()`
+insertaba con `is_active:true` directo, `getLessonsSummary()` no filtra
+por confianza mínima, y `LearningInsightsPanel.jsx` era de solo lectura.
+En vez de exigir aprobación previa (rompería el diseño de "aprende en
+silencio" ya elegido), se sumó una mitigación de bajo costo (botón de
+descartar) y, a pedido del dueño, una **campana de notificaciones real**
+en el dashboard -- hoy no existía ninguna (el ícono `Bell` estaba
+importado en `SaasDashboard.jsx` pero nunca se había usado, confirmado
+con grep). Pedido explícito: que también avise cuántos leads contactó el
+seguimiento, no solo el aprendizaje.
+
+### Diseño -- genérica desde el día uno, 3 productores reales, sin cron nuevo
+
+- **`server/sql/47_DASHBOARD_NOTIFICATIONS.sql`** (nueva, pendiente de
+  correr): tabla `dashboard_notifications` (`tenant_id`, `type`, `title`,
+  `message`, `link`, `read_at`) -- el campo `type` deja la puerta abierta
+  a sumar más productores sin tocar el esquema.
+- **`server/services/notificationService.js`** (nuevo): `createNotification()`
+  fire-and-forget (mismo patrón que `aiCostTracker.trackAIUsage()`) +
+  `listNotifications()`/`getUnreadCount()`/`markAsRead()`/`markAllAsRead()`.
+- **3 productores, hooks en servicios ya existentes**:
+  1. `patternLearningService.js`'s `evaluateBot()` -- `upsertPattern()`
+     ahora devuelve `{isNew}` para distinguir un patrón genuinamente
+     nuevo de un refuerzo; se notifica UNA vez por corrida ("Tu bot
+     aprendió N patrones nuevos"), no una por patrón.
+  2. `followUpAgentService.js`'s `checkDailySummary()` -- mismo contenido
+     que el email diario ya existente (calientes/fríos/turnos/sugerencia
+     de embudo/bot desconectado) + cuántos leads contactó el agente en el
+     período, reusando `campaign_jobs` (`logCampaignJob()` ya audita cada
+     envío ahí, `campaign_id LIKE 'followup-agent-%'`) en vez de un
+     contador nuevo.
+  3. `campaignQueueService.js`'s `updateCampaignProgress()` -- "Campaña
+     finalizada: X enviados, Y fallidos" al detectar la transición a
+     `finished` (leyendo el status anterior antes del upsert para no
+     re-notificar en cada poll de progreso).
+- **`GET/POST /api/saas/notifications*`** (`saas.js`) + **`client/src/components/NotificationBell.jsx`**
+  (poll cada 45s, dropdown, `onNavigate(tab, instanceId)` cambia de
+  pestaña/bot -- esta app maneja la pestaña activa como estado de React,
+  no como rutas, así que no hace falta un router real para el deep-link).
+  Insertada en el header real de `SaasDashboard.jsx` (línea ~577, junto a
+  `ThemeToggle`/`LanguageSelector`).
+- **Botón "Descartar"** en `LearningInsightsPanel.jsx` -- nuevo `PATCH
+  /api/saas/learned-patterns/:id` (agregado `id` al `select()` de
+  `GET /bots/:instanceId/learning-insights`, que antes no lo traía),
+  valida `tenant_id` antes de `is_active:false`.
+
+### Verificado (evidencia real, 2 rondas -- la primera reveló un bug del propio script de prueba, no del producto)
+
+- `node -c` en los 6 archivos backend. Transform-check con esbuild en los
+  3 `.jsx` tocados/nuevos -- limpio. Test suite completo: **44/44**.
+- **Script descartable, primera ronda -- 5/7 checks, 2 fallos reales
+  encontrados y diagnosticados como bug del script, no del código**:
+  `upsertPattern()` devolvía `isNew:true` las dos veces en vez de
+  `false` la segunda. Causa real: `learned_patterns.tenant_id` es
+  **UUID** en la base real, y el script usaba un string legible
+  (`'verify-notif-tenant-a'`) -- cada query fallaba con `22P02: invalid
+  input syntax for type uuid`, silenciado porque `.maybeSingle()` no
+  revisaba `error`. Corregido usando `crypto.randomUUID()` para los
+  tenants de prueba.
+- **Segunda ronda, ya con UUIDs válidos -- 11/11 checks**: rutas
+  requieren auth (401 sin token); `GET /notifications` con la migración
+  sin correr -> `500` explícito, **el servidor sigue respondiendo
+  `/health` después** (no se cae el proceso); `createNotification()`
+  nunca propaga la excepción al llamador real aunque la tabla no exista;
+  `upsertPattern()` primera vez -> `isNew:true`, segunda vez (mismo
+  patrón) -> `isNew:false` con `sample_count:2`; `PATCH
+  /learned-patterns/:id` del dueño real -> `200` y `is_active:false` real
+  en la base; el mismo `PATCH` desde OTRO tenant -> `404` sin tocar el
+  patrón real (aislamiento confirmado). Datos de prueba borrados al
+  terminar.
+- **Prueba real en navegador** (tenant Enterprise descartable, bot
+  Baileys real, un patrón aprendido real insertado): login real,
+  campana visible en el header, click la abre y muestra "Sin
+  notificaciones todavía." (estado vacío correcto, sin la migración
+  corrida -- no se rompió nada visible al usuario); en el panel de
+  configuración del bot, el patrón de prueba se veía con su botón
+  "Descartar"; click en el botón lo sacó de la lista al instante
+  (optimista) y **confirmado con una consulta directa a la base que
+  `is_active` quedó en `false` de verdad**, no solo en la UI local.
+  Tenant, sesión, patrón y usuario de Supabase Auth de prueba borrados
+  al terminar.
+- Commit `fa7b453`, pusheado a `origin/main`.
+
+### Pendiente
+
+1. **El dueño tiene que correr `47_DASHBOARD_NOTIFICATIONS.sql`** en el
+   SQL Editor de Supabase -- sin eso, la campana funciona (no rompe
+   nada) pero siempre muestra "Sin notificaciones todavía", porque el
+   `GET` real falla con `500` y el frontend lo trata como vacío.
+2. No se probó el contenido real de una notificación de punta a punta
+   (los 3 productores insertan fire-and-forget, y sin la tabla creada
+   esos inserts fallan en silencio con un warning) -- una vez corrida la
+   migración, confirmar con un ciclo real de cada uno de los 3
+   productores (patrón nuevo, resumen diario, campaña finalizada).
