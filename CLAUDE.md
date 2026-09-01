@@ -13396,3 +13396,170 @@ Ninguno técnico de esta pasada. Los 2 puntos únicos de falla real
 documentados arriba como el siguiente hallazgo de valor, no resueltos --
 requieren una decisión de diseño sobre dimensión de embeddings antes de
 poder tocarse, fuera del alcance de "agregar un fallback simple".
+
+---
+
+## 122. CAMPAÑAS DE GROWTH -- 3 FIXES: SUBIR ARCHIVO, TIEMPOS ANTI-BAN CONFIGURABLES + WARM-UP DE LÍNEA FRÍA, VARIANTES DE MENSAJE (1 septiembre 2026)
+
+El dueño reportó 3 problemas reales usando Campañas de Growth: (1) intentó
+subir un archivo para adjuntar a una campaña y no lo dejó, (2) el tiempo
+entre mensajes tiene que verse y poder configurarlo, con un ramp
+escalonado para líneas de WhatsApp nuevas/frías ("cada 20 minutos, luego
+a 10, y así hasta llegar al minuto"), y (3) mandar el mismo mensaje
+textual a muchos destinatarios también dispara bloqueos de WhatsApp --
+pidió poder cargar varios mensajes para que el sistema los rote.
+
+### Grounding real (antes de tocar código)
+
+- El campo "Adjunto Multimedia" de `BroadcastCampaign.jsx` era **solo un
+  input de texto para pegar una URL pública** -- no existía ningún botón
+  de subir archivo, por eso "subir un archivo" nunca funcionó. El backend
+  que resuelve esto **ya existía y funcionaba**: `POST
+  /api/saas/upload-media` (`server/routes/saas/knowledgeRoutes.js:75`,
+  multer + Supabase Storage, bucket `media` público) -- nunca se llamaba
+  desde el frontend.
+- **Hay dos implementaciones de `POST /broadcast`**, confirmado con
+  `grep`/lectura de `index.js`: la real y viva es
+  `server/routes/leadsAndBroadcast.js:604` (se monta primero, ese
+  archivo nunca llama a `next()` -- mismo patrón de "router duplicado,
+  gana el primero" ya documentado varias veces en este proyecto). La de
+  `server/routes/saas/campaignRoutes.js` es código muerto, inalcanzable
+  -- confirmado, no tocado en esta pasada.
+- El delay anti-ban real y vivo estaba hardcodeado en
+  `server/services/campaignQueueService.js:93`: `const delay = 35000 +
+  Math.floor(Math.random() * 25000);` -- usado como TTL de un lock de
+  Redis (`campaign_lock:<instanceId>`) que cada job de la cola de Bull
+  debe adquirir antes de mandar, mecanismo que no cambió, solo el valor
+  que se le pasa.
+- `campaign_jobs` ya guarda una fila por destinatario con su propia
+  columna `message` -- rotar variantes no necesitó ninguna migración de
+  esquema, solo elegir la variante antes de encolar cada destinatario.
+- `business_settings` ya es el lugar establecido para config JSONB
+  override por tenant (`followup_rules_overrides`, sección 91) -- mismo
+  patrón reusado acá para el delay anti-ban.
+- El anti-ban lock/delay **solo aplica a `provider === 'baileys'`** --
+  los proveedores de API oficial no lo necesitan; la UI de timing queda
+  oculta para esos bots.
+
+### Fix 1 -- Subir archivo real (100% frontend)
+
+`BroadcastCampaign.jsx`: nuevo `<input type="file">` real + botón "Subir
+archivo" -- al elegir un archivo, `POST /api/saas/upload-media` con
+`FormData` (mismo patrón exacto ya usado por `KnowledgeBase.jsx` para el
+RAG: `fetch()` directo con `getPreferredApiBase()`, sin `Content-Type`
+para que el browser arme el boundary multipart solo -- **no** se puede
+usar el wrapper `fetchJsonWithApiFallback` acá porque siempre inyecta
+`Content-Type: application/json`). Se conserva el campo de pegar URL
+como alternativa, debajo del botón.
+
+### Fix 2 -- Tiempos de envío visibles/configurables + warm-up de línea fría
+
+**Migración nueva `server/sql/46_CAMPAIGN_ANTIBAN_CONFIG.sql`** (pendiente
+de correr en Supabase): `whatsapp_sessions.warmup_messages_sent INTEGER
+DEFAULT 0` (contador acumulado POR LÍNEA, no por campaña -- un warm-up
+real es sobre el historial del número) + `business_settings.campaign_delay_config
+JSONB DEFAULT '{}'::jsonb` (override por tenant, defaults en código):
+```json
+{
+  "coldLineMode": false,
+  "steadyMinSeconds": 35,
+  "steadyMaxSeconds": 60,
+  "warmupStages": [
+    { "untilMessageCount": 10,  "delaySeconds": 1200 },
+    { "untilMessageCount": 25,  "delaySeconds": 600  },
+    { "untilMessageCount": 50,  "delaySeconds": 300  },
+    { "untilMessageCount": 100, "delaySeconds": 120  }
+  ]
+}
+```
+Nueva `computeAntiBanDelay({tenantId, instanceId})` en
+`campaignQueueService.js`, reemplaza la línea hardcodeada: si
+`coldLineMode` está apagado, delay aleatorio en el rango steady
+(configurable, default 35-60s); si está prendido, camina el ramp según
+`warmup_messages_sent` de esa línea (± ~10% de jitter para no ser
+perfectamente robótico), incrementando el contador fire-and-forget en
+cada mensaje; al superar todas las etapas, la línea "se graduó" y cae al
+rango steady. Nuevos `GET`/`POST /api/saas/campaigns/delay-config`
+(`campaignRoutes.js`, read-merge-write sobre el JSONB, mismo patrón que
+`followupDashboard.js`'s `POST /settings`). Frontend: reemplaza el
+cartel estático "Retraso aleatorio de 35-60 segundos activo" por un
+panel real con el toggle de línea fría, las 4 etapas editables, el
+progreso real de la línea (`warmup_messages_sent`), y el rango steady
+editable -- solo visible para bots Baileys.
+
+**Detalle técnico -- require circular evitado:** `campaignRoutes.js` se
+carga como dependencia de `whatsappSaas.js` (`router.use(require(...))`,
+cerca del final de ese archivo), y `campaignQueueService.js` a su vez
+requiere `whatsappSaas.js` (para `whatsappSockets`). Poner `require('./campaignQueueService')`
+al tope de `campaignRoutes.js` habría creado un ciclo real
+(`whatsappSaas → campaignRoutes → campaignQueueService → whatsappSaas`,
+a mitad de carga) que devuelve un módulo incompleto -- mismo tipo de
+problema ya resuelto en este proyecto con requires perezosos dentro del
+handler (`adminRoutes.js:639`, `leadsAndBroadcast.js:416`). Se aplicó el
+mismo patrón acá.
+
+### Fix 3 -- Variantes de mensaje (round-robin)
+
+`BroadcastCampaign.jsx`: el textarea único pasa a ser una lista de hasta
+5 variantes (agregar/quitar, los botones de variables insertan en la
+que tenga foco). `leadsAndBroadcast.js`'s `POST /broadcast` acepta
+`variants` (cae a `[message]` si no viene -- compatible con cualquier
+otro caller del shape viejo), y reparte `variants[i % variants.length]`
+por destinatario al encolar -- reparto parejo, sin repetir el mismo
+texto seguido. `campaign_jobs` ya guarda una fila por destinatario, así
+que queda registrada la variante real que le tocó a cada uno sin tocar
+el esquema.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 4 archivos backend. Transform-check con esbuild
+  (binario local, `npx` se colgaba resolviendo el registro) sobre el
+  `.jsx` tocado -- limpio.
+- Test suite completo: **44/44**.
+- **Script descartable, servidor local real + Supabase real -- 11/11
+  checks**: `GET /delay-config` sin la migración -> `200` con defaults
+  sensatos (no crashea); `POST /delay-config` sin la migración -> error
+  explícito (`500`, columna no existe), no un éxito falso;
+  `mergeDelayConfig()` puro (override parcial, reemplazo completo de
+  `warmupStages`, filtrado de etapas inválidas) correcto en los 4 casos;
+  `computeAntiBanDelay()` real (sin mocks, `coldLineMode` default off)
+  devuelve un valor real en el rango 35-60s; round-robin de variantes
+  correcto (`ABCABC` con 3 variantes/6 destinatarios); **`POST
+  /upload-media` sube un archivo real y devuelve una URL pública real**
+  de Supabase Storage -- archivo de prueba borrado al terminar.
+- **Prueba real en navegador** (Browser pane, `preview_start` backend +
+  frontend, tenant Enterprise descartable creado directo en Supabase
+  Auth -- el registro público exige el flujo de verificación por
+  WhatsApp de las secciones 55-60, así que para un tenant de prueba se
+  usó `supabaseAdmin.auth.admin.createUser()` directo -- con un bot
+  Baileys real insertado en `whatsapp_sessions`): login real, navegación
+  a "Campañas de Growth", confirmado con `get_page_text` que las 3
+  secciones nuevas renderizan (`CONTENIDO DEL MENSAJE` con "Agregar
+  variante (1/5)", `ADJUNTO MULTIMEDIA` con botón "Subir archivo",
+  `TIEMPOS DE ENVÍO (ANTI-BAN)` con el toggle y el rango steady);
+  clic en "Agregar variante" -> pasa a "(2/5)" y aparece el texto de
+  ayuda de rotación; clic en el toggle de línea fría -> aparecen las 4
+  etapas del ramp editables + "Esta línea ya mandó 0 mensaje(s) de
+  campaña." (lectura real de `warmup_messages_sent`, degradado a 0 sin
+  la migración). Hallazgos reales del propio setup de prueba, corregidos
+  en el script (no en el código de producto): `whatsapp_sessions`
+  requiere también `session_id` NOT NULL (además de
+  `key_type`/`key_id`/`value`, ya documentado en la sección 73); `bots.id`
+  es un UUID real, no acepta el `instance_id` como texto libre (ya
+  documentado extensamente en secciones anteriores). Tenant, sesión y
+  usuario de Supabase Auth de prueba borrados al terminar, confirmado
+  con una consulta posterior (0 filas).
+- Commit `944d838`, pusheado a `origin/main`.
+
+### Pendiente
+
+1. **El dueño tiene que correr `46_CAMPAIGN_ANTIBAN_CONFIG.sql`** en el
+   SQL Editor de Supabase -- sin eso, el panel de tiempos funciona en
+   modo lectura con los defaults (no rompe nada) pero "Guardar tiempos"
+   falla con un error claro en vez de persistir.
+2. No se probó el envío real de una campaña de punta a punta (ni con
+   variantes, ni con el ramp de warm-up avanzando de verdad) -- requiere
+   un número de WhatsApp real conectado, no disponible desde este
+   entorno. Una vez corrida la migración, probar con un tenant real: 2+
+   variantes, activar línea fría, y confirmar que el contador
+   `warmup_messages_sent` sube con cada mensaje real enviado.
