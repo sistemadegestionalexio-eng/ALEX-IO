@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
 
 /* ── NavItem para sidebar ─────────────────────────── */
-export function NavItem({ icon, label, active, onClick, badge }) {
+export function NavItem({ icon, label, active, onClick, badge, collapsed=false }) {
   const [hov, setHov] = useState(false);
   return (
     <button onClick={onClick}
+      title={collapsed ? label : undefined}
       onMouseEnter={() => setHov(true)}
       onMouseLeave={() => setHov(false)}
       style={{
         display:'flex', alignItems:'center', gap:10,
-        width:'100%', padding:'8px 14px',
+        justifyContent: collapsed ? 'center' : 'flex-start',
+        width:'100%', padding: collapsed ? '8px 0' : '8px 14px',
         margin:'1px 0',
         border:'none', borderLeft: active
           ? '3px solid var(--sidebar-accent)'
@@ -25,15 +27,15 @@ export function NavItem({ icon, label, active, onClick, badge }) {
       }}
     >
       <span style={{ fontSize:16, lineHeight:1 }}>{icon}</span>
-      <span style={{ flex:1 }}>{label}</span>
-      {badge && (
+      {!collapsed && <span style={{ flex:1 }}>{label}</span>}
+      {!collapsed && badge && (
         <span style={{
           background:'var(--accent)', color:'white',
           fontSize:10, fontWeight:700,
           padding:'1px 6px', borderRadius:'var(--radius-full)',
         }}>{badge}</span>
       )}
-      {active && (
+      {!collapsed && active && (
         <span style={{
           width:5, height:5, borderRadius:'50%',
           background:'var(--accent)', flexShrink:0

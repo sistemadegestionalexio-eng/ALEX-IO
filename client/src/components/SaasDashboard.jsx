@@ -82,6 +82,8 @@ const LAYOUT = {
     position:'fixed', top:0, left:0, bottom:0,
     zIndex:50,
     borderRight:'1px solid var(--sidebar-border)',
+    transition:'width 0.2s ease',
+    overflow:'hidden',
   },
   sidebarLogo: {
     padding:'20px 16px 16px',
@@ -115,6 +117,7 @@ const LAYOUT = {
   content: {
     flex:1, marginLeft:230,
     display:'flex', flexDirection:'column', minHeight:'100vh',
+    transition:'margin-left 0.2s ease',
   },
   header: {
     background:'var(--bg-surface)',
@@ -508,17 +511,21 @@ const SaasDashboard = ({ isTeamMember = false }) => {
     }
   };
 
+  const isCrmTab = activeTab === 'leads';
+
   return (
     <div style={LAYOUT.wrapper}>
       <WelcomeSlidesModal />
       {/* Sidebar */}
-      <div style={LAYOUT.sidebar}>
+      <div style={{ ...LAYOUT.sidebar, width: isCrmTab ? 64 : 230 }}>
         {/* Logo */}
         <div style={LAYOUT.sidebarLogo}>
           <div style={LAYOUT.sidebarLogoMark}>🤖</div>
-          <div style={LAYOUT.sidebarLogoText}>
-            {whiteLabelBrand ? whiteLabelBrand.brandName : <>ALEX <span style={{ color: 'var(--accent)' }}>IO</span></>}
-          </div>
+          {!isCrmTab && (
+            <div style={LAYOUT.sidebarLogoText}>
+              {whiteLabelBrand ? whiteLabelBrand.brandName : <>ALEX <span style={{ color: 'var(--accent)' }}>IO</span></>}
+            </div>
+          )}
         </div>
 
         {/* Navigation */}
@@ -530,6 +537,7 @@ const SaasDashboard = ({ isTeamMember = false }) => {
               label={item.label}
               active={activeTab === item.id}
               onClick={() => setActiveTab(item.id)}
+              collapsed={isCrmTab}
             />
           ))}
         </div>
@@ -539,12 +547,14 @@ const SaasDashboard = ({ isTeamMember = false }) => {
           <div style={LAYOUT.avatar}>
             {userEmail?.charAt(0).toUpperCase()}
           </div>
+          {!isCrmTab && (
           <div style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
             <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--sidebar-text-active)', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
               {userEmail?.split('@')[0]}
             </span>
             <span style={{ fontSize: 9, color: 'var(--sidebar-text)' }}>Master Operator</span>
           </div>
+          )}
           <button
             onClick={handleLogout}
             style={{
@@ -568,7 +578,7 @@ const SaasDashboard = ({ isTeamMember = false }) => {
       </div>
 
       {/* Content */}
-      <div style={LAYOUT.content}>
+      <div style={{ ...LAYOUT.content, marginLeft: isCrmTab ? 64 : 230 }}>
         {/* Header */}
         <header style={LAYOUT.header}>
           <h2 style={LAYOUT.headerTitle}>

@@ -37,6 +37,11 @@ const supabase = supabaseAdmin || supabaseAnon;
 // explícito en el chat, o si ya se había capturado antes.
 const PHONE_BASED_PLATFORMS = new Set(['360dialog', 'meta', 'telnyx_voice', 'telnyx_whatsapp', 'ycloud', 'zernio_whatsapp']);
 
+// Auto-etiquetado por temperatura (1 sep 2026) -- mismas palabras que
+// TEMP_BADGE en CrmProTab.jsx, para que la etiqueta y el badge visual
+// coincidan exactamente.
+const TEMP_TAG = { HOT: '🔥 Caliente', WARM: '🟡 Tibio', COLD: '❄️ Frío' };
+
 function resolveLeadPhone(remoteJid, extractedPhone, existingPhone, platform) {
     const jid = remoteJid || '';
     const localPart = jid.split('@')[0];
@@ -153,10 +158,11 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         // reportó el dueño (badge dice "Frío" pero la columna no).
         let autoStage;
         let existingPhone = null;
+        let mergedTags;
         try {
             const { data: existingLead } = await supabase
                 .from('leads')
-                .select('stage, stage_manually_set, phone')
+                .select('stage, stage_manually_set, phone, tags')
                 .eq('tenant_id', tenantId)
                 .eq('remote_jid', remoteJid)
                 .maybeSingle();
@@ -170,8 +176,18 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
                     autoStage = 'lost';
                 }
             }
+
+            // Auto-etiquetado por temperatura (1 sep 2026, pedido explícito
+            // del dueño: "cada vez que me entre un lead calificarlo con
+            // etiquetas") -- reusa la temperatura que extractLeadInfo() ya
+            // calcula, mismas palabras que TEMP_BADGE en CrmProTab.jsx.
+            // Reemplaza cualquier tag de temperatura VIEJO por el actual
+            // (si pasó de frío a caliente, no debe quedar con los dos),
+            // preservando intactos los tags manuales/de otro tipo.
+            const existingTags = Array.isArray(existingLead?.tags) ? existingLead.tags : [];
+            mergedTags = [...existingTags.filter(t => !Object.values(TEMP_TAG).includes(t)), TEMP_TAG[temp]];
         } catch (stageErr) {
-            console.warn('⚠️ [LeadProcessor] No se pudo calcular el auto-stage:', stageErr.message);
+            console.warn('⚠️ [LeadProcessor] No se pudo calcular el auto-stage/auto-tag:', stageErr.message);
         }
 
         // 1. Guardar en Supabase
@@ -189,6 +205,7 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
             score_signals: scoreResult.signals,
             summary:     extraction.summary || 'Sin interés claro detectado.',
             ...(autoStage ? { stage: autoStage } : {}),
+            ...(mergedTags ? { tags: mergedTags } : {}),
             updated_at:  new Date().toISOString(),
             // 2 agosto 2026: nunca se escribía -- checkLeadEngagement()
             // (followUpAgentService.js) requiere este campo no-nulo para
