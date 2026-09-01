@@ -88,6 +88,16 @@ function startBackgroundProcessors() {
     } catch (patternLearningErr) {
         console.error('❌ Failed to start pattern learning processor:', patternLearningErr.message);
     }
+
+    // Contenido propio en grupos de WhatsApp (addon pago, ver CLAUDE.md
+    // sección 125) -- chequea cada 30 min qué grupos ya cumplieron su
+    // propio cooldown configurable (default 24hs).
+    try {
+        const { startWhatsAppGroupContentProcessor } = require('../services/whatsapp/whatsappGroupService');
+        startWhatsAppGroupContentProcessor(30 * 60 * 1000); // cada 30 minutos
+    } catch (groupContentErr) {
+        console.error('❌ Failed to start WhatsApp group content processor:', groupContentErr.message);
+    }
 }
 
 // Cron de billing (expiración + reset mensual) + limpieza de sesiones stale

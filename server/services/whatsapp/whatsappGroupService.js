@@ -1,0 +1,233 @@
+// whatsappGroupService.js -- 1 septiembre 2026
+//
+// El bot de WhatsApp (Baileys) participando en grupos: responde cuando lo
+// @mencionan (mismo prompt/IA real del bot), comparte contenido propio de
+// tanto en tanto, y avisa (nunca expulsa) ante palabras prohibidas. Ver
+// CLAUDE.md sección 125 y el plan aprobado en
+// C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md.
+//
+// Diseño confirmado explícitamente con el dueño: el bot NO necesita ser
+// admin del grupo para nada de esto -- avisar y postear contenido son
+// acciones de un miembro normal. Expulsar/borrar mensajes quedó
+// explícitamente fuera de alcance de esta versión (requeriría que un
+// humano suba al bot a admin, y ni siquiera eso se puede automatizar
+// desde Baileys -- no hay ningún endpoint para auto-promoverse).
+//
+// Se engancha como un SEGUNDO listener de 'messages.upsert' en
+// connectToWhatsApp() (whatsappSaas.js), sin tocar handleQRMessage() ni
+// el motor de conexión -- Node's EventEmitter soporta múltiples
+// listeners del mismo evento sin conflicto.
+
+const { jidNormalizedUser } = require('@whiskeysockets/baileys');
+const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../supabaseClient');
+const { loadInstanceConfig } = require('../instanceLoader');
+const { callSequentialFallback } = require('../llmProviderCaller');
+const { logBotEvent } = require('./botTelemetry');
+const { whatsappSockets } = require('./whatsappRuntimeState');
+
+const db = () => supabaseAdmin || supabase;
+
+// Cooldown en memoria por (groupJid, senderJid) para no avisar en ráfaga
+// al mismo emisor -- ephemeral, se resetea con el proceso, mismo criterio
+// ya usado por conversationMemory (whatsappRuntimeState.js) para estado
+// no crítico que no necesita sobrevivir un restart.
+const WARNING_COOLDOWN_MS = 5 * 60 * 1000;
+const lastWarningAt = new Map(); // key: `${groupJid}|${senderJid}`
+
+async function getGroupSettings(instanceId, groupJid) {
+    if (!isSupabaseEnabled) return null;
+    const { data, error } = await db()
+        .from('whatsapp_group_settings')
+        .select('*')
+        .eq('instance_id', instanceId)
+        .eq('group_jid', groupJid)
+        .maybeSingle();
+    if (error) {
+        console.warn(`[WhatsAppGroup] Error leyendo config de ${groupJid}:`, error.message);
+        return null;
+    }
+    return data;
+}
+
+function matchesBannedWord(text, bannedWords) {
+    if (!text || !Array.isArray(bannedWords) || bannedWords.length === 0) return null;
+    const normalized = text.toLowerCase();
+    for (const word of bannedWords) {
+        const w = String(word || '').trim().toLowerCase();
+        if (!w) continue;
+        const re = new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+        if (re.test(normalized)) return w;
+    }
+    return null;
+}
+
+function extractInviteCode(inviteLink) {
+    if (!inviteLink) return null;
+    const match = String(inviteLink).match(/chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9]+)/i);
+    return match ? match[1] : null;
+}
+
+function extractMessageText(msg) {
+    return msg.message?.conversation
+        || msg.message?.extendedTextMessage?.text
+        || msg.message?.imageMessage?.caption
+        || null;
+}
+
+async function draftGroupContentPost(botConfig) {
+    const systemPrompt = `Sos el asistente de WhatsApp del negocio "${botConfig.bot_name || 'este negocio'}", participando en un grupo real de WhatsApp con clientes/contactos.
+Generá UN solo mensaje breve (máximo 300 caracteres) que aporte valor real al grupo -- un tip, una novedad, o algo útil relacionado al negocio. No inventes datos (precios, promos, fechas) que no te dieron. Sonar como un mensaje real de alguien del equipo, sin saludo genérico tipo "¡Hola a todos!". Sin markdown, máximo 1 emoji.
+Respondé ÚNICAMENTE con el texto del mensaje final, sin comillas ni explicación.${botConfig.customPrompt ? `\n\nCONTEXTO REAL DEL NEGOCIO:\n${botConfig.customPrompt}` : ''}`;
+
+    const result = await callSequentialFallback(
+        ['claude-sonnet-5', 'gpt-4o-mini', 'deepseek-chat'],
+        systemPrompt,
+        'Generá el mensaje de valor para el grupo.',
+        { maxTokens: 150, timeout: 15000 }
+    );
+
+    if (!result) {
+        console.error('[WhatsAppGroup] Falló la redacción de contenido con los 3 proveedores.');
+        return null;
+    }
+    return result.text.trim();
+}
+
+// Llamado desde un segundo listener de 'messages.upsert' -- nunca toca
+// handleQRMessage() ni el flujo de conversación 1:1 normal.
+async function handleGroupMessage(sock, msg, instanceId) {
+    if (!msg.message || msg.key.fromMe) return;
+    const groupJid = msg.key.remoteJid;
+    if (!groupJid || !groupJid.endsWith('@g.us')) return;
+
+    const senderJid = msg.key.participant || msg.key.remoteJid;
+    const text = extractMessageText(msg);
+    if (!text) return;
+
+    const settings = await getGroupSettings(instanceId, groupJid);
+    if (!settings || !settings.enabled) return; // grupo no configurado = ignorado, mismo espíritu que el gate global de hoy
+
+    // --- Red de seguridad (mínima, a pedido explícito: solo avisar, nunca expulsar/borrar) ---
+    if (settings.safety_net_enabled) {
+        const hit = matchesBannedWord(text, settings.banned_words);
+        if (hit) {
+            const cooldownKey = `${groupJid}|${senderJid}`;
+            const lastAt = lastWarningAt.get(cooldownKey) || 0;
+            if (Date.now() - lastAt >= WARNING_COOLDOWN_MS) {
+                lastWarningAt.set(cooldownKey, Date.now());
+                try {
+                    await sock.sendMessage(groupJid, {
+                        text: `⚠️ @${senderJid.split('@')[0]}, ese tipo de mensaje no está permitido en este grupo.`,
+                        mentions: [senderJid],
+                    });
+                    logBotEvent(instanceId, 'warn', `Aviso por palabra prohibida ("${hit}") en grupo ${groupJid}`, { groupJid, senderJid });
+                } catch (e) {
+                    console.warn(`[WhatsAppGroup] No se pudo mandar el aviso en ${groupJid}:`, e.message);
+                }
+            }
+            return; // un mensaje que dispara la red de seguridad no dispara además el Q&A
+        }
+    }
+
+    // --- Q&A por mención ---
+    if (settings.mention_qa_enabled) {
+        const mentionedJids = msg.message.extendedTextMessage?.contextInfo?.mentionedJid || [];
+        const ownJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : null;
+        const isMentioned = ownJid && mentionedJids.some(jid => jidNormalizedUser(jid) === ownJid);
+        if (!isMentioned) return;
+
+        try {
+            const instanceConfig = await loadInstanceConfig(instanceId) || {};
+            const botConfig = {
+                bot_name: instanceConfig.personality?.botName || instanceConfig.companyName || 'Asistente',
+                customPrompt: instanceConfig.personality?.systemPrompt || instanceConfig.customPrompt || '',
+                personality: instanceConfig.personality || { botName: 'Asistente' },
+                tenantId: instanceConfig.tenantId,
+                instanceId,
+                customerId: senderJid,
+            };
+
+            const alexBrain = require('../alexBrain'); // require perezoso -- evita ciclo con whatsappSaas.js en boot
+            const result = await alexBrain.generateResponse({ message: text, history: [], botConfig });
+            const reply = result?.text;
+            if (!reply) return;
+
+            await sock.sendMessage(groupJid, { text: reply, mentions: [senderJid] });
+            logBotEvent(instanceId, 'info', `Respondió por mención en grupo ${groupJid}`, { groupJid, senderJid });
+        } catch (e) {
+            console.warn(`[WhatsAppGroup] Error respondiendo por mención en ${groupJid}:`, e.message);
+        }
+    }
+}
+
+// --- Contenido propio periódico ---
+async function checkGroupContentPosts() {
+    if (!isSupabaseEnabled) return;
+
+    const { data: rows, error } = await db()
+        .from('whatsapp_group_settings')
+        .select('id, tenant_id, instance_id, group_jid, content_post_cooldown_hours, last_content_post_at')
+        .eq('enabled', true)
+        .eq('content_posting_enabled', true);
+
+    if (error) {
+        console.error('[WhatsAppGroup] Error buscando grupos con contenido propio activo:', error.message);
+        return;
+    }
+
+    for (const row of (rows || [])) {
+        try {
+            const cooldownMs = (row.content_post_cooldown_hours || 24) * 60 * 60 * 1000;
+            const lastAt = row.last_content_post_at ? new Date(row.last_content_post_at).getTime() : 0;
+            if (Date.now() - lastAt < cooldownMs) continue;
+
+            const sock = whatsappSockets.get(row.instance_id);
+            if (!sock) continue; // bot desconectado -- se reintenta en el próximo ciclo, sin loguear como error
+
+            const instanceConfig = await loadInstanceConfig(row.instance_id) || {};
+            const botConfig = {
+                bot_name: instanceConfig.personality?.botName || instanceConfig.companyName || 'Asistente',
+                customPrompt: instanceConfig.personality?.systemPrompt || instanceConfig.customPrompt || '',
+            };
+
+            const text = await draftGroupContentPost(botConfig);
+            if (!text) continue;
+
+            await sock.sendMessage(row.group_jid, { text });
+            await db().from('whatsapp_group_settings')
+                .update({ last_content_post_at: new Date().toISOString() })
+                .eq('id', row.id);
+
+            logBotEvent(row.instance_id, 'info', `Contenido propio publicado en grupo ${row.group_jid}`, { groupJid: row.group_jid });
+        } catch (e) {
+            console.error(`[WhatsAppGroup] Error publicando contenido en ${row.group_jid}:`, e.message);
+        }
+    }
+}
+
+let pollingInterval = null;
+function startWhatsAppGroupContentProcessor(intervalMs = 30 * 60 * 1000) {
+    if (pollingInterval) clearInterval(pollingInterval);
+    pollingInterval = setInterval(() => {
+        checkGroupContentPosts().catch(e => console.error('[WhatsAppGroup] Error en ciclo de contenido propio:', e.message));
+    }, intervalMs);
+    console.log(`[WhatsAppGroup] Procesador de contenido propio de grupos iniciado (intervalo: ${intervalMs}ms)`);
+}
+
+function stopWhatsAppGroupContentProcessor() {
+    if (pollingInterval) {
+        clearInterval(pollingInterval);
+        pollingInterval = null;
+    }
+}
+
+module.exports = {
+    getGroupSettings,
+    matchesBannedWord,
+    extractInviteCode,
+    handleGroupMessage,
+    draftGroupContentPost,
+    checkGroupContentPosts,
+    startWhatsAppGroupContentProcessor,
+    stopWhatsAppGroupContentProcessor,
+};

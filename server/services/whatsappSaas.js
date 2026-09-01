@@ -79,6 +79,13 @@ const {
 // (refactor: task #35, no behavior change).
 const { isOwnerTenant, forbidIfNotOwner } = require('./whatsapp/ownershipGuard');
 
+// Bot participando en grupos de WhatsApp (1 sep 2026, CLAUDE.md sección
+// 125) -- responde por @mención, comparte contenido propio, avisa ante
+// palabras prohibidas. Corre por un SEGUNDO listener de 'messages.upsert'
+// (ver connectToWhatsApp más abajo), completamente separado de
+// handleQRMessage() -- no cambia nada del flujo de conversación 1:1.
+const { handleGroupMessage } = require('./whatsapp/whatsappGroupService');
+
 // --- HANDLER: QR MODE (Baileys) ---
 async function handleQRMessage(sock, msg, instanceId) {
     const { downloadMediaMessage } = require('@whiskeysockets/baileys');
@@ -855,6 +862,17 @@ async function connectToWhatsApp(instanceId, config, res = null) {
         messages.forEach(msg => {
             handleQRMessage(sock, msg, instanceId).catch(err => {
                 console.error(`❌ [${instanceId}] Message Error:`, err.message);
+            });
+        });
+    });
+
+    // Segundo listener, independiente de handleQRMessage() -- mensajes de
+    // grupo (ignorados por completo en el flujo de arriba). Ver
+    // whatsappGroupService.js.
+    sock.ev.on('messages.upsert', ({ messages }) => {
+        messages.forEach(msg => {
+            handleGroupMessage(sock, msg, instanceId).catch(err => {
+                console.error(`❌ [${instanceId}] Group Message Error:`, err.message);
             });
         });
     });

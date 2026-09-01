@@ -8,6 +8,7 @@ import PromptRefinementPanel from './PromptRefinementPanel';
 import PromptVersionHistory from './PromptVersionHistory';
 import LearningInsightsPanel from './LearningInsightsPanel';
 import VoiceAgentPanel from './VoiceAgentPanel';
+import WhatsAppGroupPanel from './WhatsAppGroupPanel';
 import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
 import GhlConnect from './GhlConnect';
@@ -625,6 +626,10 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                 <LearningInsightsPanel instanceId={selected?.instance_id || selected?.id} />
 
                 <VoiceAgentPanel />
+
+                {selected?.provider === 'baileys' && (
+                    <WhatsAppGroupPanel instanceId={selected?.instance_id || selected?.id} />
+                )}
             </div>
         </div>
     );

@@ -990,6 +990,12 @@ app.use('/api/saas/onboarding', authenticateTenant, onboardingStatusRouter);
 const voiceAgentRouter = require('./routes/voiceAgentRoutes');
 app.use('/api/saas/voice-agent', authenticateTenant, voiceAgentRouter);
 
+// El bot de WhatsApp (Baileys) participando en grupos -- ver CLAUDE.md
+// sección 125. Addon pago, mismo patrón que el Agente de Voz. Solo
+// aplica a bots Baileys (Meta Cloud/360dialog no exponen grupos).
+const whatsappGroupRouter = require('./routes/saas/whatsappGroupRoutes');
+app.use('/api/saas/whatsapp-groups', authenticateTenant, whatsappGroupRouter);
+
 // 21 agosto 2026: Telnyx SMS/WhatsApp -- misma arquitectura de addon pago
 // con compra real de número que el Agente de Voz, ver CLAUDE.md sección
 // "Telnyx". Reemplaza la activación decorativa de /channels/telnyx/activate.
