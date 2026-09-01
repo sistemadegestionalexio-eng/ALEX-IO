@@ -1017,6 +1017,26 @@ router.get('/test-channel-token', async (req, res) => {
 // de clientes, no solo un chequeo puntual manual -- ver
 // services/dailyStressTestService.js y el cron diario en
 // lifecycle/backgroundJobs.js (4am, solo instancia primaria).
+// 1 sep 2026 -- Etapa 5 del pipeline multi-LLM del Prompt Wizard: listado
+// mínimo de corridas registradas en prompt_pipeline_runs, para poder
+// auditar sesgo de proveedor (ej. "¿un proveedor específico nunca aporta
+// hallazgos útiles?") sin tener que entrar directo a Supabase. Mismo
+// patrón que daily-stress-test-history, justo abajo.
+router.get('/prompt-pipeline-runs', async (req, res) => {
+    try {
+        const limit = Math.min(parseInt(req.query.limit, 10) || 30, 90);
+        const { data, error } = await supabase
+            .from('prompt_pipeline_runs')
+            .select('id, tenant_id, instance_id, draft_provider, critique_attempted, critique_unavailable, synthesis_provider, retried, final_status, created_at')
+            .order('created_at', { ascending: false })
+            .limit(limit);
+        if (error) throw error;
+        res.json({ success: true, results: data || [] });
+    } catch (err) {
+        res.status(500).json({ error: safeError(err, 'Error leyendo historial del pipeline de prompts') });
+    }
+});
+
 router.get('/daily-stress-test-history', async (req, res) => {
     try {
         const limit = Math.min(parseInt(req.query.limit, 10) || 30, 90);

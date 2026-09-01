@@ -254,6 +254,17 @@ ${dataContext}`;
                 const superPromptText = assemblePipeline(finalBlocks);
                 const needsHumanReview = !hardValidationPost.passed;
 
+                require('../../services/promptPipelineAuditService').recordPipelineRun({
+                    tenantId: req.tenant?.id, instanceId: req.body?.instanceId || null,
+                    wizardInput, draftBlocks, draftProvider: draftResult.provider,
+                    critiqueReports: critique.reports, critiqueAttempted: critique.attempted,
+                    critiqueErrors: critique.errors, critiqueUnavailable: critique.critique_unavailable,
+                    hardValidationPre, synthesisBlocks: finalBlocks, synthesisProvider: finalProvider,
+                    hardValidationPost, retried,
+                    finalStatus: needsHumanReview ? 'needs_human_review' : 'delivered',
+                    finalPromptText: superPromptText
+                });
+
                 return res.json({
                     success: true,
                     // Se entrega el texto SIEMPRE (aunque needs_human_review
@@ -324,6 +335,11 @@ ${dataContext}`;
             const { blocks, metaSource, providersUsed, winner } = promptConsensusService.mergeBestBlocks(parsed, wizardInput);
             const superPromptText = assemble(blocks, null);
             const hardValidation = validateDraftAgainstWizardInput(blocks, wizardInput);
+            require('../../services/promptPipelineAuditService').recordPipelineRun({
+                tenantId: req.tenant?.id, instanceId: req.body?.instanceId || null,
+                wizardInput, draftBlocks: blocks, draftProvider: `consensus(${providersUsed.join('+')})`,
+                hardValidationPost: hardValidation, finalStatus: 'fallback_consensus', finalPromptText: superPromptText
+            });
             return res.json({
                 success: true,
                 prompt: superPromptText,
@@ -350,6 +366,11 @@ ${dataContext}`;
             // consenso (arriba, línea ~2450): ensamblar siempre desde blocks.
             const superPromptText = assemble(json.blocks, null);
             const hardValidation = validateDraftAgainstWizardInput(json.blocks, wizardInput);
+            require('../../services/promptPipelineAuditService').recordPipelineRun({
+                tenantId: req.tenant?.id, instanceId: req.body?.instanceId || null,
+                wizardInput, draftBlocks: json.blocks, draftProvider: provider,
+                hardValidationPost: hardValidation, finalStatus: 'fallback_consensus', finalPromptText: superPromptText
+            });
             return res.json({
                 success: true,
                 prompt: superPromptText,
@@ -392,11 +413,17 @@ ${dataContext}`;
         // `const` de arriba (dentro del try) no es visible acá -- se re-requiere
         // (require() cachea el módulo, sin costo real).
         const { validateDraftAgainstWizardInput: validateFallback } = require('../../services/hardValidator');
+        const fallbackValidation = validateFallback(fallbackBlocks, wizardInput);
+        require('../../services/promptPipelineAuditService').recordPipelineRun({
+            tenantId: req.tenant?.id, instanceId: req.body?.instanceId || null,
+            wizardInput, draftBlocks: fallbackBlocks, draftProvider: 'template-fallback',
+            hardValidationPost: fallbackValidation, finalStatus: 'fallback_template', finalPromptText: superPromptText
+        });
         return res.json({
             success: true,
             prompt: superPromptText,
             model_used: 'template-fallback',
-            hard_validation: validateFallback(fallbackBlocks, wizardInput),
+            hard_validation: fallbackValidation,
             trace: { mode: 'fallback', providers_attempted: [], providers_succeeded: [], winner: null, provider_errors: [err.message] },
             super_prompt_json: {
                 version: 'v1',
