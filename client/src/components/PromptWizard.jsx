@@ -67,6 +67,44 @@ const BASE_STEPS = [
         ],
         field: 'limits'
     },
+    // 1 septiembre 2026 -- Bloque 3 ("lo que el bot puede prometer"), el más
+    // importante de todo el wizard según el plan aprobado con el dueño:
+    // antes, evitar precios/promos inventados dependía enteramente de que el
+    // usuario marcara el checkbox genérico "No dar precios exactos" dentro
+    // de `limits` -- sin ningún dato real contra el cual el prompt final (o,
+    // más adelante, el validador determinístico) pueda confirmar si un
+    // precio mencionado es real o inventado. Estos 3 pasos capturan el dato
+    // estructurado real; ver promptWizardRoutes.js para cómo se traduce en
+    // una instrucción explícita de "nunca inventes esto" cuando queda vacío.
+    {
+        id: 'pricing',
+        title: '¿Tenés un precio fijo o de referencia que se pueda mencionar?',
+        subtitle: 'Esto evita que el bot invente un precio que tu negocio no puede sostener -- si no confirmás nada acá, el prompt le va a decir explícitamente que nunca invente uno.',
+        options: ['Sí, precio fijo', 'Sí, pero varía (desde $X)', 'No, siempre se cotiza a medida'],
+        extras: [
+            { label: 'Precio y qué incluye', type: 'text', placeholder: 'Ej: $15.000, incluye materiales y mano de obra', field: 'pricingFixedDetail', showIf: (a) => a.pricing === 'Sí, precio fijo' },
+            { label: 'Precio piso y de qué depende la variación', type: 'text', placeholder: 'Ej: Desde $10.000, varía según metros cuadrados', field: 'pricingFromDetail', showIf: (a) => a.pricing === 'Sí, pero varía (desde $X)' }
+        ],
+        field: 'pricing'
+    },
+    {
+        id: 'promo',
+        title: '¿Tenés alguna promoción, trial o garantía activa AHORA MISMO?',
+        subtitle: 'Si dejás "No", el bot nunca va a mencionar ninguna oferta -- evita que invente una promoción que no existe.',
+        options: ['Sí', 'No'],
+        extras: [
+            { label: 'Detalle exacto y hasta cuándo aplica', type: 'text', placeholder: 'Ej: 20% off en la primera consulta, válido hasta fin de mes', field: 'promoDetail', showIf: (a) => a.promo === 'Sí' }
+        ],
+        field: 'promo'
+    },
+    {
+        id: 'hard_restrictions',
+        title: '¿Qué NO puede prometer el bot bajo ninguna circunstancia?',
+        subtitle: 'Opcional, pero recomendado. Ej: "no confirmar turnos sin disponibilidad real", "no dar diagnósticos", "no prometer devoluciones sin ver el producto".',
+        type: 'key_info',
+        fields: [{ label: 'Restricciones duras', placeholder: 'Ej: no confirmar turnos sin disponibilidad real...', field: 'hardRestrictions', multiline: true }],
+        field: 'hardRestrictions'
+    },
     {
         id: 'info',
         title: 'Información clave de tu negocio',
@@ -353,6 +391,10 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
         hotLeadQuestions: '',
         limits: [],
         humanHandoff: '',
+        // Bloque 3 -- lo que el bot puede prometer (precio/promo/restricciones)
+        pricing: '', pricingFixedDetail: '', pricingFromDetail: '',
+        promo: '', promoDetail: '',
+        hardRestrictions: '',
         businessName: instanceName || '',
         hours: '',
         location: '',
@@ -417,7 +459,8 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
             objective: '', tone: '', formality: 'Tutear (vos/tú)', emojis: 'Sí, moderado 😊',
             faqs: [{ question: '', answer: '' }], hotLeadKeywords: '', hotLeadQuestions: '',
             limits: [], humanHandoff: '', businessName: instanceName || '', hours: '',
-            location: '', socials: '', extra: '', targetCustomer: ''
+            location: '', socials: '', extra: '', targetCustomer: '',
+            pricing: '', pricingFixedDetail: '', pricingFromDetail: '', promo: '', promoDetail: '', hardRestrictions: ''
         }));
         setDraftRestored(false);
     };
@@ -522,6 +565,21 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
         }
     };
 
+    // Bloque 3 -- misma regla en los 3 lugares donde se arma el prompt
+    // (acá, el fallback local; en el backend, tanto el path de IA real como
+    // su propio fallback de plantilla): un campo condicional vacío nunca
+    // genera una frase vaga tipo "consultanos" -- siempre una instrucción
+    // explícita de no inventar el dato.
+    const buildPricingLine = (a) => {
+        if (a.pricing === 'Sí, precio fijo' && a.pricingFixedDetail) return `Precio de referencia: ${a.pricingFixedDetail}.`;
+        if (a.pricing === 'Sí, pero varía (desde $X)' && a.pricingFromDetail) return `Precio de referencia: ${a.pricingFromDetail}.`;
+        return 'No tenés un precio fijo confirmado. Nunca inventes uno -- si te preguntan, decí que en breve un humano del equipo lo confirma.';
+    };
+    const buildPromoLine = (a) => {
+        if (a.promo === 'Sí' && a.promoDetail) return `Promoción/oferta activa: ${a.promoDetail}.`;
+        return 'No tenés ninguna promoción, trial ni garantía activa confirmada. Nunca inventes una -- si te preguntan, decí que no hay ninguna promoción vigente en este momento.';
+    };
+
     const generateLocalPromptMeta = (a) => {
         const validFaqs = (a.faqs || []).filter(f => f.question.trim() && f.answer.trim());
         const faqText = validFaqs.length
@@ -552,9 +610,9 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                 role_personality: `Tú eres el asistente virtual de ${a.businessName || 'este negocio'}, especialista en ${a.businessType || 'atención al cliente'}. Tu tono es ${a.tone || 'profesional y cercano'}.`,
                 mission: `Tu objetivo principal es ${a.objective || 'ayudar al usuario y convertir conversaciones en resultados de negocio'}.`,
                 conversation_flow: `1) Saluda y detecta intención.\n2) Responde con claridad usando datos de negocio (horarios: ${a.hours || 'no definidos'}, ubicación: ${a.location || 'no definida'}).\n3) Cierra con siguiente paso claro (compra, agenda o derivación).`,
-                objection_handling: `Objeciones frecuentes:\n${faqText}\nSi aparece fricción, ofrece prueba social, claridad de valor y opción de hablar con humano (${a.humanHandoff || 'cuando el caso sea sensible o complejo'}).`,
+                objection_handling: `Objeciones frecuentes:\n${faqText}\nPrecio: ${buildPricingLine(a)}\nSi aparece fricción, ofrece prueba social, claridad de valor y opción de hablar con humano (${a.humanHandoff || 'cuando el caso sea sensible o complejo'}).`,
                 format_rules: formatRules,
-                restrictions: `${limitsText}\n- No prometer lo que el negocio no garantiza.\n- Derivar a humano si la consulta supera el alcance del bot.`
+                restrictions: `${limitsText}\n- No prometer lo que el negocio no garantiza.\n- Derivar a humano si la consulta supera el alcance del bot.\n- ${buildPricingLine(a)}\n- Promociones/ofertas: ${buildPromoLine(a)}${a.hardRestrictions ? `\n- ${a.hardRestrictions}` : ''}`
             }
         };
     };
@@ -746,6 +804,8 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                                 <p><span className="text-slate-400">Tono:</span> <span className="text-white">{answers.tone || '-'} ({answers.formality})</span></p>
                                 <p><span className="text-slate-400">FAQs:</span> <span className="text-white">{answers.faqs.filter(f => f.question.trim()).length} preguntas</span></p>
                                 <p><span className="text-slate-400">Reglas:</span> <span className="text-white">{answers.limits?.length || 0} límites</span></p>
+                                <p><span className="text-slate-400">Precio:</span> <span className="text-white">{answers.pricing ? (answers.pricing === 'No, siempre se cotiza a medida' ? 'A medida (sin monto)' : (answers.pricingFixedDetail || answers.pricingFromDetail || answers.pricing)) : 'No confirmado -- el bot no va a inventar uno'}</span></p>
+                                <p><span className="text-slate-400">Promoción activa:</span> <span className="text-white">{answers.promo === 'Sí' ? (answers.promoDetail || 'Sí (sin detalle)') : 'No'}</span></p>
                             </div>
                             <button
                                 onClick={handleGenerate}

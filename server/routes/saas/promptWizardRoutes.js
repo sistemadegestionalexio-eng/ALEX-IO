@@ -30,7 +30,19 @@ router.post('/generate-prompt', async (req, res) => {
         location,
         socials,
         extra,
-        brainMode
+        brainMode,
+        // 1 septiembre 2026 -- Bloque 3 del wizard ("lo que el bot puede
+        // prometer"): antes, evitar precios/promos inventados dependía
+        // enteramente del checkbox genérico "No dar precios exactos" dentro
+        // de `limits`, sin ningún dato real contra el cual confirmar si un
+        // precio mencionado en el prompt generado es real o inventado. Ver
+        // buildPricingLine/buildPromoLine más abajo para la regla real.
+        pricing,
+        pricingFixedDetail,
+        pricingFromDetail,
+        promo,
+        promoDetail,
+        hardRestrictions
     } = req.body || {};
 
     if (!businessName && !businessType) {
@@ -38,6 +50,26 @@ router.post('/generate-prompt', async (req, res) => {
     }
 
     const validFaqs = (faqs || []).filter(f => f.question && f.question.trim());
+
+    // Bloque 3: si el campo condicional que corresponde queda vacío, nunca
+    // se genera una frase vaga tipo "consultanos" -- siempre una instrucción
+    // explícita de no inventar el dato (misma regla y mismo texto que el
+    // fallback local de PromptWizard.jsx, para que las 3 rutas de armado
+    // del prompt -- IA real, fallback de plantilla acá abajo, y fallback
+    // local del frontend -- terminen diciendo lo mismo).
+    const pricingConfirmed =
+        (pricing === 'Sí, precio fijo' && pricingFixedDetail) ? pricingFixedDetail
+        : (pricing === 'Sí, pero varía (desde $X)' && pricingFromDetail) ? pricingFromDetail
+        : null;
+    const pricingLine = pricingConfirmed
+        ? `Precio de referencia: ${pricingConfirmed}.`
+        : 'No tenés un precio fijo confirmado. Nunca inventes uno -- si te preguntan, decí que en breve un humano del equipo lo confirma.';
+
+    const promoConfirmed = (promo === 'Sí' && promoDetail) ? promoDetail : null;
+    const promoLine = promoConfirmed
+        ? `Promoción/oferta activa: ${promoConfirmed}.`
+        : 'No tenés ninguna promoción, trial ni garantía activa confirmada. Nunca inventes una -- si te preguntan, decí que no hay ninguna promoción vigente en este momento.';
+
     const wizardInput = {
         nombre_bot: businessName || 'Asistente WhatsApp',
         industria: businessType || 'general',
@@ -47,7 +79,13 @@ router.post('/generate-prompt', async (req, res) => {
         tono: tone || 'profesional cercano',
         nivel_emojis: emojis || 'moderado',
         publico_objetivo: 'leads de WhatsApp',
-        objeciones_frecuentes: validFaqs.map(f => f.question)
+        objeciones_frecuentes: validFaqs.map(f => f.question),
+        // Shape normalizado que va a consumir el validador determinístico
+        // (server/services/hardValidator.js, etapa 2 del pipeline) --
+        // documentado acá desde ya aunque ese archivo todavía no exista.
+        pricing: { type: pricing || null, confirmed: pricingConfirmed },
+        promo: { active: promo === 'Sí', confirmed: promoConfirmed },
+        hardRestrictions: hardRestrictions || null
     };
 
     const baseConstitution = {
@@ -68,7 +106,8 @@ router.post('/generate-prompt', async (req, res) => {
     const KNOWN_FIELDS = new Set([
         'businessType', 'objective', 'tone', 'formality', 'emojis', 'faqs',
         'limits', 'humanHandoff', 'businessName', 'hours', 'location',
-        'socials', 'extra', 'brainMode', 'hotLeadKeywords', 'hotLeadQuestions'
+        'socials', 'extra', 'brainMode', 'hotLeadKeywords', 'hotLeadQuestions',
+        'pricing', 'pricingFixedDetail', 'pricingFromDetail', 'promo', 'promoDetail', 'hardRestrictions'
     ]);
     const industryExtras = Object.entries(req.body || {})
         .filter(([k, v]) => !KNOWN_FIELDS.has(k) && v != null && v !== '' && !(Array.isArray(v) && v.length === 0))
@@ -103,6 +142,9 @@ router.post('/generate-prompt', async (req, res) => {
         `Sociales/Web: ${socials || 'N/D'}`,
         `Límites del bot: ${(limits || []).join(' | ') || 'N/D'}`,
         `Regla de handoff humano: ${humanHandoff || 'N/D'}`,
+        `Precio: ${pricingConfirmed ? `CONFIRMADO, se puede mencionar -- ${pricingConfirmed}` : 'NO CONFIRMADO -- el prompt generado debe incluir la instrucción: "' + pricingLine + '"'}`,
+        `Promoción/oferta: ${promoConfirmed ? `CONFIRMADA, se puede mencionar -- ${promoConfirmed}` : 'NO HAY NINGUNA CONFIRMADA -- el prompt generado debe incluir la instrucción: "' + promoLine + '"'}`,
+        hardRestrictions ? `Restricciones duras adicionales (el bot NUNCA puede prometer esto): ${hardRestrictions}` : '',
         `FAQ: ${validFaqs.map(f => `${f.question} => ${f.answer || '(sin respuesta)'}`).join(' | ') || 'N/D'}`,
         industryExtras ? `Datos específicos de la industria (${businessType || 'N/D'}):\n${industryExtras}` : ''
     ].filter(Boolean).join('\n');
@@ -130,6 +172,7 @@ router.post('/generate-prompt', async (req, res) => {
 Reglas:
 - Texto en español, segunda persona ("Tú eres...").
 - Mantener restricciones de WhatsApp y privacidad.
+- Si un dato dice "NO CONFIRMADO" (precio, promoción), tu prompt generado DEBE incluir la instrucción exacta indicada entre comillas para ese dato -- nunca una frase vaga tipo "consultanos", nunca inventes un número o una oferta que no esté marcada como confirmada.
 - NO incluyas explicación adicional.
 
 Datos del Wizard:
@@ -207,9 +250,9 @@ ${dataContext}`;
             role_personality: `Tú eres el asistente virtual de ${businessName || 'este negocio'}. Tu estilo es ${tone || 'profesional y cercano'} y debes mantener coherencia de marca.`,
             mission: `Tu misión es ${objective || 'convertir conversaciones en resultados'} sin sacrificar calidad ni claridad.`,
             conversation_flow: `1) Saluda y detecta intención.\n2) Responde con información de negocio (${hours || 'horarios no definidos'}, ${location || 'ubicación no definida'}).\n3) Cierra con una acción concreta (comprar, agendar o derivar).`,
-            objection_handling: `Objeciones frecuentes:\n${validFaqs.map(f => `- ${f.question}: ${f.answer || 'responder con claridad y derivar si aplica'}`).join('\n') || '- Precio: reforzar valor y opciones.'}`,
+            objection_handling: `Objeciones frecuentes:\n${validFaqs.map(f => `- ${f.question}: ${f.answer || 'responder con claridad y derivar si aplica'}`).join('\n') || '- Precio: reforzar valor y opciones.'}\n- Precio: ${pricingLine}`,
             format_rules: `- Mensajes cortos de máximo 2 párrafos.\n- ${emojis?.includes('No') ? 'No usar emojis.' : 'Usar 1-2 emojis máximo.'}\n- No usar markdown complejo.`,
-            restrictions: `${(limits || []).map(l => `- ${l}`).join('\n') || '- No inventar información.'}\n- Derivar a humano si hay riesgo o falta contexto (${humanHandoff || 'casos complejos'}).`
+            restrictions: `${(limits || []).map(l => `- ${l}`).join('\n') || '- No inventar información.'}\n- Derivar a humano si hay riesgo o falta contexto (${humanHandoff || 'casos complejos'}).\n- ${pricingLine}\n- Promociones/ofertas: ${promoLine}${hardRestrictions ? `\n- ${hardRestrictions}` : ''}`
         };
 
         const superPromptText = [
