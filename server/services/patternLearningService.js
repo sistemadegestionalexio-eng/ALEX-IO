@@ -16,6 +16,7 @@ const axios = require('axios');
 const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { redis } = require('./redisService');
 const { withLock } = require('../utils/redisLock');
+const { createNotification } = require('./notificationService');
 
 const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
@@ -149,7 +150,14 @@ Respondé ÚNICAMENTE con JSON estricto, sin markdown: {"patterns": [{"pattern_t
     }
 }
 
-/** Upsert de un patrón -- si ya existe (misma descripción), incrementa sample_count y promedia success_rate. */
+/**
+ * Upsert de un patrón -- si ya existe (misma descripción), incrementa
+ * sample_count y promedia success_rate.
+ * @returns {Promise<{isNew: boolean}>} isNew=true solo si se insertó un
+ *   patrón genuinamente nuevo (no un refuerzo de uno existente) -- usado
+ *   por evaluateBot() para bundlear UNA sola notificación por corrida en
+ *   vez de una por patrón reforzado.
+ */
 async function upsertPattern({ tenantId, instanceId, pattern }) {
     const { data: existing } = await db()
         .from('learned_patterns')
@@ -172,7 +180,7 @@ async function upsertPattern({ tenantId, instanceId, pattern }) {
             example_customer_reaction: pattern.example_customer_reaction || undefined,
             updated_at: new Date().toISOString()
         }).eq('id', existing.id);
-        return;
+        return { isNew: false };
     }
 
     await db().from('learned_patterns').insert({
@@ -187,6 +195,7 @@ async function upsertPattern({ tenantId, instanceId, pattern }) {
         success_rate: confidence,
         is_active: true
     });
+    return { isNew: true };
 }
 
 /** Mantiene como máximo RULES.MAX_ACTIVE_PATTERNS activos por bot -- desactiva los más débiles (menor success_rate) si se pasa. */
@@ -224,13 +233,35 @@ async function evaluateBot({ instanceId, tenantId }) {
         }
 
         const patterns = await synthesizePatterns({ outcomes });
+        let newCount = 0;
         for (const pattern of patterns) {
             if (!pattern.pattern_type || !pattern.description) continue;
-            await upsertPattern({ tenantId, instanceId, pattern });
+            const { isNew } = await upsertPattern({ tenantId, instanceId, pattern });
+            if (isNew) newCount++;
         }
 
         if (patterns.length > 0) {
             await pruneWeakPatterns(tenantId, instanceId);
+        }
+
+        // Notificación bundleada UNA sola vez por corrida (no una por
+        // patrón) -- refuerzos de patrones ya conocidos no generan ruido,
+        // solo lo genuinamente nuevo. Sin esto, la única forma de
+        // enterarse era entrar a mirar el panel del bot uno por uno.
+        if (newCount > 0) {
+            const { data: session } = await db()
+                .from('whatsapp_sessions')
+                .select('company_name')
+                .eq('instance_id', instanceId)
+                .maybeSingle();
+            const botName = session?.company_name || 'tu bot';
+            createNotification({
+                tenantId,
+                type: 'pattern_learned',
+                title: `🧠 ${botName} aprendió ${newCount === 1 ? 'un patrón nuevo' : `${newCount} patrones nuevos`}`,
+                message: `Basado en conversaciones reales de los últimos ${RULES.LOOKBACK_DAYS} días. Revisalo en la configuración del bot -- podés descartar cualquiera que no te sirva.`,
+                link: `config:${instanceId}`
+            });
         }
 
         await markChecked(instanceId);

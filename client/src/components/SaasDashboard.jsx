@@ -59,6 +59,7 @@ const getAuthHeaders = () => {
 
 import { LanguageSelector } from './ui/LanguageSelector';
 import { ThemeToggle } from './ui/ThemeToggle';
+import NotificationBell from './NotificationBell';
 import { NavItem } from './ui/EnterpriseUI';
 import { supabase } from '../supabaseClient';
 import { useTranslation } from 'react-i18next';
@@ -575,6 +576,10 @@ const SaasDashboard = ({ isTeamMember = false }) => {
           </h2>
           
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <NotificationBell onNavigate={(tab, instanceId) => {
+              if (tab) setActiveTab(tab);
+              if (instanceId) setSelectedBotId(instanceId);
+            }} />
             <ThemeToggle />
             <LanguageSelector />
             

@@ -14,6 +14,7 @@ const { loadInstanceConfig } = require('./instanceLoader');
 const { getTemplateConfig, buildTemplateComponents } = require('./followUpAgentService');
 const optOutService = require('./optOutService');
 const redisService = require('./redisService');
+const { createNotification } = require('./notificationService');
 
 // --- Config de delay anti-ban, configurable por tenant + warm-up de
 // línea fría (1 sep 2026, pedido explícito del dueño) ---
@@ -337,6 +338,17 @@ async function updateCampaignProgress(campaignId, tenantId) {
         const processed = sent + failed + skipped;
         const isFinished = processed === total;
 
+        // Leído ANTES del upsert para detectar la transición a "finished"
+        // -- este método se llama después de CADA job de la campaña
+        // (potencialmente cientos de veces), así que sin esto se generaría
+        // una notificación por cada poll en vez de una sola vez real.
+        const { data: existingCampaign } = await client
+            .from('campaigns')
+            .select('status')
+            .eq('id', campaignId)
+            .maybeSingle();
+        const wasAlreadyFinished = existingCampaign?.status === 'finished';
+
         await client.from('campaigns').upsert({
             id: campaignId,
             tenant_id: tenantId,
@@ -344,6 +356,16 @@ async function updateCampaignProgress(campaignId, tenantId) {
             failed: failed,
             status: isFinished ? 'finished' : 'running'
         }, { onConflict: 'id' });
+
+        if (isFinished && !wasAlreadyFinished) {
+            createNotification({
+                tenantId,
+                type: 'campaign_finished',
+                title: '📣 Campaña finalizada',
+                message: `${sent} mensaje${sent === 1 ? '' : 's'} enviado${sent === 1 ? '' : 's'}${failed > 0 ? `, ${failed} fallido${failed === 1 ? '' : 's'}` : ''} de ${total} destinatario${total === 1 ? '' : 's'}.`,
+                link: 'campaigns'
+            });
+        }
 
         console.log(`📊 [CampaignProgress] Campaign ${campaignId}: ${processed}/${total} processed (Sent: ${sent}, Failed: ${failed}, Skipped: ${skipped})`);
     } catch (e) {

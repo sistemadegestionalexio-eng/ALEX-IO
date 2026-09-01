@@ -26,6 +26,7 @@ const os = require('os');
 const upload = multer({ dest: os.tmpdir() });
 const ragService = require('../services/ragService');
 const { createChannelStartToken } = require('../utils/channelLinkToken');
+const notificationService = require('../services/notificationService');
 
 // SECURITY FIX (ISSUE-007): Never expose internal error details in production
 const isDev = process.env.NODE_ENV !== 'production';
@@ -424,7 +425,7 @@ router.get('/bots/:instanceId/learning-insights', async (req, res) => {
 
         const { data: patterns, error: patternsErr } = await supabase
             .from('learned_patterns')
-            .select('pattern_type, description, sample_count, success_rate, context_type, example_bot_message, example_customer_reaction, updated_at')
+            .select('id, pattern_type, description, sample_count, success_rate, context_type, example_bot_message, example_customer_reaction, updated_at')
             .eq('tenant_id', tenantId)
             .eq('instance_id', instanceId)
             .eq('is_active', true)
@@ -485,6 +486,74 @@ router.get('/bots/:instanceId/response-outcomes', async (req, res) => {
     } catch (err) {
         console.error('[response-outcomes] Error:', err.message);
         res.status(500).json({ error: 'Error interno' });
+    }
+});
+
+// --- DESCARTAR UN PATRÓN APRENDIDO (1 sep 2026) ---
+// El aprendizaje continuo (patternLearningService.js) aplica patrones
+// sintetizados por IA directo al prompt en vivo, sin ningún paso de
+// aprobación -- esto es la única forma de sacar uno que salió mal, sin
+// tener que esperar a que 10 patrones mejores lo desplacen por desgaste.
+router.patch('/learned-patterns/:id', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const { id } = req.params;
+
+        const { data, error } = await supabase
+            .from('learned_patterns')
+            .update({ is_active: false })
+            .eq('id', id)
+            .eq('tenant_id', tenantId) // nunca dejar desactivar un patrón de otro tenant
+            .select('id')
+            .maybeSingle();
+
+        if (error) return res.status(500).json({ error: safeError(error) });
+        if (!data) return res.status(404).json({ error: 'Patrón no encontrado' });
+
+        res.json({ success: true });
+    } catch (err) {
+        console.error('[learned-patterns] Error:', err.message);
+        res.status(500).json({ error: 'Error interno' });
+    }
+});
+
+// --- CAMPANA DE NOTIFICACIONES (1 sep 2026) ---
+// Genérica desde el día uno -- 3 productores reales ya cableados:
+// aprendizaje continuo, resumen diario de seguimiento, campañas
+// finalizadas (ver notificationService.js).
+router.get('/notifications', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const [notifications, unreadCount] = await Promise.all([
+            notificationService.listNotifications(tenantId),
+            notificationService.getUnreadCount(tenantId)
+        ]);
+        res.json({ success: true, notifications, unreadCount });
+    } catch (err) {
+        console.error('[notifications] Error:', err.message);
+        res.status(500).json({ error: safeError(err) });
+    }
+});
+
+router.post('/notifications/:id/read', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        await notificationService.markAsRead(tenantId, req.params.id);
+        res.json({ success: true });
+    } catch (err) {
+        console.error('[notifications/read] Error:', err.message);
+        res.status(500).json({ error: safeError(err) });
+    }
+});
+
+router.post('/notifications/read-all', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        await notificationService.markAllAsRead(tenantId);
+        res.json({ success: true });
+    } catch (err) {
+        console.error('[notifications/read-all] Error:', err.message);
+        res.status(500).json({ error: safeError(err) });
     }
 });
 

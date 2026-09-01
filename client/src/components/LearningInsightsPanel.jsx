@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Sparkles, RefreshCw, TrendingUp, TrendingDown, MessageSquare, Zap } from 'lucide-react';
-import { fetchJsonWithApiFallback } from '../api';
+import { Sparkles, RefreshCw, TrendingUp, TrendingDown, MessageSquare, Zap, X } from 'lucide-react';
+import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 
 const PATTERN_TYPE_LABELS = {
     winning_tactic: 'Táctica ganadora',
@@ -53,6 +53,24 @@ export default function LearningInsightsPanel({ instanceId }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [instanceId]);
 
+    // 1 sep 2026 -- el aprendizaje continuo aplica patrones directo al
+    // prompt en vivo sin ningún paso de aprobación; este es el único
+    // punto donde el dueño puede sacar uno que salió mal antes de que 10
+    // patrones mejores lo desplacen solos por desgaste.
+    const discardPattern = async (patternId) => {
+        setPatterns(prev => prev.filter(p => p.id !== patternId));
+        try {
+            const { response } = await fetchJsonWithApiFallback(`/api/saas/learned-patterns/${patternId}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', ...getAuthHeaders() }
+            });
+            if (!response.ok) loadInsights(); // algo falló -- volvemos a traer la lista real
+        } catch (e) {
+            console.error('[LearningInsightsPanel] Error descartando patrón:', e);
+            loadInsights();
+        }
+    };
+
     if (!instanceId) return null;
 
     if (loading) {
@@ -101,19 +119,28 @@ export default function LearningInsightsPanel({ instanceId }) {
                     </p>
                 ) : (
                     <div className="space-y-3">
-                        {patterns.map((pattern, idx) => {
+                        {patterns.map((pattern) => {
                             const isWinning = pattern.pattern_type === 'winning_tactic' || pattern.pattern_type === 'engagement_hook' || pattern.pattern_type === 'objection_rebuttal';
                             return (
-                                <div key={idx} className="p-4 rounded-2xl bg-black/20 border border-white/5 space-y-2">
+                                <div key={pattern.id} className="p-4 rounded-2xl bg-black/20 border border-white/5 space-y-2">
                                     <div className="flex items-center justify-between flex-wrap gap-2">
                                         <span className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest border ${isWinning ? 'bg-emerald-900/40 text-emerald-400 border-emerald-500/30' : 'bg-amber-900/40 text-amber-400 border-amber-500/30'}`}>
                                             {isWinning ? <TrendingUp size={10} /> : <TrendingDown size={10} />}
                                             {PATTERN_TYPE_LABELS[pattern.pattern_type] || pattern.pattern_type}
                                         </span>
-                                        <span className="flex items-center gap-1 text-[9px] text-slate-600">
-                                            <Zap size={10} />
-                                            {pattern.sample_count} ejemplo{pattern.sample_count === 1 ? '' : 's'} · {Math.round((pattern.success_rate || 0) * 100)}% confianza
-                                        </span>
+                                        <div className="flex items-center gap-2">
+                                            <span className="flex items-center gap-1 text-[9px] text-slate-600">
+                                                <Zap size={10} />
+                                                {pattern.sample_count} ejemplo{pattern.sample_count === 1 ? '' : 's'} · {Math.round((pattern.success_rate || 0) * 100)}% confianza
+                                            </span>
+                                            <button
+                                                onClick={() => discardPattern(pattern.id)}
+                                                title="Descartar este patrón"
+                                                className="text-slate-600 hover:text-red-400 transition-colors"
+                                            >
+                                                <X size={12} />
+                                            </button>
+                                        </div>
                                     </div>
                                     <p className="text-xs text-slate-300">{pattern.description}</p>
                                     {(pattern.example_bot_message || pattern.example_customer_reaction) && (

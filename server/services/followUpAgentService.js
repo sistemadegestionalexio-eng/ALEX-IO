@@ -47,6 +47,7 @@ const optOutService = require('./optOutService');
 const { sendOwnerAlertEmail } = require('./emailChannel');
 const { createApprovalToken } = require('../utils/followupApprovalToken');
 const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
+const { createNotification } = require('./notificationService');
 
 const BACKEND_URL = process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
 const db = () => supabaseAdmin || supabase;
@@ -712,6 +713,29 @@ async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
             html: `${disconnectedCount > 0 ? disconnectedHtml : ''}<p>Tenés <strong>${hotCount || 0}</strong> leads calientes, <strong>${coldCount || 0}</strong> leads fríos y <strong>${apptCount || 0}</strong> turnos pendientes/no-show que el agente de seguimiento está gestionando.</p>${refinementHtml}${funnelHtml}`,
             tenantId: s.tenant_id
         }).catch(e => console.error('[FollowUpAgent] Falló email de resumen:', e.message));
+
+        // Notificación en el dashboard con el mismo contenido del email +
+        // cuántos leads contactó el propio agente en el período -- pedido
+        // explícito del dueño ("cuantos lead contacto y el seguimiento").
+        // Reusa campaign_jobs (logCampaignJob() ya audita cada envío del
+        // agente ahí, campaign_id = 'followup-agent-<fecha>') en vez de
+        // llevar un contador aparte.
+        const sinceLastSummary = s.last_followup_summary_at || new Date(Date.now() - tr.DAILY_SUMMARY_MIN_GAP_HOURS * 3600000).toISOString();
+        const { count: contactedCount } = await db()
+            .from('campaign_jobs')
+            .select('id', { count: 'exact', head: true })
+            .eq('tenant_id', s.tenant_id)
+            .like('campaign_id', 'followup-agent-%')
+            .eq('status', 'sent')
+            .gte('created_at', sinceLastSummary);
+
+        createNotification({
+            tenantId: s.tenant_id,
+            type: 'followup_digest',
+            title: disconnectedCount > 0 ? '⚠️ Tu bot de WhatsApp está desconectado' : '📋 Resumen de seguimiento',
+            message: `El agente contactó a ${contactedCount || 0} lead${contactedCount === 1 ? '' : 's'} desde el último resumen. Tenés ${hotCount || 0} calientes, ${coldCount || 0} fríos y ${apptCount || 0} turnos pendientes.${funnelSuggestion ? ` ${funnelSuggestion}` : ''}`,
+            link: 'leads'
+        });
 
         await db().from('business_settings').update({ last_followup_summary_at: new Date().toISOString() }).eq('tenant_id', s.tenant_id);
     }
