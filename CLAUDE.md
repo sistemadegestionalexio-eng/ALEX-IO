@@ -13665,3 +13665,111 @@ seguimiento, no solo el aprendizaje.
    esos inserts fallan en silencio con un warning) -- una vez corrida la
    migración, confirmar con un ciclo real de cada uno de los 3
    productores (patrón nuevo, resumen diario, campaña finalizada).
+
+---
+
+## 124. CRM PRO PIPELINE — AUTO-TAG POR TEMPERATURA + SIDEBAR COLAPSABLE + CONTACTO MULTICANAL DESDE LA TARJETA (1 septiembre 2026)
+
+Ejecución del plan aprobado por el dueño para "terminar el día" con 3
+pedidos sobre el CRM (ver plan completo en
+`C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md`): auto-tag
+por temperatura, sidebar que se angosta en el CRM, y contacto
+multicanal con doble click en la tarjeta del lead. La sesión se
+interrumpió a mitad de la implementación del ítem 1 (pausa explícita del
+dueño de 2 horas) con un cabo suelto local ya identificado (`TEMP_TAG`
+referenciado pero no definido) — se retomó y terminaron los 3 ítems.
+
+### Ítem 1 — Auto-etiquetado por temperatura (`leadProcessor.js`)
+
+- Nueva constante `TEMP_TAG = { HOT: '🔥 Caliente', WARM: '🟡 Tibio',
+  COLD: '❄️ Frío' }` (mismas palabras exactas que `TEMP_BADGE` en
+  `CrmProTab.jsx`).
+- Dentro del bloque `try` que ya consultaba `existingLead` para el
+  auto-stage (sin query extra), se agregó `tags` al `select()` y se
+  calcula `mergedTags`: filtra cualquier tag de temperatura VIEJO del
+  array existente y agrega el actual — reemplaza, no acumula — mientras
+  preserva intactos los tags manuales/de otro tipo.
+- `mergedTags` se agrega al `.upsert()` real vía
+  `...(mergedTags ? { tags: mergedTags } : {})`, mismo patrón condicional
+  ya usado para `autoStage`.
+
+### Ítem 2 — Sidebar colapsable en el CRM
+
+- `EnterpriseUI.jsx`'s `NavItem`: nuevo prop opcional `collapsed`
+  (default `false`) — oculta `label`/badge/punto activo y centra el
+  ícono; sin este prop, comportamiento idéntico a antes (no afecta
+  `SuperAdminDashboard.tsx`/`PartnerDashboard.jsx`, que no lo pasan).
+- `SaasDashboard.jsx`: `const isCrmTab = activeTab === 'leads'` —
+  `LAYOUT.sidebar`/`LAYOUT.content` ganaron `transition` (width/
+  margin-left, 0.2s ease) y en el JSX se sobreescribe `width`/
+  `marginLeft` a `64`/`64` cuando `isCrmTab`, `230`/`230` en el resto.
+  El texto del logo y el bloque de email/rol del footer se ocultan
+  cuando está colapsado (el avatar y el botón de logout se mantienen
+  visibles). Cada `<NavItem>` recibe `collapsed={isCrmTab}`.
+
+### Ítem 3 — Doble click + contacto multicanal (`CrmProTab.jsx`)
+
+- La tarjeta del lead (`motion.div`, ya `draggable`) suma
+  `onDoubleClick={() => setConversationLead(lead)}` — mismo estado que
+  ya abre `ConversationDrawer`, sin chocar con el drag (eventos DOM
+  distintos) ni con el botón dedicado de `MessageSquare`.
+- `ConversationDrawer` gana una fila "Contactar por" con 6 íconos:
+  **WhatsApp** (`wa.me/<phone>`, habilitado si `lead.phone`), **Email**
+  (`mailto:`, si `lead.email`), **Instagram/Facebook/TikTok**
+  (habilitados SOLO si `lead.channel` coincide con ese canal exacto —
+  no existe un deep-link real para abrir un DM con un cliente puntual en
+  esas 3 plataformas, la única vía real es la sesión propia del bot),
+  **Telnyx** (deshabilitado, tooltip "Llamada saliente por IA --
+  próximamente", honesto en vez de simular algo sin backend real).
+- Al tocar Instagram/Facebook/TikTok (si está habilitado) se abre un
+  mini-compose (textarea + Enviar/Cancelar) dentro del mismo drawer que
+  llama a `POST /api/saas/messages/send` con `{instanceId:
+  lead.instance_id, remoteJid: lead.remote_jid, text}` — el mismo
+  endpoint channel-agnóstico que ya usa `LiveChat.jsx`, sin backend
+  nuevo.
+
+### Fuera de alcance (documentado explícitamente en el plan, no construido)
+
+- Unificar identidad de un mismo cliente real a través de varios canales
+  — `leads` sigue siendo 1 fila por `(tenant_id, remote_jid)`, un cambio
+  de esquema real, no parte de "terminar el día".
+- Llamada saliente real por Telnyx iniciada por el agente humano — no
+  existe ningún endpoint de Call Control hoy (`voiceAgentRoutes.js` solo
+  tiene status/activate/settings/deactivate de aprovisionamiento, no un
+  trigger de llamada); el ícono queda deshabilitado en vez de simular
+  algo que no hace nada real.
+
+### Verificado (evidencia real)
+
+- `node -c` no aplica (cambios de frontend en 3 de los 4 archivos);
+  transform-check con el binario local de esbuild en los 3 `.jsx`
+  tocados (`CrmProTab.jsx`, `SaasDashboard.jsx`, `EnterpriseUI.jsx`) —
+  limpio, sin errores.
+- `node -c services/leadProcessor.js` limpio.
+- Test suite completo del backend: **44/44** reales, antes y después de
+  los 4 archivos tocados.
+- **`npx vite build` completo** (no solo transform-check) — compiló
+  limpio en 5m 5s, sin errores (solo el warning preexistente de tamaño
+  de chunk en `CustomerSupport`, sin relación con este trabajo).
+- **Verificación de la lógica pura del merge de tags** (script
+  descartable, sin depender de IA): 5/5 casos — lead nuevo COLD, frío→
+  caliente preservando un tag manual, caliente→frío sin quedar con los
+  dos tags a la vez, multi-tag manual + WARM. Todos verdes.
+- **Intento de verificación end-to-end real** (`processLeadAsync()` dos
+  veces, COLD luego HOT, contra un tenant descartable con
+  `crypto.randomUUID()`) confirmó que el código llega hasta el llamado a
+  OpenAI correctamente, pero la cuenta de OpenAI de este entorno local
+  no tiene crédito (`429 You have no credits remaining`) — mismo
+  problema de entorno ya documentado repetidas veces en este archivo
+  (secciones 106/110/117), no un bug de este cambio. La verificación de
+  lógica pura de arriba cubre exactamente el mismo comportamiento sin
+  depender de una llamada real a IA.
+- Commit `f5aa334`, pusheado a `origin/main`.
+
+### Pendiente
+
+Ninguno técnico de código. No se pudo confirmar visualmente en un
+navegador real (sidebar angostándose al entrar al CRM, doble click
+abriendo el drawer, íconos de contacto habilitados/deshabilitados según
+canal) desde este entorno — la próxima vez que el dueño entre al CRM
+PRO Pipeline en producción real, confirmar los 3 comportamientos.
