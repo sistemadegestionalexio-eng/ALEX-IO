@@ -14046,3 +14046,115 @@ Label quedaron verificados con evidencia real. Lo único que falta es
 que exista el primer afiliado real (hoy 0 en producción) para confirmar
 el flujo con dinero de verdad -- el diseño y la lógica ya están
 probados con datos sintéticos equivalentes.
+
+---
+
+## 127. UN SOLO PRECIO REAL ($39/$147/$297) EN LOS 3 MEDIOS DE PAGO QUE DE VERDAD FUNCIONAN (PAYPAL/MERCADOPAGO/TRANSFERENCIA), CON COMISIÓN DE AFILIADO EN LOS 3 (2 septiembre 2026)
+
+Cierre de la investigación de pagos de sesiones anteriores (informe
+técnico de venta, sección de esta misma jornada): se habían confirmado
+**4 definiciones paralelas de precio/límite** (`billingRoutes.js`
+$39/$147/$297, `webhooks-billing.js` $29/$79/$199,
+`routes/payments.js` $29/$49/$99, `config/plans.js` ya con los números
+correctos pero sin ningún `require()` en todo el proyecto), con los
+webhooks de MercadoPago/PayPal de `routes/payments.js` confirmados
+**shadowed** (mismo mount `/api/payments` que `webhooks-billing.js`,
+registrado antes). El dueño corrigió además una asunción propia: Stripe
+**no es un medio de pago real activo hoy** -- los 3 que de verdad
+funcionan son PayPal, MercadoPago, y transferencia bancaria directa al
+closer. Plan aprobado vía `AskUserQuestion`: arreglar `billingRoutes.js`
+para soportar los 3 planes + PayPal, y agregar alta manual de comisión
+en SuperAdmin para las ventas por transferencia.
+
+### Diseño y grounding real
+
+- **`config/plans.js`** (ya existía, nunca usado) extendido con
+  `price_ars` (MercadoPago) y `getPlan(key)` case-insensitive -- se
+  convierte en la única fuente real de precio/límite, reemplazando las
+  constantes locales de los 3 archivos.
+- **`services/paypalService.js`**'s `validateWebhookEvent()` era un
+  stub que **siempre devolvía `true`** -- cualquiera podía forjar un
+  aviso de pago falso. Reemplazado por `verifyWebhookSignature(headers,
+  body)`, portando la verificación real ya correcta de
+  `webhooks-billing.js` (llama a `POST
+  /v1/notifications/verify-webhook-signature` de PayPal con
+  `PAYPAL_WEBHOOK_ID`).
+- **`billingRoutes.js`**: `create-checkout-session` pasa de aceptar
+  solo `pro` a los 3 planes reales. Stripe arma el precio con
+  `price_data`/`recurring:{interval:'month'}` en vez de depender de 3
+  Price IDs precreados (mismo patrón ya usado en `buy-credits` de este
+  mismo archivo). MercadoPago usa el precio real de `config/plans.js`
+  en vez de `plan === 'pro' ? 147 : 49` hardcodeado. Nueva rama
+  `provider === 'paypal'` llamando a `paypalService.createOrder()`.
+- **`webhooks-billing.js`**: su `PLAN_CONFIG` local (con los precios
+  viejos $29/$79/$199 que alimentaban mal el cálculo de comisión desde
+  la sección 126) ahora se deriva de `config/plans.js` -- corrige
+  retroactivamente el monto de comisión de los 4 proveedores que
+  reusan `activatePlan()` (AstroPay/MercadoPago/PayPal/Binance).
+- **`routes/mercadopagoWebhook.js`** (la URL real y alcanzable de
+  MercadoPago, HMAC real, nunca tenía lógica de comisión): límites
+  hardcodeados reemplazados por `config/plans.js`, y agregado
+  `markReferralConverted`/`generateCommission` en el pago de
+  suscripción aprobado + `handleChurn` en la cancelación -- mismo motor
+  real (`commissionEngine.js`) ya conectado en `webhooks-billing.js`
+  desde la sección 126.
+- **`routes/superadmin.js`**'s `POST /set-plan`: nuevo campo opcional
+  `referralPartnerId` -- si el partner es válido, crea un `referrals`
+  real en estado `paying` (si el tenant no tenía ninguno todavía, venta
+  directa por transferencia) o reusa el existente, y genera la
+  comisión con `billingProvider: 'manual_transfer'`.
+- **`client/src/components/superadmin/BillingAdmin.tsx`**: nuevo
+  selector "¿Viene de un afiliado?" (lista de partners activos vía
+  `GET /api/superadmin/partners`, ya existente) en la sección "Cambiar
+  Plan" de cada tenant expandido.
+- **Borrado `routes/payments.js`** completo -- confirmado con `grep`
+  que ningún otro archivo lo requería antes de borrarlo, y su mount en
+  `index.js` reemplazado por un comentario explicando por qué (checkout
+  paralelo con precios viejos, webhooks shadowed desde siempre).
+- **No tocado a propósito, fuera de alcance de este pase**: Stripe
+  (no es medio activo hoy, pero `billingRoutes.js` queda listo para el
+  día que se reactive), AstroPay/Binance en `webhooks-billing.js`
+  (mismo criterio de sesiones anteriores -- no son medios activos pero
+  no se pidió sacarlos).
+
+### Verificado (evidencia real)
+
+- `node -c` en los 6 archivos backend tocados/nuevos + transform-check
+  con esbuild local en `BillingAdmin.tsx`. Test suite completo:
+  **44/44**, en cada tanda de cambios.
+- **Script HTTP real (servidor Express real montando `billingRoutes.js`,
+  sin mocks del propio router, solo `axios.post`/`paypalService`
+  interceptados por no tener credenciales reales de MercadoPago/PayPal
+  en este entorno)**: **16/16 checks** -- los 3 planes × MercadoPago/
+  PayPal devuelven el monto real correcto ($39/$147/$297), plan
+  inválido → 400, `GET /plans` refleja `config/plans.js`,
+  `verifyWebhookSignature()` rechaza una firma inválida (llamada real
+  simulada a la API) y también sin `PAYPAL_WEBHOOK_ID` configurado.
+- **Script de punta a punta contra Supabase de producción real**
+  (partner, tenant y referral 100% descartables, borrados al
+  terminar): **16/16 checks** -- `POST /set-plan` con
+  `referralPartnerId` crea un `referrals` real en `paying`, genera una
+  comisión real con el monto correcto ($147×20%=$29.40 para Pro,
+  $297×20%=$59.40 para Enterprise en una segunda llamada), no duplica
+  el referral en llamadas repetidas, y sin `referralPartnerId` no
+  genera ninguna comisión ni crea ningún referral.
+- **Boot real del servidor local** (`PROCESS_ROLE=backup`, sin tocar
+  sesiones reales de WhatsApp): arrancó limpio, `System Online`,
+  `GET /health` → 200, `GET /api/billing/plans` con los 3 planes y
+  precios reales confirmados. Proceso detenido al terminar.
+- Commit `9950d1b`, pusheado a `origin/main`. Deploy confirmado por
+  reset real de `uptime` en `/health` (1277s → 145s tras el push).
+
+### Pendiente
+
+1. **Preguntarle al dueño cuál de las 2 URLs reales de MercadoPago está
+   registrada de verdad en su cuenta de comerciante**
+   (`/api/webhooks/mercadopago` en `mercadopagoWebhook.js`, o
+   `/api/payments/mercadopago/webhook` en `webhooks-billing.js`) --
+   ambas quedaron arregladas defensivamente porque no se puede
+   determinar desde el código solo, pero conviene confirmar cuál es la
+   real para eventualmente retirar la otra.
+2. Ninguno técnico más -- el resto de la cadena (precio único real,
+   comisión de afiliado en los 3 medios que funcionan, verificación
+   real de firma de PayPal, código muerto retirado) queda cerrado con
+   evidencia real.
