@@ -15,6 +15,7 @@ const router     = express.Router();
 const https      = require('https');
 const crypto     = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
+const PLANS = require('../config/plans');
 
 // ── Supabase ──────────────────────────────────────────────────────────────────
 const supabase = createClient(
@@ -24,12 +25,15 @@ const supabase = createClient(
 
 const ASTROPAY_CLIENT_SECRET = process.env.ASTROPAY_CLIENT_SECRET || null;
 
-// ── Plan config ───────────────────────────────────────────────────────────────
+// 1 sep 2026: este archivo tenía su propia copia de precios/límites, con
+// números viejos ($29/$79/$199) distintos de los reales
+// ($39/$147/$297, billingRoutes.js) -- esto calculaba mal el monto de
+// cada comisión de afiliado generada acá. Ahora sale de config/plans.js,
+// la única fuente real de precio/límite del proyecto.
 const PLAN_CONFIG = {
-    free:       { limit: 500,    price_usd: 0,   price_ars: 0      },
-    starter:    { limit: 5000,   price_usd: 29,  price_ars: 29000  },
-    pro:        { limit: 25000,  price_usd: 79,  price_ars: 79000  },
-    enterprise: { limit: 100000, price_usd: 199, price_ars: 199000 },
+    starter:    { limit: PLANS.STARTER.max_messages_monthly,    price_usd: PLANS.STARTER.price_monthly,    price_ars: PLANS.STARTER.price_ars    },
+    pro:        { limit: PLANS.PRO.max_messages_monthly,        price_usd: PLANS.PRO.price_monthly,        price_ars: PLANS.PRO.price_ars        },
+    enterprise: { limit: PLANS.ENTERPRISE.max_messages_monthly, price_usd: PLANS.ENTERPRISE.price_monthly, price_ars: PLANS.ENTERPRISE.price_ars },
 };
 
 // ── PayPal base URL helper ────────────────────────────────────────────────────

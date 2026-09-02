@@ -14,6 +14,8 @@ const router  = express.Router();
 const axios   = require('axios');
 const { authenticateTenant, requireTenantOwner } = require('../middleware/auth');
 const { supabaseAdmin }      = require('../services/supabaseClient');
+const paypalService = require('../services/paypalService');
+const PLANS = require('../config/plans');
 
 const isProd = process.env.NODE_ENV === 'production';
 const safeMsg = (e, fallback = 'Error interno') => isProd ? fallback : (e.message || fallback);
@@ -37,15 +39,19 @@ if (!FRONTEND_URL && isProd) {
     console.warn('⚠️ [Billing] FRONTEND_URL no configurada. Los redirects de Stripe pueden fallar.');
 }
 
-const PLAN_PRICES = {
-    pro:          process.env.STRIPE_PRO_PRICE_ID,
-    webchat_addon: process.env.STRIPE_WEBCHAT_PRICE_ID
+// 1 sep 2026: los 3 planes ahora salen de config/plans.js (única fuente
+// real de precio/límite en todo el proyecto -- ver CLAUDE.md). Antes solo
+// 'pro' tenía Price ID de Stripe acá; ya no hace falta -- el checkout de
+// Stripe arma el precio en el momento con price_data (ver más abajo), sin
+// depender de que existan 3 Price IDs precreados en el dashboard.
+const STRIPE_ADDON_PRICES = {
+    webchat_addon: process.env.STRIPE_WEBCHAT_PRICE_ID,
 };
 
 const PLAN_CONFIG = [
-    { key: 'starter',    name: 'Starter',    limit: 1500,  price_usd: 39,  price_ars: 39000,  description: 'Ideal para pequeños negocios que quieren automatizar su atención.' },
-    { key: 'pro',        name: 'Pro',        limit: 15000, price_usd: 147, price_ars: 147000, popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
-    { key: 'enterprise', name: 'Enterprise', limit: 40000, price_usd: 297, price_ars: 297000, description: 'Solución premium para agencias y grandes empresas.' }
+    { key: 'starter',    name: 'Starter',    limit: PLANS.STARTER.max_messages_monthly,    price_usd: PLANS.STARTER.price_monthly,    price_ars: PLANS.STARTER.price_ars,    description: 'Ideal para pequeños negocios que quieren automatizar su atención.' },
+    { key: 'pro',        name: 'Pro',        limit: PLANS.PRO.max_messages_monthly,        price_usd: PLANS.PRO.price_monthly,        price_ars: PLANS.PRO.price_ars,        popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
+    { key: 'enterprise', name: 'Enterprise', limit: PLANS.ENTERPRISE.max_messages_monthly, price_usd: PLANS.ENTERPRISE.price_monthly, price_ars: PLANS.ENTERPRISE.price_ars, description: 'Solución premium para agencias y grandes empresas.' }
 ];
 
 // ── GET /api/billing/status ───────────────────────────────────────────────────
@@ -158,22 +164,49 @@ router.post('/create-checkout-session', authenticateTenant, requireTenantOwner, 
         const { plan, provider } = req.body;
         const tenantId = req.tenant.id;
 
-        if (!['pro', 'webchat_addon'].includes(plan)) {
+        const isAddon  = plan === 'webchat_addon';
+        const realPlan = isAddon ? null : PLANS.getPlan(plan);
+
+        if (!isAddon && !realPlan) {
             return res.status(400).json({ error: 'Plan no soportado para auto-checkout' });
         }
 
         const redirectBase = FRONTEND_URL || 'https://app.alexio.online';
-        const isAddon = plan === 'webchat_addon';
-        const type    = isAddon ? 'addon_webchat' : 'subscription';
+        const type = isAddon ? 'addon_webchat' : 'subscription';
 
         if (provider === 'stripe') {
             const stripe = getStripe();
-            if (!PLAN_PRICES[plan]) {
-                return res.status(400).json({ error: `Price ID para plan "${plan}" no configurado. Agregá STRIPE_PRO_PRICE_ID en Render.` });
+
+            if (isAddon) {
+                if (!STRIPE_ADDON_PRICES[plan]) {
+                    return res.status(400).json({ error: `Price ID para "${plan}" no configurado. Agregá STRIPE_WEBCHAT_PRICE_ID en Render.` });
+                }
+                const session = await stripe.checkout.sessions.create({
+                    payment_method_types: ['card'],
+                    line_items: [{ price: STRIPE_ADDON_PRICES[plan], quantity: 1 }],
+                    mode: 'subscription',
+                    success_url: `${redirectBase}/dashboard?billing=success`,
+                    cancel_url:  `${redirectBase}/dashboard?billing=cancel`,
+                    client_reference_id: tenantId,
+                    metadata: { tenant_id: tenantId, user_id: tenantId, plan, type }
+                });
+                return res.json({ url: session.url });
             }
+
+            // 1 sep 2026: precio armado en el momento con price_data en vez de
+            // depender de 3 Price IDs precreados en el dashboard de Stripe --
+            // mismo patrón que ya usa /buy-credits en este mismo archivo.
             const session = await stripe.checkout.sessions.create({
                 payment_method_types: ['card'],
-                line_items: [{ price: PLAN_PRICES[plan], quantity: 1 }],
+                line_items: [{
+                    price_data: {
+                        currency: 'usd',
+                        product_data: { name: `ALEX IO - Plan ${realPlan.name}` },
+                        unit_amount: realPlan.price_monthly * 100,
+                        recurring: { interval: 'month' }
+                    },
+                    quantity: 1,
+                }],
                 mode: 'subscription',
                 success_url: `${redirectBase}/dashboard?billing=success`,
                 cancel_url:  `${redirectBase}/dashboard?billing=cancel`,
@@ -184,12 +217,13 @@ router.post('/create-checkout-session', authenticateTenant, requireTenantOwner, 
 
         } else if (provider === 'mercadopago') {
             if (!MP_ACCESS_TOKEN) return res.status(400).json({ error: 'MercadoPago no configurado' });
+            const amountUsd = isAddon ? 19 : realPlan.price_monthly;
             const mpRes = await axios.post('https://api.mercadopago.com/preapproval_plan', {
                 reason: `Suscripción ALEX IO - ${plan.toUpperCase()}`,
                 auto_recurring: {
                     frequency: 1,
                     frequency_type: 'months',
-                    transaction_amount: plan === 'pro' ? 147 : 49,
+                    transaction_amount: amountUsd,
                     currency_id: 'USD'
                 },
                 back_url: `${redirectBase}/dashboard?billing=success`
@@ -198,6 +232,13 @@ router.post('/create-checkout-session', authenticateTenant, requireTenantOwner, 
                 timeout: 10_000
             });
             return res.json({ url: mpRes.data.init_point });
+
+        } else if (provider === 'paypal') {
+            if (!paypalService.isEnabled()) return res.status(400).json({ error: 'PayPal no configurado' });
+            const amountUsd = isAddon ? 19 : realPlan.price_monthly;
+            const order = await paypalService.createOrder({ plan, amount: amountUsd, tenantId });
+            if (!order.approveUrl) return res.status(500).json({ error: 'PayPal no devolvió un link de aprobación' });
+            return res.json({ url: order.approveUrl });
         }
 
         return res.status(400).json({ error: 'Provider no soportado' });

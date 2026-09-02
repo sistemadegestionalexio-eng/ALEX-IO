@@ -3,6 +3,7 @@ const router = express.Router();
 const crypto = require('crypto');
 const axios = require('axios');
 const { supabaseAdmin } = require('../services/supabaseClient');
+const PLANS = require('../config/plans');
 
 const MP_ACCESS_TOKEN = process.env.MERCADOPAGO_ACCESS_TOKEN;
 const MP_SECRET = process.env.MERCADOPAGO_WEBHOOK_SECRET;
@@ -115,8 +116,31 @@ async function processPayment(paymentId) {
         } else if (metadata.type === 'subscription' && metadata.plan) {
             // First time sub via checkout
             await supabaseAdmin.from('tenants').update({ plan: metadata.plan }).eq('tenant_id', tenantId);
-            const limit = metadata.plan === 'pro' ? 15000 : (metadata.plan === 'enterprise' ? 40000 : 1500);
+            // 1 sep 2026: los límites hardcodeados acá no coincidían con los
+            // reales ($39/$147/$297, 1500/15000/40000) -- ahora salen de
+            // config/plans.js, la única fuente real del proyecto.
+            const realPlan = PLANS.getPlan(metadata.plan);
+            const limit = realPlan ? realPlan.max_messages_monthly : PLANS.STARTER.max_messages_monthly;
             await supabaseAdmin.from('users').update({ monthly_message_limit: limit, plan: metadata.plan }).eq('id', userId);
+
+            // 1 sep 2026: esta URL nunca generaba comisión de afiliado --
+            // mismo motor real (commissionEngine.js) ya conectado en
+            // webhooks-billing.js. El paymentId ya es único por transacción,
+            // sirve tal cual como invoiceId para el dedup anti-fraude.
+            try {
+                const { markReferralConverted, generateCommission } = require('../services/commissionEngine');
+                await markReferralConverted({ tenantId });
+                await generateCommission({
+                    tenantId,
+                    invoiceId: String(paymentId),
+                    subscriptionId: null,
+                    amount: realPlan ? realPlan.price_monthly : PLANS.STARTER.price_monthly,
+                    currency: 'USD',
+                    billingProvider: 'mercadopago'
+                });
+            } catch (commErr) {
+                console.error('❌ MP processPayment: error generando comisión de afiliado:', commErr.message);
+            }
         } else if (metadata.type === 'addon_webchat') {
             await supabaseAdmin.from('users').update({ webchat_enabled: true }).eq('id', userId);
         }
@@ -155,7 +179,14 @@ async function processSubscription(preapprovalId) {
                     await supabaseAdmin.from('users').update({ webchat_enabled: false }).eq('id', existingSub.user_id);
                 } else {
                     await supabaseAdmin.from('tenants').update({ plan: 'starter' }).eq('tenant_id', tenantId);
-                    await supabaseAdmin.from('users').update({ monthly_message_limit: 1500, plan: 'starter' }).eq('id', existingSub.user_id);
+                    await supabaseAdmin.from('users').update({ monthly_message_limit: PLANS.STARTER.max_messages_monthly, plan: 'starter' }).eq('id', existingSub.user_id);
+
+                    try {
+                        const { handleChurn } = require('../services/commissionEngine');
+                        await handleChurn({ tenantId, subscriptionId: preapprovalId });
+                    } catch (churnErr) {
+                        console.error('❌ MP processSubscription: error marcando churn:', churnErr.message);
+                    }
                 }
             }
         }

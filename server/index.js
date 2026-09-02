@@ -1271,11 +1271,17 @@ app.use('/api/memories', authenticateTenant, require('./routes/memories'));
 
 console.log('✅ SAAS API Routes registered inline (V5)');
 
-// Payment Routes (Protected & Rate Limited by Tenant)
-
-// Payment Routes (Protected & Rate Limited by Tenant)
-const paymentsRouter = require('./routes/payments');
-app.use('/api/payments', authenticateTenant, tenantLimiter, paymentsRouter);
+// 1 sep 2026: se sacó el mount de routes/payments.js -- confirmado
+// (sesión "un solo precio real", ver CLAUDE.md) que era una tercera
+// implementación de checkout/pagos completa y paralela a
+// billingRoutes.js/webhooks-billing.js, con su propio set de precios
+// ($29/$49/$99, distinto de los $39/$147/$297 reales). Sus webhooks de
+// MercadoPago/PayPal estaban además shadowed -- montados en la misma
+// ruta que webhooks-billing.js, que se registra antes y nunca llama a
+// next(), así que ese código de webhooks nunca corría. billingRoutes.js
+// ya cubre los 3 planes reales x los 3 medios de pago que de verdad
+// funcionan (PayPal/MercadoPago/transferencia). Confirmado con grep que
+// nada más en el server requiere este archivo antes de borrarlo.
 
 // 21 agosto 2026: se sacó el mount de routes/livechat.js -- confirmado con
 // grep completo de client/src que cero componentes lo llaman (el Live Chat

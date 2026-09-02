@@ -36,6 +36,11 @@ export default function BillingAdmin() {
     const [actionMsg,  setActionMsg]  = useState('');
     const [filter,     setFilter]     = useState('all');
     const [search,     setSearch]     = useState('');
+    const [partners,   setPartners]   = useState<any[]>([]);
+    // 1 sep 2026: partner elegido a mano por fila (venta por transferencia
+    // bancaria, sin link de afiliado real de por medio) -- ver
+    // server/routes/superadmin.js's /set-plan, campo referralPartnerId.
+    const [referralByTenant, setReferralByTenant] = useState<Record<string, string>>({});
 
     const fetchData = async () => {
         setLoading(true);
@@ -50,12 +55,24 @@ export default function BillingAdmin() {
         }
     };
 
-    useEffect(() => { fetchData(); }, []);
+    const fetchPartners = async () => {
+        try {
+            const res = await api.get('/api/superadmin/partners');
+            setPartners((res.data?.partners || []).filter((p: any) => p.status === 'active'));
+        } catch (e) {
+            // no bloqueante -- si falla, el selector queda vacío pero el resto del panel sigue funcionando
+        }
+    };
+
+    useEffect(() => { fetchData(); fetchPartners(); }, []);
 
     const setPlan = async (tenantId: string, plan: string, months = 1) => {
         try {
-            await api.post('/api/superadmin/set-plan', { tenantId, plan, months });
-            setActionMsg(`✅ Plan ${plan} activado correctamente`);
+            const referralPartnerId = referralByTenant[tenantId] || undefined;
+            await api.post('/api/superadmin/set-plan', { tenantId, plan, months, referralPartnerId });
+            setActionMsg(referralPartnerId
+                ? `✅ Plan ${plan} activado -- comisión de afiliado generada`
+                : `✅ Plan ${plan} activado correctamente`);
             await fetchData();
             setTimeout(() => setActionMsg(''), 3000);
         } catch (e: any) {
@@ -257,6 +274,30 @@ export default function BillingAdmin() {
                                                             className="px-3 py-1.5 bg-indigo-800 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg">
                                                             +12 meses
                                                         </button>
+                                                    </div>
+
+                                                    {/* Alta manual por transferencia -- comisión de afiliado a mano */}
+                                                    <div className="mt-4">
+                                                        <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">
+                                                            ¿Viene de un afiliado? (opcional)
+                                                        </label>
+                                                        <select
+                                                            value={referralByTenant[t.id] || ''}
+                                                            onChange={e => setReferralByTenant(prev => ({ ...prev, [t.id]: e.target.value }))}
+                                                            className="w-full px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-xs text-white focus:outline-none focus:border-amber-500"
+                                                        >
+                                                            <option value="">— Venta directa, sin afiliado —</option>
+                                                            {partners.map((p: any) => (
+                                                                <option key={p.id} value={p.id}>
+                                                                    {p.company_name || p.referral_code} ({p.commission_rate}%)
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                        {referralByTenant[t.id] && (
+                                                            <p className="text-[10px] text-amber-400 mt-1">
+                                                                Al cambiar el plan de este cliente se le generará una comisión real a este afiliado.
+                                                            </p>
+                                                        )}
                                                     </div>
                                                 </div>
 

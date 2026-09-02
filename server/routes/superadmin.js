@@ -624,7 +624,7 @@ router.get('/billing-overview', async (req, res) => {
 // ── POST /api/superadmin/set-plan ─────────────────────────────
 // Manually override a tenant's plan
 router.post('/set-plan', async (req, res) => {
-    const { tenantId, months = 1 } = req.body;
+    const { tenantId, months = 1, referralPartnerId } = req.body;
     // Mayúscula a propósito -- todo el resto del sistema (req.tenant.plan
     // vía planResolver.js, hasAddon(), etc.) compara en mayúscula. Antes
     // esto escribía en minúscula, lo que en la práctica dejaba a
@@ -656,7 +656,69 @@ router.post('/set-plan', async (req, res) => {
 
         console.log(`🔧 [SUPERADMIN] Plan ${plan} set for tenant ${tenantId} by ${req.tenant.email}`);
         await logAdminAction(req, 'set_plan', tenantId, { plan, months });
-        res.json({ success: true, message: `Plan ${plan} activado para tenant ${tenantId}` });
+
+        // 1 sep 2026: alta manual por transferencia bancaria -- no pasa por
+        // ningún webhook, así que sin esto nunca generaba comisión de
+        // afiliado. Mismo motor real (commissionEngine.js) que ya usan
+        // PayPal/MercadoPago/etc. -- si el tenant no tenía un referral
+        // todavía (venta directa por transferencia, no por link de
+        // afiliado), se crea uno ya en estado "paying" con el partner que
+        // el SuperAdmin eligió a mano.
+        let commissionResult = null;
+        if (referralPartnerId && plan !== 'FREE') {
+            try {
+                const PLANS = require('../config/plans');
+                const { markReferralConverted, generateCommission } = require('../services/commissionEngine');
+
+                const { data: partner, error: partnerErr } = await db
+                    .from('partners')
+                    .select('id')
+                    .eq('id', referralPartnerId)
+                    .single();
+
+                if (partnerErr || !partner) {
+                    console.warn(`⚠️ [SUPERADMIN] referralPartnerId ${referralPartnerId} no encontrado -- se activó el plan igual, sin comisión.`);
+                } else {
+                    const { data: existingReferral } = await db
+                        .from('referrals')
+                        .select('id')
+                        .eq('tenant_id', tenantId)
+                        .maybeSingle();
+
+                    if (!existingReferral) {
+                        await db.from('referrals').insert({
+                            partner_id: referralPartnerId,
+                            tenant_id: tenantId,
+                            referred_user_id: tenantId,
+                            attribution_source: 'manual_superadmin',
+                            referral_code: 'manual',
+                            conversion_status: 'paying',
+                            converted_at: new Date().toISOString()
+                        });
+                    } else {
+                        await markReferralConverted({ tenantId });
+                    }
+
+                    const realPlan = PLANS.getPlan(plan);
+                    commissionResult = await generateCommission({
+                        tenantId,
+                        invoiceId: `manual-${Date.now()}`,
+                        subscriptionId: null,
+                        amount: realPlan ? realPlan.price_monthly : 0,
+                        currency: 'USD',
+                        billingProvider: 'manual_transfer'
+                    });
+                }
+            } catch (commErr) {
+                console.error('❌ [SUPERADMIN] Error generando comisión manual:', commErr.message);
+            }
+        }
+
+        res.json({
+            success: true,
+            message: `Plan ${plan} activado para tenant ${tenantId}`,
+            commissionGenerated: !!commissionResult
+        });
     } catch (e) {
         res.status(500).json({ error: safeError(e) });
     }

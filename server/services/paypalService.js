@@ -65,11 +65,40 @@ class PayPalService {
         return res.json();
     }
 
-    validateWebhookEvent(headers, body) {
-        // Basic validation — for production use PayPal's verify-webhook-signature API
+    // 1 sep 2026: reemplaza el stub que siempre devolvía `true` -- nunca
+    // validaba nada de verdad, así que cualquiera podía mandar un aviso de
+    // pago falso a un endpoint que confiara en este método. La
+    // verificación real ya existía, pero en otro archivo
+    // (webhooks-billing.js's webhook de PayPal) -- se porta acá para que
+    // cualquier caller tenga acceso a la misma verificación real.
+    async verifyWebhookSignature(headers, body) {
         const webhookId = process.env.PAYPAL_WEBHOOK_ID;
-        if (!webhookId) return true;
-        return true; // Full HMAC validation requires PayPal API call
+        if (!webhookId) {
+            console.warn('[PayPal] PAYPAL_WEBHOOK_ID no configurado -- no se puede verificar la firma real.');
+            return false;
+        }
+
+        try {
+            const authHeaders = await getPaypalHeaders();
+            const res = await fetch(`${getBase()}/v1/notifications/verify-webhook-signature`, {
+                method: 'POST',
+                headers: authHeaders,
+                body: JSON.stringify({
+                    auth_algo: headers['paypal-auth-algo'],
+                    cert_url: headers['paypal-cert-url'],
+                    transmission_id: headers['paypal-transmission-id'],
+                    transmission_sig: headers['paypal-transmission-sig'],
+                    transmission_time: headers['paypal-transmission-time'],
+                    webhook_id: webhookId,
+                    webhook_event: body,
+                }),
+            });
+            const verify = await res.json();
+            return verify.verification_status === 'SUCCESS';
+        } catch (err) {
+            console.error('[PayPal] Error verificando firma real:', err.message);
+            return false;
+        }
     }
 }
 
