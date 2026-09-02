@@ -9,8 +9,6 @@ const router = express.Router();
 const { createClient } = require('@supabase/supabase-js');
 const rateLimit = require('express-rate-limit');
 const { authenticateTenant, requireRole } = require('../middleware/auth');
-const CloudflareSslService = require('../services/cloudflareSslService');
-const cloudflareSsl = new CloudflareSslService();
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -361,52 +359,17 @@ router.get('/white-label-config', requirePartner, async (req, res) => {
 });
 
 router.post('/white-label-config', requirePartner, async (req, res) => {
-    const normalizeDomain = (domain) => {
-        if (!domain || typeof domain !== 'string') return null;
-        let clean = domain.trim().toLowerCase();
-        clean = clean.replace(/^(https?:\/\/)?(www\.)?/, ''); // strip http://, https://, www.
-        clean = clean.split('/')[0]; // strip path and trailing slash
-        return clean || null;
-    };
-
     try {
-        const { brand_name, logo_url, primary_color, brand_color, secondary_color, custom_domain, support_email } = req.body;
-        const effectivePrimaryColor = primary_color || brand_color;
-        const cleanDomain = normalizeDomain(custom_domain);
+        // Nota: is_white_label solo lo activa/desactiva SuperAdmin, no el
+        // propio partner -- el helper compartido no lo toca.
+        //
+        // Se busca por el partner ya resuelto en requirePartner (req.partner.id)
+        // en vez de re-filtrar por user_id -- mismo registro, un solo lookup.
+        const { updatePartnerBranding } = require('../services/partnerBrandingService');
+        const data = await updatePartnerBranding(req.partner.id, req.body);
 
-        // Note: is_white_label is only toggled by SuperAdmin, not by the partner
-        const { data, error } = await supabase
-            .from('partners')
-            .update({
-                white_label_brand_name: brand_name,
-                white_label_logo_url: logo_url,
-                logo_url: logo_url, // Legacy sync
-                white_label_brand_color: effectivePrimaryColor,
-                white_label_primary_color: effectivePrimaryColor,
-                brand_color: effectivePrimaryColor, // Legacy sync
-                white_label_secondary_color: secondary_color,
-                custom_domain: cleanDomain,
-                white_label_support_email: support_email,
-                updated_at: new Date().toISOString()
-            })
-            .eq('user_id', req.user.id)
-            .select()
-            .single();
-
-        if (error) throw error;
-        
-        // 2. Provision Custom Domain SSL via Cloudflare
-        if (cleanDomain) {
-            try {
-                const hostname = await cloudflareSsl.addCustomHostname(cleanDomain);
-                console.log(`[Cloudflare] SSL provisioned for custom domain ${cleanDomain} (id: ${hostname.id})`);
-            } catch (cfErr) {
-                console.warn(`[Cloudflare] SSL auto-provisioning warning for ${cleanDomain}:`, cfErr.message);
-            }
-        }
-        
-        res.json({ 
-            success: true, 
+        res.json({
+            success: true,
             partner: {
                 ...data,
                 brand_name: data.white_label_brand_name || data.company_name,

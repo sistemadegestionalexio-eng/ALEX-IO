@@ -146,12 +146,23 @@ function startCronJobs() {
 
     // 1st of each month at midnight UTC
     cron.schedule('0 0 1 * *', () => {
-        withLock(redis, 'billing_monthly_reset_job', 3500, () => 
+        withLock(redis, 'billing_monthly_reset_job', 3500, () =>
             runMonthlyResetJob()
         ).catch(err => console.error('[CRON] monthlyResetJob crashed:', err));
     }, { timezone: 'UTC' });
 
-    console.log('[CRON] ✅ Billing crons scheduled (expiration: 02:00 UTC daily, reset: 1st of month)');
+    // Daily at 3am UTC — Afiliados: promueve comisiones de pending_clearance
+    // a approved a los 7 días (commissionEngine.js's approveClearedCommissions).
+    // Sin este cron ninguna comisión pasaba nunca de pending_clearance a
+    // approved -- el motor existía desde antes pero nunca se llamaba desde
+    // ningún lado (ver CLAUDE.md, hallazgo del informe de Partners/White Label).
+    cron.schedule('0 3 * * *', () => {
+        withLock(redis, 'billing_commission_clearance', 3500, () =>
+            require('./commissionEngine').approveClearedCommissions()
+        ).catch(err => console.error('[CRON] approveClearedCommissions crashed:', err));
+    }, { timezone: 'UTC' });
+
+    console.log('[CRON] ✅ Billing crons scheduled (expiration: 02:00 UTC daily, reset: 1st of month, commission clearance: 03:00 UTC daily)');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -167,16 +178,19 @@ cronRouter.post('/run', async (req, res) => {
     }
 
     try {
-        const [expirationResult, resetResult] = await Promise.all([
+        const { approveClearedCommissions } = require('./commissionEngine');
+        const [expirationResult, resetResult, commissionsCleared] = await Promise.all([
             runExpirationJob(),
             runMonthlyResetJob(),
+            approveClearedCommissions(),
         ]);
 
         return res.json({
-            success:    true,
-            timestamp:  new Date().toISOString(),
-            expiration: expirationResult,
-            reset:      resetResult,
+            success:            true,
+            timestamp:          new Date().toISOString(),
+            expiration:         expirationResult,
+            reset:              resetResult,
+            commissionsCleared: commissionsCleared || null,
         });
     } catch (err) {
         console.error('[CRON] Manual trigger error:', err.message);

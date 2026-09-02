@@ -1274,6 +1274,79 @@ router.post('/partners/:id/link-tenant', async (req, res) => {
     }
 });
 
+// ── POST /api/superadmin/partners/:id/create-payout ───────────
+// Afiliados: cierra el último eslabón de la cadena de comisiones. Antes
+// de esto no existía en ningún lado del código un INSERT a `payouts` --
+// PATCH /api/partners/admin/payouts/:id/approve (routes/partners.js) ya
+// existe y marca un payout YA CREADO como pagado, pero sin este endpoint
+// no había forma de crear ese payout primero. Junta todas las comisiones
+// 'approved' (ya pasaron la ventana de clearance) sin payout asignado
+// todavía, las suma, crea la fila real de payout, y las linkea -- deja
+// todo listo para que el dueño transfiera la plata afuera del sistema y
+// recién ahí lo marque pagado con el endpoint que ya existía.
+router.post('/partners/:id/create-payout', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        const { data: partner, error: partnerErr } = await db
+            .from('partners')
+            .select('id, payout_method, payout_email, status')
+            .eq('id', id)
+            .maybeSingle();
+
+        if (partnerErr) throw partnerErr;
+        if (!partner) return res.status(404).json({ error: 'Partner no encontrado' });
+
+        const { data: pendingCommissions, error: commErr } = await db
+            .from('commissions')
+            .select('id, commission_amount, currency')
+            .eq('partner_id', id)
+            .eq('status', 'approved')
+            .is('payout_id', null);
+
+        if (commErr) throw commErr;
+
+        if (!pendingCommissions || pendingCommissions.length === 0) {
+            return res.status(400).json({ error: 'Este partner no tiene comisiones aprobadas pendientes de pago.' });
+        }
+
+        const currency = pendingCommissions[0].currency || 'USD';
+        const totalAmount = pendingCommissions.reduce((sum, c) => sum + parseFloat(c.commission_amount || 0), 0);
+
+        const { data: payout, error: payoutErr } = await db
+            .from('payouts')
+            .insert({
+                partner_id: id,
+                amount: totalAmount,
+                currency,
+                payout_provider: partner.payout_method || 'manual',
+                status: 'pending',
+                notes: `Payout de ${pendingCommissions.length} comisión(es) creado desde SuperAdmin`,
+            })
+            .select()
+            .single();
+
+        if (payoutErr) throw payoutErr;
+
+        const commissionIds = pendingCommissions.map(c => c.id);
+        const { error: linkErr } = await db
+            .from('commissions')
+            .update({ payout_id: payout.id })
+            .in('id', commissionIds);
+
+        if (linkErr) throw linkErr;
+
+        await logAdminAction(req, 'create_payout', id, {
+            payoutId: payout.id, amount: totalAmount, currency, commissionCount: commissionIds.length
+        });
+
+        res.status(201).json({ success: true, payout, commissionCount: commissionIds.length });
+    } catch (e) {
+        console.error('[SUPERADMIN] /partners/create-payout error:', e.message);
+        res.status(500).json({ error: safeError(e) });
+    }
+});
+
 // ── POST /api/superadmin/purge-bots ───────────────────────────
 router.post('/purge-bots', async (req, res) => {
     try {

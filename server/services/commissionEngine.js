@@ -182,11 +182,18 @@ async function approveClearedCommissions() {
       .lt('created_at', clearDate.toISOString())
       .select();
 
-    if (!error && data?.length > 0) {
+    if (error) {
+      console.error('[CommissionEngine] Approve cron error:', error);
+      return { approved: 0, error: error.message };
+    }
+
+    if (data?.length > 0) {
       console.log(`[CommissionEngine] ✅ Approved ${data.length} cleared commissions`);
     }
+    return { approved: data?.length || 0 };
   } catch (err) {
     console.error('[CommissionEngine] Approve cron error:', err);
+    return { approved: 0, error: err.message };
   }
 }
 
