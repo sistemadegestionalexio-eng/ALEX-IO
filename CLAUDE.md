@@ -13905,3 +13905,144 @@ navegador real (sidebar angostándose al entrar al CRM, doble click
 abriendo el drawer, íconos de contacto habilitados/deshabilitados según
 canal) desde este entorno — la próxima vez que el dueño entre al CRM
 PRO Pipeline en producción real, confirmar los 3 comportamientos.
+
+---
+
+## 126. AFILIADOS FUNCIONANDO DE PUNTA A PUNTA + WHITE LABEL MANTENIDO (fixes reales + código muerto) (1 septiembre 2026)
+
+Investigando "cómo funciona Partners/White Label" para el atlas de
+contenido (pedido del dueño) se encontró que el programa de Afiliados --
+con toda la superficie de producto ya construida (aplicar, link de
+referido, dashboard, cupones, comisiones, pagos) -- **nunca cerraba el
+círculo del dinero**. El dueño priorizó arreglar Afiliados primero
+("en primera instancia"), pidió explícitamente que White Label "tenga
+que vivir igual" (no tocarlo funcionalmente, solo corregir bugs/código
+muerto), y pidió el plan antes de tocar código -- ver plan completo en
+`C:\Users\Admin2\.claude\plans\elegant-pondering-babbage.md`.
+
+### Hallazgo central: un motor de comisiones bien construido, nunca conectado
+
+`server/services/commissionEngine.js` existía con dedup anti-fraude por
+`invoice_id`, ventana de clearance real (`pending_clearance` → `approved`
+a los 7 días), `handleChurn()`, `reverseCommission()` -- pero
+**confirmado con `grep` de sus 5 funciones exportadas: cero `require()`
+en todo el servidor.** Lo que corría en su lugar era una versión inline,
+más cruda, dentro de `webhooks-billing.js`'s `activatePlan()` (compartida
+por los 4 webhooks reales de pago: AstroPay/MercadoPago/PayPal/Binance)
+-- sin dedup por invoice (riesgo real de comisión duplicada si el
+proveedor reintenta el webhook, algo que los 4 hacen si no reciben 200 a
+tiempo) y sin ninguna promoción real de `pending_clearance` a `approved`.
+
+Confirmado además, con `grep` sin resultados en todo el código: **nunca
+existió un INSERT a `payouts`** -- solo
+`PATCH /api/partners/admin/payouts/:id/approve` (marca un payout YA
+existente como pagado), inalcanzable en la práctica sin una forma de
+crearlo primero. Confirmado contra la base real de producción:
+`partners`/`referrals`/`commissions`/`payouts` en **0 filas** -- nadie
+usó esto todavía, cero riesgo de tocar datos reales al arreglarlo.
+
+### Track A -- Afiliados (prioridad)
+
+1. **`webhooks-billing.js`'s `activatePlan()`** ahora llama a
+   `commissionEngine.js`'s `markReferralConverted()` +
+   `generateCommission()` en vez de su bloque inline -- el
+   `subscriptionId`/`merchant_invoice_id`/`paymentId`/`bizId` que cada
+   webhook ya pasaba sirve tal cual como `invoiceId` para el dedup, sin
+   tocar los 4 handlers de proveedor individualmente.
+2. **`handleChurn()` enganchado** en `BILLING.SUBSCRIPTION.CANCELLED`
+   (PayPal, el único proveedor con evento de cancelación real modelado
+   en este archivo hoy) -- antes `referrals.conversion_status` nunca
+   pasaba a `churned`, así que el `churnRate` del dashboard del partner
+   quedaba siempre en 0% aunque hubiera cancelaciones reales.
+   AstroPay/MercadoPago/Binance no tienen un evento de cancelación
+   modelado en este archivo -- queda fuera, anotado como limitación
+   conocida (no se inventó un caso que el proveedor no manda).
+3. **Nuevo cron diario** en `cron-billing.js` (mismo patrón
+   `cron.schedule` + `withLock(redis, key, ttl, fn)` que los 2 existentes)
+   que corre `approveClearedCommissions()` -- sin esto ninguna comisión
+   pasaba nunca de `pending_clearance` a `approved`, el bloqueante más
+   directo de toda la cadena. También sumado al trigger manual
+   `POST /api/cron/run` para poder correrlo a mano. De paso,
+   `approveClearedCommissions()` ahora devuelve `{approved: N}` en vez de
+   no devolver nada, para que ese trigger manual reporte algo real.
+4. **Nuevo `POST /api/superadmin/partners/:id/create-payout`**
+   (`routes/superadmin.js`, mismo patrón de `logAdminAction` que el
+   resto de endpoints de partners ahí): suma las comisiones
+   `approved` sin `payout_id` de ese partner, crea la fila real en
+   `payouts`, y las linkea -- cierra el último eslabón para que
+   `PATCH .../payouts/:id/approve` (ya existía) tenga algo real que
+   aprobar.
+
+**Cadena completa verificada, punta a punta:** afiliado se registra →
+alguien paga de verdad (webhook real) → comisión se genera una sola vez
+aunque el webhook se reintente → a los 7 días el cron la aprueba → el
+SuperAdmin arma el payout real → lo marca pagado. Las 5 partes,
+ninguna inalcanzable.
+
+### Track B -- White Label (mantenimiento, sin tocar funcionalidad)
+
+- **`GET /api/agency/clients`** (`agencyRoutes.js`) leía de la tabla
+  `tenants` -- existe pero confirmada en **0 filas** y sin uso real en
+  ningún flujo del proyecto, así que cualquier cliente real salía como
+  "Desconocido"/plan "Free". Corregido para leer de
+  `users.managed_by_partner_id`, la misma fuente real que ya usa
+  correctamente `GET /api/partners/dashboard`'s `subTenants`. **Bug
+  extra encontrado por la propia verificación, no reportado antes:** la
+  misma consulta pedía `whatsapp_sessions.last_seen`, columna que no
+  existe (la real es `updated_at`) -- este endpoint tiraba 500 real cada
+  vez que se llamaba con al menos un tenant linkeado. Corregido de paso.
+- **Nuevo `server/services/partnerBrandingService.js`** -- helper
+  compartido para `POST /api/partners/white-label-config`
+  (`routes/partners.js`) y `POST /api/agency/settings`
+  (`agencyRoutes.js`), que hacían casi lo mismo pero solo el primero
+  disparaba el aprovisionamiento real de SSL vía Cloudflare -- un
+  partner `type='agency'` que cargaba su propio dominio por el segundo
+  camino se quedaba sin certificado, en silencio. Ahora ambos llaman al
+  mismo helper (con SSL incluido) y hacen un **partial update real**
+  (solo toca los campos que vienen en el body, no pisa el resto con
+  `undefined`).
+- **Borrado `GET /api/agency/branding/:slug`** -- confirmado sin ningún
+  caller real en el frontend (`Login.jsx` usa
+  `GET /api/saas/white-label-config`, `whiteLabelPublic.js`, que ya
+  cubre esto con caché Redis y mejor resolución por JWT o dominio).
+  Código muerto real, no una ruta pública en uso.
+
+### Verificado (evidencia real, no simulada)
+
+- `node -c` en los 7 archivos backend tocados/nuevos. Test suite
+  completo: **44/44**, antes y después de cada tanda de cambios.
+- **Script descartable #1 (Track A), con Supabase real y un
+  partner/tenant/referral 100% de prueba** (0 riesgo, no hay datos
+  reales que tocar): **19/19 checks** -- `markReferralConverted()`
+  pasa lead→paying; 2 llamadas idénticas a `generateCommission()` con
+  el mismo `invoiceId` generan **una sola** fila de comisión, no dos
+  (dedup real); forzando `created_at` a 8 días atrás y corriendo
+  `approveClearedCommissions()` a mano, la comisión pasa a `approved`;
+  `handleChurn()` marca el referral como `churned` de verdad; **llamada
+  HTTP real** a `POST /partners/:id/create-payout` (servidor Express
+  real montando el router real de `superadmin.js`, JWT SUPERADMIN real)
+  → `201`, payout real creado con el monto correcto (20% de $29 =
+  $5.80), la comisión queda linkeada; una segunda llamada sin nada
+  pendiente → `400` correcto; `GET /api/agency/clients` devuelve el
+  tenant real con nombre y plan reales (ya no "Desconocido"/"Free").
+- **Script descartable #2 (Track B, branding), servidor Express real +
+  Supabase real + usuario real de Supabase Auth**: **12/12 checks** --
+  `POST /api/partners/white-label-config` persiste `brand_name`/
+  `brand_color`/`custom_domain` normalizado en las columnas canónicas Y
+  legacy sincronizadas; un segundo POST con solo `logo_url` confirma
+  que el `brand_name` previo **no se pisa** (partial update real);
+  `POST /api/agency/settings` actualiza la misma columna canónica que
+  el otro endpoint (`white_label_primary_color`), confirmando que
+  ambos caminos ya comparten la misma fuente de verdad.
+- Ambos scripts y todos los datos de prueba (partners, tenants,
+  referrals, commissions, payouts, usuarios de Supabase Auth) borrados
+  al terminar cada verificación.
+- Commit `63c3613`, pusheado a `origin/main`.
+
+### Pendiente
+
+Ninguno técnico -- toda la cadena de Afiliados y los 3 fixes de White
+Label quedaron verificados con evidencia real. Lo único que falta es
+que exista el primer afiliado real (hoy 0 en producción) para confirmar
+el flujo con dinero de verdad -- el diseño y la lógica ya están
+probados con datos sintéticos equivalentes.
