@@ -248,6 +248,12 @@ function App() {
   // side (GET /api/auth/me), nunca del JWT decodificado client-side.
   const getValidatedIsTeamMember = () => !!serverClaims?.isTeamMember;
 
+  // 2 sep 2026: "Plan Closer" -- ve el dashboard completo (menú entero,
+  // para que conozca y recomiende ALEX IO) pero cada pestaña salvo
+  // Canales/Campañas queda bloqueada. Mismo criterio de siempre: server
+  // side (GET /api/auth/me), nunca inferido en el cliente.
+  const getValidatedIsCloserMode = () => !!serverClaims?.closerMode;
+
   const ProtectedRoute = ({ children }) => {
     if (!isAuthenticated) return <Navigate to="/login" />;
     return children;
@@ -299,7 +305,7 @@ function App() {
                 element={
                   <ProtectedRoute>
                     <NormalDashboardRoute>
-                      <SaasDashboard isTeamMember={getValidatedIsTeamMember()} />
+                      <SaasDashboard isTeamMember={getValidatedIsTeamMember()} isCloserMode={getValidatedIsCloserMode()} />
                     </NormalDashboardRoute>
                   </ProtectedRoute>
                 }

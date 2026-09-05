@@ -696,7 +696,8 @@ app.get('/api/auth/me', authenticateTenant, (req, res) => {
         plan: req.auth.plan,
         isWhiteLabelUser: req.auth.isWhiteLabelUser,
         whiteLabelBrand: req.auth.whiteLabelBrand,
-        isTeamMember: req.auth.isTeamMember
+        isTeamMember: req.auth.isTeamMember,
+        closerMode: req.auth.closerMode
     });
 });
 

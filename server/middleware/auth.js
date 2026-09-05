@@ -67,6 +67,34 @@ const enrichWithWhiteLabelData = async (authObj) => {
 };
 
 /**
+ * Helper: Enrich auth object with "Modo Closer" (2 sep 2026) -- tenants
+ * que solo conectan su propia línea de WhatsApp y mandan campañas, sin
+ * acceso funcional al resto del dashboard (CRM, RAG, etc. -- ver
+ * SaasDashboard.jsx's CLOSER_ALLOWED_TABS). Se resuelve en VIVO en cada
+ * request (no embebido en el JWT) a propósito -- mismo criterio ya
+ * aplicado a hasAddon()/resolveTenantPlan() (sección 27/48 de CLAUDE.md):
+ * un flag cacheado en el JWT queda desactualizado hasta el próximo login
+ * si el SuperAdmin lo prende/apaga en caliente.
+ */
+const enrichWithCloserMode = async (authObj) => {
+    authObj.closerMode = false;
+    if (!isSupabaseEnabled || !authObj.tenantId || authObj.role === 'SUPERADMIN') return;
+    try {
+        const db = supabaseAdmin || supabase;
+        const { data } = await db
+            .from('business_settings')
+            .select('closer_mode_enabled')
+            .eq('tenant_id', authObj.tenantId)
+            .maybeSingle();
+        authObj.closerMode = !!data?.closer_mode_enabled;
+    } catch (err) {
+        // Fail-safe a false -- un error transitorio de lectura nunca debe
+        // bloquear a un tenant normal mostrándole el dashboard restringido.
+        console.warn('[Auth] Closer mode enrichment failed (non-blocking):', err.message);
+    }
+};
+
+/**
  * Middleware para validar el token JWT y extraer el tenantId.
  * Populates req.auth (new unified contract) and req.tenant (legacy alias).
  */
@@ -147,15 +175,17 @@ const authenticateTenant = async (req, res, next) => {
 
         // Enrich with WL data from DB (server-side source of truth)
         await enrichWithWhiteLabelData(req.auth);
+        await enrichWithCloserMode(req.auth);
 
-        // Legacy alias — existing code uses req.tenant.id, req.tenant.role, etc.
+        // Legacy alias — existing code usa req.tenant.id, req.tenant.role, etc.
         req.tenant = {
             id: req.auth.tenantId,
             plan: req.auth.plan,
             email: req.auth.email,
             role: req.auth.role,
             isWhiteLabelUser: req.auth.isWhiteLabelUser,
-            isTeamMember: req.auth.isTeamMember
+            isTeamMember: req.auth.isTeamMember,
+            closerMode: req.auth.closerMode
         };
     };
 

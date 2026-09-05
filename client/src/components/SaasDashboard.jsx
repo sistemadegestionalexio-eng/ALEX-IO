@@ -141,7 +141,32 @@ const LAYOUT = {
   },
 };
 
-const SaasDashboard = ({ isTeamMember = false }) => {
+// 2 sep 2026: "Plan Closer" -- tenants que solo conectan su propia línea
+// de WhatsApp y mandan campañas (ver server/middleware/auth.js's
+// enrichWithCloserMode()). Ven el menú COMPLETO a propósito (para que
+// conozcan y recomienden el resto del producto) pero solo estas 4
+// pestañas muestran contenido real -- el resto cae en <ClosedFeatureLock>.
+const CLOSER_ALLOWED_TABS = ['dashboard', 'channels', 'campaigns', 'support'];
+
+const ClosedFeatureLock = ({ label }) => (
+  <div className="p-8 flex items-center justify-center min-h-[60vh]">
+    <div className="max-w-md text-center bg-[var(--bg-card)] border border-[var(--border)] rounded-[2rem] p-10">
+      <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-[var(--bg-secondary)] flex items-center justify-center text-[var(--text-secondary)]">
+        <Shield size={28} />
+      </div>
+      <h2 className="text-lg font-black text-[var(--text-primary)] uppercase tracking-wide mb-2">
+        {label} — Módulo Bloqueado
+      </h2>
+      <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+        Tu plan incluye Conectar Canales y Campañas. Este módulo es parte
+        de ALEX IO completo — hablá con tu contacto de ventas si querés
+        desbloquearlo.
+      </p>
+    </div>
+  </div>
+);
+
+const SaasDashboard = ({ isTeamMember = false, isCloserMode = false }) => {
   const { t, i18n } = useTranslation();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [showWizard, setShowWizard] = useState(false);
@@ -299,6 +324,10 @@ const SaasDashboard = ({ isTeamMember = false }) => {
   };
 
   const renderContent = () => {
+    if (isCloserMode && !CLOSER_ALLOWED_TABS.includes(activeTab)) {
+      const lockedLabel = sidebarItems.find(i => i.id === activeTab)?.label || 'Este módulo';
+      return <ClosedFeatureLock label={lockedLabel} />;
+    }
     switch (activeTab) {
       case 'support':
         return <CustomerSupport />;
