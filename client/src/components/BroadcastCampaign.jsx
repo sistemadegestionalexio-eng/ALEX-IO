@@ -84,11 +84,23 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
   // no mostrar el candado ni el builder por un instante antes de saber.
   const [purchased, setPurchased] = useState(null);
 
+  // "Plan Closer" (2 sep 2026, ver CLAUDE.md sección 128) -- tope gratis
+  // de leads + paywall de $19/campaña o convertirse en afiliado, en vez
+  // del sistema de créditos comprados por lead que usa el resto de los
+  // tenants.
+  const [closerInfo, setCloserInfo]     = useState(null); // { closerMode, closerFreeLeadsUsed, closerFreeLeadCap, closerPaidCampaignCredits }
+  const [closerPaywall, setCloserPaywall] = useState(null); // datos del 402 -- null = modal cerrado
+  const [closerPhone, setCloserPhone]   = useState("");
+  const [closerEmail, setCloserEmail]   = useState("");
+  const [closerActionLoading, setCloserActionLoading] = useState(null); // null | 'mercadopago' | 'paypal' | 'affiliate'
+  const [closerActionError, setCloserActionError] = useState("");
+
   useEffect(() => {
     const loadPurchaseStatus = async () => {
         try {
             const { data } = await fetchJsonWithApiFallback("/api/saas/campaigns/status", { headers: getAuthHeaders() });
             setPurchased(!!data.purchased);
+            if (data.closerMode) setCloserInfo(data);
         } catch (e) {
             console.error("Error loading campaigns addon status", e);
             setPurchased(false);
@@ -96,6 +108,51 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
     };
     loadPurchaseStatus();
   }, []);
+
+  // Envía el teléfono+mail de contacto (pedido explícito del dueño, para
+  // seguimiento comercial) antes de cualquiera de los 2 caminos del
+  // paywall -- se guarda sin importar cuál elija después.
+  const submitCloserContact = async () => {
+    await fetchJsonWithApiFallback("/api/saas/campaigns/closer-contact", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+      body: JSON.stringify({ phone: closerPhone.trim(), email: closerEmail.trim() }),
+    });
+  };
+
+  const handleCloserPay = async (provider) => {
+    setCloserActionError("");
+    setCloserActionLoading(provider);
+    try {
+      await submitCloserContact();
+      const { response, data } = await fetchJsonWithApiFallback("/api/billing/buy-credits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ credits: "closer_pass", provider }),
+      });
+      if (response.ok && data.url) {
+        window.location.href = data.url;
+      } else {
+        setCloserActionError(data.error || "No se pudo iniciar el pago.");
+        setCloserActionLoading(null);
+      }
+    } catch (e) {
+      setCloserActionError("No se pudo contactar al servidor.");
+      setCloserActionLoading(null);
+    }
+  };
+
+  const handleCloserAffiliate = async () => {
+    setCloserActionError("");
+    setCloserActionLoading("affiliate");
+    try {
+      await submitCloserContact();
+      window.location.href = "/partners";
+    } catch (e) {
+      setCloserActionError("No se pudo contactar al servidor.");
+      setCloserActionLoading(null);
+    }
+  };
 
   // --- Cargar datos iniciales ---
   useEffect(() => {
@@ -342,6 +399,9 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
       if (response.ok && data.success) {
         campaignIdRef.current = data.campaignId;
         pollStatus();
+      } else if (data.code === "CLOSER_PAYWALL") {
+        setCloserPaywall(data);
+        setSending(false);
       } else {
         alert(data.error || "Error al lanzar campaña");
         setSending(false);
@@ -459,7 +519,84 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
-      
+
+      {/* Paywall del Plan Closer -- 2 sep 2026, ver CLAUDE.md sección 128 */}
+      {closerPaywall && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/70">
+          <div className="relative w-full max-w-md bg-slate-900 border border-white/10 rounded-3xl shadow-2xl p-8">
+            <button
+              onClick={() => setCloserPaywall(null)}
+              className="absolute top-4 right-4 text-slate-500 hover:text-white"
+              aria-label="Cerrar"
+            >
+              <X size={18} />
+            </button>
+            <h2 className="text-lg font-black text-white mb-2">Límite gratis alcanzado</h2>
+            <p className="text-sm text-slate-400 mb-5">
+              Usaste {closerPaywall.freeLeadsUsed} de {closerPaywall.freeLeadCap} leads gratis.
+              Para seguir mandando campañas, pagá $19 por esta campaña o aplicá para
+              convertirte en afiliado de ALEX IO.
+            </p>
+
+            <div className="space-y-3 mb-5">
+              <input
+                type="tel"
+                placeholder="Tu teléfono de contacto"
+                value={closerPhone}
+                onChange={(e) => setCloserPhone(e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-fuchsia-500"
+              />
+              <input
+                type="email"
+                placeholder="Tu email de contacto"
+                value={closerEmail}
+                onChange={(e) => setCloserEmail(e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-800 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-fuchsia-500"
+              />
+            </div>
+
+            {closerActionError && (
+              <p className="text-xs text-red-400 mb-4">{closerActionError}</p>
+            )}
+
+            {(() => {
+              const contactMissing = !closerPhone.trim() || !closerEmail.trim();
+              const btnDisabled = contactMissing || !!closerActionLoading;
+              return (
+                <div className="space-y-2">
+                  <button
+                    onClick={() => handleCloserPay("mercadopago")}
+                    disabled={btnDisabled}
+                    className="w-full py-2.5 rounded-xl text-sm font-bold bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-all"
+                  >
+                    {closerActionLoading === "mercadopago" ? "Redirigiendo..." : "Pagar $19 con MercadoPago"}
+                  </button>
+                  <button
+                    onClick={() => handleCloserPay("paypal")}
+                    disabled={btnDisabled}
+                    className="w-full py-2.5 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-all"
+                  >
+                    {closerActionLoading === "paypal" ? "Redirigiendo..." : "Pagar $19 con PayPal"}
+                  </button>
+                  <button
+                    onClick={handleCloserAffiliate}
+                    disabled={btnDisabled}
+                    className="w-full py-2.5 rounded-xl text-sm font-bold bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-white border border-slate-700 transition-all"
+                  >
+                    {closerActionLoading === "affiliate" ? "Redirigiendo..." : "Aplicar como afiliado en vez de pagar"}
+                  </button>
+                  {contactMissing && (
+                    <p className="text-[11px] text-slate-500 text-center pt-1">
+                      Completá teléfono y email para continuar.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       {/* Header Interactivo */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -738,6 +875,12 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
                     </div>
                 )}
 
+                {closerInfo?.closerMode && (
+                    <p className="text-[10px] text-slate-500 text-center -mb-1">
+                        {closerInfo.closerFreeLeadsUsed}/{closerInfo.closerFreeLeadCap} leads gratis usados
+                        {closerInfo.closerPaidCampaignCredits > 0 ? ` · ${closerInfo.closerPaidCampaignCredits} pase(s) pago(s) disponible(s)` : ''}
+                    </p>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                     <button onClick={runPreflight} disabled={preflight === 'loading'} className="py-3 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition-all flex items-center justify-center gap-2">
                         {preflight === 'loading' ? <Loader className="animate-spin" size={14} /> : <CheckCircle2 size={14} />}

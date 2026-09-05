@@ -93,6 +93,14 @@ async function processPayment(paymentId) {
         const userId = metadata.user_id;
         if (!tenantId || !userId) return;
 
+        // 2 sep 2026: metadata.credits puede ser 'closer_pass' (no numérico,
+        // el pase de campaña Closer de $19) -- parseInt('closer_pass') da
+        // NaN, que rompería la columna entera credits_added. Se normaliza
+        // acá antes del insert.
+        const creditsAddedForLog = metadata.type === 'closer_campaign_pass'
+            ? 1
+            : (metadata.credits && !isNaN(parseInt(metadata.credits)) ? parseInt(metadata.credits) : 0);
+
         // Log payment
         await supabaseAdmin.from('payments').insert({
             tenant_id: tenantId,
@@ -101,7 +109,7 @@ async function processPayment(paymentId) {
             provider_payment_id: paymentId,
             type: metadata.type || 'unknown',
             amount_usd: payment.transaction_amount, // Consider FX or save local currency
-            credits_added: metadata.credits ? parseInt(metadata.credits) : 0,
+            credits_added: creditsAddedForLog,
             plan_activated: metadata.plan || null,
             status: 'completed'
         });
@@ -113,6 +121,16 @@ async function processPayment(paymentId) {
                 const newBalance = (user?.campaign_credits_balance || 0) + credits;
                 await supabaseAdmin.from('users').update({ campaign_credits_balance: newBalance }).eq('id', userId);
             }
+        } else if (metadata.type === 'closer_campaign_pass') {
+            // Pase de campaña Closer -- pago flat, no créditos por lead
+            // (sección 128, CLAUDE.md). Consumido de a 1 por POST /broadcast
+            // en leadsAndBroadcast.js una vez que el tenant supera su tope
+            // gratis de 2.000 leads.
+            const { data: bs } = await supabaseAdmin.from('business_settings').select('closer_paid_campaign_credits').eq('tenant_id', tenantId).maybeSingle();
+            await supabaseAdmin.from('business_settings').upsert(
+                { tenant_id: tenantId, closer_paid_campaign_credits: (bs?.closer_paid_campaign_credits || 0) + 1 },
+                { onConflict: 'tenant_id' }
+            );
         } else if (metadata.type === 'subscription' && metadata.plan) {
             // First time sub via checkout
             await supabaseAdmin.from('tenants').update({ plan: metadata.plan }).eq('tenant_id', tenantId);

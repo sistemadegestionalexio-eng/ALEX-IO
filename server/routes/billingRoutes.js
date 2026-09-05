@@ -256,10 +256,19 @@ router.post('/buy-credits', authenticateTenant, requireTenantOwner, async (req, 
         const { credits, provider } = req.body;
         const tenantId = req.tenant.id;
 
-        if (credits !== 1000) return res.status(400).json({ error: 'Solo se pueden comprar paquetes de 1000 créditos' });
+        // 2 sep 2026: 'closer_pass' es el pase de campaña de $19 del "Plan
+        // Closer" (sección 128, CLAUDE.md) -- un pago único y flat, no
+        // créditos por lead como el resto de este endpoint. Mismo checkout,
+        // distinto `type`/`amount`/producto -- el webhook de cada proveedor
+        // decide qué acreditar según `metadata.type`.
+        const isCloserPass = credits === 'closer_pass';
+        if (!isCloserPass && credits !== 1000) return res.status(400).json({ error: 'Solo se pueden comprar paquetes de 1000 créditos, o un pase de campaña Closer' });
 
         const redirectBase = FRONTEND_URL || 'https://app.alexio.online';
-        const amountUsd = 49;
+        const amountUsd  = isCloserPass ? 19 : 49;
+        const productName = isCloserPass ? 'Pase de Campaña ALEX IO (Closer)' : '1,000 Créditos de Campaña ALEX IO';
+        const type = isCloserPass ? 'closer_campaign_pass' : 'campaign_credits';
+        const metadataCredits = isCloserPass ? 'closer_pass' : '1000';
 
         if (provider === 'stripe') {
             const stripe = getStripe();
@@ -268,7 +277,7 @@ router.post('/buy-credits', authenticateTenant, requireTenantOwner, async (req, 
                 line_items: [{
                     price_data: {
                         currency: 'usd',
-                        product_data: { name: '1,000 Créditos de Campaña ALEX IO' },
+                        product_data: { name: productName },
                         unit_amount: amountUsd * 100,
                     },
                     quantity: 1,
@@ -277,26 +286,35 @@ router.post('/buy-credits', authenticateTenant, requireTenantOwner, async (req, 
                 success_url: `${redirectBase}/dashboard?billing=success`,
                 cancel_url:  `${redirectBase}/dashboard?billing=cancel`,
                 client_reference_id: tenantId,
-                metadata: { tenant_id: tenantId, user_id: tenantId, type: 'campaign_credits', credits: '1000' }
+                metadata: { tenant_id: tenantId, user_id: tenantId, type, credits: metadataCredits }
             });
             return res.json({ url: session.url });
 
         } else if (provider === 'mercadopago') {
             if (!MP_ACCESS_TOKEN) return res.status(400).json({ error: 'MercadoPago no configurado' });
             const mpRes = await axios.post('https://api.mercadopago.com/checkout/preferences', {
-                items: [{ title: '1,000 Créditos de Campaña ALEX IO', quantity: 1, unit_price: amountUsd, currency_id: 'USD' }],
+                items: [{ title: productName, quantity: 1, unit_price: amountUsd, currency_id: 'USD' }],
                 back_urls: {
                     success: `${redirectBase}/dashboard?billing=success`,
                     failure: `${redirectBase}/dashboard?billing=cancel`,
                     pending: `${redirectBase}/dashboard?billing=pending`
                 },
                 auto_return: 'approved',
-                metadata: { tenant_id: tenantId, user_id: tenantId, type: 'campaign_credits', credits: '1000' }
+                metadata: { tenant_id: tenantId, user_id: tenantId, type, credits: metadataCredits }
             }, {
                 headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` },
                 timeout: 10_000
             });
             return res.json({ url: mpRes.data.init_point });
+
+        } else if (provider === 'paypal') {
+            if (!paypalService.isEnabled()) return res.status(400).json({ error: 'PayPal no configurado' });
+            // paypalService.createOrder() guarda { plan, tenantId } en
+            // custom_id -- reusamos el campo `plan` para llevar el `type`
+            // real (webhooks-billing.js's handler de PayPal lo desarma).
+            const order = await paypalService.createOrder({ plan: type, amount: amountUsd, tenantId });
+            if (!order.approveUrl) return res.status(500).json({ error: 'PayPal no devolvió un link de aprobación' });
+            return res.json({ url: order.approveUrl });
         }
 
         return res.status(400).json({ error: 'Provider no soportado' });

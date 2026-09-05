@@ -299,6 +299,19 @@ export default function BillingAdmin() {
                                                             </p>
                                                         )}
                                                     </div>
+
+                                                    {/* Contacto dejado en el paywall del Plan Closer (sección 128) */}
+                                                    {(t.closer?.closer_contact_phone || t.closer?.closer_contact_email) && (
+                                                        <div className="mt-4 p-3 bg-slate-800/60 border border-slate-700 rounded-lg">
+                                                            <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Contacto Closer</h4>
+                                                            {t.closer.closer_contact_phone && <p className="text-xs text-slate-300">📞 {t.closer.closer_contact_phone}</p>}
+                                                            {t.closer.closer_contact_email && <p className="text-xs text-slate-300">✉️ {t.closer.closer_contact_email}</p>}
+                                                            <p className="text-[10px] text-slate-500 mt-1">
+                                                                {t.closer.closer_free_leads_used || 0}/2000 leads gratis usados
+                                                                {t.closer.closer_paid_campaign_credits > 0 ? ` · ${t.closer.closer_paid_campaign_credits} pase(s) pago(s)` : ''}
+                                                            </p>
+                                                        </div>
+                                                    )}
                                                 </div>
 
                                                 {/* Credits */}

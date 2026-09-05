@@ -20,6 +20,10 @@ const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fal
 
 const hasCampaignsAddon = (req) => hasAddon(req, 'campaigns_purchased');
 
+// 2 sep 2026: tope gratis del "Plan Closer" (sección 128, CLAUDE.md) --
+// leads cumulativos, no por campaña. Confirmado por el dueño.
+const CLOSER_FREE_LEAD_CAP = 2000;
+
 // Escalera de 3 niveles (FREE/STARTER, PRO, ENTERPRISE). Bloquea si piden
 // un canal por `channel`/`provider` que supera el nivel del tenant, o si
 // intentan colar credenciales de un canal de nivel más alto (d360ApiKey,
@@ -594,7 +598,50 @@ async function saveCampaignState(campaignId, fields) {
 // mostrar el builder de campañas o un candado.
 router.get('/campaigns/status', async (req, res) => {
     try {
-        res.json({ purchased: await hasCampaignsAddon(req) });
+        const purchased = await hasCampaignsAddon(req);
+        const payload = { purchased };
+
+        // 2 sep 2026: info del tope gratis del Plan Closer -- el frontend
+        // la usa para mostrar el progreso ANTES de que el tenant intente
+        // mandar una campaña y reciba el 402 de /broadcast.
+        if (req.tenant.closerMode) {
+            const { data: bs } = await supabase
+                .from('business_settings')
+                .select('closer_free_leads_used, closer_paid_campaign_credits')
+                .eq('tenant_id', req.tenant.id)
+                .maybeSingle();
+            payload.closerMode = true;
+            payload.closerFreeLeadsUsed = bs?.closer_free_leads_used || 0;
+            payload.closerFreeLeadCap = CLOSER_FREE_LEAD_CAP;
+            payload.closerPaidCampaignCredits = bs?.closer_paid_campaign_credits || 0;
+        }
+
+        res.json(payload);
+    } catch (e) {
+        res.status(500).json({ error: safeError(e) });
+    }
+});
+
+// --- POST /api/saas/campaigns/closer-contact ---
+// 2 sep 2026: teléfono + email de contacto que el closer deja al tocar el
+// paywall (pagar $19 o aplicar como afiliado) -- pedido explícito del
+// dueño, para poder hacer seguimiento comercial sin importar qué camino
+// elija. No depende de estar en Modo Closer -- si alguien más lo llama,
+// simplemente guarda el dato, sin efecto en el resto del sistema.
+router.post('/campaigns/closer-contact', async (req, res) => {
+    try {
+        const { phone, email } = req.body;
+        if (!phone || !email || typeof phone !== 'string' || typeof email !== 'string') {
+            return res.status(400).json({ error: 'Teléfono y email son requeridos' });
+        }
+        const { error } = await supabase
+            .from('business_settings')
+            .upsert(
+                { tenant_id: req.tenant.id, closer_contact_phone: phone.trim(), closer_contact_email: email.trim() },
+                { onConflict: 'tenant_id' }
+            );
+        if (error) return res.status(500).json({ error: safeError(error) });
+        res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: safeError(e) });
     }
@@ -631,31 +678,65 @@ router.post('/broadcast', async (req, res) => {
         if (resolvedVariants.length === 0) resolvedVariants = [message];
         if (resolvedVariants.length > 5) resolvedVariants = resolvedVariants.slice(0, 5);
 
-        // Créditos de campaña -- recurso consumible comprado aparte ($49 cada
-        // 1000, ver billingRoutes.js POST /buy-credits), distinto del addon de
-        // arriba (que solo desbloquea la feature en sí). middleware/campaignLimit.js
-        // existía para esto pero nunca se conectó a ninguna ruta y leía nombres
-        // de campo que no coinciden con el body real (contacts/recipients_count
-        // en vez de recipients) -- se reemplaza por este chequeo inline, con los
-        // nombres reales. Mismo criterio simple de lectura-luego-escritura que
-        // ya usan los webhooks de pago para acreditar (stripeWebhook.js/
-        // mercadopagoWebhook.js) -- no es atómico contra una carga concurrente
-        // de créditos, pero sí lo es contra dos campañas del mismo tenant
-        // corriendo en simultáneo, que es el caso real a evitar acá.
-        const { data: creditUser, error: creditErr } = await supabase
-            .from('users')
-            .select('campaign_credits_balance')
-            .eq('id', tenantId)
-            .single();
-        if (creditErr) return res.status(500).json({ error: safeError(creditErr) });
-        const creditsBalance = creditUser?.campaign_credits_balance || 0;
-        if (creditsBalance < recipients.length) {
-            return res.status(402).json({
-                error: `Créditos insuficientes: esta campaña necesita ${recipients.length} y tenés ${creditsBalance}. Comprá más créditos para enviarla.`,
-                code: 'INSUFFICIENT_CAMPAIGN_CREDITS',
-                required: recipients.length,
-                balance: creditsBalance
-            });
+        // 2 sep 2026: tenants en "Modo Closer" (sección 128, CLAUDE.md) NO
+        // usan el sistema de créditos por lead de abajo -- su modelo es
+        // 2.000 leads gratis (cumulativo) y después $19 FLAT por campaña
+        // (sin importar el tamaño), o se convierten en afiliados. Se
+        // resuelve ANTES del chequeo de créditos normal, con un `return`
+        // temprano para no mezclar los dos sistemas de cobro.
+        let closerUsingPaidPass = false;
+        let closerFreeUsedBefore = 0;
+        let creditsBalance = 0;
+        if (req.tenant.closerMode) {
+            const { data: bs, error: bsErr } = await supabase
+                .from('business_settings')
+                .select('closer_free_leads_used, closer_paid_campaign_credits')
+                .eq('tenant_id', tenantId)
+                .maybeSingle();
+            if (bsErr) return res.status(500).json({ error: safeError(bsErr) });
+
+            closerFreeUsedBefore = bs?.closer_free_leads_used || 0;
+            const paidCredits = bs?.closer_paid_campaign_credits || 0;
+            const freeRemaining = Math.max(0, CLOSER_FREE_LEAD_CAP - closerFreeUsedBefore);
+
+            if (recipients.length > freeRemaining) {
+                if (paidCredits < 1) {
+                    return res.status(402).json({
+                        error: `Alcanzaste el límite gratis de ${CLOSER_FREE_LEAD_CAP} leads. Comprá un pase de campaña ($19) o aplicá como afiliado para seguir mandando campañas.`,
+                        code: 'CLOSER_PAYWALL',
+                        freeLeadsUsed: closerFreeUsedBefore,
+                        freeLeadCap: CLOSER_FREE_LEAD_CAP
+                    });
+                }
+                closerUsingPaidPass = true;
+            }
+        } else {
+            // Créditos de campaña -- recurso consumible comprado aparte ($49 cada
+            // 1000, ver billingRoutes.js POST /buy-credits), distinto del addon de
+            // arriba (que solo desbloquea la feature en sí). middleware/campaignLimit.js
+            // existía para esto pero nunca se conectó a ninguna ruta y leía nombres
+            // de campo que no coinciden con el body real (contacts/recipients_count
+            // en vez de recipients) -- se reemplaza por este chequeo inline, con los
+            // nombres reales. Mismo criterio simple de lectura-luego-escritura que
+            // ya usan los webhooks de pago para acreditar (stripeWebhook.js/
+            // mercadopagoWebhook.js) -- no es atómico contra una carga concurrente
+            // de créditos, pero sí lo es contra dos campañas del mismo tenant
+            // corriendo en simultáneo, que es el caso real a evitar acá.
+            const { data: creditUser, error: creditErr } = await supabase
+                .from('users')
+                .select('campaign_credits_balance')
+                .eq('id', tenantId)
+                .single();
+            if (creditErr) return res.status(500).json({ error: safeError(creditErr) });
+            creditsBalance = creditUser?.campaign_credits_balance || 0;
+            if (creditsBalance < recipients.length) {
+                return res.status(402).json({
+                    error: `Créditos insuficientes: esta campaña necesita ${recipients.length} y tenés ${creditsBalance}. Comprá más créditos para enviarla.`,
+                    code: 'INSUFFICIENT_CAMPAIGN_CREDITS',
+                    required: recipients.length,
+                    balance: creditsBalance
+                });
+            }
         }
 
         // Verify bot belongs to this tenant (tenant isolation fix)
@@ -684,12 +765,27 @@ router.post('/broadcast', async (req, res) => {
             created_at: new Date().toISOString()
         });
 
-        // Descontar los créditos recién ahora que la campaña quedó persistida
-        // de verdad -- si `saveCampaignState` hubiera fallado, no se cobra nada.
-        await supabase
-            .from('users')
-            .update({ campaign_credits_balance: creditsBalance - recipients.length })
-            .eq('id', tenantId);
+        // Descontar recién ahora que la campaña quedó persistida de verdad
+        // -- si `saveCampaignState` hubiera fallado, no se cobra nada.
+        if (req.tenant.closerMode) {
+            if (closerUsingPaidPass) {
+                const { data: bsNow } = await supabase.from('business_settings').select('closer_paid_campaign_credits').eq('tenant_id', tenantId).maybeSingle();
+                await supabase.from('business_settings').upsert(
+                    { tenant_id: tenantId, closer_paid_campaign_credits: Math.max(0, (bsNow?.closer_paid_campaign_credits || 0) - 1) },
+                    { onConflict: 'tenant_id' }
+                );
+            } else {
+                await supabase.from('business_settings').upsert(
+                    { tenant_id: tenantId, closer_free_leads_used: closerFreeUsedBefore + recipients.length },
+                    { onConflict: 'tenant_id' }
+                );
+            }
+        } else {
+            await supabase
+                .from('users')
+                .update({ campaign_credits_balance: creditsBalance - recipients.length })
+                .eq('id', tenantId);
+        }
 
         // Respond immediately
         res.json({ success: true, campaignId, message: 'Campaña iniciada' });

@@ -14244,22 +14244,110 @@ independiente de este cambio).
 
 ### Pendiente
 
-1. **El dueño tiene que correr `49_CLOSER_MODE.sql`** en el SQL Editor
-   de Supabase.
-2. **Modelo de negocio confirmado por el dueño, sin construir
-   todavía:** primera campaña gratis hasta **2.000 leads**, después
-   **$19 por campaña** (pago único) o el closer se convierte en
-   afiliado (sistema ya construido, sección 126). Falta:
-   - Un contador real de "leads usados en campañas gratis" por tenant
-     (no existe hoy -- `campaign_jobs` sí registra cada envío, se puede
-     sumar desde ahí).
-   - Un paywall real antes de encolar una campaña que supere el tope
-     gratis: checkout de $19 (reusar el patrón ya construido en
-     `billingRoutes.js`/`buy-credits`, no un plan nuevo) antes de
-     `POST /broadcast`.
-   - Decidir si el camino de "convertirse en afiliado" se ofrece
-     automáticamente en el mismo paywall (con su link de referido) o
-     es un paso aparte.
+1. **El dueño tiene que correr `49_CLOSER_MODE.sql` Y `50_CLOSER_CAMPAIGN_BILLING.sql`**
+   en el SQL Editor de Supabase (ver Addendum abajo).
+2. ~~Modelo de negocio... paywall real...~~ **✅ CONSTRUIDO el mismo día,
+   ver Addendum abajo.**
 3. Checkout de autoservicio para el addon `campaigns_purchased` en sí
    (hoy 100% manual por SuperAdmin) -- mencionado como gap en la
    sección de arriba, no resuelto en esta pasada.
+
+### Addendum (2 septiembre 2026, mismo día) -- paywall real: $19/campaña, tope de 2.000 leads gratis, o afiliado
+
+El dueño confirmó el modelo de negocio completo vía `AskUserQuestion`:
+primera(s) campaña(s) gratis hasta **2.000 leads cumulativos** (no por
+campaña puntual), después **$19 flat por campaña** (no medido por lead)
+o el closer se convierte en afiliado -- con la aprobación quedando en
+manos del SuperAdmin (reusa `POST /api/partners/apply`, que ya crea el
+partner en `status:'pending_approval'`, sin activarlo solo). Además,
+pedido explícito: capturar teléfono+email de contacto en el momento del
+paywall, para que el dueño pueda hacer seguimiento comercial sin
+importar qué camino elija el closer.
+
+**Hallazgo real, corregido de paso:** investigando cómo acreditar el
+pase de $19 vía PayPal se encontró que `webhooks-billing.js`'s handler
+de `PAYMENT.CAPTURE.COMPLETED` tenía 2 bugs reales, activos desde que se
+escribió -- `resource?.custom_id` es un STRING JSON crudo
+(`paypalService.createOrder()` arma `custom_id: JSON.stringify({plan,
+tenantId})`), pero el código lo usaba directo como `tenantId` sin
+parsear (así que `activatePlan()` recibía el JSON completo como
+tenantId, no el UUID real), y leía `resource?.custom?.plan` -- un campo
+que PayPal no manda (`custom` no existe, solo `custom_id`) -- así que
+`planKey` siempre caía a `'starter'`. **Cualquier pago real de PayPal
+capturado por este webhook activaba el plan equivocado para un tenant
+corrupto**, desde que se escribió esta rama. Corregido con un parseo
+real de `custom_id` antes de usarlo -- necesario de todos modos para que
+el nuevo flujo de `closer_campaign_pass` pudiera distinguirse de un pago
+de suscripción real por el mismo webhook.
+
+**Diseño (separado del sistema de créditos por lead ya existente, que
+sigue intacto para tenants normales):**
+- `server/sql/50_CLOSER_CAMPAIGN_BILLING.sql` (nueva, **pendiente de
+  correr**): `business_settings.closer_free_leads_used`,
+  `closer_paid_campaign_credits`, `closer_contact_phone`,
+  `closer_contact_email`.
+- `leadsAndBroadcast.js`'s `POST /broadcast`: si `req.tenant.closerMode`,
+  bypassa el chequeo de `campaign_credits_balance` (créditos por lead,
+  $49/1000) por completo -- en su lugar, si la campaña no entra en el
+  remanente gratis Y no hay un pase pago disponible, `402 CLOSER_PAYWALL`
+  con `freeLeadsUsed`/`freeLeadCap`. Al enviar con éxito, incrementa
+  `closer_free_leads_used` o descuenta 1 `closer_paid_campaign_credits`,
+  según cuál se haya usado -- recién después de que `saveCampaignState`
+  confirmó que la campaña quedó persistida (mismo criterio ya usado por
+  el descuento de créditos normal). Nuevo `GET /campaigns/status` expone
+  el progreso del tope gratis al frontend (degrada a 0 sin la migración,
+  sin romper). Nuevo `POST /campaigns/closer-contact` guarda
+  teléfono+email.
+- `billingRoutes.js`'s `POST /buy-credits`: nuevo `credits: 'closer_pass'`
+  ($19, Stripe/MercadoPago/PayPal) junto al paquete de 1000 créditos
+  existente ($49) -- mismo endpoint, mismo checkout, `type` distinto en
+  metadata.
+- Webhooks (`webhooks-billing.js`'s PayPal, `mercadopagoWebhook.js`'s
+  `processPayment()`, `stripeWebhook.js`): nueva rama
+  `metadata.type === 'closer_campaign_pass'` -- incrementa
+  `closer_paid_campaign_credits` en 1 (pago flat, no créditos
+  numéricos). PayPal usa la tabla `payments` para idempotencia real
+  (mismo patrón ya usado en MercadoPago) -- necesario porque PayPal
+  puede reintentar la entrega del mismo webhook.
+- `BroadcastCampaign.jsx`: modal real al recibir el 402
+  (`code:'CLOSER_PAYWALL'`) -- pide teléfono+email (obligatorios antes
+  de habilitar cualquier botón), y ofrece "Pagar $19 con MercadoPago",
+  "Pagar $19 con PayPal", o "Aplicar como afiliado" (guarda el contacto
+  y redirige a `/partners`, donde el `ApplyForm` ya existente -- sección
+  126 -- toma el resto). Indicador chico de progreso ("X/2000 leads
+  gratis usados") cerca del botón de lanzar campaña.
+- `BillingAdmin.tsx` + `superadmin.js`'s `GET /billing-overview`: el
+  contacto dejado por el closer (teléfono/email + progreso del tope) se
+  ve en la fila expandida de ese tenant, sin panel nuevo.
+
+**Verificado (evidencia real, sin mocks del lado de Supabase):**
+- `node -c` en los 7 archivos backend. Transform-check con esbuild en
+  los 2 archivos de frontend. Test suite completo: **44/44**, antes y
+  después.
+- **Script descartable, servidor Express real + Supabase real de
+  producción, sin credenciales reales de MercadoPago/PayPal (mockeadas
+  las llamadas salientes) -- 11/11 checks**: `buy-credits` con
+  `closer_pass` arma el checkout real con `$19` y `type:
+  'closer_campaign_pass'` en ambos proveedores; `GET /campaigns/status`
+  degrada a 0 sin la migración (fail-safe real, no simulado);
+  `POST /closer-contact` da el error real de columna faltante (fail-
+  closed, confirmando que no hay un éxito falso mientras la migración
+  no corrió); **confirmado que un tenant NO-closer sigue exactamente
+  igual que antes** (`403 ADDON_NOT_PURCHASED`, mismo código de
+  siempre) -- la regresión más importante de este cambio, verificada
+  explícitamente.
+- Boot real del servidor completo (`PROCESS_ROLE=backup`): `System
+  Online`, `GET /health` → 200, sin errores. Proceso detenido al
+  terminar.
+- Commit pendiente de push al cierre de esta sección.
+
+**Pendiente:**
+1. **El dueño tiene que correr `49_CLOSER_MODE.sql` y
+   `50_CLOSER_CAMPAIGN_BILLING.sql`** en el SQL Editor de Supabase.
+2. No se pudo probar el flujo de pago real de punta a punta (requiere
+   credenciales reales de MercadoPago/PayPal y un webhook real
+   entregado) -- una vez corridas las migraciones, probar con un tenant
+   real: activar `closer_mode_enabled`+`campaigns_purchased`, agotar el
+   tope gratis, pagar $19 de verdad, confirmar que
+   `closer_paid_campaign_credits` sube y que una campaña siguiente lo
+   consume.

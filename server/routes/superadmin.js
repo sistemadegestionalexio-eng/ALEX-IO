@@ -586,12 +586,24 @@ router.get('/billing-overview', async (req, res) => {
             if (paymentsByTenant[p.tenant_id].length < 3) paymentsByTenant[p.tenant_id].push(p);
         }
 
+        // 2 sep 2026: info de "Plan Closer" (sección 128, CLAUDE.md) --
+        // teléfono/email de contacto que deja el closer al tocar el
+        // paywall, para que el SuperAdmin pueda hacer seguimiento
+        // comercial sin abrir Supabase a mano.
+        const { data: closerSettings } = await db
+            .from('business_settings')
+            .select('tenant_id, closer_mode_enabled, closer_contact_phone, closer_contact_email, closer_free_leads_used, closer_paid_campaign_credits')
+            .in('tenant_id', tenantIds);
+        const closerByTenant = {};
+        for (const c of closerSettings || []) closerByTenant[c.tenant_id] = c;
+
         const enriched = (data || []).map(u => ({
             ...u,
             usage_pct: u.monthly_message_limit > 0
                 ? Math.round((u.monthly_messages_used / u.monthly_message_limit) * 100)
                 : 0,
-            recent_payments: paymentsByTenant[u.id] || []
+            recent_payments: paymentsByTenant[u.id] || [],
+            closer: closerByTenant[u.id] || null
         }));
 
         // 22 agosto 2026: users.plan tiene mayúscula y minúscula mezcladas en

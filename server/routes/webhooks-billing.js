@@ -103,6 +103,46 @@ async function activatePlan(tenantId, planKey, provider, subscriptionId = null) 
     } catch (_) { /* messageLimit not loaded yet */ }
 }
 
+// ── Shared: acreditar una compra one-off (créditos de campaña o pase
+// Closer de $19) -- distinto de activatePlan() (suscripción recurrente).
+// Idempotente vía la tabla `payments` (mismo criterio ya usado en
+// mercadopagoWebhook.js's processPayment()) -- necesario acá porque
+// PayPal puede reintentar la entrega del mismo webhook.
+async function creditOneOffPurchase(tenantId, type, paymentId, amountUsd) {
+    const { data: existing } = await supabase.from('payments').select('id').eq('provider_payment_id', paymentId).maybeSingle();
+    if (existing) {
+        console.log(`[PAYPAL] Pago ${paymentId} ya procesado -- omitido (idempotencia).`);
+        return;
+    }
+
+    let creditsAdded = 0;
+    if (type === 'campaign_credits') {
+        const { data: user } = await supabase.from('users').select('campaign_credits_balance').eq('id', tenantId).maybeSingle();
+        creditsAdded = 1000;
+        await supabase.from('users').update({ campaign_credits_balance: (user?.campaign_credits_balance || 0) + creditsAdded }).eq('id', tenantId);
+    } else if (type === 'closer_campaign_pass') {
+        const { data: bs } = await supabase.from('business_settings').select('closer_paid_campaign_credits').eq('tenant_id', tenantId).maybeSingle();
+        creditsAdded = 1;
+        await supabase.from('business_settings').upsert(
+            { tenant_id: tenantId, closer_paid_campaign_credits: (bs?.closer_paid_campaign_credits || 0) + creditsAdded },
+            { onConflict: 'tenant_id' }
+        );
+    }
+
+    await supabase.from('payments').insert({
+        tenant_id: tenantId,
+        user_id: tenantId,
+        provider: 'paypal',
+        provider_payment_id: paymentId,
+        type,
+        amount_usd: amountUsd,
+        credits_added: creditsAdded,
+        plan_activated: null,
+        status: 'completed'
+    });
+    console.log(`[PAYPAL] ✅ Compra one-off acreditada: ${type} para tenant ${tenantId}`);
+}
+
 // ── Shared: update subscription status ───────────────────────────────────────
 async function setSubscriptionStatus(tenantId, status, extra = {}) {
     const { error } = await supabase
@@ -276,15 +316,43 @@ router.post('/paypal/webhook', async (req, res) => {
     console.log(`[PAYPAL] Evento: ${eventType}`);
 
     try {
-        const tenantId = resource?.custom_id
-            || resource?.purchase_units?.[0]?.custom_id
-            || resource?.purchase_units?.[0]?.payments?.captures?.[0]?.custom_id;
+        // 2 sep 2026: `resource?.custom_id` es un STRING JSON crudo
+        // (`paypalService.createOrder()` arma `custom_id:
+        // JSON.stringify({plan, tenantId})`) -- este handler nunca lo
+        // parseaba, así que `tenantId` terminaba siendo el string JSON
+        // completo (no el UUID real) y `resource?.custom?.plan` (un campo
+        // que PayPal no manda, `custom` no existe) siempre daba
+        // `undefined` -- cualquier PAYMENT.CAPTURE.COMPLETED real de PayPal
+        // activaba 'starter' para un tenantId corrupto. Se parsea de
+        // verdad antes de usarlo.
+        let customData = {};
+        try {
+            const rawCustomId = resource?.custom_id
+                || resource?.purchase_units?.[0]?.custom_id
+                || resource?.purchase_units?.[0]?.payments?.captures?.[0]?.custom_id;
+            customData = rawCustomId ? JSON.parse(rawCustomId) : {};
+        } catch (parseErr) {
+            console.warn('[PAYPAL] No se pudo parsear custom_id:', parseErr.message);
+        }
+        const tenantId = customData.tenantId;
 
         switch (eventType) {
             case 'PAYMENT.CAPTURE.COMPLETED':
             case 'PAYMENT.SALE.COMPLETED': {
-                const planKey = resource?.custom?.plan || 'starter';
-                if (tenantId) await activatePlan(tenantId, planKey, 'paypal', resource.id);
+                const purchaseType = customData.plan;
+                // buy-credits (billingRoutes.js) reusa este mismo campo
+                // `plan` para mandar 'campaign_credits'/'closer_campaign_pass'
+                // -- no son planes de suscripción reales, van por un
+                // camino de crédito one-off en vez de activatePlan().
+                if (purchaseType === 'campaign_credits' || purchaseType === 'closer_campaign_pass') {
+                    if (tenantId) {
+                        const amountUsd = resource?.amount?.value ? parseFloat(resource.amount.value) : null;
+                        await creditOneOffPurchase(tenantId, purchaseType, resource.id, amountUsd);
+                    }
+                } else {
+                    const planKey = purchaseType || 'starter';
+                    if (tenantId) await activatePlan(tenantId, planKey, 'paypal', resource.id);
+                }
                 break;
             }
 

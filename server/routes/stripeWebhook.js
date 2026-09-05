@@ -42,6 +42,13 @@ async function processStripeEvent(event) {
         const tenantId = metadata.tenant_id;
         const userId = metadata.user_id;
 
+        // 2 sep 2026: metadata.credits puede ser 'closer_pass' (no
+        // numérico) -- parseInt('closer_pass') da NaN, rompería la
+        // columna entera credits_added.
+        const creditsAddedForLog = metadata.type === 'closer_campaign_pass'
+            ? 1
+            : (metadata.credits && !isNaN(parseInt(metadata.credits)) ? parseInt(metadata.credits) : 0);
+
         // Log payment in DB
         await supabaseAdmin.from('payments').insert({
             tenant_id: tenantId,
@@ -50,7 +57,7 @@ async function processStripeEvent(event) {
             provider_payment_id: payment_intent || subscription || stripeObject.id,
             type: metadata.type,
             amount_usd: stripeObject.amount_total / 100,
-            credits_added: metadata.credits ? parseInt(metadata.credits) : 0,
+            credits_added: creditsAddedForLog,
             plan_activated: metadata.plan || null,
             status: 'completed'
         });
@@ -77,6 +84,14 @@ async function processStripeEvent(event) {
                 const newBalance = (user?.campaign_credits_balance || 0) + credits;
                 await supabaseAdmin.from('users').update({ campaign_credits_balance: newBalance }).eq('id', userId);
             }
+        } else if (metadata.type === 'closer_campaign_pass') {
+            // Pase de campaña Closer -- pago flat de $19, no créditos por
+            // lead (sección 128, CLAUDE.md).
+            const { data: bs } = await supabaseAdmin.from('business_settings').select('closer_paid_campaign_credits').eq('tenant_id', tenantId).maybeSingle();
+            await supabaseAdmin.from('business_settings').upsert(
+                { tenant_id: tenantId, closer_paid_campaign_credits: (bs?.closer_paid_campaign_credits || 0) + 1 },
+                { onConflict: 'tenant_id' }
+            );
         } else if (metadata.type === 'addon_webchat') {
             await supabaseAdmin.from('users').update({ webchat_enabled: true }).eq('id', userId);
             await supabaseAdmin.from('subscriptions').upsert({
