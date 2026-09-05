@@ -43,9 +43,32 @@ services:
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
     headers:
+      # 5 sep 2026: auditoría externa de seguridad de alexio.online encontró
+      # que este sitio estático (whatsapp-fullstack-1, sin Helmet -- a
+      # diferencia del backend, que sí lo tiene con estos mismos headers
+      # por default) solo tenía la CSP configurada -- sin HSTS, sin
+      # protección anti-clickjacking, sin Referrer-Policy ni
+      # Permissions-Policy. Se agregan acá, y `frame-ancestors 'self'` a
+      # la CSP existente (moderno, sostiene lo mismo que X-Frame-Options
+      # en navegadores que lo soportan). Permissions-Policy permite
+      # microphone=(self) a propósito -- el widget de chat SÍ graba audio
+      # real (WebChatWidget.jsx/AudioRecorder.jsx); camera/geolocation/
+      # payment no se usan en ningún lado del frontend, se bloquean.
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self' 'unsafe-inline' https://connect.facebook.net https://*.facebook.net https://www.facebook.com https://staticxx.facebook.com https://*.fbcdn.net https://challenges.cloudflare.com; connect-src 'self' https://graph.facebook.com https://www.facebook.com https://*.facebook.com https://*.facebook.net https://*.supabase.co wss://*.supabase.co https://*.onrender.com wss://*.onrender.com https://challenges.cloudflare.com; frame-src 'self' https://www.facebook.com https://web.facebook.com https://staticxx.facebook.com https://challenges.cloudflare.com https://www.youtube.com; img-src 'self' data: https://*.supabase.co https://*.onrender.com https://*.google.com https://images.unsplash.com https://*.facebook.com https://*.fbcdn.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; base-uri 'self'; object-src 'none'"
+        value: "default-src 'self'; script-src 'self' 'unsafe-inline' https://connect.facebook.net https://*.facebook.net https://www.facebook.com https://staticxx.facebook.com https://*.fbcdn.net https://challenges.cloudflare.com; connect-src 'self' https://graph.facebook.com https://www.facebook.com https://*.facebook.com https://*.facebook.net https://*.supabase.co wss://*.supabase.co https://*.onrender.com wss://*.onrender.com https://challenges.cloudflare.com; frame-src 'self' https://www.facebook.com https://web.facebook.com https://staticxx.facebook.com https://challenges.cloudflare.com https://www.youtube.com; frame-ancestors 'self'; img-src 'self' data: https://*.supabase.co https://*.onrender.com https://*.google.com https://images.unsplash.com https://*.facebook.com https://*.fbcdn.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; base-uri 'self'; object-src 'none'"
+      - path: /*
+        name: Strict-Transport-Security
+        value: "max-age=31536000; includeSubDomains"
+      - path: /*
+        name: X-Frame-Options
+        value: "SAMEORIGIN"
+      - path: /*
+        name: Referrer-Policy
+        value: "strict-origin-when-cross-origin"
+      - path: /*
+        name: Permissions-Policy
+        value: "camera=(), geolocation=(), payment=(), microphone=(self)"
     envVars:
       - key: VITE_API_URL
         value: https://whatsapp-fullstack-ylsx.onrender.com

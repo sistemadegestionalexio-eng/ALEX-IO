@@ -14351,3 +14351,76 @@ sigue intacto para tenants normales):**
    tope gratis, pagar $19 de verdad, confirmar que
    `closer_paid_campaign_credits` sube y que una campaña siguiente lo
    consume.
+
+---
+
+## 129. HARDENING DE HEADERS HTTP EN EL SITIO ESTÁTICO (alexio.online) -- HSTS, ANTI-CLICKJACKING, REFERRER-POLICY, PERMISSIONS-POLICY (5 septiembre 2026)
+
+El dueño pegó un informe externo de auditoría de seguridad pasiva de
+`alexio.online` (headers HTTP, TLS/HSTS, secretos expuestos en JS del
+cliente, archivos sensibles accesibles). **Sin hallazgos críticos** --
+cero `.env`/`.git`/backups/claves `service_role` expuestas en ninguno de
+los ~15 bundles JS revisados, la única "clave" visible es la anon key
+de Supabase (esperado y seguro en apps Supabase, su seguridad depende
+de RLS -- ya confirmado activo en las 65 tablas reales en sesiones
+anteriores, sección 12). Los 4 hallazgos reales eran de **configuración
+de headers**, no de código roto.
+
+### Causa real
+
+`whatsapp-fullstack-1` (el sitio estático que sirve `alexio.online`,
+`render.yaml`) **no pasa por Helmet** -- a diferencia del backend
+(`whatsapp-fullstack`, `server/index.js`), que ya tiene HSTS/
+X-Frame-Options/Referrer-Policy/X-Content-Type-Options por default de
+Helmet sin haberlos configurado a mano. El sitio estático solo tenía
+`Content-Security-Policy` en su bloque `headers:` -- sin ningún otro
+header de hardening, porque nadie los agregó explícitamente (Render no
+los pone solo). Mismo patrón exacto ya documentado 2 veces en este
+proyecto para este mismo servicio (secciones 63/105: "el sitio estático
+no tiene ningún `render.yaml headers:` configurado por fuera de eso").
+
+### Fix
+
+`render.yaml`, servicio `whatsapp-fullstack-1`, 4 headers nuevos + 1
+directiva agregada a la CSP existente:
+- **`Strict-Transport-Security: max-age=31536000; includeSubDomains`**
+  -- el sitio ya redirige a HTTPS, pero sin este header un atacante en
+  la misma red podía intentar un downgrade en la primera visita.
+- **`X-Frame-Options: SAMEORIGIN`** + **`frame-ancestors 'self'`**
+  agregado a la CSP existente (defensa en profundidad -- el segundo es
+  el estándar moderno, el primero sostiene compatibilidad con
+  navegadores viejos) -- protección anti-clickjacking real, antes
+  ausente.
+- **`Referrer-Policy: strict-origin-when-cross-origin`** -- no filtraba
+  antes.
+- **`Permissions-Policy: camera=(), geolocation=(), payment=(),
+  microphone=(self)`** -- `camera`/`geolocation`/`payment` bloqueados
+  (confirmado sin uso en ningún lado del frontend, `grep` de
+  `getUserMedia`/`MediaRecorder`/`camera`). `microphone` se deja
+  explícitamente permitido para el propio origen -- el widget de chat
+  SÍ graba audio real (`WebChatWidget.jsx`/`AudioRecorder.jsx`),
+  bloquearlo hubiera roto esa feature.
+
+**No tocado a propósito** (el propio informe lo marcó como no urgente):
+CSP con `unsafe-inline` en `script-src`/`style-src` -- migrar a nonces/
+hashes es un cambio de arquitectura más grande, no un ajuste de headers.
+
+### Verificado (evidencia real)
+
+- YAML validado con `js-yaml` (mismo criterio ya usado en la sección
+  105 para este mismo archivo) -- confirmado que los 5 headers quedan
+  bien formados y que `frame-ancestors 'self'` está presente en la CSP.
+- No aplica test suite de backend (cambio 100% de configuración de
+  despliegue del sitio estático, sin tocar ningún archivo `.js`).
+- Commit pendiente de push al cierre de esta sección.
+
+### Pendiente
+
+Confirmar en producción real, una vez que el deploy propague:
+```
+curl -sI https://alexio.online/ | grep -iE "strict-transport|x-frame|referrer-policy|permissions-policy"
+```
+debería devolver los 4 headers nuevos -- mismo método de verificación ya
+usado en las secciones 63/105 para confirmar que este servicio (Blueprint,
+no creado a mano) sincroniza `headers:` en cada deploy sin intervención
+manual en el dashboard de Render.
