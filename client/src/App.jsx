@@ -7,6 +7,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 const Login = lazy(() => import('./components/Login'));
 const AcceptInvite = lazy(() => import('./components/AcceptInvite'));
 const LandingPage = lazy(() => import('./components/LandingPage'));
+const ComparisonPage = lazy(() => import('./components/ComparisonPage'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const OnboardingWizard = lazy(() => import('./components/Onboarding/OnboardingWizard'));
 const PaymentSetup = lazy(() => import('./components/PaymentSetup'));
@@ -386,6 +387,11 @@ function App() {
               />
 
               <Route path="/" element={<LandingPage />} />
+              <Route path="/ia-gratis-de-whatsapp-vs-alexio" element={<ComparisonPage pageKey="ia-gratis-whatsapp" />} />
+              <Route path="/comparativas/alexio-vs-respondio" element={<ComparisonPage pageKey="vs-respondio" />} />
+              <Route path="/comparativas/alexio-vs-cliengo" element={<ComparisonPage pageKey="vs-cliengo" />} />
+              <Route path="/comparativas/alexio-vs-whaticket" element={<ComparisonPage pageKey="vs-whaticket" />} />
+              <Route path="/comparativas/alexio-vs-wati" element={<ComparisonPage pageKey="vs-wati" />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
             <BotManager />

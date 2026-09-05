@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import SeoHead from './SeoHead';
 
 // Circular logo component adapted with current colors (terracotta & black)
 const AlexIoLogo = ({ size = 42 }) => {
@@ -13,32 +14,32 @@ const AlexIoLogo = ({ size = 42 }) => {
       <defs>
         <path id="logo-text-path" d="M 16,50 A 34,34 0 0,0 84,50" fill="none" />
         <filter id="logo-glow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#f97316" floodOpacity="0.25" />
+          <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#FF6A00" floodOpacity="0.25" />
         </filter>
       </defs>
-      
+
       {/* Background circle */}
-      <circle 
-        cx="50" 
-        cy="50" 
-        r="48" 
-        fill="#000000" 
-        stroke="#f97316" 
+      <circle
+        cx="50"
+        cy="50"
+        r="48"
+        fill="#080808"
+        stroke="#FF6A00"
         strokeWidth="1"
         filter="url(#logo-glow)"
       />
-      
+
       {/* Inner thin accent ring */}
-      <circle 
-        cx="50" 
-        cy="50" 
-        r="44" 
-        fill="none" 
-        stroke="#f97316" 
-        strokeWidth="0.75" 
+      <circle
+        cx="50"
+        cy="50"
+        r="44"
+        fill="none"
+        stroke="#FF6A00"
+        strokeWidth="0.75"
         opacity="0.8"
       />
-      
+
       {/* ALEX text */}
       <text
         x="49"
@@ -48,12 +49,12 @@ const AlexIoLogo = ({ size = 42 }) => {
         fontSize="24"
         fontWeight="900"
         fontStyle="italic"
-        fill="#ffffff"
+        fill="#F4EDE4"
         letterSpacing="-1"
       >
         ALEX
       </text>
-      
+
       {/* IO text */}
       <text
         x="50"
@@ -63,18 +64,18 @@ const AlexIoLogo = ({ size = 42 }) => {
         fontSize="22"
         fontWeight="900"
         fontStyle="italic"
-        fill="#ffffff"
+        fill="#F4EDE4"
       >
         IO
       </text>
-      
+
       {/* NEURAL COMMAND curved text */}
       <text
         fontFamily="'Playfair Display', Georgia, serif"
         fontSize="5"
         fontWeight="800"
         fontStyle="italic"
-        fill="#f97316"
+        fill="#FF6A00"
         letterSpacing="0.18em"
       >
         <textPath href="#logo-text-path" startOffset="50%" textAnchor="middle">
@@ -151,91 +152,114 @@ const LandingPage = () => {
   const content = {
     es: {
       nav: ['Canales', 'Arquitectura', 'Inversión', 'Roadmap v2'],
+      seo: {
+        title: 'Chatbot de WhatsApp con IA para tu negocio | ALEX IO',
+        description: 'Agente de ventas con IA para WhatsApp: responde, agenda, cotiza y hace seguimiento. Más de 400 negocios ya lo usan. Probá gratis.',
+        canonical: 'https://alexio.online/'
+      },
       badge: 'Más de 400 negocios ya automatizaron sus ventas con ALEX IO',
       h1: ['Cada mensaje sin respuesta', 'es un cliente que se va', 'con tu competencia.'],
       sub: 'ALEX IO responde, califica y cierra clientes en WhatsApp, Instagram y Email — las 24 horas, sin que toques nada.',
-      p: 'ALEX IO responde, califica y convierte clientes automáticamente en WhatsApp y redes sociales, las 24 horas, los 7 días.',
-      mini: [
-        { icon: '⚡', txt: 'Responde en segundos, no en horas' },
-        { icon: '📈', txt: 'Califica leads y agenda citas automáticamente' },
-        { icon: '👥', txt: 'Cierra ventas mientras dormís' },
-        { icon: '🌐', txt: 'Detecta el idioma de cada cliente y responde en el mismo' }
-      ],
+      p: 'La IA gratis de WhatsApp contesta catálogo. ALEX IO vende, agenda y hace seguimiento.',
       btns: ['Quiero automatizar mis ventas', 'Ver cómo funciona en 2 minutos →'],
-      kicker1: 'Visión de producto · 2025–2026',
-      secH1: ['Un solo cerebro.', 'Tres productos.'],
-      products: [
-        { 
-          ghost: 'IO', 
-          status: '● En producción', 
-          title: 'ALEX IO', 
-          sub: 'Automatización comercial · Ventas · CRM', 
-          tag: 'El primer asistente de IA que responde, califica y cierra clientes en WhatsApp, Instagram y Email sin que toques nada.', 
-          feat: [
-            'Responde con el conocimiento real de tu negocio — nunca inventa',
-            'WhatsApp, Instagram, Facebook, TikTok y Email desde un solo panel',
-            'CRM nativo: cada lead con score, historial y próxima acción',
-            'Auditoría en segundo plano — detecta errores antes que vos',
-            'Detecta el idioma de tu cliente y responde en el mismo, solo',
-            'Nunca se cae — redundancia automática sin intervención'
-          ], 
-          pct: '100%' 
-        },
-        { 
-          ghost: 'IN', 
-          status: '● En producción', 
-          title: 'ALEX Inclusive', 
-          sub: 'Accesibilidad universal · AIO Engine', 
-          tag: 'La primera IA que atiende a quien todos ignoran. Más de 20 millones de personas en Latinoamérica con pérdida auditiva, problemas del habla o dificultades motrices usan WhatsApp todos los días. La mayoría de los bots los frustra. ALEX Inclusive los detecta y se adapta — sin que el usuario diga nada ni el negocio configure nada.', 
-          feat: [
-            'Para personas sordas: modo texto automático, sin audio',
-            'Para dificultades motrices: quick replies generados por IA',
-            'Para adultos mayores: tono simple, respuestas cortas',
-            'Avatar en lengua de señas (Hand Talk SDK · En desarrollo)',
-            'Perfil adaptativo que aprende en silencio',
-            'LSA en desarrollo — ANDIS · CILSA como partners'
-          ], 
-          pct: '100%' 
-        },
-        { 
-          ghost: 'NP', 
-          status: '● En producción', 
-          title: 'ALEX Predictive', 
-          sub: 'Inteligencia comercial · Lead scoring', 
-          tag: 'Tu bot ya responde. Ahora también va a saber quién está listo para comprar. Cada conversación tiene señales de compra que hoy nadie está leyendo. ALEX Predictive las detecta en tiempo real y te avisa antes de que el lead se enfríe.', 
-          feat: [
-            'Score de intención de compra del 1 al 10 por conversación',
-            'Alerta inmediata cuando la probabilidad de cierre supera 65%',
-            'Mensaje exacto sugerido para cerrar la venta en ese momento',
-            'Análisis de punto de abandono — sabés dónde se pierde la venta',
-            'Integrado nativamente — sin configuración cuando esté disponible'
-          ], 
-          pct: '100%' 
-        }
-      ],
-      demo: { kicker: 'Demo en vivo', h: 'Hablá con ALEX ahora.', p: 'Probá cómo ALEX califica leads en tiempo real. Respondé las preguntas y mirá cómo funciona el sistema de diagnóstico inteligente.', btn: 'Iniciar diagnóstico IA →' },
-      roadmap: { 
-        h: 'Roadmap v2', 
-        date: 'En desarrollo', 
-        phases: [
-          { ghost: '01', tag: 'Fase 01', week: 'Semanas 1–2 · Supabase', title: 'Cimientos adaptativos', items: ['Preferencias por usuario', 'Logs de interacción', 'Eventos accesibilidad'] },
-          { ghost: '02', tag: 'Fase 02', week: 'Semanas 3–4 · Detection', title: 'Detection Layer', items: ['Whisper STT', 'Detección de idioma', 'Behavior tracker'] },
-          { ghost: '03', tag: 'Fase 03', week: 'Semanas 5–6 · AIO Engine', title: 'AIO Engine', items: ['Selector de formato', 'Respuesta por contexto', 'TTS premium'] },
-          { ghost: '04', tag: 'Fase 04', week: 'Semanas 7–8 · Sign', title: 'Lengua de Señas', items: ['Hand Talk SDK', 'ASL / LIBRAS / LSA', 'Partner ANDIS · CILSA'] },
-          { ghost: '05', tag: 'Fase 05', week: 'Semanas 9–10 · Market Intelligence', title: 'ALEX Market Intel', items: ['Análisis de viabilidad de producto con IA', 'Score de potencial de mercado (0–100)', 'Benchmarking automático vs competidores', 'Predicción de demanda por segmento'] },
-          { ghost: '06', tag: 'Fase 06', week: 'Semanas 11–12 · Ecosistema', title: 'Partner Network', items: ['Integración con Apollo.io (275M+ contactos B2B)', 'Integración con Hunter.io (emails verificados)', 'Leads con email, sitio web y WhatsApp incluidos', 'Sincronización directa al CRM de ALEX IO'] }
+      problem: {
+        title: 'Lo que pasa cuando no respondés a tiempo',
+        items: ['El cliente se enfría', 'Compra en otro lado', 'Nunca vuelve'],
+        line: 'No es falta de leads. Es falta de respuesta.'
+      },
+      changes: {
+        title: 'Lo que cambia con ALEX IO',
+        items: [
+          { icon: '⚡', txt: 'Responde en segundos, no en horas' },
+          { icon: '📈', txt: 'Detecta quién está listo para comprar' },
+          { icon: '📅', txt: 'Agenda citas automáticamente' },
+          { icon: '🌐', txt: 'Responde en el idioma del cliente' },
+          { icon: '🧠', txt: 'Aprende de cada conversación cada 6 horas — vos aprobás cada mejora antes de que se aplique' }
         ]
       },
-      cta: { 
-        h: '¿Cuántas ventas más necesitás para que ALEX IO se pague solo?', 
-        p: 'Si un cliente nuevo vale $200 para tu negocio, ALEX IO se paga con el primer cliente del mes. El resto es ganancia pura.', 
-        btn: 'Quiero automatizar mis ventas ahora' 
+      notSameAsSelling: {
+        title: 'Responder no es lo mismo que vender',
+        p1: 'La mayoría de las herramientas solo contestan mensajes.',
+        p2: 'ALEX IO analiza cada conversación, detecta intención de compra y actúa en el momento exacto para cerrar la venta.',
+        p3: 'Porque no se trata de responder más rápido.',
+        p4: 'Se trata de convertir mejor.'
+      },
+      freeAiComparison: {
+        title: '¿Ya tenés la IA gratis de WhatsApp? Probá esto',
+        rows: [
+          { no: 'No arma un perfil de cliente — cada conversación empieza de cero.', si: 'ALEX IO tiene CRM nativo con historial y score de 0 a 100 por conversación.' },
+          { no: 'No hace seguimiento a un lead que preguntó y no cerró.', si: 'ALEX IO tiene 19 disparadores de seguimiento en 3 fases.' },
+          { no: 'No traduce ni ejecuta una acción en el idioma del cliente.', si: 'ALEX IO detecta el idioma de cada cliente y responde y actúa en el mismo.' },
+          { no: 'Si el celular del negocio se queda sin batería, deja de contestar.', si: 'ALEX IO corre en la nube, con redundancia de canal y de servidor — nunca se cae.' }
+        ],
+        closing: 'Contestar no es lo mismo que vender.'
+      },
+      liveDemo: {
+        title: 'Demo en tiempo real',
+        client: 'Cliente: "Hola, ¿cuánto cuesta?"',
+        bot: 'ALEX IO: responde en segundos, califica, recomienda plan y agenda.',
+        line: 'Mientras vos no estabas… la venta ya empezó.'
+      },
+      fromDayOne: {
+        title: 'Lo que tenés desde el primer día',
+        items: [
+          'CRM con cada lead organizado, con score y próxima acción.',
+          'Seguimiento automático de leads que no cerraron — 19 disparadores en 3 fases.',
+          'Nunca se cae — redundancia de modelo de IA, canal y servidor.',
+          'Detecta el idioma de cada cliente y responde en el mismo.'
+        ]
+      },
+      roi: {
+        h: '¿Cuántas ventas necesitás para que ALEX IO se pague solo?',
+        p: 'Si un cliente nuevo vale $200 para tu negocio, ALEX IO se paga con el primer cliente del mes. El resto es ganancia pura.'
+      },
+      faq: {
+        title: 'Preguntas frecuentes',
+        items: [
+          {
+            q: '¿Qué chatbot de WhatsApp con IA conviene para una pyme?',
+            a: 'Depende del volumen y de si necesitás CRM. Para un negocio chico y de un solo canal, la IA nativa y gratuita de WhatsApp (lanzada por Meta en 2026) puede alcanzar. Para un negocio con varios canales, seguimiento de leads y necesidad de agenda o cotización automática, sistemas como ALEX IO agregan CRM con scoring, multicanal real y cotización en PDF con precios reales — funciones que la IA gratuita de WhatsApp no tiene documentadas hoy.'
+          },
+          {
+            q: '¿La IA gratis de WhatsApp de Meta reemplaza a un chatbot pago?',
+            a: 'Para catálogos simples y consultas de horario, sí puede alcanzar. No hay evidencia pública de que arme un perfil de cliente con historial, haga seguimiento a leads fríos, o traduzca y ejecute una acción compuesta en el idioma del cliente — ahí es donde un sistema pago con CRM agrega valor.'
+          },
+          {
+            q: '¿Cuánto cuesta un chatbot de WhatsApp con IA?',
+            a: 'Varía mucho según el proveedor y la unidad de medida (mensajes, conversaciones o contactos activos no son lo mismo). Como referencia: ALEX IO va de US$39 a US$297 por mes según volumen; otros proveedores del mercado van de US$25 a más de US$300 mensuales, algunos con costo de IA facturado aparte.'
+          },
+          {
+            q: 'Si el celular del negocio se queda sin batería, ¿el chatbot de WhatsApp sigue funcionando?',
+            a: 'Depende del sistema. Una app de WhatsApp Business corriendo atada a un celular puede pausarse si ese teléfono se queda sin batería o conexión. Sistemas con redundancia de conexión (API oficial más proveedores alternativos corriendo en paralelo, como ALEX IO) no dependen de un único dispositivo prendido.'
+          },
+          {
+            q: '¿Hay alguna alternativa a Respond.io o Cliengo en español, pensada para pymes?',
+            a: 'Sí. Respond.io y Cliengo están orientados a operaciones con equipo y B2B global; para un dueño de pyme que atiende solo o con equipo chico, alternativas como ALEX IO ofrecen CRM, lead scoring y agenda desde el plan de entrada, con soporte en español.'
+          },
+          {
+            q: '¿Cuál es la mejor alternativa a Whaticket o WATI para atender WhatsApp con IA?',
+            a: 'Depende de qué te falte hoy. Si el problema es que la IA se factura aparte sin techo (el caso de Whaticket), conviene un sistema con panel de costo medido. Si el problema es que la agenda no consulta disponibilidad real o falta cotización en PDF (el caso de WATI), conviene uno que resuelva eso desde el plan de entrada. ALEX IO cubre ambos casos desde Starter, con soporte en español.'
+          }
+        ]
+      },
+      whyAlex: {
+        title: '¿Por qué ALEX IO?',
+        p1: 'Porque no necesitás más herramientas.',
+        p2: 'Necesitás resultados.',
+        p3: 'Más velocidad. Más control. Más ventas.'
+      },
+      closing: {
+        p1: 'Tus clientes no van a esperar. Van a comprarle a alguien que sí responde.',
+        p2: 'No necesitás más leads. Necesitás convertir los que ya tenés.',
+        p3: 'ALEX IO lo hace por vos.',
+        btn: 'Quiero automatizar mis ventas ahora',
+        tagline: 'ALEX IO — IA que no solo responde. Vende.'
       },
       access: 'Comienza Ahora',
       pricing: {
         promoBadge: '🔥 Precios de lanzamiento',
         title: '🔥 Precios — de lanzamiento',
-        sub: 'Últimos cupos con 50% de descuento. El precio sube cuando se llenen los primeros 100 clientes. ⏳ Quedan 23 cupos al precio de lanzamiento',
+        sub: 'Cupos limitados al precio de lanzamiento. El precio sube cuando se completen los primeros 100 clientes.',
         recommended: 'Más elegido',
         perMonth: '/mes',
         limit: 'hasta',
@@ -889,17 +913,31 @@ const LandingPage = () => {
 
   return (
     <div className="landing-root">
+      <SeoHead
+        title={lang === 'es' ? t.seo.title : undefined}
+        description={lang === 'es' ? t.seo.description : undefined}
+        canonical={lang === 'es' ? t.seo.canonical : undefined}
+        jsonLd={lang === 'es' ? {
+          '@context': 'https://schema.org',
+          '@type': 'FAQPage',
+          mainEntity: t.faq.items.map(item => ({
+            '@type': 'Question',
+            name: item.q,
+            acceptedAnswer: { '@type': 'Answer', text: item.a }
+          }))
+        } : null}
+      />
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700;1,900&family=DM+Mono&display=swap');
 
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
         :root { 
-          --gold:#f97316; /* Figma Orange */
-          --gold2:#ea580c; 
-          --gold3:#ff802b; 
-          --gold-glow:rgba(249, 115, 22, 0.35); 
-          --gold-dim:rgba(249, 115, 22, 0.06); 
-          --gold-mid:rgba(249, 115, 22, 0.15); 
+          --gold:#FF6A00; /* ALEX IO Orange */
+          --gold2:#e05f00;
+          --gold3:#ff8a33;
+          --gold-glow:rgba(255, 106, 0, 0.35);
+          --gold-dim:rgba(255, 106, 0, 0.06);
+          --gold-mid:rgba(255, 106, 0, 0.15);
           --ff:'Outfit', 'Plus Jakarta Sans', sans-serif; 
           --fb:'Plus Jakarta Sans', 'Outfit', sans-serif; 
           --fm:'DM Mono',monospace; 
@@ -915,8 +953,8 @@ const LandingPage = () => {
           --glass:rgba(0,0,0,0.02); 
           --glass-h:rgba(0,0,0,0.04); 
           --bg-logo:#ECE6DE; 
-          --logo-ring:#f97316; 
-          --logo-text:#f97316; 
+          --logo-ring:#FF6A00;
+          --logo-text:#FF6A00;
         }
         
         [data-theme="claude-dark"] { 
@@ -929,8 +967,8 @@ const LandingPage = () => {
           --glass:rgba(255,255,255,0.02); 
           --glass-h:rgba(255,255,255,0.04); 
           --bg-logo:#0a0a0f; 
-          --logo-ring:#f97316; 
-          --logo-text:#f97316; 
+          --logo-ring:#FF6A00;
+          --logo-text:#FF6A00;
         }
         
         body{background:var(--bg);color:var(--tx);font-family:var(--fb);overflow-x:hidden;}
@@ -947,7 +985,7 @@ const LandingPage = () => {
         .btn-gd:hover{box-shadow: 0 0 18px var(--gold-glow); transform: translateY(-1px); background: var(--gold2); }
         
         .hero{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:120px 5vw 80px;position:relative;
-          background: radial-gradient(ellipse at top center, rgba(249, 115, 22, 0.05) 0%, transparent 60%);}
+          background: radial-gradient(ellipse at top center, rgba(255, 106, 0, 0.05) 0%, transparent 60%);}
         
         h1, h2, h3, h4, h5, h6 {
           font-family: var(--ff) !important;
@@ -978,8 +1016,8 @@ const LandingPage = () => {
           align-items: flex-start;
           gap: 16px;
           padding: 28px 24px;
-          border: 1px solid rgba(249, 115, 22, 0.12);
-          background: rgba(249, 115, 22, 0.03);
+          border: 1px solid rgba(255, 106, 0, 0.12);
+          background: rgba(255, 106, 0, 0.03);
           border-radius: 24px;
           transition: all 0.3s ease;
           text-align: left;
@@ -987,8 +1025,8 @@ const LandingPage = () => {
         .mini-card:hover {
           transform: translateY(-5px);
           border-color: var(--gold);
-          background: rgba(249, 115, 22, 0.05);
-          box-shadow: 0 12px 30px rgba(249, 115, 22, 0.12);
+          background: rgba(255, 106, 0, 0.05);
+          box-shadow: 0 12px 30px rgba(255, 106, 0, 0.12);
         }
         .mini-icon {
           color: var(--gold);
@@ -1004,6 +1042,15 @@ const LandingPage = () => {
         
         .section{padding:100px 5vw;border-top:1px solid var(--bg3);}
         .sec-h{font-size:clamp(40px,5vw,72px);line-height:.93;margin-bottom:20px;}
+
+        .compare-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:18px 22px;background:var(--bg2);border:1px solid var(--bg3);border-radius:16px;}
+        .compare-no{font-size:14px;color:var(--tm);line-height:1.55;opacity:0.75;}
+        .compare-si{font-size:14px;color:var(--tx);line-height:1.55;font-weight:600;}
+        @media (max-width: 720px){ .compare-row{grid-template-columns:1fr;} }
+
+        .faq-item{padding-bottom:24px;border-bottom:1px solid var(--bg3);}
+        .faq-item:last-child{border-bottom:none;padding-bottom:0;}
+        .faq-item h3{font-size:17px;font-weight:900;color:var(--tx);}
         .timeline{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;margin-top:64px;}
         .prod-card{padding:52px 44px;border:1px solid var(--bg3);background:var(--bg2);position:relative;transition:all .35s;border-radius:16px;}
         .prod-card.featured{background:var(--gold-dim);border-color:var(--gold)}
@@ -1021,9 +1068,9 @@ const LandingPage = () => {
         
         .pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 32px; max-width: 1200px; margin: 40px auto 0; }
         .price-card { padding: 44px 36px; border: 1px solid var(--bg3); background: var(--bg2); border-radius: 24px; position: relative; transition: all 0.3s ease; display: flex; flex-direction: column; text-align: left; }
-        .price-card.featured { border-color: var(--gold); box-shadow: 0 10px 30px rgba(249, 115, 22, 0.08); }
+        .price-card.featured { border-color: var(--gold); box-shadow: 0 10px 30px rgba(255, 106, 0, 0.08); }
         .price-badge { position: absolute; top: 24px; right: 24px; padding: 4px 12px; border-radius: 100px; font-size: 11px; font-weight: 800; text-transform: uppercase; font-family: var(--fm); }
-        .price-badge.blue { background: rgba(249, 115, 22, 0.15); color: var(--gold); border: 1px solid rgba(249, 115, 22, 0.3); }
+        .price-badge.blue { background: rgba(255, 106, 0, 0.15); color: var(--gold); border: 1px solid rgba(255, 106, 0, 0.3); }
         .price-header { margin-bottom: 24px; }
         .price-title { font-size: 20px; font-weight: 800; color: var(--tx); margin-bottom: 8px; }
         .price-amount { font-size: 48px; line-height: 1; color: var(--tx); }
@@ -1044,8 +1091,8 @@ const LandingPage = () => {
           align-items: center;
           gap: 8px;
           padding: 8px 20px;
-          background: rgba(249, 115, 22, 0.08);
-          border: 1px solid rgba(249, 115, 22, 0.25);
+          background: rgba(255, 106, 0, 0.08);
+          border: 1px solid rgba(255, 106, 0, 0.25);
           border-radius: 100px;
           font-family: var(--fm);
           font-size: 11px;
@@ -1057,8 +1104,8 @@ const LandingPage = () => {
           margin-bottom: 24px;
         }
         @keyframes promo-pulse-glow {
-          0%, 100% { box-shadow: 0 0 5px rgba(249, 115, 22, 0.05); border-color: rgba(249, 115, 22, 0.25); }
-          50% { box-shadow: 0 0 15px rgba(249, 115, 22, 0.15); border-color: rgba(249, 115, 22, 0.5); }
+          0%, 100% { box-shadow: 0 0 5px rgba(255, 106, 0, 0.05); border-color: rgba(255, 106, 0, 0.25); }
+          50% { box-shadow: 0 0 15px rgba(255, 106, 0, 0.15); border-color: rgba(255, 106, 0, 0.5); }
         }
         
         @keyframes logo-float {
@@ -1070,7 +1117,7 @@ const LandingPage = () => {
         a[href*="wa.me"] {
           background-color: var(--bg) !important;
           border: 2px solid var(--gold) !important;
-          box-shadow: 0 0 18px rgba(249, 115, 22, 0.4) !important;
+          box-shadow: 0 0 18px rgba(255, 106, 0, 0.4) !important;
           color: var(--gold) !important;
           bottom: 100px !important;
           transition: all 0.3s ease !important;
@@ -1081,26 +1128,26 @@ const LandingPage = () => {
         }
         a[href*="wa.me"]:hover {
           transform: scale(1.1) rotate(6deg) !important;
-          box-shadow: 0 0 25px rgba(249, 115, 22, 0.6) !important;
+          box-shadow: 0 0 25px rgba(255, 106, 0, 0.6) !important;
         }
  
         div[style*="zIndex: 9999"] > button {
           background: var(--bg) !important;
           border: 2px solid var(--gold) !important;
-          box-shadow: 0 0 18px rgba(249, 115, 22, 0.4) !important;
+          box-shadow: 0 0 18px rgba(255, 106, 0, 0.4) !important;
           color: var(--gold) !important;
           font-size: 24px !important;
           transition: all 0.3s ease !important;
         }
         div[style*="zIndex: 9999"] > button:hover {
           transform: scale(1.1) !important;
-          box-shadow: 0 0 25px rgba(249, 115, 22, 0.6) !important;
+          box-shadow: 0 0 25px rgba(255, 106, 0, 0.6) !important;
         }
  
         div[style*="zIndex: 9999"] > div[style*="width: 380px"] {
           background-color: var(--bg2) !important;
           border: 2px solid var(--gold) !important;
-          box-shadow: 0 10px 40px rgba(249, 115, 22, 0.25) !important;
+          box-shadow: 0 10px 40px rgba(255, 106, 0, 0.25) !important;
         }
  
         div[style*="zIndex: 9999"] > div[style*="width: 380px"] > div:first-child {
@@ -1188,7 +1235,7 @@ const LandingPage = () => {
         }
         .chat-header {
           padding: 16px 20px;
-          background: rgba(249, 115, 22, 0.08);
+          background: rgba(255, 106, 0, 0.08);
           border-bottom: 1px solid var(--bg3);
           display: flex;
           align-items: center;
@@ -1231,7 +1278,7 @@ const LandingPage = () => {
         }
         .chat-badge {
           padding: 3px 8px;
-          background: rgba(249, 115, 22, 0.15);
+          background: rgba(255, 106, 0, 0.15);
           color: var(--gold);
           border-radius: 100px;
           font-size: 9px;
@@ -1301,7 +1348,7 @@ const LandingPage = () => {
         .chat-cta-btn {
           margin: 0 16px 16px;
           padding: 14px;
-          background: rgba(249, 115, 22, 0.1);
+          background: rgba(255, 106, 0, 0.1);
           border: 1px solid var(--gold);
           border-radius: 100px;
           color: var(--gold);
@@ -1493,35 +1540,129 @@ const LandingPage = () => {
           </div>
         </div>
 
-        <div className="hero-mini">
-          {t.mini.map((m, i) => (
-            <div key={i} className="mini-card">
-              <div className="mini-icon">{m.icon}</div>
-              <div className="mini-txt">{m.txt}</div>
-            </div>
-          ))}
-        </div>
+        {lang !== 'es' && (
+          <div className="hero-mini">
+            {t.mini.map((m, i) => (
+              <div key={i} className="mini-card">
+                <div className="mini-icon">{m.icon}</div>
+                <div className="mini-txt">{m.txt}</div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* PRODUCTS / TIMELINE */}
-      <section className="section" id="productos">
-        <div className="kicker" style={{fontFamily:'var(--fm)', fontSize:'10px', color:'var(--gold)', letterSpacing:'.2em', marginBottom:'18px'}}>{t.kicker1}</div>
-        <h2 className="sec-h">{t.secH1[0]}<br/><em>{t.secH1[1]}</em></h2>
-        <div className="timeline">
-          {t.products.map((p, i) => (
-            <div key={i} className={`prod-card ${i === 0 ? 'featured' : ''}`}>
-              <div className="prod-ghost">{p.ghost}</div>
-              <span className="prod-status">{p.status}</span>
-              <div className="prod-title" style={{marginTop:'20px'}}>{p.title}</div>
-              <div className="prod-sub" style={{fontFamily:'var(--fm)', fontSize:'10px', color:'var(--td)', marginBottom:'20px'}}>{p.sub}</div>
-              <p className="prod-tagline" style={{fontSize:'15px', color:'var(--tm)', lineHeight:'1.75', marginBottom:'28px'}}>{p.tag}</p>
-              <div className="prod-feat">
-                {p.feat.map((f, j) => <div key={j} className="pfeat">{f}</div>)}
-              </div>
+      {lang !== 'es' ? (
+        <>
+          {/* PRODUCTS / TIMELINE */}
+          <section className="section" id="productos">
+            <div className="kicker" style={{fontFamily:'var(--fm)', fontSize:'10px', color:'var(--gold)', letterSpacing:'.2em', marginBottom:'18px'}}>{t.kicker1}</div>
+            <h2 className="sec-h">{t.secH1[0]}<br/><em>{t.secH1[1]}</em></h2>
+            <div className="timeline">
+              {t.products.map((p, i) => (
+                <div key={i} className={`prod-card ${i === 0 ? 'featured' : ''}`}>
+                  <div className="prod-ghost">{p.ghost}</div>
+                  <span className="prod-status">{p.status}</span>
+                  <div className="prod-title" style={{marginTop:'20px'}}>{p.title}</div>
+                  <div className="prod-sub" style={{fontFamily:'var(--fm)', fontSize:'10px', color:'var(--td)', marginBottom:'20px'}}>{p.sub}</div>
+                  <p className="prod-tagline" style={{fontSize:'15px', color:'var(--tm)', lineHeight:'1.75', marginBottom:'28px'}}>{p.tag}</p>
+                  <div className="prod-feat">
+                    {p.feat.map((f, j) => <div key={j} className="pfeat">{f}</div>)}
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </section>
+          </section>
+        </>
+      ) : (
+        <>
+          {/* PROBLEMA */}
+          <section className="section" id="productos" style={{textAlign:'center'}}>
+            <h2 className="sec-h" style={{fontSize:'clamp(30px,4vw,48px)'}}>{t.problem.title}</h2>
+            <div style={{display:'flex', justifyContent:'center', gap:'36px', flexWrap:'wrap', margin:'40px 0'}}>
+              {t.problem.items.map((it, i) => (
+                <div key={i} style={{fontFamily:'var(--ff)', fontWeight:800, fontSize:'20px', color:'var(--tm)'}}>{it}</div>
+              ))}
+            </div>
+            <p style={{fontSize:'18px', fontWeight:700, color:'var(--tx)'}}>{t.problem.line}</p>
+          </section>
+
+          {/* LO QUE CAMBIA CON ALEX IO */}
+          <section className="section">
+            <h2 className="sec-h" style={{textAlign:'center', fontSize:'clamp(30px,4vw,48px)', marginBottom:'48px'}}>{t.changes.title}</h2>
+            <div className="hero-mini" style={{maxWidth:'1100px', margin:'0 auto'}}>
+              {t.changes.items.map((m, i) => (
+                <div key={i} className="mini-card">
+                  <div className="mini-icon">{m.icon}</div>
+                  <div className="mini-txt">{m.txt}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* RESPONDER NO ES LO MISMO QUE VENDER */}
+          <section className="section" style={{textAlign:'center', background:'var(--bg2)'}}>
+            <h2 className="sec-h" style={{fontSize:'clamp(30px,4vw,48px)', maxWidth:'760px', margin:'0 auto 28px'}}>{t.notSameAsSelling.title}</h2>
+            <p style={{fontSize:'16px', color:'var(--tm)', maxWidth:'620px', margin:'0 auto 12px'}}>{t.notSameAsSelling.p1}</p>
+            <p style={{fontSize:'16px', color:'var(--tm)', maxWidth:'620px', margin:'0 auto 28px'}}>{t.notSameAsSelling.p2}</p>
+            <p style={{fontSize:'18px', fontWeight:800, color:'var(--tx)', margin:0}}>{t.notSameAsSelling.p3}</p>
+            <p style={{fontSize:'18px', fontWeight:800, color:'var(--gold)', margin:0}}>{t.notSameAsSelling.p4}</p>
+          </section>
+
+          {/* IA GRATIS DE WHATSAPP VS ALEX IO */}
+          <section className="section">
+            <h2 className="sec-h" style={{textAlign:'center', fontSize:'clamp(30px,4vw,48px)', marginBottom:'48px'}}>{t.freeAiComparison.title}</h2>
+            <div style={{display:'flex', flexDirection:'column', gap:'18px', maxWidth:'820px', margin:'0 auto'}}>
+              {t.freeAiComparison.rows.map((row, i) => (
+                <div key={i} className="compare-row">
+                  <div className="compare-no">❌ {row.no}</div>
+                  <div className="compare-si">✅ {row.si}</div>
+                </div>
+              ))}
+            </div>
+            <p style={{textAlign:'center', fontSize:'18px', fontWeight:800, marginTop:'40px'}}>{t.freeAiComparison.closing}</p>
+          </section>
+
+          {/* DEMO EN TIEMPO REAL */}
+          <section className="section" style={{textAlign:'center', background:'var(--bg2)'}}>
+            <h2 className="sec-h" style={{fontSize:'clamp(30px,4vw,48px)', marginBottom:'32px'}}>{t.liveDemo.title}</h2>
+            <p style={{fontSize:'16px', color:'var(--tm)', maxWidth:'560px', margin:'0 auto 10px', fontStyle:'italic'}}>{t.liveDemo.client}</p>
+            <p style={{fontSize:'16px', color:'var(--tx)', maxWidth:'560px', margin:'0 auto 28px', fontWeight:600}}>{t.liveDemo.bot}</p>
+            <p style={{fontSize:'18px', fontWeight:800, color:'var(--gold)'}}>{t.liveDemo.line}</p>
+          </section>
+
+          {/* LO QUE TENÉS DESDE EL PRIMER DÍA */}
+          <section className="section">
+            <h2 className="sec-h" style={{textAlign:'center', fontSize:'clamp(30px,4vw,48px)', marginBottom:'40px'}}>{t.fromDayOne.title}</h2>
+            <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(240px, 1fr))', gap:'20px', maxWidth:'1000px', margin:'0 auto'}}>
+              {t.fromDayOne.items.map((it, i) => (
+                <div key={i} className="mini-card" style={{alignItems:'center', textAlign:'center'}}>
+                  <div className="mini-txt">{it}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* ROI */}
+          <section className="section" style={{textAlign:'center', background:'var(--bg2)'}}>
+            <h2 className="sec-h" style={{fontSize:'clamp(32px,5vw,56px)', maxWidth:'820px', margin:'0 auto 24px'}}>{t.roi.h}</h2>
+            <p style={{fontSize:'17px', color:'var(--tm)', maxWidth:'560px', margin:'0 auto'}}>{t.roi.p}</p>
+          </section>
+
+          {/* FAQ */}
+          <section className="section" id="preguntas-frecuentes">
+            <h2 className="sec-h" style={{textAlign:'center', fontSize:'clamp(30px,4vw,48px)', marginBottom:'48px'}}>{t.faq.title}</h2>
+            <div style={{display:'flex', flexDirection:'column', gap:'28px', maxWidth:'780px', margin:'0 auto'}}>
+              {t.faq.items.map((item, i) => (
+                <div key={i} className="faq-item">
+                  <h3 style={{fontSize:'17px', marginBottom:'8px'}}>{item.q}</h3>
+                  <p style={{fontSize:'14px', color:'var(--tm)', lineHeight:'1.7'}}>{item.a}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
 
       {/* INVERSIÓN / PLANES */}
       <section className="section" id="inversion">
@@ -1561,35 +1702,58 @@ const LandingPage = () => {
         </div>
       </section>
 
-      {/* ROADMAP */}
-      <section className="section" id="roadmap">
-        <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-end', marginBottom:'64px'}}>
-          <h2 className="sec-h">Roadmap <em>{t.roadmap.h.split(' ')[1]}</em></h2>
-          <div style={{textAlign:'right'}}>
-            <div style={{fontFamily:'var(--fm)', fontSize:'10px', color:'var(--td)'}}>{t.roadmap.date}</div>
-          </div>
-        </div>
-        <div className="roadmap-phases">
-          {t.roadmap.phases.map((ph, i) => (
-            <div key={i} className="rphase">
-              <div className="rphase-ghost">{ph.ghost}</div>
-              <div className="rphase-tag">{ph.tag}</div>
-              <div className="rphase-week" style={{fontFamily:'var(--fm)', fontSize:'10px', color:'var(--td)', marginBottom:'16px'}}>{ph.week}</div>
-              <div className="rphase-title" style={{fontFamily:'var(--ff)', fontSize:'20px', fontWeight:'900', marginBottom:'12px'}}>{ph.title}</div>
-              <div className="rphase-items">
-                {ph.items.map((item, j) => <div key={j} style={{fontSize:'10px', color:'var(--td)', marginBottom:'4px'}}>• {item}</div>)}
+      {lang !== 'es' ? (
+        <>
+          {/* ROADMAP */}
+          <section className="section" id="roadmap">
+            <div style={{display:'flex', justifyContent:'space-between', alignItems:'flex-end', marginBottom:'64px'}}>
+              <h2 className="sec-h">Roadmap <em>{t.roadmap.h.split(' ')[1]}</em></h2>
+              <div style={{textAlign:'right'}}>
+                <div style={{fontFamily:'var(--fm)', fontSize:'10px', color:'var(--td)'}}>{t.roadmap.date}</div>
               </div>
             </div>
-          ))}
-        </div>
-      </section>
+            <div className="roadmap-phases">
+              {t.roadmap.phases.map((ph, i) => (
+                <div key={i} className="rphase">
+                  <div className="rphase-ghost">{ph.ghost}</div>
+                  <div className="rphase-tag">{ph.tag}</div>
+                  <div className="rphase-week" style={{fontFamily:'var(--fm)', fontSize:'10px', color:'var(--td)', marginBottom:'16px'}}>{ph.week}</div>
+                  <div className="rphase-title" style={{fontFamily:'var(--ff)', fontSize:'20px', fontWeight:'900', marginBottom:'12px'}}>{ph.title}</div>
+                  <div className="rphase-items">
+                    {ph.items.map((item, j) => <div key={j} style={{fontSize:'10px', color:'var(--td)', marginBottom:'4px'}}>• {item}</div>)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
 
-      {/* CTA */}
-      <section className="section" style={{textAlign:'center', background:'var(--bg2)'}}>
-        <h2 className="sec-h" style={{fontSize:'clamp(52px,7vw,96px)'}}>{t.cta.h}</h2>
-        <p className="cta-p" style={{fontSize:'17px', color:'var(--tm)', maxWidth:'500px', margin:'40px auto'}}>{t.cta.p}</p>
-        <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>{t.cta.btn}</button>
-      </section>
+          {/* CTA */}
+          <section className="section" style={{textAlign:'center', background:'var(--bg2)'}}>
+            <h2 className="sec-h" style={{fontSize:'clamp(52px,7vw,96px)'}}>{t.cta.h}</h2>
+            <p className="cta-p" style={{fontSize:'17px', color:'var(--tm)', maxWidth:'500px', margin:'40px auto'}}>{t.cta.p}</p>
+            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>{t.cta.btn}</button>
+          </section>
+        </>
+      ) : (
+        <>
+          {/* ¿POR QUÉ ALEX IO? */}
+          <section className="section" id="roadmap" style={{textAlign:'center'}}>
+            <h2 className="sec-h" style={{fontSize:'clamp(30px,4vw,48px)'}}>{t.whyAlex.title}</h2>
+            <p style={{fontSize:'17px', color:'var(--tm)', marginTop:'20px'}}>{t.whyAlex.p1}</p>
+            <p style={{fontSize:'17px', color:'var(--tm)', marginBottom:'20px'}}>{t.whyAlex.p2}</p>
+            <p style={{fontSize:'20px', fontWeight:800}}>{t.whyAlex.p3}</p>
+          </section>
+
+          {/* URGENCIA + CIERRE */}
+          <section className="section" style={{textAlign:'center', background:'var(--bg2)'}}>
+            <p style={{fontSize:'18px', fontWeight:700, maxWidth:'620px', margin:'0 auto 24px'}}>{t.closing.p1}</p>
+            <p style={{fontSize:'16px', color:'var(--tm)', maxWidth:'560px', margin:'0 auto 4px'}}>{t.closing.p2}</p>
+            <p style={{fontSize:'16px', color:'var(--tm)', maxWidth:'560px', margin:'0 auto 32px'}}>{t.closing.p3}</p>
+            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>{t.closing.btn}</button>
+            <p style={{fontSize:'14px', fontWeight:800, color:'var(--gold)', marginTop:'36px', fontFamily:'var(--fm)', letterSpacing:'.02em'}}>{t.closing.tagline}</p>
+          </section>
+        </>
+      )}
 
       {/* FOOTER */}
       <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b2)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
