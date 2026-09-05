@@ -722,8 +722,29 @@ async function connectToWhatsApp(instanceId, config, res = null) {
         return;
     }
 
+    // 5 sept 2026: watchdog contra handshake colgado. Si `connection.update`
+    // nunca dispara 'close' ni 'open' (silencio total del lado de WhatsApp --
+    // visto en producción con el bot real del dueño, ~23 min sin resolver),
+    // el estado quedaba en 'connecting' PARA SIEMPRE -- cada /connect
+    // siguiente chocaba con el guard de la línea de arriba y devolvía 409
+    // sin reintentar nada, requiriendo reiniciar el proceso a mano. Se
+    // limpia en los 3 puntos donde la conexión SÍ se resuelve (close, open,
+    // catch externo) para no interferir con el camino normal.
+    let stuckWatchdog = null;
+    const armStuckWatchdog = () => {
+        clearTimeout(stuckWatchdog);
+        stuckWatchdog = setTimeout(() => {
+            if (connectionStates.get(instanceId) === 'connecting') {
+                console.warn(`⚠️ [${instanceId}] Watchdog: handshake colgado >100s sin 'close'/'open' -- reseteando estado para permitir reintento.`);
+                connectionStates.delete(instanceId);
+                releaseLock(lockKey).catch(() => null);
+            }
+        }, 100000);
+    };
+
     try {
         connectionStates.set(instanceId, 'connecting');
+        armStuckWatchdog();
         const { makeWASocket, DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
         const { HttpsProxyAgent } = require('https-proxy-agent');
         clientConfigs.set(instanceId, config);
@@ -788,6 +809,12 @@ async function connectToWhatsApp(instanceId, config, res = null) {
             const closeCode = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode || null;
 
             if (qr) {
+                // Baileys reemite un QR nuevo cada ~20s mientras espera el
+                // escaneo -- reiniciar el watchdog acá evita que se dispare
+                // mientras la conexión está genuinamente viva esperando al
+                // usuario, en vez de reservarlo solo para el caso real de
+                // "nunca pasó nada".
+                armStuckWatchdog();
                 QRCode.toDataURL(qr)
                     .then(async (url) => {
                         await updateSessionStatus(instanceId, 'qr_ready', {
@@ -802,6 +829,7 @@ async function connectToWhatsApp(instanceId, config, res = null) {
             }
 
             if (connection === 'close') {
+                clearTimeout(stuckWatchdog);
                 connectionStates.set(instanceId, 'failed');
                 await releaseLock(lockKey); // Release lock on failure to allow retry
                 
@@ -848,6 +876,7 @@ async function connectToWhatsApp(instanceId, config, res = null) {
                     clearSessionRuntime(instanceId);
                 }
             } else if (connection === 'open') {
+            clearTimeout(stuckWatchdog);
             connectionStates.set(instanceId, 'online');
             await releaseLock(lockKey); // Success! Release lock.
             reconnectAttempts.set(instanceId, 0);
@@ -879,6 +908,7 @@ async function connectToWhatsApp(instanceId, config, res = null) {
 
     return sock;
 } catch (err) {
+    clearTimeout(stuckWatchdog);
     console.error(`❌ [${instanceId}] Critical connection crash:`, err.message);
     await releaseLock(lockKey);
     connectionStates.set(instanceId, 'failed');
