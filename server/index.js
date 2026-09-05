@@ -155,7 +155,7 @@ const partnersRouter = require('./routes/partners');
 const agencyRouter = require('./routes/agencyRoutes');
 
 // Redis Client (centralized service)
-const { redis, isRedisEnabled } = require('./services/redisService');
+const { redis, isRedisEnabled, incrementRateLimitCounter } = require('./services/redisService');
 
 if (isRedisEnabled && redis) {
     try {
@@ -371,8 +371,14 @@ app.post('/api/superadmin/refresh-cors-cache', authenticateTenant, requireRole('
     res.json({ success: true, domains });
 });
 
+// 5 sep 2026 (auditoría externa, hallazgo real confirmado): este router
+// se montaba ANTES de app.use(helmet(...)) -- en Express el orden de
+// middleware importa, así que cualquier request resuelto acá (ej.
+// GET /api/saas/white-label-config) nunca pasaba por Helmet y su
+// respuesta salía sin CSP/X-Frame-Options/HSTS/etc. Se movió el mount
+// a después de Helmet -- mismo comportamiento funcional, ahora con los
+// headers de seguridad aplicados también acá.
 const whiteLabelPublicRouter = require('./routes/whiteLabelPublic');
-app.use('/', whiteLabelPublicRouter);
 
 // --- SECURITY HEADERS (Hardened) ---
 const isProd = process.env.NODE_ENV === 'production';
@@ -456,6 +462,8 @@ app.use(helmet({
         }
     }
 }));
+
+app.use('/', whiteLabelPublicRouter);
 
 // Unified JSON parser with rawBody capture for HMAC verification (Meta, TikTok, Binance)
 app.use('/api/webhooks/mercadopago', express.json(), require('./routes/mercadopagoWebhook'));
@@ -1294,18 +1302,15 @@ console.log('✅ SAAS API Routes registered inline (V5)');
 
 // ── PUBLIC widget endpoint (no JWT — used by external widget.js on client sites) ──
 // Validates tenant by tenantId in body + rate limits by IP
-// SECURITY FIX: Rate limit for public widget endpoint (in-memory, per tenantId+IP)
-const widgetRateLimits = new Map();
+// 5 sep 2026 (auditoría externa, hallazgo real confirmado): el rate limit
+// vivía en un Map de UN SOLO proceso -- con los 2 workers reales de
+// producción (secciones 55/99), alguien podía esquivar el límite
+// pegándole al otro worker (20 req/min por worker = 40 reales). Movido a
+// un contador distribuido en Redis (incrementRateLimitCounter,
+// services/redisService.js) -- mismo límite, ahora compartido de verdad
+// entre todas las instancias.
 const WIDGET_RATE_LIMIT_WINDOW_MS = 60000; // 1 minute
 const WIDGET_RATE_LIMIT_MAX = 20; // max 20 requests per minute per key
-
-// SECURITY FIX (ISSUE-012): Prevent memory leak — clean up stale rate limit buckets every 30s
-setInterval(() => {
-    const cutoff = Date.now() - WIDGET_RATE_LIMIT_WINDOW_MS;
-    for (const [key, bucket] of widgetRateLimits) {
-        if (bucket.windowStart < cutoff) widgetRateLimits.delete(key);
-    }
-}, 30_000).unref();
 const WIDGET_MAX_TEXT_LENGTH = 2000;
 const WIDGET_MAX_HISTORY_LENGTH = 10;
 
@@ -1317,17 +1322,10 @@ app.post('/api/widget/message', async (req, res) => {
         // SECURITY: Validate input lengths to prevent abuse
         if (text.length > WIDGET_MAX_TEXT_LENGTH) return res.status(400).json({ error: 'Texto demasiado largo' });
 
-        // SECURITY: Rate limit by tenantId + IP
-        const rateLimitKey = `${tenantId}:${req.ip}`;
-        const now = Date.now();
-        const bucket = widgetRateLimits.get(rateLimitKey) || { count: 0, windowStart: now };
-        if (now - bucket.windowStart > WIDGET_RATE_LIMIT_WINDOW_MS) {
-            bucket.count = 0;
-            bucket.windowStart = now;
-        }
-        bucket.count++;
-        widgetRateLimits.set(rateLimitKey, bucket);
-        if (bucket.count > WIDGET_RATE_LIMIT_MAX) {
+        // SECURITY: Rate limit by tenantId + IP, distribuido vía Redis
+        const rateLimitKey = `widget_rl:${tenantId}:${req.ip}`;
+        const count = await incrementRateLimitCounter(rateLimitKey, WIDGET_RATE_LIMIT_WINDOW_MS);
+        if (count > WIDGET_RATE_LIMIT_MAX) {
             return res.status(429).json({ error: 'Demasiadas solicitudes, intentá en un momento.' });
         }
 

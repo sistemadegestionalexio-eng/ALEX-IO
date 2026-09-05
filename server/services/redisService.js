@@ -108,6 +108,30 @@ module.exports = {
     },
 
     /**
+     * Contador de rate limit distribuido (ventana fija, INCR + PEXPIRE en
+     * el primer hit). 5 sep 2026 (auditoría externa): el rate limit del
+     * widget público (/api/widget/message) vivía en un Map en memoria de
+     * UN SOLO proceso -- con 2 workers reales corriendo (sección 55/99),
+     * alguien podía esquivar el límite pegándole al otro worker. Fail-open
+     * (nunca bloquea tráfico legítimo) si Redis no está disponible --
+     * distinto criterio que acquireLock() a propósito: un rate limiter
+     * degradado es un riesgo de abuso, no de datos/dinero, así que no
+     * vale la pena tirar 500 a usuarios reales por una falla transitoria
+     * de Redis.
+     */
+    incrementRateLimitCounter: async (key, windowMs) => {
+        if (!redis) return 1;
+        try {
+            const count = await redis.incr(key);
+            if (count === 1) await redis.pexpire(key, windowMs);
+            return count;
+        } catch (err) {
+            logger.warn(`[REDIS] incrementRateLimitCounter error for ${key}: ${err.message}`);
+            return 1;
+        }
+    },
+
+    /**
      * Health check object for /api/status endpoints.
      */
     getHealthStatus: () => ({

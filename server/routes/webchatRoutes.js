@@ -111,11 +111,46 @@ router.get('/widget.js', (req, res) => {
     res.sendFile(filePath);
 });
 
+// 5 sep 2026 (auditoría externa, hallazgo real confirmado): esta ruta
+// interpolaba tenant/instance/color de req.query directo en atributos
+// HTML sin escapar -- un `?color=x" autofocus onfocus="fetch(...)`
+// rompía el atributo `data-color="..."` e inyectaba HTML/JS arbitrario
+// (XSS reflejado real). Encima, `Content-Security-Policy:
+// "frame-ancestors *"` **reemplazaba** por completo la CSP real de
+// Helmet (setHeader sobreescribe, no agrega) -- la respuesta de esta
+// ruta específica quedaba sin ningún script-src, así que el script
+// inyectado ni siquiera estaba restringido. Fix real: escapar cada
+// valor para uso seguro en atributo HTML, Y validar el formato esperado
+// de cada uno (tenant/instance son IDs, color es un hex) -- si no
+// matchea, se descarta en vez de intentar sanitizar texto arbitrario.
+// La CSP de esta ruta ahora restringe script-src a 'self' (no se perdía
+// nada real -- el único script que esta página carga es /widget.js,
+// mismo origen) mientras sigue permitiendo el embed desde cualquier
+// sitio externo (frame-ancestors *, el propósito real de esta página).
+const ID_PATTERN = /^[a-zA-Z0-9_-]{1,100}$/;
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{3,8}$/;
+
+function escapeHtmlAttr(value) {
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function safeQueryValue(raw, pattern, fallback) {
+    const value = typeof raw === 'string' ? raw : '';
+    return pattern.test(value) ? escapeHtmlAttr(value) : fallback;
+}
+
 // ── Serve Widget iframe page (optional standalone) ────────────────────────────
 router.get('/webchat', (req, res) => {
-    const { tenant, instance, color } = req.query;
+    const tenant   = safeQueryValue(req.query.tenant, ID_PATTERN, '');
+    const instance = safeQueryValue(req.query.instance, ID_PATTERN, '');
+    const color    = safeQueryValue(req.query.color, HEX_COLOR_PATTERN, '#6366f1');
     res.setHeader('X-Frame-Options', 'ALLOWALL');
-    res.setHeader('Content-Security-Policy', "frame-ancestors *");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors *");
     res.send(`<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -127,9 +162,9 @@ router.get('/webchat', (req, res) => {
 <body>
   <script
     src="/widget.js"
-    data-tenant="${tenant || ''}"
-    data-instance="${instance || ''}"
-    data-color="${color || '#6366f1'}"
+    data-tenant="${tenant}"
+    data-instance="${instance}"
+    data-color="${color}"
     data-position="right"
   ></script>
 </body>
