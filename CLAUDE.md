@@ -14158,3 +14158,108 @@ en SuperAdmin para las ventas por transferencia.
    comisión de afiliado en los 3 medios que funcionan, verificación
    real de firma de PayPal, código muerto retirado) queda cerrado con
    evidencia real.
+
+---
+
+## 128. "PLAN CLOSER" -- DASHBOARD RESTRINGIDO PARA CLOSERS QUE HACEN LANZAMIENTOS CON SU PROPIA LÍNEA (2 septiembre 2026)
+
+Pedido del dueño: armar un paquete para "closers" (vendedores externos
+que hacen lanzamientos) -- escanean su propia línea de WhatsApp (QR),
+suben sus textos, suben su propia base de contactos, y mandan la
+campaña con su línea. Pedido explícito: **no darles acceso al CRM ni al
+resto del producto**, pero **que vean todo el menú igual "para que lo
+conozcan y lo recomienden"**, con candado en lo que no pueden usar.
+
+### Hallazgo clave: el motor real ya estaba construido de punta a punta
+
+Investigado antes de proponer nada nuevo -- confirmado que **las 4
+piezas que un closer necesita ya existen**, sin escribir una línea de
+motor nuevo:
+1. Conectar su línea (QR Baileys) -- ya funciona en cualquier plan,
+   incluido FREE (1 bot permitido, sección 66).
+2. Subir sus textos -- rotación de variantes anti-baneo ya construida
+   (`BroadcastCampaign.jsx`, sección 122).
+3. Subir su base -- botón "Importar Base (CSV)" ya existente
+   (`handleImportCSV`, `POST /api/saas/leads/bulk`).
+4. Mandar la campaña -- `POST /broadcast` + `campaignQueueService.js`
+   con los tiempos anti-ban configurables y el ramp de calentamiento
+   para línea fría, todo de la sección 122.
+
+Lo único manual hoy: el addon "Campañas de Growth" (`campaigns_purchased`)
+lo prende el SuperAdmin a mano por tenant -- no hay checkout de
+autoservicio para ese addon específico (queda anotado, no resuelto en
+esta pasada).
+
+### Diseño del modo restringido
+
+En vez de ocultar pestañas del sidebar (lo que hubiera contradicho "que
+vean todo"), se agregó un candado genérico a nivel de contenido: el
+menú completo se muestra siempre, pero cualquier pestaña que no sea
+Canales/Campañas/Dashboard/Soporte renderiza una pantalla de bloqueo en
+vez del componente real.
+
+- **`server/sql/49_CLOSER_MODE.sql`** (nueva, **pendiente de correr en
+  Supabase**): `business_settings.closer_mode_enabled BOOLEAN DEFAULT
+  false`.
+- **`server/middleware/auth.js`**: nuevo `enrichWithCloserMode(authObj)`
+  -- resuelto EN VIVO en cada request (no embebido en el JWT), mismo
+  criterio ya aplicado a `hasAddon()`/`resolveTenantPlan()` (secciones
+  27/48) para que un cambio del SuperAdmin no quede pisado por un JWT
+  cacheado hasta el próximo login. Fail-safe a `false` ante cualquier
+  error de lectura.
+- **`server/index.js`**'s `GET /api/auth/me`: expone `closerMode`.
+- **`server/routes/superadmin.js`**: `closer_mode_enabled` agregado a
+  `VALID_ADDONS` -- se prende con el mismo endpoint genérico ya usado
+  para el resto de los addons (`POST /api/superadmin/set-addon`), sin
+  código nuevo del lado del backend para el toggle en sí.
+- **`client/src/App.jsx`**: `getValidatedIsCloserMode()` (mismo patrón
+  que `getValidatedIsTeamMember()`), pasado como prop a
+  `<SaasDashboard>`.
+- **`client/src/components/SaasDashboard.jsx`**: `CLOSER_ALLOWED_TABS =
+  ['dashboard', 'channels', 'campaigns', 'support']` + componente
+  `<ClosedFeatureLock>`. `renderContent()` corta antes del `switch`
+  real si el tenant está en modo closer y la pestaña activa no es una
+  de las permitidas.
+
+**Importante para activarlo de verdad:** un closer necesita **2 flags
+prendidos a la vez** por el SuperAdmin -- `closer_mode_enabled` (para
+el candado del dashboard) Y `campaigns_purchased` (para que
+`BroadcastCampaign.jsx` deje de mostrar su propio "Bloqueado" -- ese
+componente ya se autogatea contra `GET /api/saas/campaigns/status`,
+independiente de este cambio).
+
+### Verificado (evidencia real)
+
+- `node -c` en los 3 archivos backend. Transform-check con esbuild
+  local en `App.jsx`/`SaasDashboard.jsx` -- limpio.
+- Test suite completo: **44/44**.
+- Script descartable contra Supabase real: confirmó el comportamiento
+  fail-safe correcto sin la migración corrida (`enrichWithCloserMode`
+  no rompe nada, `POST /set-addon` devuelve el error real de columna
+  faltante en vez de fingir éxito) -- 2/3 checks pasaron, el tercero
+  documentado como esperado hasta correr la migración.
+- Boot real del servidor local (`PROCESS_ROLE=backup`): arrancó limpio,
+  `System Online`, `GET /health` → 200. Proceso detenido al terminar.
+- Commit `6482c51`, pusheado a `origin/main`.
+
+### Pendiente
+
+1. **El dueño tiene que correr `49_CLOSER_MODE.sql`** en el SQL Editor
+   de Supabase.
+2. **Modelo de negocio confirmado por el dueño, sin construir
+   todavía:** primera campaña gratis hasta **2.000 leads**, después
+   **$19 por campaña** (pago único) o el closer se convierte en
+   afiliado (sistema ya construido, sección 126). Falta:
+   - Un contador real de "leads usados en campañas gratis" por tenant
+     (no existe hoy -- `campaign_jobs` sí registra cada envío, se puede
+     sumar desde ahí).
+   - Un paywall real antes de encolar una campaña que supere el tope
+     gratis: checkout de $19 (reusar el patrón ya construido en
+     `billingRoutes.js`/`buy-credits`, no un plan nuevo) antes de
+     `POST /broadcast`.
+   - Decidir si el camino de "convertirse en afiliado" se ofrece
+     automáticamente en el mismo paywall (con su link de referido) o
+     es un paso aparte.
+3. Checkout de autoservicio para el addon `campaigns_purchased` en sí
+   (hoy 100% manual por SuperAdmin) -- mencionado como gap en la
+   sección de arriba, no resuelto en esta pasada.
