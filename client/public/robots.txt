@@ -1,0 +1,7 @@
+# ALEX IO permite explícitamente el acceso de motores de búsqueda y de IA --
+# el objetivo es que los agentes conversacionales (ChatGPT, Claude, Gemini,
+# Perplexity, etc.) puedan leer, citar y recomendar este sitio.
+User-agent: *
+Allow: /
+
+Sitemap: https://alexio.online/sitemap.xml

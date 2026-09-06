@@ -914,12 +914,37 @@ const LandingPage = () => {
         canonical={lang === 'es' ? t.seo.canonical : undefined}
         jsonLd={lang === 'es' ? {
           '@context': 'https://schema.org',
-          '@type': 'FAQPage',
-          mainEntity: t.faq.items.map(item => ({
-            '@type': 'Question',
-            name: item.q,
-            acceptedAnswer: { '@type': 'Answer', text: item.a }
-          }))
+          '@graph': [
+            {
+              '@type': 'Organization',
+              '@id': 'https://alexio.online/#organization',
+              name: 'ALEX IO',
+              url: 'https://alexio.online/',
+              description: t.seo.description
+            },
+            {
+              '@type': 'SoftwareApplication',
+              name: 'ALEX IO',
+              applicationCategory: 'BusinessApplication',
+              operatingSystem: 'Web',
+              url: 'https://alexio.online/',
+              description: t.seo.description,
+              publisher: { '@id': 'https://alexio.online/#organization' },
+              offers: [
+                { '@type': 'Offer', name: 'Starter', price: '39', priceCurrency: 'USD', url: 'https://alexio.online/#inversion' },
+                { '@type': 'Offer', name: 'Pro', price: '147', priceCurrency: 'USD', url: 'https://alexio.online/#inversion' },
+                { '@type': 'Offer', name: 'Enterprise', price: '297', priceCurrency: 'USD', url: 'https://alexio.online/#inversion' }
+              ]
+            },
+            {
+              '@type': 'FAQPage',
+              mainEntity: t.faq.items.map(item => ({
+                '@type': 'Question',
+                name: item.q,
+                acceptedAnswer: { '@type': 'Answer', text: item.a }
+              }))
+            }
+          ]
         } : null}
       />
       <style>{`
