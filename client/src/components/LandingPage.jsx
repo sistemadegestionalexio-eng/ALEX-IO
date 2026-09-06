@@ -151,7 +151,6 @@ const LandingPage = () => {
 
   const content = {
     es: {
-      nav: ['Canales', 'Arquitectura', 'Inversión', 'Roadmap v2'],
       seo: {
         title: 'Chatbot de WhatsApp con IA para tu negocio | ALEX IO',
         description: 'Agente de ventas con IA para WhatsApp: responde, agenda, cotiza y hace seguimiento. Más de 400 negocios ya lo usan. Probá gratis.',
@@ -321,7 +320,6 @@ const LandingPage = () => {
       }
     },
     en: {
-      nav: ['Channels', 'Architecture', 'Pricing', 'Roadmap v2'],
       badge: 'Over 400 businesses already automated their sales with ALEX IO',
       h1: ['Every unanswered message', 'is a customer leaving', 'for your competitor.'],
       sub: 'ALEX IO answers, qualifies and closes customers on WhatsApp, Instagram and Email — 24 hours a day, without you touching anything.',
@@ -468,7 +466,6 @@ const LandingPage = () => {
       }
     },
     fr: {
-      nav: ['Canaux', 'Architecture', 'Tarifs', 'Roadmap v2'],
       badge: 'Plus de 400 entreprises ont déjà automatisé leurs ventes avec ALEX IO',
       h1: ['Chaque message sans réponse', 'est un client qui part', 'chez votre concurrent.'],
       sub: 'ALEX IO répond, qualifie et convertit les clients sur WhatsApp, Instagram et Email — 24h/24, sans que vous ayez à intervenir.',
@@ -614,7 +611,6 @@ const LandingPage = () => {
       }
     },
     de: {
-      nav: ['Kanäle', 'Architektur', 'Preise', 'Roadmap v2'],
       badge: 'Über 400 Unternehmen haben ihren Vertrieb bereits mit ALEX IO automatisiert',
       h1: ['Jede unbeantwortete Nachricht', 'ist ein Kunde, der geht', '– direkt zu Ihrer Konkurrenz.'],
       sub: 'ALEX IO beantwortet, qualifiziert und gewinnt Kunden auf WhatsApp, Instagram und per E-Mail – rund um die Uhr, ohne Ihr Zutun.',
@@ -761,7 +757,6 @@ const LandingPage = () => {
       }
     },
     pt: {
-      nav: ['Canais', 'Arquitetura', 'Preços', 'Roadmap v2'],
       badge: 'Mais de 400 empresas já automatizaram suas vendas com o ALEX IO',
       h1: ['Cada mensagem sem resposta', 'é um cliente que vai embora', 'para o seu concorrente.'],
       sub: 'O ALEX IO responde, qualifica e fecha clientes no WhatsApp, Instagram e E-mail — 24 horas por dia, sem você precisar fazer nada.',
@@ -1429,10 +1424,6 @@ const LandingPage = () => {
           </div>
         </a>
         <div className="nav-links">
-          <a onClick={() => scroll2('productos')} data-sec="productos">{t.nav[0]}</a>
-          <a onClick={() => scroll2('productos')} data-sec="productos">{t.nav[1]}</a>
-          <a onClick={() => scroll2('inversion')} data-sec="inversion">{t.nav[2]}</a>
-          <a onClick={() => scroll2('roadmap')} data-sec="roadmap">{t.nav[3]}</a>
           <div style={{position:'relative', display:'inline-block'}}>
             <select
               value={lang}
