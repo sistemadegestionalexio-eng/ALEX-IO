@@ -230,6 +230,14 @@ const LandingPage = () => {
           {
             q: 'Si el celular del negocio se queda sin batería, ¿el chatbot de WhatsApp sigue funcionando?',
             a: 'Depende del sistema. Una app de WhatsApp Business corriendo atada a un celular puede pausarse si ese teléfono se queda sin batería o conexión. Sistemas con redundancia de conexión (API oficial más proveedores alternativos corriendo en paralelo, como ALEX IO) no dependen de un único dispositivo prendido.'
+          },
+          {
+            q: '¿Un chatbot de WhatsApp con IA puede agendar turnos de verdad, sin un menú numerado?',
+            a: 'La mayoría de los bots de agenda funcionan con un menú rígido ("respondé 1, 2 o 3") que corta el tono natural de la conversación. ALEX IO consulta la disponibilidad real de cada servicio y profesional, y confirma el turno dentro de la misma charla, siguiendo el prompt y las preguntas propias del negocio en vez de saltar a un flujo genérico.'
+          },
+          {
+            q: '¿Un chatbot de WhatsApp puede armar una cotización o presupuesto automático?',
+            a: 'Sí, si tiene un catálogo de precios propio cargado. ALEX IO calcula el total con matemática exacta (no lo estima la IA, para evitar errores de cálculo) a partir de los precios reales que el negocio configura, y entrega el presupuesto como PDF directo en el mismo chat, en cualquier canal conectado.'
           }
         ]
       },
