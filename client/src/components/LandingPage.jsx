@@ -230,14 +230,6 @@ const LandingPage = () => {
           {
             q: 'Si el celular del negocio se queda sin batería, ¿el chatbot de WhatsApp sigue funcionando?',
             a: 'Depende del sistema. Una app de WhatsApp Business corriendo atada a un celular puede pausarse si ese teléfono se queda sin batería o conexión. Sistemas con redundancia de conexión (API oficial más proveedores alternativos corriendo en paralelo, como ALEX IO) no dependen de un único dispositivo prendido.'
-          },
-          {
-            q: '¿Hay alguna alternativa a Respond.io o Cliengo en español, pensada para pymes?',
-            a: 'Sí. Respond.io y Cliengo están orientados a operaciones con equipo y B2B global; para un dueño de pyme que atiende solo o con equipo chico, alternativas como ALEX IO ofrecen CRM, lead scoring y agenda desde el plan de entrada, con soporte en español.'
-          },
-          {
-            q: '¿Cuál es la mejor alternativa a Whaticket o WATI para atender WhatsApp con IA?',
-            a: 'Depende de qué te falte hoy. Si el problema es que la IA se factura aparte sin techo (el caso de Whaticket), conviene un sistema con panel de costo medido. Si el problema es que la agenda no consulta disponibilidad real o falta cotización en PDF (el caso de WATI), conviene uno que resuelva eso desde el plan de entrada. ALEX IO cubre ambos casos desde Starter, con soporte en español.'
           }
         ]
       },
