@@ -6,7 +6,7 @@
 
 const { supabase } = require('./supabaseClient');
 const axios = require('axios');
-const { sendOwnerAlertEmail } = require('./emailChannel');
+const { notifyOwner } = require('./ownerNotifyService');
 
 /**
  * Evalúa si un lead clasifica para disparar o resetear una alerta de Lead Caliente.
@@ -89,7 +89,7 @@ async function handleHotLeadCheck(tenantId, instanceId, remoteJid, newScore) {
             // por email al dueño del negocio (si tenemos su email).
             if (!webhookDelivered && session?.owner_email) {
                 const companyName = session.company_name || 'tu negocio';
-                const emailResult = await sendOwnerAlertEmail({
+                const emailResult = await notifyOwner({
                     to: session.owner_email,
                     subject: `🔥 Lead caliente en ${companyName} (score ${newScore})`,
                     text: `${lead.name || 'Un cliente'} (${phone}) alcanzó un score de ${newScore}/100 en ${companyName}. Te recomendamos contactarlo pronto.`,

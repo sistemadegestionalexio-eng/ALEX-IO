@@ -21,7 +21,7 @@ const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { redis } = require('./redisService');
 const { withLock } = require('../utils/redisLock');
 const { loadInstanceConfig } = require('./instanceLoader');
-const { sendOwnerAlertEmail } = require('./emailChannel');
+const { notifyOwner } = require('./ownerNotifyService');
 const { createApprovalToken } = require('../utils/followupApprovalToken');
 const { applyPromptToBotTables } = require('./botConfigService');
 const conversationAnalysisService = require('./conversationAnalysisService');
@@ -148,7 +148,7 @@ async function enqueueRefinement({ tenantId, instanceId, currentPrompt, suggeste
     const approveUrl = `${BACKEND_URL}/api/prompt-refinement-approval/${createApprovalToken(inserted.id, 'approve', 'prompt_refinement')}/approve`;
     const rejectUrl = `${BACKEND_URL}/api/prompt-refinement-approval/${createApprovalToken(inserted.id, 'reject', 'prompt_refinement')}/reject`;
 
-    await sendOwnerAlertEmail({
+    await notifyOwner({
         to: ownerEmail,
         subject: `🧠 Sugerencia de mejora para el prompt de ${companyName}`,
         text: `Analizamos ${sampleSize} conversaciones recientes de tu bot y encontramos un patrón que podría estar afectando las respuestas.\n\nPor qué:\n${rationale}\n\nPrompt actual:\n${currentPrompt}\n\nPrompt sugerido:\n${suggestedPrompt}\n\nAprobar y aplicar: ${approveUrl}\nDescartar: ${rejectUrl}\n\nSi no respondés en ${RULES.QUEUE_EXPIRES_HOURS}hs, no se aplica nada.`,

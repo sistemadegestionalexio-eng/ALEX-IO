@@ -44,7 +44,7 @@ const { withLock } = require('../utils/redisLock');
 const { getAdapterByInstanceId } = require('./adapterFactory');
 const { loadInstanceConfig } = require('./instanceLoader');
 const optOutService = require('./optOutService');
-const { sendOwnerAlertEmail } = require('./emailChannel');
+const { notifyOwner } = require('./ownerNotifyService');
 const { createApprovalToken } = require('../utils/followupApprovalToken');
 const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
 const { createNotification } = require('./notificationService');
@@ -558,7 +558,7 @@ async function checkStaleEscalation(tenantIds, sessionCache, rulesByTenant) {
         const phone = (conv.remote_jid || '').split('@')[0];
         const hoursWaiting = Math.round((Date.now() - new Date(conv.paused_at).getTime()) / 3600000);
 
-        await sendOwnerAlertEmail({
+        await notifyOwner({
             to: ownerEmail,
             subject: `⏳ Cliente esperando respuesta hace ${hoursWaiting}h en ${companyName || 'tu negocio'}`,
             text: `Un cliente (${phone}) tiene la conversación pausada (esperando a una persona) hace ${hoursWaiting} horas sin respuesta.`,
@@ -704,7 +704,7 @@ async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
             ? `<p>🧠 Alex IO detectó <strong>${refinementCount}</strong> sugerencia${refinementCount > 1 ? 's' : ''} de mejora para el prompt de tu bot, basada en conversaciones reales -- revisala en tu panel de ALEX IO.</p>`
             : '';
 
-        await sendOwnerAlertEmail({
+        await notifyOwner({
             to: session.owner_email,
             subject: disconnectedCount > 0
                 ? `⚠️ Tu bot de WhatsApp está desconectado -- ${session.company_name || 'tu negocio'}`
@@ -1105,7 +1105,7 @@ async function checkChurnIntent(tenantIds, sessionCache, rulesByTenant) {
             continue;
         }
 
-        await sendOwnerAlertEmail({
+        await notifyOwner({
             to: ownerEmail,
             subject: `⚠️ Posible intención de baja -- ${lead.name || 'un cliente'} en ${companyName || 'tu negocio'}`,
             text: `${lead.name || 'Un cliente'} mostró señales de querer irse: ${classification.reason}. Te recomendamos contactarlo antes de perderlo.`,
@@ -1161,7 +1161,7 @@ async function enqueueApproval({ tenantId, itemType, leadId, appointmentId, inst
     const rejectUrl = `${BACKEND_URL}/api/followup-approval/${createApprovalToken(inserted.id, 'reject')}/reject`;
     const preview = draftMessage || `[template: ${templateName}]`;
 
-    await sendOwnerAlertEmail({
+    await notifyOwner({
         to: ownerEmail,
         subject: `📝 Mensaje para aprobar -- ${companyName || 'tu negocio'}`,
         text: `El agente de seguimiento preparó este mensaje:\n"${preview}"\n\nAprobar y enviar: ${approveUrl}\nDescartar: ${rejectUrl}\n\nSi no respondés en 48hs, no se envía nada.`,

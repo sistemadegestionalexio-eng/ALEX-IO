@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail, Lock, Brain, Save, Timer, ChevronDown, ChevronRight, Settings } from 'lucide-react';
+import { Zap, ZapOff, Clock, Check, X, RefreshCw, Mail, Lock, Brain, Save, Timer, ChevronDown, ChevronRight, Settings, MessageCircle } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 
 const ITEM_TYPE_LABELS = {
@@ -65,6 +65,11 @@ export default function FollowUpPanel() {
     const [savedRules, setSavedRules] = useState({});
     const [defaultRules, setDefaultRules] = useState({});
     const [savingRules, setSavingRules] = useState(false);
+    // Asistente de WhatsApp para el dueño (10 sep 2026) -- CORE, sin addon,
+    // visible sin importar `purchased` (a diferencia del resto del panel).
+    const [ownerPhone, setOwnerPhone] = useState('');
+    const [savedOwnerPhone, setSavedOwnerPhone] = useState('');
+    const [savingOwnerPhone, setSavingOwnerPhone] = useState(false);
     // Rediseño enterprise del CRM (ver plan) -- pedido explícito del
     // dueño: este panel "ocupa todo el crm", tiene que quedar compacto.
     // Colapsado por default: solo el header (toggle + contador de
@@ -84,6 +89,8 @@ export default function FollowUpPanel() {
                 setRules(data.rules || {});
                 setSavedRules(data.rules || {});
                 setDefaultRules(data.defaultRules || {});
+                setOwnerPhone(data.ownerAdminPhone || '');
+                setSavedOwnerPhone(data.ownerAdminPhone || '');
             }
         } catch (e) {
             console.error('[FollowUpPanel] Error loading status:', e);
@@ -106,6 +113,24 @@ export default function FollowUpPanel() {
             alert(e.message || 'No se pudo guardar el prompt del agente');
         } finally {
             setSavingPrompt(false);
+        }
+    };
+
+    const handleSaveOwnerPhone = async () => {
+        setSavingOwnerPhone(true);
+        try {
+            const { response, data } = await fetchJsonWithApiFallback('/api/saas/followup/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                body: JSON.stringify({ ownerAdminPhone: ownerPhone })
+            });
+            if (!response.ok) throw new Error(data?.error || 'No se pudo guardar');
+            setOwnerPhone(data.ownerAdminPhone || '');
+            setSavedOwnerPhone(data.ownerAdminPhone || '');
+        } catch (e) {
+            alert(e.message || 'No se pudo guardar tu número de WhatsApp');
+        } finally {
+            setSavingOwnerPhone(false);
         }
     };
 
@@ -198,21 +223,56 @@ export default function FollowUpPanel() {
         );
     }
 
+    // Asistente de WhatsApp para el dueño -- CORE, sin addon, se muestra
+    // siempre (sea que el tenant tenga o no el Agente de Seguimiento
+    // comprado), por eso vive FUERA del gate de `purchased` de abajo.
+    const ownerPhoneCard = (
+        <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-4">
+            <div className="flex items-center gap-2 mb-2">
+                <MessageCircle size={13} className="text-[#F97316]" />
+                <h3 className="text-[11px] font-bold text-slate-500">Notificarme por WhatsApp</h3>
+            </div>
+            <p className="text-[10px] text-slate-400 mb-2">
+                Cargá tu número y ALEX IO te manda por WhatsApp las mismas alertas que hoy recibís por email (lead caliente, resumen diario, bot desconectado) -- y podés escribirle a ese mismo número para preguntar cosas de tu negocio ("resumen", "leads calientes", "¿está conectado mi bot?"). Requiere tener un bot de WhatsApp (Baileys) conectado.
+            </p>
+            <div className="flex items-center gap-2">
+                <input
+                    type="tel"
+                    value={ownerPhone}
+                    onChange={(e) => setOwnerPhone(e.target.value)}
+                    placeholder="Ej: 5491122334455"
+                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#F97316] transition-all"
+                />
+                <button
+                    onClick={handleSaveOwnerPhone}
+                    disabled={savingOwnerPhone || ownerPhone === savedOwnerPhone}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#F97316] hover:bg-orange-600 text-white text-[10px] font-semibold transition-all disabled:opacity-40 shrink-0"
+                >
+                    <Save size={11} className={savingOwnerPhone ? 'animate-pulse' : ''} />
+                    {savingOwnerPhone ? 'Guardando...' : 'Guardar'}
+                </button>
+            </div>
+        </div>
+    );
+
     if (!purchased) {
         return (
-            <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden opacity-80">
-                <div className="p-4 flex items-center gap-4">
-                    <div className="p-2.5 rounded-xl bg-slate-100 text-slate-400">
-                        <Lock size={18} />
-                    </div>
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <h2 className="text-xs font-bold text-slate-500">Agente de Seguimiento</h2>
-                            <span className="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">Bloqueado</span>
+            <div className="space-y-3">
+                {ownerPhoneCard}
+                <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden opacity-80">
+                    <div className="p-4 flex items-center gap-4">
+                        <div className="p-2.5 rounded-xl bg-slate-100 text-slate-400">
+                            <Lock size={18} />
                         </div>
-                        <p className="text-xs text-slate-400 mt-1">
-                            Addon pago. Disponible según tu plan o contactá a soporte para activación.
-                        </p>
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-xs font-bold text-slate-500">Agente de Seguimiento</h2>
+                                <span className="px-2 py-0.5 rounded-full text-[9px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">Bloqueado</span>
+                            </div>
+                            <p className="text-xs text-slate-400 mt-1">
+                                Addon pago. Disponible según tu plan o contactá a soporte para activación.
+                            </p>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -220,6 +280,8 @@ export default function FollowUpPanel() {
     }
 
     return (
+        <div className="space-y-3">
+        {ownerPhoneCard}
         <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
             <div className="p-4 flex flex-col md:flex-row justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -394,6 +456,7 @@ export default function FollowUpPanel() {
                     </div>
                 </>
             )}
+        </div>
         </div>
     );
 }

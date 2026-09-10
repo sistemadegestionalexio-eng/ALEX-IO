@@ -37,7 +37,7 @@ router.get('/status', async (req, res) => {
 
         const { data, error } = await db()
             .from('business_settings')
-            .select('followup_agent_enabled, followup_agent_prompt')
+            .select('followup_agent_enabled, followup_agent_prompt, owner_admin_phone')
             .eq('tenant_id', tenantId)
             .maybeSingle();
 
@@ -53,7 +53,10 @@ router.get('/status', async (req, res) => {
             enabled: purchased && (data?.followup_agent_enabled || false),
             prompt: data?.followup_agent_prompt || '',
             rules: rulesByTenant[tenantId] || RULES,
-            defaultRules: RULES
+            defaultRules: RULES,
+            // Asistente de WhatsApp para el dueño (10 sep 2026) -- CORE, sin
+            // addon, disponible sin importar `purchased` (ver POST /settings).
+            ownerAdminPhone: data?.owner_admin_phone || ''
         });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e) });
@@ -75,12 +78,26 @@ router.get('/status', async (req, res) => {
 // entero) para que guardar solo un campo no borre los demás.
 router.post('/settings', async (req, res) => {
     try {
-        if (!(await hasPurchasedAddon(req))) {
-            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
-        }
-
         const tenantId = req.tenant.id;
         const update = { tenant_id: tenantId };
+
+        // Asistente de WhatsApp para el dueño (10 sep 2026) -- CORE, sin
+        // addon (mismo criterio ya usado para el aprendizaje continuo de
+        // prompts): se valida y guarda ANTES del gate de
+        // followup_agent_purchased, que solo aplica a prompt/rules.
+        if (req.body?.ownerAdminPhone !== undefined) {
+            const raw = String(req.body.ownerAdminPhone || '').replace(/\D/g, '');
+            if (raw && (raw.length < 7 || raw.length > 15)) {
+                return res.status(400).json({ error: 'Número de teléfono inválido -- debe tener entre 7 y 15 dígitos.' });
+            }
+            update.owner_admin_phone = raw || null;
+        }
+
+        if (req.body?.prompt !== undefined || req.body?.rules !== undefined) {
+            if (!(await hasPurchasedAddon(req))) {
+                return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+            }
+        }
 
         if (req.body?.prompt !== undefined) {
             update.followup_agent_prompt = String(req.body.prompt || '').slice(0, 2000) || null;
@@ -115,7 +132,7 @@ router.post('/settings', async (req, res) => {
             .upsert(update, { onConflict: 'tenant_id' });
 
         if (error) throw error;
-        res.json({ success: true, prompt: update.followup_agent_prompt, rules: update.followup_rules_overrides });
+        res.json({ success: true, prompt: update.followup_agent_prompt, rules: update.followup_rules_overrides, ownerAdminPhone: update.owner_admin_phone });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e) });
     }

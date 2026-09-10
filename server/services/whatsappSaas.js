@@ -185,6 +185,25 @@ async function handleQRMessage(sock, msg, instanceId) {
 
     const tenantId = config.tenantId;
 
+    // --- Asistente interno del dueño (10 sep 2026) ---
+    // Si el número que escribe coincide con business_settings.owner_admin_phone
+    // (cargado por el propio tenant, ver FollowUpPanel.jsx), el mensaje se
+    // desvía al asistente interno (ownerAssistantService.js) y NUNCA toca el
+    // flujo normal de cliente -- no se loguea en `messages` (evita que quede
+    // como un "lead" real), no pasa por checkMessageLimit ni por el prompt de
+    // ventas del negocio. Restringido a Baileys, no toca messageRouter.js.
+    if (tenantId && isSupabaseEnabled) {
+        try {
+            const { isOwnerAdminMessage, handleOwnerAdminMessage } = require('./whatsapp/ownerAssistantService');
+            if (await isOwnerAdminMessage(tenantId, remoteJid)) {
+                await handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenantId, config);
+                return;
+            }
+        } catch (e) {
+            console.warn(`⚠️ [${instanceId}] Error chequeando asistente del dueño:`, e.message);
+        }
+    }
+
     // --- Omni-Language Inbox Translation ---
     const translationResult = await alexBrain.translateIncomingMessage(text, 'es');
     const processedText = translationResult.translated || translationResult.original;
