@@ -68,7 +68,14 @@ function getFrontendBaseUrl(req) {
     const origin = req?.headers?.origin;
     if (origin) return trimTrailingSlash(origin);
 
-    return getApiBaseUrl(req);
+    // 10 sep 2026: sin ninguna de las env vars de arriba (caso real
+    // confirmado en producción -- ninguna estaba cargada), y sin header
+    // Origin (una redirección top-level de Zernio no lo manda), este
+    // fallback caía en getApiBaseUrl(req) -- el BACKEND, no el frontend --
+    // dejando al usuario viendo "ALEX IO Backend API is running" en vez de
+    // volver al dashboard tras conectar. Fallback real a la URL de
+    // producción del frontend en vez de la del backend.
+    return 'https://alexio.online';
 }
 
 function getCallbackUrl(req) {
