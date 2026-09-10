@@ -798,25 +798,36 @@ export default function SystemHealth() {
                         Chequear ahora
                     </button>
                 </div>
-                <div className="p-4">
+                <div className="p-4 space-y-2">
                     {!zernioResult ? (
-                        <p className="text-xs text-slate-500 italic">Tocá "Chequear ahora" para confirmar si ZERNIO_API_KEY es válida y la cuenta puede crear/leer un profile real, corriendo el mismo código que usa producción.</p>
-                    ) : zernioResult.ok ? (
-                        <div className="p-3 rounded-lg border bg-emerald-950/40 border-emerald-900">
-                            <div className="flex items-center gap-2">
-                                <CheckCircle size={14} className="text-emerald-400" />
-                                <span className="text-xs font-bold text-white">Zernio responde OK</span>
-                            </div>
-                            <p className="text-[11px] text-slate-400 mt-1 break-words">profileId de diagnóstico: {zernioResult.profileId}</p>
-                        </div>
-                    ) : (
+                        <p className="text-xs text-slate-500 italic">Tocá "Chequear ahora" para confirmar si ZERNIO_API_KEY es válida y si la cuenta tiene habilitada cada plataforma (WhatsApp/Instagram/Facebook), corriendo el mismo código que usa producción.</p>
+                    ) : !zernioResult.ok ? (
                         <div className="p-3 rounded-lg border bg-red-950/40 border-red-900">
                             <div className="flex items-center gap-2 mb-1">
                                 <XCircle size={14} className="text-red-400" />
-                                <span className="text-xs font-bold text-white">Falla{zernioResult.httpStatus ? ` (HTTP ${zernioResult.httpStatus})` : ''}</span>
+                                <span className="text-xs font-bold text-white">
+                                    Falla creando/leyendo el profile{zernioResult.httpStatus ? ` (HTTP ${zernioResult.httpStatus})` : ''}
+                                </span>
                             </div>
                             <p className="text-[11px] text-red-400 break-words">{zernioResult.error}</p>
                         </div>
+                    ) : (
+                        <>
+                            <p className="text-[11px] text-slate-500">profileId de diagnóstico: {zernioResult.profileId}</p>
+                            {Object.entries(zernioResult.platforms || {}).map(([platform, r]) => (
+                                <div key={platform} className={`p-3 rounded-lg border ${r.ok ? 'bg-emerald-950/40 border-emerald-900' : 'bg-red-950/40 border-red-900'}`}>
+                                    <div className="flex items-center gap-2">
+                                        {r.ok ? <CheckCircle size={14} className="text-emerald-400" /> : <XCircle size={14} className="text-red-400" />}
+                                        <span className="text-xs font-bold text-white capitalize">
+                                            {platform}{r.ok ? ' OK' : ` -- falla${r.httpStatus ? ` (HTTP ${r.httpStatus})` : ''}`}
+                                        </span>
+                                    </div>
+                                    <p className={`text-[11px] mt-1 break-words ${r.ok ? 'text-slate-400' : 'text-red-400'}`}>
+                                        {r.ok ? r.authUrlSample : r.error}
+                                    </p>
+                                </div>
+                            ))}
+                        </>
                     )}
                 </div>
             </div>

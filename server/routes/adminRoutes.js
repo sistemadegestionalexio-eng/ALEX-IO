@@ -446,7 +446,7 @@ router.get('/test-telnyx', async (req, res) => {
 // primera vez, después lo reusa (mismo comportamiento real para
 // cualquier tenant que ya tenga un profile guardado).
 router.get('/test-zernio', async (req, res) => {
-    const { getZernioApiKey, ensureZernioProfile } = require('../utils/zernioConnect');
+    const { getZernioApiKey, ensureZernioProfile, getZernioAuthorizationUrl } = require('../utils/zernioConnect');
     const apiKey = getZernioApiKey();
 
     if (!apiKey) {
@@ -454,17 +454,40 @@ router.get('/test-zernio', async (req, res) => {
     }
 
     const DIAGNOSTIC_TENANT_ID = 'system_diagnostic_zernio';
+    const db = supabaseAdmin || supabase;
+    let profileId;
+
     try {
-        const profileId = await ensureZernioProfile(supabaseAdmin || supabase, DIAGNOSTIC_TENANT_ID);
-        return res.json({ success: true, result: { ok: true, profileId } });
+        profileId = await ensureZernioProfile(db, DIAGNOSTIC_TENANT_ID);
     } catch (err) {
         const detail = err?.response?.data?.error || err?.response?.data?.message || err.message;
-        console.error('[test-zernio] falló:', err?.response?.status, err?.response?.data || err.message);
+        console.error('[test-zernio] falló creando/leyendo el profile:', err?.response?.status, err?.response?.data || err.message);
         return res.json({
             success: true,
-            result: { ok: false, error: detail, httpStatus: err?.response?.status || null }
+            result: { ok: false, step: 'ensureZernioProfile', error: detail, httpStatus: err?.response?.status || null }
         });
     }
+
+    // 10 septiembre 2026: el paso anterior (profile) puede andar bien y el
+    // problema real estar acá -- Zernio puede exigir habilitar cada
+    // plataforma (WhatsApp/Instagram/Facebook) por separado en su propio
+    // dashboard, aunque la API key en sí sea válida (ya confirmado por el
+    // registro real del webhook). Se prueban las 3 para no adivinar cuál.
+    const platformResults = {};
+    for (const platform of ['whatsapp', 'instagram', 'facebook']) {
+        try {
+            const authUrl = await getZernioAuthorizationUrl({
+                req, profileId, platform, state: 'diagnostic-state-no-usar'
+            });
+            platformResults[platform] = { ok: true, authUrlSample: authUrl.slice(0, 60) + '...' };
+        } catch (err) {
+            const detail = err?.response?.data?.error || err?.response?.data?.message || err.message;
+            console.error(`[test-zernio] falló getZernioAuthorizationUrl(${platform}):`, err?.response?.status, err?.response?.data || err.message);
+            platformResults[platform] = { ok: false, error: detail, httpStatus: err?.response?.status || null };
+        }
+    }
+
+    return res.json({ success: true, result: { ok: true, profileId, platforms: platformResults } });
 });
 
 // ==========================================
