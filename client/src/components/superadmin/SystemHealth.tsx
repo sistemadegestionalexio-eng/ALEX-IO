@@ -156,6 +156,25 @@ export default function SystemHealth() {
         }
     };
 
+    // 10 septiembre 2026: mismo patrón -- confirmar en vivo ZERNIO_API_KEY
+    // (y que la cuenta de Zernio esté sana, corriendo la misma
+    // ensureZernioProfile() real que usa producción) sin exponer el valor
+    // de la key (ver server/routes/adminRoutes.js, GET /api/admin/test-zernio).
+    const [zernioResult, setZernioResult] = useState(null);
+    const [checkingZernio, setCheckingZernio] = useState(false);
+
+    const checkZernio = async () => {
+        setCheckingZernio(true);
+        try {
+            const { data } = await api.get('/api/admin/test-zernio');
+            setZernioResult(data.result);
+        } catch (err) {
+            alert('Error chequeando Zernio: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setCheckingZernio(false);
+        }
+    };
+
     // 3 agosto 2026: disparar el Agente de Seguimiento a mano dentro del
     // proceso real del servidor, sin esperar el cron de 6hs -- el envío
     // por Baileys necesita el socket WebSocket vivo, que solo existe en
@@ -758,6 +777,45 @@ export default function SystemHealth() {
                             <p className="text-[11px] text-slate-500 mt-1">
                                 Public key: {telnyxResult.publicKeyConfigured ? 'configurada' : 'NO configurada'}
                             </p>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Diagnóstico de Zernio */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <Send size={16} className="text-purple-400" />
+                        <h3 className="font-bold text-white text-sm">Zernio (WhatsApp/Instagram/Facebook)</h3>
+                    </div>
+                    <button
+                        onClick={checkZernio}
+                        disabled={checkingZernio}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {checkingZernio ? <RefreshCw size={12} className="animate-spin" /> : <Send size={12} />}
+                        Chequear ahora
+                    </button>
+                </div>
+                <div className="p-4">
+                    {!zernioResult ? (
+                        <p className="text-xs text-slate-500 italic">Tocá "Chequear ahora" para confirmar si ZERNIO_API_KEY es válida y la cuenta puede crear/leer un profile real, corriendo el mismo código que usa producción.</p>
+                    ) : zernioResult.ok ? (
+                        <div className="p-3 rounded-lg border bg-emerald-950/40 border-emerald-900">
+                            <div className="flex items-center gap-2">
+                                <CheckCircle size={14} className="text-emerald-400" />
+                                <span className="text-xs font-bold text-white">Zernio responde OK</span>
+                            </div>
+                            <p className="text-[11px] text-slate-400 mt-1 break-words">profileId de diagnóstico: {zernioResult.profileId}</p>
+                        </div>
+                    ) : (
+                        <div className="p-3 rounded-lg border bg-red-950/40 border-red-900">
+                            <div className="flex items-center gap-2 mb-1">
+                                <XCircle size={14} className="text-red-400" />
+                                <span className="text-xs font-bold text-white">Falla{zernioResult.httpStatus ? ` (HTTP ${zernioResult.httpStatus})` : ''}</span>
+                            </div>
+                            <p className="text-[11px] text-red-400 break-words">{zernioResult.error}</p>
                         </div>
                     )}
                 </div>

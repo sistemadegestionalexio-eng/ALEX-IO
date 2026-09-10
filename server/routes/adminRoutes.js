@@ -429,6 +429,45 @@ router.get('/test-telnyx', async (req, res) => {
 });
 
 // ==========================================
+// DIAGNÓSTICO DE ZERNIO (solo SUPERADMIN)
+// ==========================================
+// 10 septiembre 2026: el dueño reportó un 500 real en
+// POST /api/saas/zernio/oauth/start al tocar "CONECTAR" para Instagram --
+// mismo patrón que test-telegram/test-discord/test-telnyx: en producción
+// el mensaje que llega al navegador está deliberadamente genérico
+// (safeError() en producción, ver zernioConnectAdmin.js), así que no hay
+// forma de saber desde el cliente si el problema es ZERNIO_API_KEY
+// ausente/inválida, la cuenta de Zernio sin verificar/sin saldo, o un
+// error real del lado de Zernio. Se reusa ensureZernioProfile() -- el
+// MISMO código que corre en producción para cualquier tenant real, contra
+// un tenant diagnóstico fijo -- así se prueba la ruta real (incluida la
+// llamada a POST /v1/profiles de Zernio) en vez de inventar un endpoint
+// de prueba paralelo. Idempotente: solo crea el profile en Zernio la
+// primera vez, después lo reusa (mismo comportamiento real para
+// cualquier tenant que ya tenga un profile guardado).
+router.get('/test-zernio', async (req, res) => {
+    const { getZernioApiKey, ensureZernioProfile } = require('../utils/zernioConnect');
+    const apiKey = getZernioApiKey();
+
+    if (!apiKey) {
+        return res.json({ success: true, result: { ok: false, error: 'ZERNIO_API_KEY no configurada' } });
+    }
+
+    const DIAGNOSTIC_TENANT_ID = 'system_diagnostic_zernio';
+    try {
+        const profileId = await ensureZernioProfile(supabaseAdmin || supabase, DIAGNOSTIC_TENANT_ID);
+        return res.json({ success: true, result: { ok: true, profileId } });
+    } catch (err) {
+        const detail = err?.response?.data?.error || err?.response?.data?.message || err.message;
+        console.error('[test-zernio] falló:', err?.response?.status, err?.response?.data || err.message);
+        return res.json({
+            success: true,
+            result: { ok: false, error: detail, httpStatus: err?.response?.status || null }
+        });
+    }
+});
+
+// ==========================================
 // DISPARO MANUAL DEL AGENTE DE SEGUIMIENTO (solo SUPERADMIN)
 // ==========================================
 // 2 agosto 2026: el envío real por Baileys necesita el socket WebSocket

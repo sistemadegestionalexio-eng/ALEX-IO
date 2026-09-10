@@ -14588,4 +14588,230 @@ allowlist como está por ahora.
    del widget sigue opcional -- no es un pendiente técnico, es un riesgo
    aceptado explícitamente (mismo criterio ya documentado en la sección
    62).
-3. Commit pendiente de push al cierre de esta sección.
+3. ✅ Confirmado pusheado -- commit `2d0e5a4`, presente en `origin/main`.
+
+---
+
+## 131. SESIÓN DEL 10 SEPTIEMBRE 2026 — Zernio redirect, bug crítico de `restoreSessions()`, Asistente del Dueño, y Dialer saliente de IA
+
+Cuatro items reales, cada uno commiteado y pusheado a `origin/main`
+(confirmado con `git log origin/main -n1` == HEAD local). Esta sección
+documenta lo que las 4 commits ya llevan en su propio mensaje (mismo
+criterio de evidencia real de siempre) — el trabajo en sí se hizo en un
+tramo anterior de esta misma sesión; se documenta acá porque `CLAUDE.md`
+había quedado desactualizado respecto al código real.
+
+### ✅ Fix — redirect de OAuth de Zernio caía en el backend crudo (commit `85d96f8`)
+
+Reportado por el dueño con una captura de "3. Conectar Canales" para el
+tenant "ALEX IO (Demo)" ("revisa esto por que no me deja conectarme").
+Investigado el flujo real (`ZernioConnect.jsx` → `POST
+/api/saas/zernio/oauth/start` → `zernioConnectAdmin.js` →
+`zernioConnect.js`): el endpoint en sí está bien gateado (plan PRO+ vía
+`isChannelAllowedForPlan('zernio', ...)`, `ZERNIO_API_KEY` requerida,
+ownership de instancia verificado antes de tocar nada) y devuelve
+mensajes de error claros en cada caso (`INSUFFICIENT_PLAN`,
+`ZERNIO_API_KEY_MISSING`, 404 de instancia ajena).
+
+**Causa real del "no me deja conectarme":** `getFrontendBaseUrl()`
+(`zernioConnect.js`) caía en `getApiBaseUrl(req)` -- el **backend**, no
+el frontend -- cuando faltaban `FRONTEND_URL`/`CLIENT_URL`/`APP_URL`/
+`VITE_APP_URL` en el entorno y no había header `Origin` (el caso real:
+una redirección *top-level* del navegador que hace Zernio tras completar
+el login de Meta, que nunca manda `Origin`). El usuario terminaba viendo
+"ALEX IO Backend API is running" en vez de volver al dashboard --
+parecía que la conexión "no funcionaba" cuando en realidad el OAuth
+completaba bien, solo el redirect final apuntaba al lugar equivocado.
+Fix: fallback final a la URL real de producción del frontend
+(`https://alexio.online`) en vez de la del backend.
+
+**Pendiente (acción manual del dueño, defensa adicional):** cargar
+`FRONTEND_URL=https://alexio.online` en Render -- ya lo había hecho para
+un fix anterior de esta misma función (ver historial de sesiones
+previas), pero conviene reconfirmar que sigue cargado, dado que el
+fallback nuevo es una defensa en profundidad, no un reemplazo.
+
+### ✅ Migraciones 51 y 52 corridas y confirmadas (10 septiembre 2026, mismo día)
+
+El dueño corrió ambas en el SQL Editor de Supabase. Verificado con un
+script descartable contra la base real de producción (no solo aceptado
+de palabra) -- las 5 piezas confirmadas presentes:
+`business_settings.owner_admin_phone`, `leads.call_consent_at`/
+`consent_source`, tabla `collections_accounts`, tabla `dialer_call_log`,
+y las 4 columnas de `business_settings.dialer_*`/
+`outbound_dialer_purchased`. Script borrado al terminar.
+
+### 🔴 BUG CRÍTICO — `restoreSessions()` volvía a borrar sesiones de otros canales del mismo tenant en cada reinicio (commit `71f06ca`)
+
+Mismo patrón de bug ya documentado y corregido una vez en `POST
+/connect` (commit del 17 de mayo, referenciado en el propio mensaje del
+commit de hoy) -- pero **esta segunda copia, dentro de
+`restoreSessions()` (el bootstrap que corre en cada arranque del
+proceso, es decir, en cada deploy), nunca se había tocado.**
+
+**Confirmado en producción real, con evidencia de
+`whatsapp_sessions_audit`** (la tabla de auditoría construida en una
+sesión anterior específicamente para atrapar este tipo de borrado, ver
+historial): un deploy borró en silencio, sin ninguna acción humana, la
+sesión de WhatsApp (Baileys) y la de Instagram del tenant Dueño --
+sobrevivió solo Facebook por ser la que tenía el `updated_at` más
+reciente. El bloque de "dedupe" asumía que un tenant solo puede tener
+una sesión conectada a la vez -- falso desde hace mucho, un tenant real
+puede tener WhatsApp + Instagram + Facebook simultáneos, todos
+legítimos (mismo hallazgo de fondo que motivó construir la tabla de
+auditoría en su momento).
+
+**Fix:** se elimina el dedupe destructivo de `restoreSessions()` por
+completo -- cada sesión real encontrada se intenta restaurar, sin borrar
+ninguna otra.
+
+### ✅ Asistente de WhatsApp para el dueño de cada tenant (commit `e291c1f`)
+
+Plan ya diseñado en una sesión previa (ver el plan completo guardado en
+`elegant-pondering-babbage.md`), ejecutado hoy. Feature **core, sin
+addon**, disponible para cualquier plan -- a diferencia del Agente de
+Seguimiento (addon pago).
+
+- `business_settings.owner_admin_phone` (`sql/51_OWNER_ADMIN_PHONE.sql`,
+  **pendiente de correr en Supabase**) -- si está vacío, el feature
+  queda apagado para ese tenant sin ningún otro flag.
+- `ownerNotifyService.js` (nuevo): wrapper sobre `sendOwnerAlertEmail()`
+  que además intenta el envío por WhatsApp (Baileys, texto libre) si el
+  tenant cargó su número y tiene una sesión Baileys activa -- el email
+  sigue mandándose siempre, sin cambio de comportamiento para un tenant
+  sin número cargado. Reemplaza `sendOwnerAlertEmail()` en los 6 call
+  sites reales (`followUpAgentService.js` x4, `hotLeadAlertService.js`,
+  `promptRefinementService.js`).
+- `ownerAssistantService.js` (nuevo): si el número que le escribe al bot
+  coincide con `owner_admin_phone`, el mensaje se desvía a un asistente
+  interno (keywords determinísticas + fallback de IA con datos reales
+  del negocio como contexto) en vez del flujo normal de cliente --
+  nunca llega al prompt de ventas del negocio. Enganchado en
+  `handleQRMessage()` (`whatsappSaas.js`), restringido a Baileys (mismo
+  alcance ya documentado en el diseño original -- proveedores de API
+  oficial quedan fuera de esta v1 por la restricción de ventana de 24hs/
+  templates).
+- `FollowUpPanel.jsx`: campo para cargar el número, visible sin importar
+  si el tenant compró el addon de Seguimiento (es una feature core
+  distinta, comparte panel por conveniencia de UI).
+
+**Verificado (según el propio commit):** `node -c` en los 8 archivos
+backend, `npm test` 44/44, script descartable confirmando fail-safe sin
+la migración corrida (nunca rompe, nunca manda nada por WhatsApp sin el
+número cargado) y que `notifyOwner()` preserva el comportamiento de
+email intacto.
+
+**Pendiente:**
+1. **El dueño tiene que correr `51_OWNER_ADMIN_PHONE.sql`** en el SQL
+   Editor de Supabase.
+2. No verificado con una conversación real (el dueño escribiéndole a su
+   propio bot desde su número cargado) -- mismo tipo de límite ya
+   documentado repetidas veces en este proyecto para features de
+   Baileys, requiere un WhatsApp real.
+
+### ✅ Dialer saliente de IA — ventas y cobranzas, llamadas reales vía Telnyx (commit `94da4e0`)
+
+Fases A-G del plan completo (`elegant-pondering-babbage.md`), ejecutado
+hoy. Addon de plan superior (`outbound_dialer_purchased`) -- reusa el
+número de Telnyx Voice que el tenant ya provisiona para el Agente de Voz
+entrante (sección 109), sin construir una provisión de número separada.
+
+- `sql/52_DIALER_SCHEMA.sql` (**pendiente de correr en Supabase**):
+  `leads.call_consent_at`/`consent_source` (ventas -- prueba de
+  consentimiento real), tabla nueva `collections_accounts` (cobranzas,
+  entidad que no existía en el schema: deudor/monto/vencimiento/status),
+  `dialer_call_log` (resultado estructurado de cada llamada, separado de
+  la transcripción completa que ya guarda `messages`),
+  `business_settings.dialer_sales_prompt`/`dialer_collections_prompt`/
+  `dialer_transfer_phone_number`.
+- `outboundDialerService.js` (nuevo): origina la llamada real (Telnyx
+  Voice API estándar, TeXML outbound-call -- **no** WhatsApp Calling,
+  que tiene el piso de 2000 conversaciones/24hs ya documentado como
+  inviable para tenants chicos, sección 23). Nunca llama sin que el
+  tenant haya configurado su propio guion -- no se fabrica un guion
+  genérico de venta/cobranza sin revisión del dueño.
+- `dialerAgentService.js` (nuevo): function calling real, mismo patrón
+  ya probado con `bookingTools.js`/`quoteTools.js` (secciones 30/80) --
+  el resultado de la llamada se captura DETERMINÍSTICAMENTE
+  (`record_payment_commitment`/`record_sale_outcome`), nunca se confía
+  en el texto libre de la IA como prueba de un compromiso de pago o una
+  venta cerrada. `transfer_to_human` disponible en ambos guiones.
+- `dialerConversationRelayService.js` (nuevo): WebSocket de Conversation
+  Relay dedicado, en un path separado del Agente de Voz entrante (Fase
+  0-3, secciones 108-112) para no arriesgar esa feature ya verificada en
+  producción.
+- `dialerQueueService.js` (nuevo): cola Bull con concurrencia baja (3),
+  respeta `opt_outs` (`channel='phone'`) y horario permitido (8am-20hs
+  hora local del tenant, vía `getTenantTimezone()` ya existente) --
+  importante para cobranzas, reguladas por ley en varios países de
+  LatAm (mismo criterio de cautela ya aplicado en el diseño original).
+- `voiceAccessibilityIntent.js` (nuevo): detección de accesibilidad
+  específica de llamada de voz (pedir que repita/hable más despacio),
+  aplicada a ambos guiones sin costo extra de desarrollo.
+
+**🔴 Bug crítico encontrado y corregido durante la propia verificación de
+esta feature (no reportado por el dueño):** 2 `WebSocketServer` con
+`{server, path}` en el mismo `httpServer` se pisan entre sí -- el
+registrado primero (Agente de Voz entrante) aborta con 400 cualquier
+request que no matchee SU path, antes de que el segundo (el dialer
+nuevo) llegue a correr. Mismo patrón de gotcha de la librería `ws` ya
+documentado y resuelto una vez para Voz/Dialer en la investigación
+previa a esta implementación. Fix: ambos pasan a `noServer:true`,
+`index.js` arma un dispatcher único de `'upgrade'` por pathname. Cero
+cambio en la lógica de frames de `telnyxConversationRelayService.js`
+(Agente de Voz), verificado sin regresión.
+
+**⚠️ Honesto sobre lo NO confirmado (documentado explícitamente en el
+propio código, mismo criterio de todo el proyecto de voz/dialer):** el
+endpoint exacto de TeXML para llamadas SALIENTES y el comando real de
+Transfer -- ninguno de los dos se confirmó contra una llamada real de
+Telnyx todavía.
+
+**Verificado (según el propio commit):** `node -c` en los 11 archivos
+backend, `npm test` 44/44, boot real del servidor local
+(`PROCESS_ROLE=backup`), un WebSocket real de punta a punta contra el
+servidor local confirmando el fix del bug de upgrade (antes: 400 real;
+después: conecta) sin romper el WS del Agente de Voz existente, y el
+gating real (sin número de voz configurado / sin guion configurado)
+contra Supabase real.
+
+**Confirmado ya conectado (verificado con grep real, no quedó a medio
+wireo):** `DialerCampaign.jsx` está importado y renderizado en
+`SaasDashboard.jsx` (pestaña "Dialer (Ventas/Cobranzas)"), y
+`outbound_dialer_purchased` ya está en `VALID_ADDONS`
+(`routes/superadmin.js`) -- el SuperAdmin ya puede prenderlo por tenant
+con el mismo `POST /api/superadmin/set-addon` de siempre, sin código
+adicional.
+
+**Pendiente:**
+1. **El dueño tiene que correr `sql/52_DIALER_SCHEMA.sql`** en el SQL
+   Editor de Supabase.
+2. Cuenta real de Telnyx Voice con al menos un número provisionado para
+   probar una llamada saliente real de punta a punta -- confirma (a) el
+   endpoint real de TeXML outbound y (b) el comando real de Transfer,
+   ninguno de los dos verificado todavía.
+
+### Verificado en esta pasada de documentación (10 septiembre 2026)
+
+- `HEAD` local == `origin/main` (`94da4e0`) -- los 4 commits están
+  pusheados, no solo locales.
+- `npm test` corrido de nuevo, en limpio, después de las 4 tandas de
+  cambios juntas: **44/44**, 0 fallos.
+- `git status --short` sin cambios sin commitear relevantes (solo
+  scratch/gitlink ya documentados como housekeeping conocido en
+  secciones anteriores).
+
+### Pendiente consolidado de esta sesión
+
+1. ~~Correr `sql/51_OWNER_ADMIN_PHONE.sql` y `sql/52_DIALER_SCHEMA.sql`
+   en Supabase~~ ✅ **RESUELTO (10 septiembre 2026, mismo día)** -- ambas
+   corridas por el dueño, confirmadas con evidencia real contra
+   producción (ver arriba).
+2. Confirmar `FRONTEND_URL` cargado en Render (defensa adicional al fix
+   de Zernio).
+3. Prender `outbound_dialer_purchased` para el primer tenant que lo
+   pruebe (ya disponible vía `POST /api/superadmin/set-addon`, mismo
+   mecanismo de siempre).
+4. Probar el Asistente del Dueño y el Dialer con infraestructura real
+   (WhatsApp real + cuenta de Telnyx Voice real) -- ninguno de los dos
+   se probó todavía más allá de la verificación de código/mocks.
