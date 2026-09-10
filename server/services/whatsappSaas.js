@@ -1367,26 +1367,25 @@ const restoreSessions = async () => {
 
         // Filter: only restore sessions updated in last 24 hours (skip truly dead ones)
         const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        const rawRestoreable = (sessions || []).filter(s => s.updated_at > cutoff);
+        const restoreable = (sessions || []).filter(s => s.updated_at > cutoff);
 
-        // Deduplicar: mantener únicamente la sesión más reciente por inquilino (tenant_id)
-        const seenTenants = new Set();
-        const restoreable = [];
-        for (const session of rawRestoreable) {
-            const tId = session.tenant_id;
-            if (tId && !seenTenants.has(tId)) {
-                seenTenants.add(tId);
-                restoreable.push(session);
-            } else if (!tId) {
-                restoreable.push(session);
-            } else {
-                console.log(`🧹 [RECOVERY] Saltando y depurando sesión obsoleta para inquilino ${tId}: ${session.instance_id}`);
-                // Borrar automáticamente de la DB para limpiar la basura
-                stopAndCleanupInstance(session.instance_id).catch(() => null);
-            }
-        }
-
-        console.log(`📡 [RECOVERY] Encontradas ${restoreable.length} sesiones únicas para restaurar (de ${rawRestoreable.length} candidatas en las últimas 24h).`);
+        // 10 sep 2026: ANTES había acá un bloque que "deduplicaba" quedándose
+        // solo con la sesión más reciente POR TENANT y BORRABA PERMANENTEMENTE
+        // (stopAndCleanupInstance -> purgeBotData, incluye messages/leads/
+        // document_chunks/bot_events) cualquier otra sesión del mismo tenant,
+        // asumiendo que un tenant solo podía tener 1 sesión activa. Eso es
+        // falso desde hace mucho -- un tenant real puede tener varios canales
+        // conectados a la vez (WhatsApp + Instagram + Facebook, todos
+        // legítimos) y varios bots (sección "LÍMITE DE CANTIDAD DE BOTS POR
+        // PLAN"). Confirmado en producción real: un reinicio del proceso
+        // (cualquier deploy) borró en silencio, sin ninguna acción humana ni
+        // de SuperAdmin, la sesión de WhatsApp Y la de Instagram del tenant
+        // Dueño -- sobrevivió solo la de Facebook por ser la más reciente.
+        // Mismo patrón de bug ya encontrado y sacado una vez del endpoint
+        // POST /connect (commit del mismo origen, 17 mayo) -- esta copia en
+        // restoreSessions() nunca se tocó. No hay ningún dedupe acá: cada
+        // sesión real encontrada se intenta restaurar, sin borrar nada.
+        console.log(`📡 [RECOVERY] Encontradas ${restoreable.length} sesiones para restaurar (de ${(sessions || []).length} candidatas, filtradas a las últimas 24h).`);
 
         // 4. Concurrency-controlled reconnections (Max 5 concurrent)
         const CONCURRENCY_LIMIT = 5;
