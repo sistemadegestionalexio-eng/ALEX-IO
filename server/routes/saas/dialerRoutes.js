@@ -1,0 +1,233 @@
+/**
+ * server/routes/saas/dialerRoutes.js
+ *
+ * Fase G del dialer saliente de IA -- addon pago, mismo patrón exacto que
+ * el Agente de Voz/Seguimiento/Campañas: Enterprise lo tiene incluido, el
+ * resto necesita `outbound_dialer_purchased` prendido a mano por el
+ * SuperAdmin (POST /api/superadmin/set-addon).
+ *
+ * `requireTenantOwner` en las rutas que lanzan campañas reales (efecto de
+ * negocio real e irreversible -- llamadas telefónicas de verdad, con
+ * costo real de Telnyx) -- mismo criterio ya usado en voiceAgentRoutes.js
+ * para activar el número.
+ */
+const express = require('express');
+const router = express.Router();
+const { requireTenantOwner } = require('../../middleware/auth');
+const { hasAddon } = require('../../services/addonAccess');
+const { supabase, supabaseAdmin } = require('../../services/supabaseClient');
+const { enqueueCall } = require('../../services/dialerQueueService');
+
+const db = () => supabaseAdmin || supabase;
+const isProd = process.env.NODE_ENV === 'production';
+const safeMsg = (e, fallback = 'Error interno') => (isProd ? fallback : (e.message || fallback));
+
+const LOCKED_MESSAGE = 'El Dialer Saliente es un addon de plan superior. Contactá a soporte para activarlo en tu plan.';
+const hasPurchasedAddon = (req) => hasAddon(req, 'outbound_dialer_purchased');
+
+function normalizePhone(raw) {
+    return String(raw || '').replace(/\D/g, '');
+}
+
+// GET /api/saas/dialer/status
+router.get('/status', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const purchased = await hasPurchasedAddon(req);
+
+        const { data } = await db()
+            .from('business_settings')
+            .select('dialer_sales_prompt, dialer_collections_prompt, dialer_transfer_phone_number')
+            .eq('tenant_id', tenantId)
+            .maybeSingle();
+
+        const { data: voiceSession } = await db()
+            .from('whatsapp_sessions')
+            .select('external_mapping_key')
+            .eq('tenant_id', tenantId)
+            .eq('provider', 'telnyx_voice')
+            .eq('status', 'active')
+            .maybeSingle();
+
+        res.json({
+            purchased,
+            hasVoiceNumber: !!voiceSession?.external_mapping_key,
+            phoneNumber: voiceSession?.external_mapping_key || null,
+            salesPrompt: data?.dialer_sales_prompt || '',
+            collectionsPrompt: data?.dialer_collections_prompt || '',
+            transferPhoneNumber: data?.dialer_transfer_phone_number || ''
+        });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e) });
+    }
+});
+
+// POST /api/saas/dialer/settings { salesPrompt?, collectionsPrompt?, transferPhoneNumber? }
+router.post('/settings', async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const tenantId = req.tenant.id;
+        const update = { tenant_id: tenantId };
+
+        if (req.body?.salesPrompt !== undefined) {
+            update.dialer_sales_prompt = String(req.body.salesPrompt || '').slice(0, 4000) || null;
+        }
+        if (req.body?.collectionsPrompt !== undefined) {
+            update.dialer_collections_prompt = String(req.body.collectionsPrompt || '').slice(0, 4000) || null;
+        }
+        if (req.body?.transferPhoneNumber !== undefined) {
+            const digits = normalizePhone(req.body.transferPhoneNumber);
+            if (digits && (digits.length < 7 || digits.length > 15)) {
+                return res.status(400).json({ error: 'Número de transferencia inválido -- debe tener entre 7 y 15 dígitos.' });
+            }
+            update.dialer_transfer_phone_number = digits || null;
+        }
+
+        const { error } = await db().from('business_settings').upsert(update, { onConflict: 'tenant_id' });
+        if (error) throw error;
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e) });
+    }
+});
+
+// POST /api/saas/dialer/campaigns/sales
+// { campaignId, rows: [{phone, name, consentSource}] }
+router.post('/campaigns/sales', requireTenantOwner, async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const tenantId = req.tenant.id;
+        const { campaignId, rows } = req.body || {};
+        if (!campaignId || !Array.isArray(rows) || rows.length === 0) {
+            return res.status(400).json({ error: 'campaignId y rows (array) son requeridos' });
+        }
+
+        let enqueued = 0;
+        const errors = [];
+
+        for (const row of rows) {
+            const phone = normalizePhone(row.phone);
+            if (!phone || !row.consentSource) {
+                errors.push({ row, reason: 'missing_phone_or_consent' });
+                continue;
+            }
+
+            // Consentimiento real -- se registra ANTES de encolar la llamada,
+            // nunca se llama sin este registro. Reusa/actualiza el lead si
+            // ya existe (mismo remote_jid), lo crea si no.
+            const remoteJid = `${phone}@dialer`;
+            const { data: leadRow } = await db()
+                .from('leads')
+                .upsert({
+                    tenant_id: tenantId,
+                    instance_id: 'outbound_dialer',
+                    remote_jid: remoteJid,
+                    phone,
+                    name: row.name || null,
+                    call_consent_at: new Date().toISOString(),
+                    consent_source: String(row.consentSource).slice(0, 200)
+                }, { onConflict: 'instance_id,remote_jid' })
+                .select('id')
+                .single();
+
+            const result = await enqueueCall({
+                tenantId, campaignId, scriptType: 'sales', toPhone: phone, leadId: leadRow?.id || null
+            });
+            if (result.enqueued) enqueued++;
+            else errors.push({ row, reason: result.reason });
+        }
+
+        res.json({ success: true, enqueued, total: rows.length, errors });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e) });
+    }
+});
+
+// POST /api/saas/dialer/campaigns/collections
+// { campaignId, rows: [{debtorName, phone, amountDue, dueDate}] }
+router.post('/campaigns/collections', requireTenantOwner, async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const tenantId = req.tenant.id;
+        const { campaignId, rows } = req.body || {};
+        if (!campaignId || !Array.isArray(rows) || rows.length === 0) {
+            return res.status(400).json({ error: 'campaignId y rows (array) son requeridos' });
+        }
+
+        let enqueued = 0;
+        const errors = [];
+
+        for (const row of rows) {
+            const phone = normalizePhone(row.phone);
+            const amount = Number(row.amountDue);
+            if (!phone || !Number.isFinite(amount) || amount <= 0) {
+                errors.push({ row, reason: 'missing_phone_or_invalid_amount' });
+                continue;
+            }
+
+            const { data: account, error } = await db()
+                .from('collections_accounts')
+                .insert({
+                    tenant_id: tenantId,
+                    debtor_name: row.debtorName || null,
+                    phone,
+                    amount_due: amount,
+                    due_date: row.dueDate || null,
+                    status: 'pending'
+                })
+                .select('id')
+                .single();
+
+            if (error || !account) {
+                errors.push({ row, reason: error?.message || 'insert_failed' });
+                continue;
+            }
+
+            const result = await enqueueCall({
+                tenantId, campaignId, scriptType: 'collections', toPhone: phone, collectionsAccountId: account.id
+            });
+            if (result.enqueued) enqueued++;
+            else errors.push({ row, reason: result.reason });
+        }
+
+        res.json({ success: true, enqueued, total: rows.length, errors });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e) });
+    }
+});
+
+// GET /api/saas/dialer/calls?campaignId=...
+router.get('/calls', async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const tenantId = req.tenant.id;
+        let query = db()
+            .from('dialer_call_log')
+            .select('id, campaign_id, script_type, phone, status, outcome, transferred_to_human, created_at')
+            .eq('tenant_id', tenantId)
+            .order('created_at', { ascending: false })
+            .limit(200);
+
+        if (req.query.campaignId) query = query.eq('campaign_id', req.query.campaignId);
+
+        const { data, error } = await query;
+        if (error) throw error;
+        res.json({ calls: data || [] });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e) });
+    }
+});
+
+module.exports = router;

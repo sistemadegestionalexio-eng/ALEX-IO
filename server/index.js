@@ -90,7 +90,35 @@ const io = new Server(server, {
 // coexisten sin pisarse porque cada uno filtra el upgrade por su propio
 // path. Se attachea acá, antes de server.listen(), para que el listener
 // de 'upgrade' quede registrado desde el arranque.
-require('./services/telnyxConversationRelayService').attachConversationRelayServer(server);
+const { attachConversationRelayServer, CONVERSATION_RELAY_WS_PATH } = require('./services/telnyxConversationRelayService');
+const { attachDialerRelayServer, DIALER_RELAY_WS_PATH } = require('./services/dialerConversationRelayService');
+const voiceRelayWss = attachConversationRelayServer(server);
+const dialerRelayWss = attachDialerRelayServer(server);
+
+// Dispatcher único de 'upgrade' para los 2 WebSocketServer custom de
+// arriba (ambos con noServer:true a propósito) -- enruta por pathname a
+// la instancia correcta. Necesario porque 2 ws.Server con {server, path}
+// en el mismo httpServer se pisan entre sí (el registrado primero aborta
+// con 400 cualquier request que no sea su propio path, antes de que el
+// segundo llegue a correr -- bug real encontrado al sumar el dialer, ver
+// el comentario largo en telnyxConversationRelayService.js). Socket.IO
+// (mounted más abajo) maneja su propio path (/socket.io/) por su cuenta,
+// sin conflicto con esto.
+server.on('upgrade', (req, socket, head) => {
+    let pathname;
+    try {
+        pathname = new URL(req.url, 'http://localhost').pathname;
+    } catch (e) {
+        return; // URL inválida -- dejar que otros listeners (o ninguno) lo manejen
+    }
+    if (pathname === CONVERSATION_RELAY_WS_PATH) {
+        voiceRelayWss.handleUpgrade(req, socket, head, (ws) => voiceRelayWss.emit('connection', ws, req));
+    } else if (pathname === DIALER_RELAY_WS_PATH) {
+        dialerRelayWss.handleUpgrade(req, socket, head, (ws) => dialerRelayWss.emit('connection', ws, req));
+    }
+    // Sin match -- no responder ni destruir el socket, dejar que otro
+    // listener de 'upgrade' (Socket.IO) decida.
+});
 
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
@@ -999,6 +1027,12 @@ app.use('/api/saas/onboarding', authenticateTenant, onboardingStatusRouter);
 const voiceAgentRouter = require('./routes/voiceAgentRoutes');
 app.use('/api/saas/voice-agent', authenticateTenant, voiceAgentRouter);
 
+// Dialer saliente de IA (ventas y cobranzas) -- addon de plan superior,
+// reusa el número de Telnyx Voice ya provisionado arriba. Ver plan
+// "Dialer saliente de IA" en elegant-pondering-babbage.md.
+const dialerRouter = require('./routes/saas/dialerRoutes');
+app.use('/api/saas/dialer', authenticateTenant, dialerRouter);
+
 // El bot de WhatsApp (Baileys) participando en grupos -- ver CLAUDE.md
 // sección 125. Addon pago, mismo patrón que el Agente de Voz. Solo
 // aplica a bots Baileys (Meta Cloud/360dialog no exponen grupos).
@@ -1030,6 +1064,12 @@ app.use('/api/telnyx/call-webhook', telnyxCallWebhookRouter);
 // llamado más abajo sobre el mismo `server` que ya usa Socket.IO).
 const telnyxVoiceRelayRouter = require('./routes/telnyxVoiceRelay');
 app.use('/api/telnyx/voice-relay', telnyxVoiceRelayRouter);
+
+// Dialer saliente de IA -- webhook TeXML para el leg de llamada SALIENTE
+// (originada por outboundDialerService.js), apunta al WS de
+// dialerConversationRelayService.js (attachDialerRelayServer, arriba).
+const telnyxDialerRelayRouter = require('./routes/telnyxDialerRelay');
+app.use('/api/telnyx/dialer', telnyxDialerRelayRouter);
 
 // 23 julio 2026: se quitó el express.raw() que estaba acá — nunca corrió
 // (el express.json() global de arriba ya consumía el body; body-parser

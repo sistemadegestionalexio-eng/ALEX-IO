@@ -27,7 +27,8 @@ import {
   Cpu,
   Bell,
   ShieldAlert,
-  Calendar
+  Calendar,
+  PhoneCall
 } from 'lucide-react';
 import EnterpriseAnalytics from './EnterpriseAnalytics';
 import BillingTab from './BillingTab';
@@ -41,6 +42,7 @@ import MyConnectors from './dashboard/MyConnectors';
 import SettingsTab from './SettingsTab';
 import LiveChat from './LiveChat';
 import BroadcastCampaign from './BroadcastCampaign';
+import DialerCampaign from './DialerCampaign';
 import KnowledgeBase from './KnowledgeBase';
 import WhatsAppConnect from './WhatsAppConnect';
 import ManychatConnect from './ManychatConnect';
@@ -263,6 +265,7 @@ const SaasDashboard = ({ isTeamMember = false, isCloserMode = false }) => {
     { id: 'channels', label: '3. Conectar Canales', icon: QrCode },
     { id: 'leads', label: t('nav.crm'), icon: Target },
     { id: 'campaigns', label: t('nav.campaigns'), icon: Send },
+    { id: 'dialer', label: 'Dialer (Ventas/Cobranzas)', icon: PhoneCall },
     { id: 'appointments', label: '4. Agenda de Citas', icon: Calendar },
     { id: 'intelligence', label: t('nav.analytics'), icon: BarChart3 },
     ...(isTeamMember ? [] : [
@@ -355,6 +358,10 @@ const SaasDashboard = ({ isTeamMember = false, isCloserMode = false }) => {
       case 'campaigns':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         return <BroadcastCampaign instanceId={selectedBotId} />;
+      case 'dialer':
+        // Tenant-level (no depende de selectedBotId) -- reusa el número de
+        // Telnyx Voice del tenant, no una sesión de WhatsApp puntual.
+        return <DialerCampaign />;
       case 'config':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         const currentBot = bots.find(b => (b.instance_id || b.id) === selectedBotId);

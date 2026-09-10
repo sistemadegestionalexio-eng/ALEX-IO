@@ -749,7 +749,7 @@ router.post('/set-plan', async (req, res) => {
 // SaasDashboard.jsx's CLOSER_ALLOWED_TABS). Se reusa este mismo endpoint
 // genérico (tenantId + columna boolean en business_settings) en vez de
 // crear uno nuevo -- el mecanismo de guardado es idéntico.
-const VALID_ADDONS = ['followup_agent_purchased', 'campaigns_purchased', 'voice_agent_purchased', 'telnyx_sms_purchased', 'whatsapp_groups_purchased', 'closer_mode_enabled'];
+const VALID_ADDONS = ['followup_agent_purchased', 'campaigns_purchased', 'voice_agent_purchased', 'telnyx_sms_purchased', 'whatsapp_groups_purchased', 'closer_mode_enabled', 'outbound_dialer_purchased'];
 router.post('/set-addon', async (req, res) => {
     const { tenantId, addon, enabled } = req.body;
 

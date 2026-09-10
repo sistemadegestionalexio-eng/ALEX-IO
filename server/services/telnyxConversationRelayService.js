@@ -71,8 +71,23 @@ async function persistCallTranscript(tenantContext, callMeta, turnHistory, sessi
 
 const CONVERSATION_RELAY_WS_PATH = '/api/telnyx/voice-relay/stream';
 
+// 10 sep 2026: `{ server: httpServer, path }` funcionaba bien mientras
+// este era el ÚNICO WebSocketServer custom del proceso -- al sumar un
+// segundo (dialerConversationRelayService.js, mismo httpServer, path
+// distinto) se rompió: `ws` registra un listener de 'upgrade' por cada
+// instancia, y cada uno llama a `abortHandshake(socket, 400)` en
+// cualquier request cuyo path NO sea el suyo -- si el que corre primero
+// (orden de registro) no matchea, aborta la conexión con un 400 real
+// ANTES de que el segundo listener (cuyo path sí matcheaba) llegue a
+// correr. Confirmado en vivo: una conexión real a
+// /api/telnyx/dialer/stream devolvía 400 porque este servidor (registrado
+// primero) la rechazaba por no ser su propio path. Fix: `noServer: true`
+// acá y en el dialer -- index.js hace UN solo dispatcher de 'upgrade'
+// que enruta por pathname a la instancia correcta, sin que ninguna
+// aborte el path de la otra. Cero cambio en la lógica de frames de acá
+// abajo, solo en cómo se conecta al httpServer.
 function attachConversationRelayServer(httpServer) {
-    const wss = new WebSocketServer({ server: httpServer, path: CONVERSATION_RELAY_WS_PATH });
+    const wss = new WebSocketServer({ noServer: true });
 
     wss.on('connection', (socket, req) => {
         const sessionId = `crelay_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;

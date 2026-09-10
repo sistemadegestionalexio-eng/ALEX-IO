@@ -1,0 +1,87 @@
+// telnyxDialerRelay.js -- webhook TeXML que Telnyx llama cuando la
+// llamada SALIENTE originada por outboundDialerService.js es atendida
+// (mismo mecanismo que telnyxVoiceRelay.js's /incoming, pero para el
+// leg de salida -- la URL se le pasa a Telnyx en el propio POST
+// /texml/calls/{connection_id}, no hace falta "resolver" el tenant por
+// número: ya lo sabemos, viaja en la query string).
+//
+// Mismo patrón de verificación de firma ed25519 que telnyxVoiceRelay.js
+// -- fail-closed en producción si TELNYX_PUBLIC_KEY no está configurada.
+const express = require('express');
+const router = express.Router();
+const { DIALER_RELAY_WS_PATH } = require('../services/dialerConversationRelayService');
+const { verifyTelnyxSignature } = require('../utils/telnyxSignature');
+
+function xmlEscape(value) {
+    return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function getRelayWsUrl(req) {
+    const explicit = process.env.TELNYX_VOICE_RELAY_BASE_URL
+        || process.env.PUBLIC_API_URL
+        || process.env.RENDER_EXTERNAL_URL;
+
+    let base;
+    if (explicit) {
+        base = explicit.replace(/\/+$/, '');
+    } else {
+        const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+        const host = req.headers['x-forwarded-host'] || req.headers.host;
+        base = `${proto}://${host}`;
+    }
+    const wsBase = base.replace(/^https?:\/\//, 'wss://') + DIALER_RELAY_WS_PATH;
+
+    const query = new URLSearchParams({
+        tenantId: req.query.tenantId || '',
+        scriptType: req.query.scriptType || '',
+        campaignId: req.query.campaignId || '',
+        leadId: req.query.leadId || '',
+        collectionsAccountId: req.query.collectionsAccountId || ''
+    });
+    return `${wsBase}?${query.toString()}`;
+}
+
+router.post('/answered', async (req, res) => {
+    const sig = req.headers['telnyx-signature-ed25519'];
+    const ts = req.headers['telnyx-timestamp'];
+    const pub = process.env.TELNYX_PUBLIC_KEY;
+
+    if (!pub) {
+        if (process.env.NODE_ENV === 'production') {
+            console.warn('[TelnyxDialerRelay] TELNYX_PUBLIC_KEY no configurada -- rechazando webhook en producción.');
+            return res.sendStatus(403);
+        }
+        console.warn('[TelnyxDialerRelay] TELNYX_PUBLIC_KEY no configurada -- verificación salteada (solo fuera de producción).');
+    } else {
+        const rawBody = req.rawBody ? req.rawBody.toString('utf8') : '';
+        const result = verifyTelnyxSignature({ signature: sig, timestamp: ts, rawBody, publicKeyBase64: pub });
+        if (!result.ok) {
+            console.warn('[TelnyxDialerRelay] Firma inválida o ausente -- rechazando:', result.reason);
+            return res.sendStatus(403);
+        }
+    }
+
+    const relayWsUrl = getRelayWsUrl(req);
+    console.log(`📞 [TelnyxDialerRelay] Llamada saliente atendida -- to=${req.body?.To} -- conectando a ${relayWsUrl}`);
+
+    const texml = `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Connect>
+    <ConversationRelay
+      url="${xmlEscape(relayWsUrl)}"
+      voice="${xmlEscape(process.env.TELNYX_VOICE_RELAY_VOICE || 'Telnyx.Natural.abbie')}"
+      language="${xmlEscape(process.env.TELNYX_VOICE_RELAY_LANGUAGE || 'es')}"
+      transcriptionProvider="${xmlEscape(process.env.TELNYX_VOICE_RELAY_STT_PROVIDER || 'telnyx')}"
+    />
+  </Connect>
+</Response>`;
+
+    res.set('Content-Type', 'text/xml');
+    res.status(200).send(texml);
+});
+
+module.exports = router;

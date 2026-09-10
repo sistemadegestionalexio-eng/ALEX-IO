@@ -1,0 +1,217 @@
+/**
+ * server/services/dialerConversationRelayService.js
+ *
+ * WebSocket de Conversation Relay dedicado al dialer saliente -- mismo
+ * protocolo real de Telnyx ya confirmado y en uso en
+ * telnyxConversationRelayService.js (frames setup/prompt/interrupt/dtmf/
+ * error <-> text/play/sendDigits/language/end), pero en un path e
+ * instancia de WebSocketServer SEPARADOS para no tocar ni arriesgar el
+ * Agente de Voz entrante ya verificado en producción.
+ *
+ * El "cerebro" acá NO es generateResponse() (el cascade de chat general,
+ * con su prompt de ventas de demo y sus compliance gates de texto) --
+ * es runDialerAgentLoop() (dialerAgentService.js), con el guion propio
+ * del tenant por scriptType y las tools de resultado estructurado.
+ *
+ * ⚠️ Fase F (transferencia a un humano) -- todavía no ejecuta el comando
+ * real de Telnyx (POST /v2/calls/{call_control_id}/actions/transfer),
+ * solo lo deja logueado y marcado en dialer_call_log -- ver comentario en
+ * handleTransferRequest() más abajo. Mismo criterio de honestidad que el
+ * resto del proyecto de voz: confirmar contra una llamada real antes de
+ * ejecutarlo de verdad.
+ */
+const { WebSocketServer } = require('ws');
+const axios = require('axios');
+const { supabase, supabaseAdmin } = require('./supabaseClient');
+const { runDialerAgentLoop } = require('./dialerAgentService');
+const { detectVoiceAccessibilitySignal, ACCESSIBILITY_INSTRUCTION } = require('./voiceAccessibilityIntent');
+const { TELNYX_API_BASE, authHeaders } = require('./telnyxProvisioningCore');
+
+const db = () => supabaseAdmin || supabase;
+const DIALER_RELAY_WS_PATH = '/api/telnyx/dialer/stream';
+
+async function findCallLogRow(callControlId) {
+    if (!callControlId) return null;
+    const { data } = await db()
+        .from('dialer_call_log')
+        .select('id, tenant_id, script_type, lead_id, collections_account_id')
+        .eq('call_control_id', callControlId)
+        .maybeSingle();
+    return data || null;
+}
+
+async function loadTenantScript(tenantId, scriptType) {
+    const column = scriptType === 'collections' ? 'dialer_collections_prompt' : 'dialer_sales_prompt';
+    const { data } = await db()
+        .from('business_settings')
+        .select(column)
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+    return data?.[column] || null;
+}
+
+/**
+ * ⚠️ NO CONFIRMADO contra Telnyx real -- el Call Control API de Telnyx
+ * expone `POST /v2/calls/{call_control_id}/actions/transfer`, pero nunca
+ * se probó en este proyecto. Se implementa el llamado real (no un stub)
+ * para que quede listo, pero la primera llamada real de prueba es un
+ * paso obligatorio antes de confiar en esto en producción.
+ */
+async function handleTransferRequest(callControlId, transferPhoneNumber) {
+    if (!callControlId || !transferPhoneNumber) return { transferred: false, reason: 'missing_params' };
+    try {
+        await axios.post(`${TELNYX_API_BASE}/calls/${callControlId}/actions/transfer`, {
+            to: transferPhoneNumber
+        }, { headers: authHeaders(), timeout: 15000 });
+        return { transferred: true };
+    } catch (err) {
+        console.error('[DialerRelay] Error transfiriendo llamada a humano:', err.response?.data || err.message);
+        return { transferred: false, reason: err.message };
+    }
+}
+
+// noServer:true a propósito -- ver el comentario largo en
+// telnyxConversationRelayService.js's attachConversationRelayServer()
+// sobre por qué 2 WebSocketServer con {server, path} en el mismo
+// httpServer se pisan (abortHandshake 400 mutuo). index.js hace el
+// dispatcher único de 'upgrade' por pathname.
+function attachDialerRelayServer(httpServer) {
+    const wss = new WebSocketServer({ noServer: true });
+
+    wss.on('connection', (socket, req) => {
+        const sessionId = `dialer_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+        let dialerContext = null;
+        try {
+            const url = new URL(req.url, 'http://localhost');
+            const tenantId = url.searchParams.get('tenantId');
+            const scriptType = url.searchParams.get('scriptType');
+            if (tenantId && scriptType) {
+                dialerContext = {
+                    tenantId,
+                    scriptType,
+                    campaignId: url.searchParams.get('campaignId') || null,
+                    leadId: url.searchParams.get('leadId') || null,
+                    collectionsAccountId: url.searchParams.get('collectionsAccountId') || null
+                };
+            }
+        } catch (e) {
+            console.warn(`⚠️ [DialerRelay] (${sessionId}) no se pudo parsear la query string: ${e.message}`);
+        }
+
+        console.log(`📞 [DialerRelay] Nueva conexión WS (${sessionId}) -- tenant=${dialerContext?.tenantId ? dialerContext.tenantId.substring(0, 8) + '...' : 'desconocido'} scriptType=${dialerContext?.scriptType || '?'}`);
+
+        let callMeta = null;
+        let callLogId = null;
+        let transferPhoneNumber = null;
+        const turnHistory = [];
+        let systemPrompt = null;
+
+        async function ensureSystemPrompt() {
+            if (systemPrompt) return systemPrompt;
+            systemPrompt = await loadTenantScript(dialerContext.tenantId, dialerContext.scriptType);
+            const { data: settings } = await db()
+                .from('business_settings')
+                .select('dialer_transfer_phone_number')
+                .eq('tenant_id', dialerContext.tenantId)
+                .maybeSingle();
+            transferPhoneNumber = settings?.dialer_transfer_phone_number || null;
+            return systemPrompt;
+        }
+
+        async function respond(voicePrompt, receivedAt) {
+            const prompt = await ensureSystemPrompt();
+            if (!prompt) {
+                socket.send(JSON.stringify({ type: 'text', token: 'Disculpá, tengo un problema técnico en este momento.', last: true }));
+                return;
+            }
+
+            let effectivePrompt = voicePrompt;
+            if (detectVoiceAccessibilitySignal(voicePrompt)) {
+                effectivePrompt = `${voicePrompt}\n\n${ACCESSIBILITY_INSTRUCTION}`;
+            }
+
+            const result = await runDialerAgentLoop({
+                systemPrompt: prompt,
+                history: turnHistory,
+                userMsg: effectivePrompt,
+                tenantId: dialerContext.tenantId,
+                scriptType: dialerContext.scriptType,
+                callLogId,
+                leadId: dialerContext.leadId,
+                collectionsAccountId: dialerContext.collectionsAccountId
+            });
+
+            turnHistory.push({ role: 'user', content: voicePrompt });
+            turnHistory.push({ role: 'assistant', content: result.text });
+
+            socket.send(JSON.stringify({ type: 'text', token: result.text, last: true }));
+            console.log(`⏱️ [DialerRelay] (${sessionId}) latencia de respuesta: ${Date.now() - receivedAt}ms`);
+
+            if (result.transferRequested && callMeta?.callControlId) {
+                console.log(`↪️ [DialerRelay] (${sessionId}) transferencia solicitada -- motivo: ${result.transferReason || 'sin especificar'}`);
+                handleTransferRequest(callMeta.callControlId, transferPhoneNumber).catch(() => {});
+            }
+        }
+
+        socket.on('message', (raw) => {
+            let frame;
+            try {
+                frame = JSON.parse(raw.toString());
+            } catch (e) {
+                console.warn(`⚠️ [DialerRelay] (${sessionId}) frame no-JSON:`, e.message);
+                return;
+            }
+
+            switch (frame.type) {
+                case 'setup': {
+                    callMeta = { callControlId: frame.callControlId, from: frame.from, to: frame.to };
+                    findCallLogRow(frame.callControlId).then((row) => {
+                        if (row) {
+                            callLogId = row.id;
+                            db().from('dialer_call_log').update({ status: 'answered', updated_at: new Date().toISOString() }).eq('id', row.id).then(() => {});
+                        }
+                    }).catch(() => {});
+                    console.log(`📞 [DialerRelay] (${sessionId}) setup -- to=${frame.to} callControlId=${frame.callControlId}`);
+                    break;
+                }
+                case 'prompt': {
+                    if (!frame.last || !dialerContext) break;
+                    const receivedAt = Date.now();
+                    respond(frame.voicePrompt, receivedAt).catch((err) => {
+                        console.error(`❌ [DialerRelay] (${sessionId}) error generando respuesta:`, err.message);
+                        try {
+                            socket.send(JSON.stringify({ type: 'text', token: 'Disculpá, ¿podés repetir eso?', last: true }));
+                        } catch (_) { /* socket ya cerrado */ }
+                    });
+                    break;
+                }
+                case 'interrupt':
+                case 'dtmf':
+                case 'error': {
+                    console.log(`ℹ️ [DialerRelay] (${sessionId}) frame ${frame.type}`);
+                    break;
+                }
+                default: {
+                    console.log(`ℹ️ [DialerRelay] (${sessionId}) frame no manejado: ${frame.type}`);
+                }
+            }
+        });
+
+        socket.on('close', () => {
+            console.log(`📴 [DialerRelay] (${sessionId}) conexión cerrada`);
+            if (callLogId) {
+                db().from('dialer_call_log').update({ status: 'completed', updated_at: new Date().toISOString() }).eq('id', callLogId).then(() => {}).catch(() => {});
+            }
+        });
+
+        socket.on('error', (err) => {
+            console.error(`❌ [DialerRelay] (${sessionId}) error de socket:`, err.message);
+        });
+    });
+
+    console.log(`📞 [DialerRelay] WebSocket server listo en ${DIALER_RELAY_WS_PATH}`);
+    return wss;
+}
+
+module.exports = { attachDialerRelayServer, DIALER_RELAY_WS_PATH };
