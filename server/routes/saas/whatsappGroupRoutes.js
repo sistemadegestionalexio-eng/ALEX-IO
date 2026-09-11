@@ -19,7 +19,7 @@ const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../../services/s
 const { hasAddon } = require('../../services/addonAccess');
 const { verifyInstanceOwnership } = require('../../services/whatsapp/instanceOwnership');
 const { whatsappSockets } = require('../../services/whatsapp/whatsappRuntimeState');
-const { extractInviteCode } = require('../../services/whatsapp/whatsappGroupService');
+const { extractInviteCode, importGroupContactsAsLeads } = require('../../services/whatsapp/whatsappGroupService');
 
 const db = () => supabaseAdmin || supabase;
 const isProd = process.env.NODE_ENV === 'production';
@@ -27,6 +27,11 @@ const safeMsg = (e, fallback = 'Error interno') => (isProd ? fallback : (e.messa
 
 const LOCKED_MESSAGE = 'La participación de Alex en grupos de WhatsApp es un addon pago. Contactá a soporte para activarlo en tu plan.';
 const hasPurchasedAddon = (req) => hasAddon(req, 'whatsapp_groups_purchased');
+
+// Gradual a pedido explícito del dueño (11 sep 2026) -- mismo criterio de
+// las 2 mitigaciones de riesgo de esta feature: cooldown entre lecturas
+// del mismo grupo + escritura en lotes (ver importGroupContactsAsLeads).
+const IMPORT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 const DEFAULT_SETTINGS = {
     enabled: false,
@@ -79,6 +84,7 @@ router.get('/', async (req, res) => {
                 jid,
                 subject: live?.subject || saved?.group_subject || jid,
                 connected: !!live,
+                memberCount: live?.participants?.length ?? null,
                 settings: {
                     ...DEFAULT_SETTINGS,
                     ...(saved ? {
@@ -90,6 +96,8 @@ router.get('/', async (req, res) => {
                         banned_words: saved.banned_words || [],
                     } : {}),
                 },
+                contactsImportConsentAt: saved?.contacts_import_consent_at || null,
+                contactsLastImportedAt: saved?.contacts_last_imported_at || null,
             };
         });
 
@@ -166,6 +174,79 @@ router.post('/join', async (req, res) => {
         res.json({ success: true, groupJid });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e, 'No se pudo unir al grupo. Verificá el link e intentá de nuevo.') });
+    }
+});
+
+// POST /api/saas/whatsapp-groups/:groupJid/import-contacts
+// { instanceId, groupSubject?, consent? }
+//
+// Importa a los miembros del grupo como leads nuevos (nunca pisa uno ya
+// existente). `consent` solo hace falta la PRIMERA vez que se importa
+// ese grupo -- queda persistido en whatsapp_group_settings, no hay que
+// volver a tildarlo en cada corrida siguiente.
+router.post('/:groupJid/import-contacts', async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const { groupJid } = req.params;
+        const { instanceId, groupSubject, consent } = req.body || {};
+        if (!instanceId || !groupJid) return res.status(400).json({ error: 'instanceId y groupJid requeridos' });
+        if (!(await verifyInstanceOwnership(instanceId, req.tenant.id))) {
+            return res.status(404).json({ error: 'Bot no encontrado' });
+        }
+
+        const { data: existing } = await db()
+            .from('whatsapp_group_settings')
+            .select('contacts_import_consent_at, contacts_last_imported_at')
+            .eq('instance_id', instanceId)
+            .eq('group_jid', groupJid)
+            .maybeSingle();
+
+        // Gradual, a pedido explícito del dueño: nunca repetir la lectura de
+        // participantes del mismo grupo antes de que pase el cooldown, para
+        // no generar actividad repetida sobre el mismo grupo en poco tiempo.
+        if (existing?.contacts_last_imported_at) {
+            const elapsedMs = Date.now() - new Date(existing.contacts_last_imported_at).getTime();
+            if (elapsedMs < IMPORT_COOLDOWN_MS) {
+                const hoursLeft = Math.ceil((IMPORT_COOLDOWN_MS - elapsedMs) / (60 * 60 * 1000));
+                return res.status(429).json({
+                    error: `Ya importaste este grupo hace poco -- esperá ${hoursLeft}h más antes de repetirlo (evita patrones de actividad repetitiva).`,
+                    code: 'IMPORT_COOLDOWN',
+                });
+            }
+        }
+
+        if (!existing?.contacts_import_consent_at) {
+            if (!consent) {
+                return res.status(400).json({
+                    error: 'Tenés que confirmar que tenés autorización para usar estos contactos como leads antes de importar.',
+                    code: 'CONSENT_REQUIRED',
+                });
+            }
+            const { error: consentErr } = await db()
+                .from('whatsapp_group_settings')
+                .upsert({
+                    tenant_id: req.tenant.id,
+                    instance_id: instanceId,
+                    group_jid: groupJid,
+                    ...(groupSubject ? { group_subject: groupSubject } : {}),
+                    contacts_import_consent_at: new Date().toISOString(),
+                }, { onConflict: 'instance_id,group_jid' });
+            if (consentErr) throw consentErr;
+        }
+
+        const sock = whatsappSockets.get(instanceId);
+        if (!sock) return res.status(409).json({ error: 'El bot no está conectado ahora mismo -- reconectalo e intentá de nuevo.' });
+
+        const result = await importGroupContactsAsLeads({
+            sock, instanceId, tenantId: req.tenant.id, groupJid, groupSubject,
+        });
+
+        res.json({ success: true, ...result });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e, 'No se pudieron importar los contactos del grupo.') });
     }
 });
 

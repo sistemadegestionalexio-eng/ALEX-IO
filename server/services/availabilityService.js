@@ -1,13 +1,58 @@
 const { getTenantDb } = require('../utils/tenantHelper');
 
+// 11 sep 2026: conversión real de hora-local-del-tenant a UTC, sin
+// dependencia externa (Intl ya trae toda la data de husos en Node). Antes,
+// `date.setHours(9,0,0,0)` interpretaba "09:00" en el huso horario del
+// SERVIDOR (típicamente UTC en Render), no en el del negocio -- un
+// proveedor con "09:00-13:00" cargado en su propio huso (ej. Argentina,
+// UTC-3) terminaba con turnos calculados 3hs corridos. Mismo tipo de bug ya
+// corregido una vez para el DÍA (comentario de bookingTools.js sobre
+// parseDateInput), acá se corrige para la HORA también.
+//
+// Técnica: se arma un instante "candidato" tratando los componentes como si
+// fueran UTC, se mide cuánto se corre ese MISMO instante al leerlo en el
+// huso real (offset real, incluye horario de verano), y se corrige una
+// sola vez -- error posible solo en el instante exacto de un cambio de DST,
+// caso borde aceptado (mismo patrón usado internamente por librerías como
+// date-fns-tz).
+function getTimezoneOffsetMs(date, timeZone) {
+    const dtf = new Intl.DateTimeFormat('en-US', {
+        timeZone, hourCycle: 'h23',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+    const parts = dtf.formatToParts(date).reduce((acc, p) => {
+        if (p.type !== 'literal') acc[p.type] = p.value;
+        return acc;
+    }, {});
+    const asUTC = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+    return asUTC - date.getTime();
+}
+
+function zonedTimeToUtc(year, month, day, hour, minute, timeZone) {
+    const guess = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));
+    const offsetMs = getTimezoneOffsetMs(guess, timeZone);
+    return new Date(guess.getTime() - offsetMs);
+}
+
+async function getTenantTimezone(db) {
+    const { data } = await db.from('business_settings').select('timezone').maybeSingle();
+    return data?.timezone || 'America/Mexico_City';
+}
+
 /**
  * Calculates available scheduling slots for a service and provider on a given date.
  * Cruxes working hours and existing active appointments.
- * 
+ *
  * @param {string} tenantId - Tenant identifier
  * @param {string} serviceId - Service UUID
  * @param {string} providerId - Provider UUID
- * @param {Date} date - Chosen booking date
+ * @param {Date} date - Chosen booking date -- se usan solo sus getters
+ * LOCALES (getFullYear/getMonth/getDate) para saber qué año/mes/día se
+ * pidió; todos los callers reales (bookingTools.js, conversationalBookingService.js,
+ * routes/appointments.js) construyen este Date con `new Date(y, m-1, d, ...)`
+ * o un string de fecha-hora sin sufijo de huso, así que esos getters
+ * siempre devuelven el y/m/d correcto sin importar el huso del servidor.
  * @returns {Promise<Array<{start: Date, end: Date}>>}
  */
 async function getAvailability(tenantId, serviceId, providerId, date) {
@@ -17,9 +62,10 @@ async function getAvailability(tenantId, serviceId, providerId, date) {
 
     const db = getTenantDb(tenantId);
 
-    // 1. Fetch service and provider configs
+    // 1. Fetch service, provider y huso horario real del negocio
     const { data: service, error: svcError } = await db.from('services').select('*').eq('id', serviceId).single();
     const { data: provider, error: provError } = await db.from('providers').select('*').eq('id', providerId).single();
+    const timezone = await getTenantTimezone(db);
 
     if (svcError || !service) {
         throw new Error(`Service not found: ${svcError?.message || 'invalid id'}`);
@@ -30,17 +76,23 @@ async function getAvailability(tenantId, serviceId, providerId, date) {
 
     const duration = service.duration_minutes || 30;
     const workingHours = provider.working_hours || {};
-    
-    // Get weekday in English lower case (monday, tuesday, etc.) to match schema
-    const dayName = date.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
+
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1;
+    const day = date.getDate();
+
+    // Día de la semana según el CALENDARIO pedido (puro y/m/d), sin
+    // ninguna conversión de huso de por medio -- el día es el día, sin
+    // importar a qué hora exacta amanece en cada huso.
+    const dayName = new Date(Date.UTC(year, month - 1, day))
+        .toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' })
+        .toLowerCase();
     const todayRanges = workingHours[dayName] || [];
 
-    // 2. Fetch existing active appointments for the day
-    const startOfDay = new Date(date);
-    startOfDay.setHours(0, 0, 0, 0);
-    
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
+    // 2. Fetch existing active appointments for the day -- ventana del día
+    // completo calculada en el huso REAL del negocio, no el del servidor.
+    const startOfDay = zonedTimeToUtc(year, month, day, 0, 0, timezone);
+    const endOfDay = zonedTimeToUtc(year, month, day, 23, 59, timezone);
 
     const { data: existingAppointments, error: aptError } = await db
         .from('appointments')
@@ -75,12 +127,11 @@ async function getAvailability(tenantId, serviceId, providerId, date) {
         const [startHour, startMin] = startStr.split(':').map(Number);
         const [endHour, endMin] = endStr.split(':').map(Number);
 
-        // Define range boundary dates for today
-        const rangeStartLimit = new Date(date);
-        rangeStartLimit.setHours(startHour, startMin || 0, 0, 0);
-
-        const rangeEndLimit = new Date(date);
-        rangeEndLimit.setHours(endHour, endMin || 0, 0, 0);
+        // Límites del rango en UTC real, a partir de la hora tal como el
+        // profesional la cargó en SU propio huso horario -- antes usaba
+        // `date.setHours(...)` (huso del servidor).
+        const rangeStartLimit = zonedTimeToUtc(year, month, day, startHour, startMin || 0, timezone);
+        const rangeEndLimit = zonedTimeToUtc(year, month, day, endHour, endMin || 0, timezone);
 
         let currentStart = new Date(rangeStartLimit);
 

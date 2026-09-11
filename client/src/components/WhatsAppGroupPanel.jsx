@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Lock, RefreshCw, Link2, ChevronDown, ChevronUp, Save } from 'lucide-react';
+import { Users, Lock, RefreshCw, Link2, ChevronDown, ChevronUp, Save, UserPlus } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 
 // El bot de WhatsApp (Baileys) participando en grupos -- ver CLAUDE.md
@@ -16,6 +16,9 @@ export default function WhatsAppGroupPanel({ instanceId }) {
     const [inviteLink, setInviteLink] = useState('');
     const [joining, setJoining] = useState(false);
     const [joinError, setJoinError] = useState(null);
+    const [importingJid, setImportingJid] = useState(null);
+    const [importResults, setImportResults] = useState({}); // jid -> {newLeadsCreated, totalParticipants, ...} | {error}
+    const [consentChecked, setConsentChecked] = useState({}); // jid -> bool, solo relevante antes del primer import
 
     const loadGroups = async () => {
         if (!instanceId) return;
@@ -66,6 +69,30 @@ export default function WhatsAppGroupPanel({ instanceId }) {
             alert(e.message || 'No se pudo guardar la configuración del grupo');
         } finally {
             setSavingJid(null);
+        }
+    };
+
+    const handleImportContacts = async (group) => {
+        const alreadyConsented = !!group.contactsImportConsentAt;
+        if (!alreadyConsented && !consentChecked[group.jid]) return; // el botón queda deshabilitado, pero por las dudas
+        setImportingJid(group.jid);
+        setImportResults(prev => ({ ...prev, [group.jid]: null }));
+        try {
+            const { response, data } = await fetchJsonWithApiFallback(
+                `/api/saas/whatsapp-groups/${encodeURIComponent(group.jid)}/import-contacts`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                    body: JSON.stringify({ instanceId, groupSubject: group.subject, consent: !alreadyConsented ? true : undefined })
+                }
+            );
+            if (!response.ok) throw new Error(data?.error || 'No se pudieron importar los contactos');
+            setImportResults(prev => ({ ...prev, [group.jid]: data }));
+            await loadGroups();
+        } catch (e) {
+            setImportResults(prev => ({ ...prev, [group.jid]: { error: e.message } }));
+        } finally {
+            setImportingJid(null);
         }
     };
 
@@ -250,6 +277,56 @@ export default function WhatsAppGroupPanel({ instanceId }) {
                                         <Save size={12} />
                                         {savingJid === group.jid ? 'Guardando...' : 'Guardar'}
                                     </button>
+
+                                    <div className="pt-2 mt-2 border-t border-slate-100 space-y-2">
+                                        <p className="text-[10px] font-bold text-slate-500 flex items-center gap-1.5">
+                                            <UserPlus size={12} className="text-[#F97316]" />
+                                            Importar contactos de este grupo como leads
+                                        </p>
+                                        <p className="text-[10px] text-slate-400">
+                                            Convierte a cada miembro del grupo en un lead nuevo de tu CRM (nunca pisa uno que ya exista, y respeta a quien ya se dio de baja).
+                                        </p>
+
+                                        {!group.contactsImportConsentAt && (
+                                            <label className="flex items-start gap-2 text-[10px] text-slate-500">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={!!consentChecked[group.jid]}
+                                                    onChange={(e) => setConsentChecked(prev => ({ ...prev, [group.jid]: e.target.checked }))}
+                                                    className="mt-0.5"
+                                                />
+                                                Confirmo que tengo autorización para usar los contactos de este grupo como leads de mi negocio.
+                                            </label>
+                                        )}
+
+                                        <button
+                                            onClick={() => handleImportContacts(group)}
+                                            disabled={importingJid === group.jid || !botOnline || (!group.contactsImportConsentAt && !consentChecked[group.jid])}
+                                            title={!botOnline ? 'El bot tiene que estar conectado para leer los contactos del grupo' : undefined}
+                                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F97316] text-white hover:bg-[#EA6A0C] transition-all disabled:opacity-50"
+                                        >
+                                            <UserPlus size={12} />
+                                            {importingJid === group.jid ? 'Importando...' : 'Importar contactos ahora'}
+                                        </button>
+
+                                        {group.contactsLastImportedAt && (
+                                            <p className="text-[9px] text-slate-400">
+                                                Última importación: {new Date(group.contactsLastImportedAt).toLocaleString()}
+                                            </p>
+                                        )}
+
+                                        {importResults[group.jid] && (
+                                            importResults[group.jid].error ? (
+                                                <p className="text-[10px] text-red-500">{importResults[group.jid].error}</p>
+                                            ) : (
+                                                <p className="text-[10px] text-emerald-600">
+                                                    ✅ {importResults[group.jid].newLeadsCreated} lead(s) nuevo(s) creado(s) de {importResults[group.jid].totalParticipants} miembro(s)
+                                                    {importResults[group.jid].alreadyExisted > 0 && ` -- ${importResults[group.jid].alreadyExisted} ya eran leads`}
+                                                    {importResults[group.jid].skippedOptedOut > 0 && ` -- ${importResults[group.jid].skippedOptedOut} excluido(s) por baja previa`}.
+                                                </p>
+                                            )
+                                        )}
+                                    </div>
                                 </div>
                             )}
                         </div>

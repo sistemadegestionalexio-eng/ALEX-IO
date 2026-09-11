@@ -236,4 +236,84 @@ async function cancelAppointment(tenantId, appointmentId) {
     }
 }
 
-module.exports = { createAppointment, confirmAppointment, cancelAppointment };
+/**
+ * Reprograma (cambia fecha/hora de) un turno existente -- 11 sep 2026,
+ * agregado como herramienta real de la IA (bookingTools.js) para no
+ * depender de cancelar+recrear. Mismo chequeo de conflicto real que
+ * createAppointment(), excluyendo el propio turno que se está moviendo.
+ * Vuelve a `status: 'pending'` -- si estaba confirmado, el nuevo horario
+ * necesita confirmarse de nuevo.
+ */
+async function rescheduleAppointment(tenantId, appointmentId, newStartTime) {
+    if (!tenantId || !appointmentId || !newStartTime) {
+        throw new Error('tenantId, appointmentId y newStartTime son requeridos para reprogramar.');
+    }
+
+    const db = getTenantDb(tenantId);
+
+    const { data: apt, error: fetchError } = await db
+        .from('appointments')
+        .select('customer_id, service_id, provider_id, start_time, services(name)')
+        .eq('id', appointmentId)
+        .single();
+    if (fetchError || !apt) {
+        throw new Error(`Appointment not found: ${fetchError?.message}`);
+    }
+
+    const { data: service } = await db.from('services').select('duration_minutes').eq('id', apt.service_id).maybeSingle();
+    const duration = service?.duration_minutes || 30;
+    const newStart = new Date(newStartTime);
+    if (isNaN(newStart.getTime())) throw new Error('Fecha/hora nueva inválida.');
+    const newEnd = new Date(newStart.getTime() + duration * 60 * 1000);
+
+    // Mismo chequeo de conflicto real que createAppointment(), excluyendo
+    // este mismo turno (si no, siempre "chocaría" contra sí mismo).
+    const { data: overlapping, error: conflictError } = await db
+        .from('appointments')
+        .select('id')
+        .eq('provider_id', apt.provider_id)
+        .neq('id', appointmentId)
+        .neq('status', 'cancelled')
+        .lt('start_time', newEnd.toISOString())
+        .gt('end_time', newStart.toISOString());
+    if (conflictError) {
+        throw new Error(`Conflict validation failed: ${conflictError.message}`);
+    }
+    if (overlapping && overlapping.length > 0) {
+        throw new Error('El nuevo horario ya está ocupado. Elegí otro horario disponible.');
+    }
+
+    const { error: updateError } = await db
+        .from('appointments')
+        .update({ start_time: newStart.toISOString(), end_time: newEnd.toISOString(), status: 'pending', updated_at: new Date().toISOString() })
+        .eq('id', appointmentId);
+    if (updateError) {
+        throw new Error(`Failed to reschedule appointment: ${updateError.message}`);
+    }
+
+    // El recordatorio viejo apuntaba a la hora vieja -- no tiene sentido
+    // mandarlo, mismo criterio que cancelAppointment().
+    await db.from('appointment_reminders')
+        .delete()
+        .eq('appointment_id', appointmentId)
+        .is('sent_at', null);
+
+    if (apt.customer_id) {
+        try {
+            const formattedOld = new Date(apt.start_time).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
+            const formattedNew = newStart.toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
+            const serviceName = apt.services?.name || 'Servicio';
+            await db.from('lead_notes').insert({
+                lead_id: apt.customer_id,
+                author_id: 'system_bot',
+                content: `🔁 Cita reprogramada del ${formattedOld} al ${formattedNew} (${serviceName}).`
+            });
+        } catch (noteErr) {
+            console.warn('[AppointmentService] CRM reschedule note logging failed:', noteErr.message);
+        }
+    }
+
+    return { id: appointmentId, start_time: newStart.toISOString(), end_time: newEnd.toISOString() };
+}
+
+module.exports = { createAppointment, confirmAppointment, cancelAppointment, rescheduleAppointment };

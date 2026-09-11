@@ -22,6 +22,7 @@ const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../supabaseClient');
 const { loadInstanceConfig } = require('../instanceLoader');
 const { callSequentialFallback } = require('../llmProviderCaller');
+const { notifyOwner } = require('../ownerNotifyService');
 const { logBotEvent } = require('./botTelemetry');
 const { whatsappSockets } = require('./whatsappRuntimeState');
 
@@ -33,6 +34,30 @@ const db = () => supabaseAdmin || supabase;
 // no crítico que no necesita sobrevivir un restart.
 const WARNING_COOLDOWN_MS = 5 * 60 * 1000;
 const lastWarningAt = new Map(); // key: `${groupJid}|${senderJid}`
+
+// Importar contactos como leads, gradual (pedido explícito, 11 sep 2026):
+// lotes chicos con pausa real entre cada uno, en vez de un upsert masivo
+// de golpe -- mismo criterio que el anti-ban de campañas (sección 122).
+const IMPORT_BATCH_SIZE = 25;
+const IMPORT_BATCH_DELAY_MS = 1200;
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Cache en memoria por instanceId (mismo criterio de TTL-por-proceso ya
+// usado en followUpAgentService.js's getSessionInfo) -- owner_email/
+// company_name no cambian seguido, no vale la pena una query por cada
+// palabra prohibida detectada.
+const ownerInfoCache = new Map();
+async function getOwnerInfo(instanceId) {
+    if (ownerInfoCache.has(instanceId)) return ownerInfoCache.get(instanceId);
+    const { data } = await db()
+        .from('whatsapp_sessions')
+        .select('company_name, owner_email')
+        .eq('instance_id', instanceId)
+        .maybeSingle();
+    const info = { companyName: data?.company_name || null, ownerEmail: data?.owner_email || null };
+    ownerInfoCache.set(instanceId, info);
+    return info;
+}
 
 async function getGroupSettings(instanceId, groupJid) {
     if (!isSupabaseEnabled) return null;
@@ -124,6 +149,31 @@ async function handleGroupMessage(sock, msg, instanceId) {
                 } catch (e) {
                     console.warn(`[WhatsAppGroup] No se pudo mandar el aviso en ${groupJid}:`, e.message);
                 }
+
+                // Reporte privado al dueño del negocio (pedido explícito,
+                // 11 sep 2026) -- el bot NUNCA expulsa por su cuenta, solo
+                // avisa en el grupo (arriba) y le reporta en privado al
+                // dueño para que decida y actúe él mismo desde WhatsApp.
+                // Fire-and-forget, mismo criterio que el resto de las
+                // notificaciones de este proyecto -- no bloquea el aviso
+                // público si falla.
+                (async () => {
+                    try {
+                        const { companyName, ownerEmail } = await getOwnerInfo(instanceId);
+                        if (!ownerEmail) return; // sin owner_email no hay a quién reportarle -- ver notifyOwner
+                        const groupLabel = settings.group_subject || groupJid;
+                        const senderNumber = senderJid.split('@')[0];
+                        await notifyOwner({
+                            to: ownerEmail,
+                            subject: `⚠️ Posible expulsión requerida en el grupo "${groupLabel}" -- ${companyName || 'tu negocio'}`,
+                            text: `En el grupo "${groupLabel}" el número ${senderNumber} escribió un mensaje con contenido prohibido ("${hit}"). El bot ya le avisó en el grupo, pero no puede expulsarlo -- revisá la conversación y, si corresponde, expulsalo vos mismo desde WhatsApp.`,
+                            html: `<p>En el grupo <strong>"${groupLabel}"</strong> el número <strong>${senderNumber}</strong> escribió un mensaje con contenido prohibido ("${hit}").</p><p>El bot ya le avisó en el grupo, pero no puede expulsarlo -- revisá la conversación y, si corresponde, expulsalo vos mismo desde WhatsApp.</p>`,
+                            tenantId: settings.tenant_id
+                        });
+                    } catch (e) {
+                        console.warn(`[WhatsAppGroup] No se pudo mandar el reporte privado al dueño (${groupJid}):`, e.message);
+                    }
+                })();
             }
             return; // un mensaje que dispara la red de seguridad no dispara además el Q&A
         }
@@ -205,6 +255,99 @@ async function checkGroupContentPosts() {
     }
 }
 
+// --- Importar contactos del grupo como leads (pedido explícito, 11 sep
+// 2026: "es para convertir en leads a grupos que ya estoy") ---
+//
+// `sock.groupMetadata(jid).participants` devuelve la lista completa de
+// miembros sin importar si el bot es admin o miembro común -- confirmado
+// en la librería real de Baileys, no en la API oficial de Meta (que sí
+// restringe esto). Nunca pisa un lead ya existente (upsert con
+// `ignoreDuplicates:true` -- ON CONFLICT DO NOTHING real) para no
+// resetear temperatura/score/etapa de alguien que ya viene siendo
+// gestionado. Respeta opt_outs -- alguien que ya se dio de baja de este
+// tenant nunca se agrega como lead nuevo desde acá.
+async function importGroupContactsAsLeads({ sock, instanceId, tenantId, groupJid, groupSubject }) {
+    const metadata = await sock.groupMetadata(groupJid);
+    const participants = metadata?.participants || [];
+
+    const ownJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : null;
+
+    const { data: optOutRows } = await db()
+        .from('opt_outs')
+        .select('user_phone')
+        .eq('tenant_id', tenantId)
+        .eq('channel', 'whatsapp');
+    const optedOutPhones = new Set((optOutRows || []).map(r => r.user_phone));
+
+    let skippedOptedOut = 0;
+    let skippedNoPhone = 0;
+    const rows = [];
+    const groupLabel = groupSubject || groupJid;
+
+    for (const p of participants) {
+        const jid = p.id;
+        if (!jid) continue;
+        if (ownJid && jidNormalizedUser(jid) === ownJid) continue; // nunca el propio bot
+
+        // Mismo criterio ya establecido para chats @lid (sección 103):
+        // nunca se adivina un teléfono real a partir de un @lid -- se
+        // guarda igual como lead, pero sin `phone`, para no ensuciar el
+        // CRM con un LID disfrazado de número real.
+        const isRealNumber = jid.endsWith('@s.whatsapp.net');
+        const phone = isRealNumber ? jid.split('@')[0].replace(/\D/g, '') : null;
+
+        if (phone && optedOutPhones.has(phone)) {
+            skippedOptedOut++;
+            continue;
+        }
+        if (!phone) skippedNoPhone++; // se importa igual, solo sin teléfono
+
+        rows.push({
+            tenant_id: tenantId,
+            instance_id: instanceId,
+            remote_jid: jid,
+            phone,
+            temperature: 'COLD',
+            stage: 'new',
+            tags: [`grupo:${groupLabel}`],
+        });
+    }
+
+    // Gradual, a pedido explícito del dueño (11 sep 2026): en vez de un solo
+    // upsert masivo de golpe, se escribe en lotes chicos con una pausa real
+    // entre cada uno -- mismo espíritu que el anti-ban de Campañas (sección
+    // 122), aunque acá no se manda ningún mensaje, solo se evita que la
+    // actividad del bot se vea como una ráfaga de golpe.
+    let newLeadsCreated = 0;
+    for (let i = 0; i < rows.length; i += IMPORT_BATCH_SIZE) {
+        const batch = rows.slice(i, i + IMPORT_BATCH_SIZE);
+        const { data: inserted, error } = await db()
+            .from('leads')
+            .upsert(batch, { onConflict: 'tenant_id,remote_jid', ignoreDuplicates: true })
+            .select('id');
+        if (error) throw error;
+        newLeadsCreated += inserted?.length || 0;
+        if (i + IMPORT_BATCH_SIZE < rows.length) await sleep(IMPORT_BATCH_DELAY_MS);
+    }
+
+    const { error: touchErr } = await db()
+        .from('whatsapp_group_settings')
+        .update({ contacts_last_imported_at: new Date().toISOString() })
+        .eq('instance_id', instanceId)
+        .eq('group_jid', groupJid);
+    if (touchErr) console.warn(`[WhatsAppGroup] No se pudo actualizar contacts_last_imported_at (¿corriste 53_GROUP_CONTACTS_IMPORT_CONSENT.sql?):`, touchErr.message);
+
+    logBotEvent(instanceId, 'info', `Importados ${newLeadsCreated} leads nuevos del grupo "${groupLabel}"`, { groupJid, totalParticipants: participants.length, newLeadsCreated, skippedOptedOut });
+
+    return {
+        totalParticipants: participants.length,
+        newLeadsCreated,
+        alreadyExisted: rows.length - newLeadsCreated,
+        skippedOptedOut,
+        skippedNoPhone,
+    };
+}
+
 let pollingInterval = null;
 function startWhatsAppGroupContentProcessor(intervalMs = 30 * 60 * 1000) {
     if (pollingInterval) clearInterval(pollingInterval);
@@ -228,6 +371,7 @@ module.exports = {
     handleGroupMessage,
     draftGroupContentPost,
     checkGroupContentPosts,
+    importGroupContactsAsLeads,
     startWhatsAppGroupContentProcessor,
     stopWhatsAppGroupContentProcessor,
 };

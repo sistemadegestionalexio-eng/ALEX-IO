@@ -1,6 +1,137 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../api';
+import { getAuthHeaders, getPreferredApiBase } from '../../api';
 import CreatePartnerModal from './CreatePartnerModal';
+
+// Materiales de Marketing para partners (11 sep 2026) -- catálogo de
+// imágenes de oferta que SOLO el SuperAdmin sube (decisión explícita del
+// dueño: control de marca, no cada partner por su cuenta). Cada partner
+// las ve desde su propio dashboard con SU link ya insertado en el
+// caption -- esto no toca el motor de atribución, ya funciona solo.
+function MarketingAssetsManager() {
+    const [assets, setAssets] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [uploading, setUploading] = useState(false);
+    const [title, setTitle] = useState('');
+    const [captionTemplate, setCaptionTemplate] = useState('');
+    const [file, setFile] = useState(null);
+
+    const fetchAssets = async () => {
+        setLoading(true);
+        try {
+            const { data } = await api.get('/api/admin/marketing-assets');
+            setAssets(data.assets || []);
+        } catch (err) {
+            console.error('Error fetching marketing assets:', err);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => { fetchAssets(); }, []);
+
+    const handleUpload = async () => {
+        if (!file || !title.trim() || !captionTemplate.trim()) {
+            alert('Completá título, texto (usá {{link}} donde va el link del partner) y elegí una imagen.');
+            return;
+        }
+        setUploading(true);
+        try {
+            const formData = new FormData();
+            formData.append('image', file);
+            formData.append('title', title.trim());
+            formData.append('captionTemplate', captionTemplate.trim());
+
+            const apiBase = getPreferredApiBase();
+            const res = await fetch(`${apiBase}/api/admin/marketing-assets`, {
+                method: 'POST',
+                headers: { ...getAuthHeaders() }, // sin Content-Type: el browser arma el boundary multipart solo
+                body: formData,
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data?.error || 'No se pudo subir la imagen');
+
+            setTitle('');
+            setCaptionTemplate('');
+            setFile(null);
+            await fetchAssets();
+        } catch (err) {
+            alert(err.message || 'Error subiendo el material');
+        } finally {
+            setUploading(false);
+        }
+    };
+
+    const handleToggleActive = async (asset) => {
+        try {
+            await api.patch(`/api/admin/marketing-assets/${asset.id}`, { active: !asset.active });
+            await fetchAssets();
+        } catch (err) {
+            alert('Error: ' + (err.response?.data?.error || err.message));
+        }
+    };
+
+    const handleDelete = async (asset) => {
+        if (!window.confirm(`¿Borrar "${asset.title}"? Los partners van a dejar de verla.`)) return;
+        try {
+            await api.delete(`/api/admin/marketing-assets/${asset.id}`);
+            await fetchAssets();
+        } catch (err) {
+            alert('Error: ' + (err.response?.data?.error || err.message));
+        }
+    };
+
+    return (
+        <div className="bg-slate-800 rounded-lg border border-slate-700 p-6 mt-6">
+            <div className="mb-4">
+                <h2 className="text-xl font-bold text-white">Materiales de Marketing para Partners</h2>
+                <p className="text-sm text-slate-400">Imágenes de oferta que los partners ven en su dashboard, cada uno con SU propio link ya insertado en el texto para copiar. Usá <code className="text-amber-400">{'{{link}}'}</code> en el texto donde querés que aparezca.</p>
+            </div>
+
+            <div className="bg-slate-900 rounded-lg p-4 mb-6 flex flex-col gap-3 md:flex-row md:items-end">
+                <div className="flex-1">
+                    <label className="block text-xs text-slate-400 mb-1">Título</label>
+                    <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Ej: Oferta de lanzamiento" className="w-full bg-slate-800 border border-slate-600 rounded px-2 py-1.5 text-sm text-white outline-none" />
+                </div>
+                <div className="flex-1">
+                    <label className="block text-xs text-slate-400 mb-1">Texto para copiar (con {'{{link}}'})</label>
+                    <input value={captionTemplate} onChange={e => setCaptionTemplate(e.target.value)} placeholder="Mirá esta oferta de ALEX IO 👇 {{link}}" className="w-full bg-slate-800 border border-slate-600 rounded px-2 py-1.5 text-sm text-white outline-none" />
+                </div>
+                <div>
+                    <label className="block text-xs text-slate-400 mb-1">Imagen</label>
+                    <input type="file" accept="image/*" onChange={e => setFile(e.target.files?.[0] || null)} className="text-xs text-slate-300" />
+                </div>
+                <button onClick={handleUpload} disabled={uploading} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded text-white text-sm font-medium disabled:opacity-50 whitespace-nowrap">
+                    {uploading ? 'Subiendo...' : '+ Subir'}
+                </button>
+            </div>
+
+            {loading ? (
+                <div className="text-center py-6 text-slate-400 text-sm">Cargando...</div>
+            ) : assets.length === 0 ? (
+                <p className="text-center py-6 text-slate-500 text-sm">Todavía no subiste ningún material.</p>
+            ) : (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    {assets.map(a => (
+                        <div key={a.id} className={`rounded-lg border p-2 ${a.active ? 'border-slate-600' : 'border-slate-800 opacity-50'}`}>
+                            <img src={a.image_url} alt={a.title} className="w-full h-28 object-cover rounded mb-2" />
+                            <p className="text-xs font-semibold text-white truncate">{a.title}</p>
+                            <p className="text-[10px] text-slate-500 truncate">{a.caption_template}</p>
+                            <div className="flex gap-2 mt-2">
+                                <button onClick={() => handleToggleActive(a)} className="flex-1 text-[10px] px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-white">
+                                    {a.active ? 'Desactivar' : 'Activar'}
+                                </button>
+                                <button onClick={() => handleDelete(a)} className="text-[10px] px-2 py-1 rounded bg-rose-900/50 hover:bg-rose-900 text-rose-300">
+                                    Borrar
+                                </button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
 
 const PartnerManager = () => {
     const [partners, setPartners] = useState([]);
@@ -37,6 +168,7 @@ const PartnerManager = () => {
     };
 
     return (
+        <>
         <div className="bg-slate-800 rounded-lg border border-slate-700 p-6">
             <div className="flex justify-between items-center mb-6">
                 <div>
@@ -119,6 +251,8 @@ const PartnerManager = () => {
                 />
             )}
         </div>
+        <MarketingAssetsManager />
+        </>
     );
 };
 

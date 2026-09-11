@@ -2,87 +2,19 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SeoHead from './SeoHead';
 
-// Circular logo component adapted with current colors (terracotta & black)
-const AlexIoLogo = ({ size = 42 }) => {
+// Logo lockup real (icono + wordmark "ALEX IO"), reemplaza el circulo
+// "Neural Command" viejo -- ver /public/logo-alexio-lockup.png (nav/footer,
+// horizontal, con wordmark) y /public/logo-alexio-icon.png (solo el icono,
+// para el centerpiece del hero).
+const AlexIoLogo = ({ size = 42, iconOnly = false }) => {
+  const src = iconOnly ? '/logo-alexio-icon.png' : '/logo-alexio-lockup.png';
+  const ratio = iconOnly ? 300 / 360 : 1013 / 360; // ancho/alto reales de cada asset
   return (
-    <svg 
-      width={size} 
-      height={size} 
-      viewBox="0 0 100 100" 
-      style={{ flexShrink: 0, overflow: 'visible' }}
-    >
-      <defs>
-        <path id="logo-text-path" d="M 16,50 A 34,34 0 0,0 84,50" fill="none" />
-        <filter id="logo-glow" x="-20%" y="-20%" width="140%" height="140%">
-          <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#FF6A00" floodOpacity="0.25" />
-        </filter>
-      </defs>
-
-      {/* Background circle */}
-      <circle
-        cx="50"
-        cy="50"
-        r="48"
-        fill="#080808"
-        stroke="#FF6A00"
-        strokeWidth="1"
-        filter="url(#logo-glow)"
-      />
-
-      {/* Inner thin accent ring */}
-      <circle
-        cx="50"
-        cy="50"
-        r="44"
-        fill="none"
-        stroke="#FF6A00"
-        strokeWidth="0.75"
-        opacity="0.8"
-      />
-
-      {/* ALEX text */}
-      <text
-        x="49"
-        y="42"
-        textAnchor="middle"
-        fontFamily="'Playfair Display', Georgia, serif"
-        fontSize="24"
-        fontWeight="900"
-        fontStyle="italic"
-        fill="#F4EDE4"
-        letterSpacing="-1"
-      >
-        ALEX
-      </text>
-
-      {/* IO text */}
-      <text
-        x="50"
-        y="65"
-        textAnchor="middle"
-        fontFamily="'Playfair Display', Georgia, serif"
-        fontSize="22"
-        fontWeight="900"
-        fontStyle="italic"
-        fill="#F4EDE4"
-      >
-        IO
-      </text>
-
-      {/* NEURAL COMMAND curved text */}
-      <text
-        fontFamily="'Playfair Display', Georgia, serif"
-        fontSize="5"
-        fontWeight="800"
-        fontStyle="italic"
-        fill="#FF6A00"
-        letterSpacing="0.18em"
-      >
-        <textPath href="#logo-text-path" startOffset="50%" textAnchor="middle">
-          NEURAL COMMAND
-        </textPath>
-      </text>
-    </svg>
+    <img
+      src={src}
+      alt="ALEX IO"
+      style={{ height: `${size}px`, width: `${size * ratio}px`, flexShrink: 0, objectFit: 'contain', borderRadius: iconOnly ? `${size * 0.18}px` : `${size * 0.22}px` }}
+    />
   );
 };
 
@@ -1437,16 +1369,8 @@ const LandingPage = () => {
 
       {/* NAV */}
       <nav id="nav">
-        <a className="nav-logo" href="#" style={{ display: 'flex', alignItems: 'center', gap: '12px', textDecoration: 'none' }}>
-          <AlexIoLogo size={42} />
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: '1' }}>
-            <span style={{ fontFamily: 'var(--ff)', fontSize: '22px', fontWeight: '900', color: 'var(--tx)', letterSpacing: '-0.02em' }}>
-              ALEX <span style={{ color: 'var(--gold)' }}>IO</span>
-            </span>
-            <span style={{ fontFamily: 'var(--fb)', fontSize: '6.5px', fontWeight: '800', color: 'var(--gold)', letterSpacing: '0.24em', textTransform: 'uppercase', marginTop: '3px' }}>
-              NEURAL COMMAND
-            </span>
-          </div>
+        <a className="nav-logo" href="#" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
+          <AlexIoLogo size={36} />
         </a>
         <div className="nav-links">
           <div style={{position:'relative', display:'inline-block'}}>
@@ -1512,7 +1436,7 @@ const LandingPage = () => {
           {/* Columna 2: Robot */}
           <div className="hero-col-center">
             <div className="hero-logo-container">
-              <AlexIoLogo size={180} />
+              <AlexIoLogo size={180} iconOnly />
             </div>
           </div>
 
@@ -1774,11 +1698,8 @@ const LandingPage = () => {
       {/* FOOTER */}
       <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b2)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
         <div style={{display:'flex', justifyContent:'space-between', width:'100%', alignItems:'center', flexWrap:'wrap', gap:'16px'}}>
-          <div className="foot-logo" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <AlexIoLogo size={28} />
-            <span style={{ fontFamily: 'var(--ff)', fontSize: '18px', fontWeight: 'bold', color: 'var(--tx)' }}>
-              ALEX <span style={{ color: 'var(--gold)' }}>IO</span>
-            </span>
+          <div className="foot-logo" style={{ display: 'flex', alignItems: 'center' }}>
+            <AlexIoLogo size={26} />
           </div>
           <div style={{display:'flex', gap:'20px', flexWrap:'wrap', justifyContent:'center'}}>
             <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Política de Privacidad</a>

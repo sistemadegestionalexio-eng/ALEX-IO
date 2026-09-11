@@ -268,6 +268,37 @@ router.get('/dashboard', requirePartner, async (req, res) => {
   }
 });
 
+// ─── PARTNER: Marketing materials (11 sep 2026) ──────────────────────────────
+// Catálogo de imágenes de oferta que solo el SuperAdmin sube (control de
+// marca, decisión explícita del dueño -- ver POST /api/admin/marketing-assets
+// en adminRoutes.js) -- acá el partner solo lee las activas, con SU propio
+// link ya insertado en el texto para copiar. No toca el motor de
+// atribución (referral_code), que ya funciona sin cambios.
+// GET /api/partners/marketing-assets
+router.get('/marketing-assets', requirePartner, async (req, res) => {
+  try {
+    const { data: assets, error } = await supabase
+      .from('marketing_assets')
+      .select('id, title, image_url, caption_template')
+      .eq('active', true)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+
+    const referralLink = `https://alexio.online/register?ref=${req.partner.referral_code}`;
+    const withCaption = (assets || []).map(a => ({
+      id: a.id,
+      title: a.title,
+      imageUrl: a.image_url,
+      caption: String(a.caption_template || '').split('{{link}}').join(referralLink),
+    }));
+
+    res.json({ assets: withCaption, referralLink });
+  } catch (err) {
+    console.error('[Partners] Marketing assets error:', err);
+    res.status(500).json({ error: 'Internal error' });
+  }
+});
+
 // ─── PARTNER: Create custom coupon code ──────────────────────────────────────
 // POST /api/partners/coupons
 router.post('/coupons', requirePartner, async (req, res) => {

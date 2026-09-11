@@ -1,5 +1,8 @@
 const express = require('express');
 const router = express.Router();
+const multer = require('multer');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+const crypto = require('crypto');
 // SECURITY FIX (ISSUE-013): Import centralized supabaseAdmin instead of creating a new instance
 // that would silently fall back to the anon key when SERVICE_ROLE_KEY is missing.
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../services/supabaseClient');
@@ -1124,6 +1127,105 @@ router.post('/daily-stress-test-run-now', async (req, res) => {
         res.json({ success: true, result });
     } catch (err) {
         res.status(500).json({ error: safeError(err, 'Error corriendo el test') });
+    }
+});
+
+// Mismo helper de auditoría que superadmin.js's logAdminAction() -- no
+// exportado desde ahí, así que se replica acá (3 líneas) en vez de crear
+// un módulo compartido solo para esto.
+async function logAdminAction(req, action, targetTenantId = null, metadata = {}) {
+    try {
+        const adminEmail = req.tenant?.email || req.auth?.email || 'unknown_admin';
+        await supabaseAdmin.from('admin_audit_logs').insert({
+            admin_email: adminEmail, action,
+            target_tenant_id: targetTenantId ? String(targetTenantId) : null,
+            metadata, created_at: new Date().toISOString()
+        });
+    } catch (e) {
+        console.error('[AdminRoutes] Audit log failed:', e.message);
+    }
+}
+
+// ============================================================
+// MATERIALES DE MARKETING PARA PARTNERS (11 sep 2026)
+// ============================================================
+// Catálogo de imágenes de oferta que SOLO el SuperAdmin sube (decisión
+// explícita del dueño -- control de marca, no cada partner por su cuenta).
+// Cada partner las ve desde su dashboard (GET /api/partners/marketing-assets)
+// con SU propio link ya insertado en el texto para copiar -- esto no toca
+// el motor de atribución (referral_code), que ya funciona sin cambios.
+router.get('/marketing-assets', async (req, res) => {
+    try {
+        const { data, error } = await supabaseAdmin
+            .from('marketing_assets')
+            .select('*')
+            .order('created_at', { ascending: false });
+        if (error) throw error;
+        res.json({ assets: data || [] });
+    } catch (err) {
+        res.status(500).json({ error: safeError(err) });
+    }
+});
+
+router.post('/marketing-assets', upload.single('image'), async (req, res) => {
+    try {
+        const { title, captionTemplate } = req.body || {};
+        if (!title || !captionTemplate) {
+            return res.status(400).json({ error: 'title y captionTemplate son requeridos' });
+        }
+        if (!req.file) return res.status(400).json({ error: 'No se envió una imagen' });
+
+        const fileExt = req.file.originalname.split('.').pop();
+        const filePath = `marketing/${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${fileExt}`;
+
+        await supabaseAdmin.storage.createBucket('media', { public: true }).catch(() => {});
+        const { error: uploadErr } = await supabaseAdmin.storage
+            .from('media')
+            .upload(filePath, req.file.buffer, { contentType: req.file.mimetype, upsert: true });
+        if (uploadErr) throw uploadErr;
+
+        const { data: { publicUrl } } = supabaseAdmin.storage.from('media').getPublicUrl(filePath);
+
+        const { data: inserted, error: insertErr } = await supabaseAdmin
+            .from('marketing_assets')
+            .insert({ title, image_url: publicUrl, caption_template: captionTemplate, created_by: req.tenant?.email || null })
+            .select('*')
+            .single();
+        if (insertErr) throw insertErr;
+
+        await logAdminAction(req, 'create_marketing_asset', null, { title, assetId: inserted.id });
+        res.json({ success: true, asset: inserted });
+    } catch (err) {
+        res.status(500).json({ error: safeError(err, 'No se pudo subir la imagen') });
+    }
+});
+
+router.patch('/marketing-assets/:id', async (req, res) => {
+    try {
+        const { title, captionTemplate, active } = req.body || {};
+        const patch = {};
+        if (title !== undefined) patch.title = title;
+        if (captionTemplate !== undefined) patch.caption_template = captionTemplate;
+        if (active !== undefined) patch.active = !!active;
+
+        const { error } = await supabaseAdmin.from('marketing_assets').update(patch).eq('id', req.params.id);
+        if (error) throw error;
+
+        await logAdminAction(req, 'update_marketing_asset', null, { assetId: req.params.id, patch });
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: safeError(err) });
+    }
+});
+
+router.delete('/marketing-assets/:id', async (req, res) => {
+    try {
+        const { error } = await supabaseAdmin.from('marketing_assets').delete().eq('id', req.params.id);
+        if (error) throw error;
+        await logAdminAction(req, 'delete_marketing_asset', null, { assetId: req.params.id });
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: safeError(err) });
     }
 });
 

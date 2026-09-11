@@ -346,6 +346,15 @@ global.responseCache = global.responseCache || new NodeCache({ stdTTL: 1800, che
 // OpenAI Client (for TTS)
 const openai = OPENAI_KEY ? new OpenAI({ apiKey: OPENAI_KEY }) : null;
 
+// 11 sep 2026: cliente de DeepSeek vía el SDK de OpenAI apuntando a su
+// baseURL -- la API de DeepSeek es compatible con el formato de OpenAI
+// (mismo shape de tools/tool_calls), así que reusa el mismo cliente en
+// vez de escribir un segundo código de function-calling. Respaldo real
+// para runBookingAgentLoop() -- antes, si OpenAI caía (ya pasó varias
+// veces en este proyecto), agendar/cotizar dejaba de funcionar en
+// silencio para ese turno, sin caer a ningún otro proveedor.
+const deepseekClient = DEEPSEEK_KEY ? new OpenAI({ apiKey: DEEPSEEK_KEY, baseURL: 'https://api.deepseek.com' }) : null;
+
 const configured = (key) => key ? 'CONFIGURED' : 'MISSING';
 console.log(`🧠 [CASCADE] Inicializando Cerebro:`);
 console.log(`   - Gemini: ${configured(GEMINI_KEY)}`);
@@ -357,11 +366,11 @@ console.log(`   - Anthropic/Claude: ${configured(ANTHROPIC_KEY)} (AUDITORÍA DE 
  * Agente de agendamiento REAL (13 julio 2026): en vez de la máquina de
  * menús numéricos de conversationalBookingService.js, esto le da a la
  * IA -- usando el system prompt real del tenant, con su tono y flujo --
- * herramientas reales (function calling de OpenAI) para consultar
- * disponibilidad y crear turnos de verdad. Solo corre para tenants con
- * al menos 1 servicio y 1 profesional configurados (tenantHasScheduling),
- * y solo si OpenAI está disponible -- la máquina de menús sigue existiendo
- * como fallback si no.
+ * herramientas reales (function calling) para consultar disponibilidad y
+ * crear turnos de verdad. Solo corre para tenants con al menos 1 servicio
+ * y 1 profesional configurados (tenantHasScheduling), y solo si algún
+ * proveedor con tools está disponible -- la máquina de menús sigue
+ * existiendo como último fallback si ninguno lo está.
  *
  * Extendido (30 julio 2026) para cotizaciones reales: si el tenant tiene
  * servicios/productos con precio configurado (tenantHasQuotableServices,
@@ -373,35 +382,45 @@ console.log(`   - Anthropic/Claude: ${configured(ANTHROPIC_KEY)} (AUDITORÍA DE 
  * GENERATE_QUOTE_PDF, que sigue existiendo como fallback para tenants sin
  * este loop).
  *
- * Tope de 4 idas y vueltas con el modelo para no colgarse indefinidamente
- * si la IA insiste en llamar tools sin nunca responder texto final.
+ * 11 sep 2026: respaldo real de proveedor -- antes, esto SOLO corría con
+ * `gpt-4o-mini`, así que si OpenAI caía (ya pasó varias veces en este
+ * mismo proyecto), agendar/cotizar dejaba de funcionar en silencio para
+ * ese turno, sin avisarle a nadie. Ahora prueba una lista de candidatos
+ * en orden (OpenAI primero, DeepSeek como respaldo -- API compatible con
+ * el formato de OpenAI, mismo shape de tools, reusa el mismo cliente sin
+ * un segundo código de function-calling); si el primero falla (caído, sin
+ * crédito, rate-limited), reintenta el turno COMPLETO con el siguiente,
+ * con la conversación limpia (sin arrastrar tool_call_id de un proveedor
+ * que el otro no reconocería).
+ *
+ * Tope de 4 idas y vueltas con el modelo por candidato, para no colgarse
+ * indefinidamente si la IA insiste en llamar tools sin nunca responder
+ * texto final.
  */
-async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, tenantId, instanceId, defaultPhone, botName, includeScheduling = true, includeQuoting = false }) {
-    const tools = [
-        ...(includeScheduling ? getBookingToolDefinitions() : []),
-        ...(includeQuoting ? getQuoteToolDefinitions() : [])
-    ];
-    const messages = [
-        { role: 'system', content: systemPrompt },
-        ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text || '' })),
-        { role: 'user', content: normalizedUserMsg }
-    ];
+async function getBookingToolCandidates() {
+    const candidates = [];
+    if (openai && circuitBreaker.isAvailable('OPENAI')) {
+        candidates.push({ client: openai, provider: 'OPENAI', model: 'gpt-4o-mini' });
+    }
+    if (deepseekClient && circuitBreaker.isAvailable('DEEPSEEK')) {
+        candidates.push({ client: deepseekClient, provider: 'DEEPSEEK', model: 'deepseek-chat' });
+    }
+    return candidates;
+}
 
+async function runBookingAgentLoopWithClient({ client, provider, model, tools, baseMessages, tenantId, instanceId, defaultPhone, botName }) {
+    const messages = [...baseMessages];
     let totalTokens = 0;
     let quotePdfBuffer = null;
+
     for (let i = 0; i < 4; i++) {
-        const completion = await openai.chat.completions.create({
-            model: 'gpt-4o-mini',
-            messages,
-            tools,
-            tool_choice: 'auto'
-        });
+        const completion = await client.chat.completions.create({ model, messages, tools, tool_choice: 'auto' });
         totalTokens += completion.usage?.total_tokens || 0;
         const assistantMsg = completion.choices[0].message;
         messages.push(assistantMsg);
 
         if (!assistantMsg.tool_calls || assistantMsg.tool_calls.length === 0) {
-            return { text: assistantMsg.content || '', tokens: totalTokens, quotePdfBuffer };
+            return { text: assistantMsg.content || '', tokens: totalTokens, quotePdfBuffer, provider, model };
         }
 
         for (const toolCall of assistantMsg.tool_calls) {
@@ -424,7 +443,38 @@ async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, t
         }
     }
 
-    return { text: 'Dejame confirmar ese detalle y te aviso enseguida.', tokens: totalTokens, quotePdfBuffer };
+    return { text: 'Dejame confirmar ese detalle y te aviso enseguida.', tokens: totalTokens, quotePdfBuffer, provider, model };
+}
+
+async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, tenantId, instanceId, defaultPhone, botName, includeScheduling = true, includeQuoting = false }) {
+    const tools = [
+        ...(includeScheduling ? getBookingToolDefinitions() : []),
+        ...(includeQuoting ? getQuoteToolDefinitions() : [])
+    ];
+    const baseMessages = [
+        { role: 'system', content: systemPrompt },
+        ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text || '' })),
+        { role: 'user', content: normalizedUserMsg }
+    ];
+
+    const candidates = await getBookingToolCandidates();
+    if (candidates.length === 0) throw new Error('NO_TOOL_PROVIDER_AVAILABLE');
+
+    let lastErr = null;
+    for (const candidate of candidates) {
+        try {
+            const result = await runBookingAgentLoopWithClient({
+                ...candidate, tools, baseMessages, tenantId, instanceId, defaultPhone, botName
+            });
+            circuitBreaker.recordSuccess(candidate.provider);
+            return result;
+        } catch (err) {
+            lastErr = err;
+            circuitBreaker.recordFailure(candidate.provider, err.message);
+            console.warn(`⚠️ [BookingAgent] Proveedor ${candidate.provider} falló${candidates.length > 1 ? ', probando el siguiente' : ''}:`, err.message);
+        }
+    }
+    throw lastErr || new Error('ALL_TOOL_PROVIDERS_FAILED');
 }
 
 /**
@@ -911,10 +961,12 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
     // --- AGENDAMIENTO REAL VÍA FUNCTION CALLING (13 julio 2026) ---
     // Reemplaza la máquina de menús numéricos por el flujo conversacional
     // real del prompt del tenant cuando hay servicios/profesionales
-    // configurados y OpenAI está disponible. Si no, se sigue usando la
-    // máquina de menús (conversationalBookingService.js) como fallback --
-    // ver whatsappSaas.js / messageRouter.js.
-    if (openai && circuitBreaker.isAvailable('OPENAI')) {
+    // configurados y algún proveedor con tools está disponible (OpenAI o
+    // DeepSeek como respaldo, ver runBookingAgentLoop -- 11 sep 2026). Si
+    // ninguno de los dos está disponible, se sigue usando la máquina de
+    // menús (conversationalBookingService.js) como último fallback -- ver
+    // whatsappSaas.js / messageRouter.js.
+    if ((openai && circuitBreaker.isAvailable('OPENAI')) || (deepseekClient && circuitBreaker.isAvailable('DEEPSEEK'))) {
       const [hasScheduling, hasQuoting] = await Promise.all([
           tenantHasScheduling(tenantId),
           tenantHasQuotableServices(tenantId)
@@ -933,19 +985,22 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
                 includeScheduling: hasScheduling,
                 includeQuoting: hasQuoting
             }));
-            circuitBreaker.recordSuccess('OPENAI');
-            trackAIUsage({ tenantId: botConfig.tenantId, instanceId: botConfig.instanceId, provider: 'openai', model: 'gpt-4o-mini-tools', tokensIn: agentResult.tokens, tokensOut: 0 });
+            // recordSuccess/recordFailure por proveedor ya se hacen DENTRO
+            // de runBookingAgentLoop, por cada candidato que se prueba --
+            // acá solo se reporta el que efectivamente respondió.
+            const modelLabel = `${agentResult.model}-tools`;
+            trackAIUsage({ tenantId: botConfig.tenantId, instanceId: botConfig.instanceId, provider: (agentResult.provider || 'openai').toLowerCase(), model: modelLabel, tokensIn: agentResult.tokens, tokensOut: 0 });
             return {
                 text: agentResult.text,
                 quotePdfBuffer: agentResult.quotePdfBuffer || null,
-                trace: { model: 'gpt-4o-mini-tools', tokens: agentResult.tokens, timestamp: new Date().toISOString() },
+                trace: { model: modelLabel, tokens: agentResult.tokens, timestamp: new Date().toISOString() },
                 botPaused: false
             };
         } catch (err) {
-            console.error(`⚠️ [${botName}] Agente de agendamiento/cotización falló, sigue el flujo normal:`, err.message);
-            circuitBreaker.recordFailure('OPENAI', err.message);
-            // No relanzar -- si el agente falla, cae al Smart Router normal
-            // en vez de dejar al cliente sin respuesta.
+            console.error(`⚠️ [${botName}] Agente de agendamiento/cotización falló en todos los proveedores disponibles, sigue el flujo normal:`, err.message);
+            // No relanzar -- si el agente falla en todos los candidatos, cae
+            // al Smart Router normal (o a la máquina de menús vieja, según
+            // el canal) en vez de dejar al cliente sin respuesta.
         }
       }
     }
@@ -1832,5 +1887,5 @@ function getTtsCircuitState() {
     };
 }
 
-module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental, selectModel, getTtsCircuitState };
+module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental, selectModel, getTtsCircuitState, getBookingToolCandidates };
 

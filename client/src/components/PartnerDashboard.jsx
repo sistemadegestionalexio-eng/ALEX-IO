@@ -9,10 +9,11 @@ import {
   Users, 
   CreditCard, 
   TrendingUp, 
-  Tag, 
-  Briefcase, 
+  Tag,
+  Briefcase,
   Building2,
-  LogOut
+  LogOut,
+  Image as ImageIcon
 } from 'lucide-react';
 
 const LAYOUT = {
@@ -174,6 +175,45 @@ const CopyBtn = ({ text }) => {
     }}>
       {copied ? '✓ Copiado' : '📋 Copiar'}
     </button>
+  );
+};
+
+// ─── Materiales de Marketing (11 sep 2026) ─────────────────────────────────────
+// Catálogo que sube el SuperAdmin (control de marca) -- cada imagen viene
+// con SU link de referido de este partner ya insertado en el texto, listo
+// para copiar y pegar donde el partner quiera compartir la oferta.
+const MaterialsTab = () => {
+  const [assets, setAssets] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    apiFetch('/api/partners/marketing-assets')
+      .then(d => setAssets(d.assets || []))
+      .catch(e => setError(e.message));
+  }, []);
+
+  if (error) return <p style={{ color: 'var(--danger)', fontSize: 13 }}>{error}</p>;
+  if (assets === null) return <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Cargando materiales...</p>;
+  if (assets.length === 0) return <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Todavía no hay materiales de marketing disponibles -- volvé a chequear más adelante.</p>;
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(260px,1fr))', gap: 20 }}>
+      {assets.map(a => (
+        <div key={a.id} className="glass-card animate-fade-in" style={{ borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
+          <img src={a.imageUrl} alt={a.title} style={{ width: '100%', height: 160, objectFit: 'cover', display: 'block' }} />
+          <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>{a.title}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{a.caption}</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <CopyBtn text={a.caption} />
+              <a href={a.imageUrl} download target="_blank" rel="noreferrer" className="glass-btn-ghost" style={{ padding: '8px 14px', borderRadius: 'var(--radius-sm)', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textDecoration: 'none' }}>
+                ⬇️ Imagen
+              </a>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 };
 
@@ -403,6 +443,7 @@ const PartnerDashboard = () => {
     { id: 'commissions', label: 'Comisiones', icon: CreditCard },
     { id: 'payments', label: 'Pagos y Retiros', icon: TrendingUp },
     { id: 'coupons', label: 'Cupones', icon: Tag },
+    { id: 'materials', label: 'Materiales', icon: ImageIcon },
     ...(partner.is_white_label ? [{ id: 'whitelabel', label: 'Mi Marca', icon: Briefcase }] : []),
     ...(partner.type === 'agency' ? [{ id: 'agency', label: 'Panel de Agencia', icon: Building2 }] : []),
   ];
@@ -509,6 +550,7 @@ const PartnerDashboard = () => {
             ['commissions','💰 Comisiones'],
             ['payments','💸 Pagos y Retiros'],
             ['coupons','🏷️ Cupones (Descuentos)'],
+            ['materials','🖼️ Materiales'],
             ...(partner.is_white_label ? [['whitelabel', '🏢 Mi Marca (White Label)']] : []),
             ...(partner.type === 'agency' ? [['agency', '🏢 Panel de Agencia']] : [])
           ].map(([k, l]) => (
@@ -750,6 +792,8 @@ const PartnerDashboard = () => {
             )}
           </div>
         )}
+
+        {tab === 'materials' && <MaterialsTab />}
 
         {tab === 'whitelabel' && partner.is_white_label && (
           <WhiteLabelSettings partner={partner} subTenants={subTenants} />

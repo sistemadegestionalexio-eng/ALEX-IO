@@ -14,7 +14,7 @@
 
 const { getTenantDb } = require('../utils/tenantHelper');
 const { getAvailability } = require('./availabilityService');
-const { createAppointment, cancelAppointment } = require('./appointmentService');
+const { createAppointment, cancelAppointment, rescheduleAppointment } = require('./appointmentService');
 
 function getBookingToolDefinitions() {
     return [
@@ -58,6 +58,21 @@ function getBookingToolDefinitions() {
                         customer_phone: { type: 'string', description: 'Número de WhatsApp del paciente/cliente' }
                     },
                     required: ['service_name', 'provider_name', 'datetime', 'customer_name', 'customer_email', 'customer_phone']
+                }
+            }
+        },
+        {
+            type: 'function',
+            function: {
+                name: 'reschedule_my_appointment',
+                description: 'Reprograma (cambia la fecha/hora de) el turno existente del cliente que está escribiendo, buscándolo por su teléfono. Usar solo después de consultar check_availability para el nuevo horario y que el cliente confirmó explícitamente el cambio.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        customer_phone: { type: 'string', description: 'Número de WhatsApp del cliente (el mismo con el que está escribiendo)' },
+                        new_datetime: { type: 'string', description: 'Nueva fecha y hora elegida, formato ISO 8601 (YYYY-MM-DDTHH:mm:ss), tal como la devolvió check_availability' }
+                    },
+                    required: ['customer_phone', 'new_datetime']
                 }
             }
         },
@@ -155,6 +170,41 @@ async function executeBookingTool(toolName, args, context) {
                     service: apt.services?.name,
                     provider: apt.providers?.name,
                     start_time: apt.start_time
+                };
+            } catch (err) {
+                return { error: err.message };
+            }
+        }
+
+        case 'reschedule_my_appointment': {
+            const phone = args.customer_phone || defaultPhone;
+            const cleanPhone = String(phone || '').replace(/[^\d+]/g, '');
+            const { data: appointments } = await db
+                .from('appointments')
+                .select('id, start_time, services(name), providers(name)')
+                .eq('customer_phone', cleanPhone)
+                .neq('status', 'cancelled')
+                .gte('start_time', new Date().toISOString())
+                .order('start_time', { ascending: true })
+                .limit(1);
+
+            if (!appointments || appointments.length === 0) {
+                return { error: 'No encontré turnos futuros a nombre de ese teléfono.' };
+            }
+
+            const newStart = new Date(args.new_datetime);
+            if (isNaN(newStart.getTime())) return { error: 'new_datetime inválido, formato esperado ISO 8601.' };
+
+            const apt = appointments[0];
+            try {
+                const updated = await rescheduleAppointment(tenantId, apt.id, newStart.toISOString());
+                return {
+                    success: true,
+                    appointment_id: updated.id,
+                    service: apt.services?.name,
+                    provider: apt.providers?.name,
+                    previous_start_time: apt.start_time,
+                    new_start_time: updated.start_time
                 };
             } catch (err) {
                 return { error: err.message };
