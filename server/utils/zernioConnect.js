@@ -152,15 +152,26 @@ function appendOAuthResult(baseUrl, returnTo, params) {
     return target.toString();
 }
 
+// 10 sep 2026: un doble click real en "CONECTAR" (o dos tabs/reintentos
+// casi simultáneos) puede disparar 2 requests en paralelo para el MISMO
+// tenant antes de que el primero termine de crear su profile -- ambos ven
+// `zernio_profile_id` vacío en el SELECT y ambos crean un profile nuevo en
+// Zernio, dejando uno huérfano del lado de Zernio (nunca se persiste en
+// nuestra base, cuenta para el tope de cuentas de la cuenta de Zernio sin
+// que se note acá). `pendingProfileCreations` dedupea por tenantId DENTRO
+// de este mismo proceso: la segunda llamada concurrente espera la misma
+// promesa en vez de arrancar su propia creación. No cubre 2 workers
+// distintos corriendo al mismo tiempo (requeriría un lock distribuido de
+// Redis) -- alcance suficiente para el caso real reportado (un usuario
+// haciendo doble click en un solo request al backend).
+const pendingProfileCreations = new Map();
+
 /**
  * Asegura que el tenant tenga un "profile" de Zernio -- lo crea la primera
  * vez (POST /v1/profiles) y lo persiste en business_settings.zernio_profile_id
  * para reusarlo en cualquier plataforma que conecte después.
  */
 async function ensureZernioProfile(db, tenantId) {
-    const apiKey = getZernioApiKey();
-    if (!apiKey) throw new Error('ZERNIO_API_KEY no configurada en el servidor');
-
     const { data: settings } = await db
         .from('business_settings')
         .select('zernio_profile_id')
@@ -168,6 +179,30 @@ async function ensureZernioProfile(db, tenantId) {
         .maybeSingle();
 
     if (settings?.zernio_profile_id) return settings.zernio_profile_id;
+
+    if (pendingProfileCreations.has(tenantId)) {
+        return pendingProfileCreations.get(tenantId);
+    }
+
+    const creationPromise = createZernioProfile(db, tenantId).finally(() => {
+        pendingProfileCreations.delete(tenantId);
+    });
+    pendingProfileCreations.set(tenantId, creationPromise);
+    return creationPromise;
+}
+
+async function createZernioProfile(db, tenantId) {
+    const apiKey = getZernioApiKey();
+    if (!apiKey) throw new Error('ZERNIO_API_KEY no configurada en el servidor');
+
+    // Re-chequeo por si otra request (de OTRO proceso/worker) ya lo creó
+    // mientras esta esperaba el lock en memoria de arriba.
+    const { data: recheck } = await db
+        .from('business_settings')
+        .select('zernio_profile_id')
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+    if (recheck?.zernio_profile_id) return recheck.zernio_profile_id;
 
     const createRes = await axios.post(`${ZERNIO_API_BASE}/profiles`, {
         name: `alexio_${String(tenantId).slice(0, 8)}`
