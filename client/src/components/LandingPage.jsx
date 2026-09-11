@@ -33,7 +33,7 @@ const AlexIoLogo = ({ size = 42, iconOnly = false, circle = false, ring = false 
   // el ícono solo (sin el wordmark ancho, que no entra bien a esa escala)
   // y con padding real vía object-fit:contain en vez de cover.
   if (ring) {
-    const ringWidth = Math.max(2, size * 0.035);
+    const ringWidth = Math.max(3, size * 0.06);
     return (
       <div
         style={{
@@ -141,7 +141,7 @@ const CloserTrialSection = () => {
           </div>
         ) : (
           <a
-            href="/login?modo=prueba-gratis"
+            href="/#/login?modo=prueba-gratis"
             className="glass-btn"
             style={{ display: 'inline-block', padding: '18px 44px', fontSize: '15px', textDecoration: 'none' }}
           >
@@ -157,6 +157,20 @@ const LandingPage = () => {
   const navigate = useNavigate();
   const [theme, setTheme] = useState('claude-light');
   const [lang, setLang] = useState('es');
+
+  // 15 sep 2026: la app usa HashRouter -- un link de campaña compartido
+  // como path plano (.../login?modo=prueba-gratis, sin el # antes de
+  // /login) hace que el router nunca vea esa ruta (hash vacío = "/") y
+  // esta misma LandingPage es lo que termina renderizando. Red de
+  // seguridad: si alguien llega así (ads viejos, alguien tipeando la URL
+  // a mano), se redirige una sola vez al formato correcto con hash.
+  useEffect(() => {
+    if (window.location.hash) return; // ya viene con hash, nada que arreglar
+    const plainParams = new URLSearchParams(window.location.search);
+    if (plainParams.get('modo') === 'prueba-gratis') {
+      window.location.replace('/#/login?modo=prueba-gratis');
+    }
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -1507,7 +1521,7 @@ const LandingPage = () => {
       {/* NAV */}
       <nav id="nav">
         <a className="nav-logo" href="#" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
-          <AlexIoLogo size={48} ring />
+          <AlexIoLogo size={48} iconOnly ring />
         </a>
         <div className="nav-links">
           <div style={{position:'relative', display:'inline-block'}}>
@@ -1838,7 +1852,7 @@ const LandingPage = () => {
       <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b2)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
         <div style={{display:'flex', justifyContent:'space-between', width:'100%', alignItems:'center', flexWrap:'wrap', gap:'16px'}}>
           <div className="foot-logo" style={{ display: 'flex', alignItems: 'center' }}>
-            <AlexIoLogo size={38} ring />
+            <AlexIoLogo size={38} iconOnly ring />
           </div>
           <div style={{display:'flex', gap:'20px', flexWrap:'wrap', justifyContent:'center'}}>
             <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Política de Privacidad</a>
