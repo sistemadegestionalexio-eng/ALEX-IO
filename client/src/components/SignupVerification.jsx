@@ -7,7 +7,7 @@ import { fetchJsonWithApiFallback } from '../api';
 // código de 6 dígitos, y recién ahí crea el email/contraseña. Reemplaza
 // la parte de "Registrarse" de Login.jsx (que antes solo pedía email +
 // contraseña) -- el login normal no se toca.
-export default function SignupVerification({ branding, onDone }) {
+export default function SignupVerification({ branding, onDone, closerTrial = false }) {
     const [step, setStep] = useState(1); // 1: datos, 2: código, 3: email/contraseña
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -45,7 +45,7 @@ export default function SignupVerification({ branding, onDone }) {
         try {
             const { response, data } = await fetchJsonWithApiFallback('/api/auth/signup/start', {
                 method: 'POST',
-                body: JSON.stringify({ fullName, address, whatsappNumber, businessDescription })
+                body: JSON.stringify({ fullName, address, whatsappNumber, businessDescription, closerTrial })
             });
             if (!response.ok) {
                 throw new Error(data?.error || data?.details?.[0]?.message || 'No se pudo iniciar el registro.');
@@ -67,7 +67,7 @@ export default function SignupVerification({ branding, onDone }) {
         try {
             const { response, data } = await fetchJsonWithApiFallback('/api/auth/signup/start', {
                 method: 'POST',
-                body: JSON.stringify({ fullName, address, whatsappNumber, businessDescription })
+                body: JSON.stringify({ fullName, address, whatsappNumber, businessDescription, closerTrial })
             });
             if (!response.ok) throw new Error(data?.error || 'No se pudo reenviar el código.');
             setSignupId(data.signupId);
@@ -164,6 +164,11 @@ export default function SignupVerification({ branding, onDone }) {
 
             {step === 1 && (
                 <form onSubmit={handleStart} className="space-y-4">
+                    {closerTrial && (
+                        <p className="text-white/50 text-sm text-center mb-2">
+                            🎁 Probá ALEX IO gratis con tu propio WhatsApp -- 1 campaña de prueba sin costo.
+                        </p>
+                    )}
                     <div>
                         <label className={labelClass}>Nombre completo</label>
                         <input className={inputClass} value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Juan Pérez" required minLength={2} maxLength={150} />

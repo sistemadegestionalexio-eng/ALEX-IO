@@ -78,6 +78,7 @@ router.post('/start', signupLimiter, validate(signupStartSchema), async (req, re
 
     const { fullName, address, businessDescription } = req.body;
     const whatsappNumber = normalizeWhatsapp(req.body.whatsappNumber);
+    const closerTrial = req.body.closerTrial === true;
 
     try {
         // Evita spam-texting: si ya se pidió un código para este número
@@ -99,19 +100,44 @@ router.post('/start', signupLimiter, validate(signupStartSchema), async (req, re
         const otpCodeHash = hashOtpCode(code);
         const otpExpiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
 
-        const { data: inserted, error: insertErr } = await supabaseAdmin
+        const signupInsertPayload = {
+            full_name: fullName,
+            address,
+            whatsapp_number: whatsappNumber,
+            business_description: businessDescription,
+            closer_trial: closerTrial,
+            otp_code_hash: otpCodeHash,
+            otp_expires_at: otpExpiresAt,
+            otp_attempts: 0
+        };
+
+        let { data: inserted, error: insertErr } = await supabaseAdmin
             .from('pending_signups')
-            .insert({
-                full_name: fullName,
-                address,
-                whatsapp_number: whatsappNumber,
-                business_description: businessDescription,
-                otp_code_hash: otpCodeHash,
-                otp_expires_at: otpExpiresAt,
-                otp_attempts: 0
-            })
+            .insert(signupInsertPayload)
             .select('id')
             .single();
+
+        // Fail-safe si la migración 55_CLOSER_TRIAL_CAMPAIGN.sql todavía
+        // no corrió: no dejar caído el registro de TODO el mundo por una
+        // columna nueva que solo importa para el flujo de campaña --
+        // mismo patrón de reintento ya usado en este proyecto (ver
+        // leadsAndBroadcast.js PUT /bots/:id). PostgREST no siempre
+        // devuelve el código Postgres real (42703), y el texto del
+        // mensaje difiere entre un INSERT ("Could not find the 'X'
+        // column...") y un SELECT directo ("column Y.X does not exist")
+        // -- se cubren ambos formatos.
+        const missingCloserTrialCol =
+            insertErr?.message?.match(/Could not find the '([^']+)' column/i)?.[1] ||
+            insertErr?.message?.match(/column [\w.]+\.([\w]+) does not exist/i)?.[1];
+        if (insertErr && missingCloserTrialCol === 'closer_trial') {
+            console.warn('[SIGNUP] closer_trial no existe todavía (falta correr 55_CLOSER_TRIAL_CAMPAIGN.sql) -- insertando sin ese campo');
+            delete signupInsertPayload.closer_trial;
+            ({ data: inserted, error: insertErr } = await supabaseAdmin
+                .from('pending_signups')
+                .insert(signupInsertPayload)
+                .select('id')
+                .single());
+        }
 
         if (insertErr) throw insertErr;
 

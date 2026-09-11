@@ -607,13 +607,14 @@ router.get('/campaigns/status', async (req, res) => {
         if (req.tenant.closerMode) {
             const { data: bs } = await supabase
                 .from('business_settings')
-                .select('closer_free_leads_used, closer_paid_campaign_credits')
+                .select('closer_free_leads_used, closer_paid_campaign_credits, closer_free_campaign_used')
                 .eq('tenant_id', req.tenant.id)
                 .maybeSingle();
             payload.closerMode = true;
             payload.closerFreeLeadsUsed = bs?.closer_free_leads_used || 0;
             payload.closerFreeLeadCap = CLOSER_FREE_LEAD_CAP;
             payload.closerPaidCampaignCredits = bs?.closer_paid_campaign_credits || 0;
+            payload.closerFreeCampaignUsed = bs?.closer_free_campaign_used || false;
         }
 
         res.json(payload);
@@ -678,34 +679,35 @@ router.post('/broadcast', async (req, res) => {
         if (resolvedVariants.length === 0) resolvedVariants = [message];
         if (resolvedVariants.length > 5) resolvedVariants = resolvedVariants.slice(0, 5);
 
-        // 2 sep 2026: tenants en "Modo Closer" (sección 128, CLAUDE.md) NO
-        // usan el sistema de créditos por lead de abajo -- su modelo es
-        // 2.000 leads gratis (cumulativo) y después $19 FLAT por campaña
-        // (sin importar el tamaño), o se convierten en afiliados. Se
-        // resuelve ANTES del chequeo de créditos normal, con un `return`
-        // temprano para no mezclar los dos sistemas de cobro.
+        // 3 sep 2026 (rediseño Plan Closer): tenants en "Modo Closer" NO
+        // usan el sistema de créditos por lead de abajo -- su modelo pasó
+        // de "2.000 leads gratis cumulativos" a EXACTAMENTE 1 CAMPAÑA
+        // GRATIS por registro (sin importar el tamaño de la lista). A
+        // partir de la 2da campaña: $19 FLAT por campaña, o se convierten
+        // en afiliados. Se resuelve ANTES del chequeo de créditos normal,
+        // con un `return` temprano para no mezclar los dos sistemas de
+        // cobro. `closer_free_leads_used`/`CLOSER_FREE_LEAD_CAP` se siguen
+        // leyendo solo para exponerlos como dato histórico/analítico (ver
+        // GET /campaigns/status) -- ya no deciden el gate.
         let closerUsingPaidPass = false;
-        let closerFreeUsedBefore = 0;
         let creditsBalance = 0;
         if (req.tenant.closerMode) {
             const { data: bs, error: bsErr } = await supabase
                 .from('business_settings')
-                .select('closer_free_leads_used, closer_paid_campaign_credits')
+                .select('closer_free_campaign_used, closer_paid_campaign_credits')
                 .eq('tenant_id', tenantId)
                 .maybeSingle();
             if (bsErr) return res.status(500).json({ error: safeError(bsErr) });
 
-            closerFreeUsedBefore = bs?.closer_free_leads_used || 0;
+            const freeCampaignAlreadyUsed = bs?.closer_free_campaign_used || false;
             const paidCredits = bs?.closer_paid_campaign_credits || 0;
-            const freeRemaining = Math.max(0, CLOSER_FREE_LEAD_CAP - closerFreeUsedBefore);
 
-            if (recipients.length > freeRemaining) {
+            if (freeCampaignAlreadyUsed) {
                 if (paidCredits < 1) {
                     return res.status(402).json({
-                        error: `Alcanzaste el límite gratis de ${CLOSER_FREE_LEAD_CAP} leads. Comprá un pase de campaña ($19) o aplicá como afiliado para seguir mandando campañas.`,
+                        error: 'Ya usaste tu campaña de prueba gratis. Comprá un pase de campaña ($19) o aplicá como afiliado para seguir mandando campañas.',
                         code: 'CLOSER_PAYWALL',
-                        freeLeadsUsed: closerFreeUsedBefore,
-                        freeLeadCap: CLOSER_FREE_LEAD_CAP
+                        freeCampaignUsed: true
                     });
                 }
                 closerUsingPaidPass = true;
@@ -775,8 +777,17 @@ router.post('/broadcast', async (req, res) => {
                     { onConflict: 'tenant_id' }
                 );
             } else {
+                // Primera campaña gratis consumida -- marca el gate para
+                // que la próxima ya caiga al pase pago/afiliado. Se sigue
+                // incrementando closer_free_leads_used solo como dato
+                // histórico/analítico (ya no decide nada).
+                const { data: bsNow } = await supabase.from('business_settings').select('closer_free_leads_used').eq('tenant_id', tenantId).maybeSingle();
                 await supabase.from('business_settings').upsert(
-                    { tenant_id: tenantId, closer_free_leads_used: closerFreeUsedBefore + recipients.length },
+                    {
+                        tenant_id: tenantId,
+                        closer_free_campaign_used: true,
+                        closer_free_leads_used: (bsNow?.closer_free_leads_used || 0) + recipients.length
+                    },
                     { onConflict: 'tenant_id' }
                 );
             }

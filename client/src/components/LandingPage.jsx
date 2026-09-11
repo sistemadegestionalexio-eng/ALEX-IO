@@ -1,20 +1,135 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SeoHead from './SeoHead';
+import SignupVerification from './SignupVerification';
+import { fetchJsonWithApiFallback } from '../api';
 
 // Logo lockup real (icono + wordmark "ALEX IO"), reemplaza el circulo
 // "Neural Command" viejo -- ver /public/logo-alexio-lockup.png (nav/footer,
 // horizontal, con wordmark) y /public/logo-alexio-icon.png (solo el icono,
 // para el centerpiece del hero).
-const AlexIoLogo = ({ size = 42, iconOnly = false }) => {
+// 11 sep 2026: `circle` fuerza el badge redondo pedido explícitamente por
+// el dueño (mismo espíritu que el viejo circulo "Neural Command", pero con
+// el icono/marca actual) -- recorta el ícono cuadrado en un círculo real
+// vía un contenedor de igual ancho/alto + object-fit:cover, en vez de solo
+// redondear las esquinas del rectángulo (lo que antes daba una píldora,
+// no un círculo).
+// 15 sep 2026: `badge` es el logo real de nav/footer, pedido con una
+// captura de referencia puntual (círculo negro, ícono arriba, wordmark
+// "ALEX IO" abajo, ambos dentro del mismo círculo) -- no existe un asset
+// así generado, se arma el mismo lockup con CSS: el icono (ya con fondo
+// negro sólido, sin transparencia) sobre un contenedor también negro
+// (se funden sin costura) + el wordmark real en texto, mismo split de
+// color blanco/naranja que ya usa el lockup PNG.
+const AlexIoLogo = ({ size = 42, iconOnly = false, circle = false, badge = false }) => {
   const src = iconOnly ? '/logo-alexio-icon.png' : '/logo-alexio-lockup.png';
   const ratio = iconOnly ? 300 / 360 : 1013 / 360; // ancho/alto reales de cada asset
+
+  if (badge) {
+    return (
+      <div
+        style={{
+          width: `${size}px`,
+          height: `${size}px`,
+          borderRadius: '50%',
+          background: '#000000',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+          overflow: 'hidden'
+        }}
+      >
+        <img
+          src="/logo-alexio-icon.png"
+          alt=""
+          style={{ width: `${size * 0.56}px`, height: `${size * 0.56}px`, objectFit: 'contain' }}
+        />
+        <span style={{ fontSize: `${size * 0.15}px`, fontWeight: 800, letterSpacing: '0.01em', lineHeight: 1, marginTop: `${size * 0.02}px`, whiteSpace: 'nowrap' }}>
+          <span style={{ color: '#fff' }}>ALEX</span> <span style={{ color: '#f97316' }}>IO</span>
+        </span>
+      </div>
+    );
+  }
+
+  if (circle) {
+    return (
+      <div style={{ width: `${size}px`, height: `${size}px`, borderRadius: '50%', overflow: 'hidden', flexShrink: 0 }}>
+        <img src={src} alt="ALEX IO" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      </div>
+    );
+  }
+
   return (
     <img
       src={src}
       alt="ALEX IO"
       style={{ height: `${size}px`, width: `${size * ratio}px`, flexShrink: 0, objectFit: 'contain', borderRadius: iconOnly ? `${size * 0.18}px` : `${size * 0.22}px` }}
     />
+  );
+};
+
+// 11 sep 2026: formulario de registro para "closers"/corredores directo en
+// la landing, pedido explícito del dueño -- reusa el mismo flujo verificado
+// por WhatsApp ya construido (SignupVerification.jsx, con closerTrial=true
+// activa Modo Closer automático al crear la cuenta, ver
+// server/routes/signupVerification.js). Se envuelve en un contenedor con
+// data-theme="dark" fijo (mismo criterio ya usado en Login.jsx, sección 46
+// de CLAUDE.md) para que las clases glass-input/glass-btn (definidas por
+// tokens de tema en index.css) resuelvan bien sin depender del toggle
+// claude-light/claude-dark propio de esta página, que usa una escala de
+// variables CSS distinta.
+const CloserTrialSection = () => {
+  const [whatsappVerificationRequired, setWhatsappVerificationRequired] = useState(null);
+  const [doneMsg, setDoneMsg] = useState('');
+
+  useEffect(() => {
+    const fetchSignupConfig = async () => {
+      try {
+        const { data } = await fetchJsonWithApiFallback('/api/auth/signup/config');
+        setWhatsappVerificationRequired(!!data?.whatsappVerificationRequired);
+      } catch (e) {
+        setWhatsappVerificationRequired(false); // fail-safe: no romper la sección si el chequeo falla
+      }
+    };
+    fetchSignupConfig();
+  }, []);
+
+  return (
+    <section className="section" id="plan-closer" style={{ background: '#0a0a12' }}>
+      <div data-theme="dark" style={{ maxWidth: '480px', margin: '0 auto', textAlign: 'center' }}>
+        <h2 className="sec-h" style={{ fontSize: 'clamp(28px,4vw,44px)', color: '#fff' }}>
+          ¿Te dedicás a hacer campañas con tus leads? <br /><em style={{ color: 'var(--gold)' }}>Probá ALEX IO gratis</em>
+        </h2>
+        <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: '15px', margin: '16px 0 32px', fontFamily: 'var(--ff)' }}>
+          Conectá tu propio WhatsApp con un QR y mandá tu primera campaña sin costo.
+          Verificamos tu WhatsApp real y te activamos al instante -- sin esperar aprobación.
+        </p>
+
+        {doneMsg ? (
+          <div className="p-4 rounded-xl text-sm glass" style={{ background: 'rgba(34,197,94,0.1)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.25)' }}>
+            {doneMsg}
+          </div>
+        ) : whatsappVerificationRequired === true ? (
+          <div style={{ textAlign: 'left' }}>
+            <SignupVerification
+              branding={{}}
+              closerTrial
+              onDone={(msg) => setDoneMsg(msg || '✅ ¡Cuenta creada! Ingresá tu contraseña para iniciar sesión.')}
+            />
+          </div>
+        ) : (
+          <a
+            href="/login?modo=prueba-gratis"
+            className="glass-btn"
+            style={{ display: 'inline-block', padding: '18px 44px', fontSize: '15px', textDecoration: 'none' }}
+          >
+            Empezar mi prueba gratis
+          </a>
+        )}
+      </div>
+    </section>
   );
 };
 
@@ -230,14 +345,16 @@ const LandingPage = () => {
             limitNum: '40.000',
             desc: 'Para operaciones a gran escala con múltiples bots, equipos y clientes propios.',
             features: [
-              'Hasta 10 Bots de IA activos',
-              'Todos los conectores: Meta oficial, ManyChat, 360dialog, LINE, Kakao, Telnyx, TikTok',
-              'Enrutamiento inteligente entre bots',
+              '5 Bots de IA activos',
+              'Todos los conectores: WhatsApp oficial, Instagram, Messenger, Telegram, Discord, LINE, Kakao, TikTok, WebChat y SMS',
+              'Agente de Seguimiento automático (leads fríos, calientes, turnos sin confirmar y más)',
+              'Campañas de Growth masivas con protección anti-baneo',
+              'Agente de Voz — llamadas telefónicas reales con IA',
+              'Dialer saliente de IA para ventas y cobranzas',
+              'Bot activo en grupos de WhatsApp',
               'Shadow Audit avanzado con Claude',
-              'Modelos y prompts personalizados',
               'API de White Label para revendedores',
-              'Account Manager dedicado',
-              'ALEX Inclusive + ALEX Predictive incluidos al lanzar'
+              'Account Manager dedicado'
             ]
           }
         ]
@@ -1370,7 +1487,7 @@ const LandingPage = () => {
       {/* NAV */}
       <nav id="nav">
         <a className="nav-logo" href="#" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
-          <AlexIoLogo size={36} />
+          <AlexIoLogo size={46} badge />
         </a>
         <div className="nav-links">
           <div style={{position:'relative', display:'inline-block'}}>
@@ -1436,7 +1553,7 @@ const LandingPage = () => {
           {/* Columna 2: Robot */}
           <div className="hero-col-center">
             <div className="hero-logo-container">
-              <AlexIoLogo size={180} iconOnly />
+              <AlexIoLogo size={180} iconOnly circle />
             </div>
           </div>
 
@@ -1692,6 +1809,8 @@ const LandingPage = () => {
             <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>{t.closing.btn}</button>
             <p style={{fontSize:'14px', fontWeight:800, color:'var(--gold)', marginTop:'36px', fontFamily:'var(--fm)', letterSpacing:'.02em'}}>{t.closing.tagline}</p>
           </section>
+
+          <CloserTrialSection />
         </>
       )}
 
@@ -1699,7 +1818,7 @@ const LandingPage = () => {
       <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b2)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
         <div style={{display:'flex', justifyContent:'space-between', width:'100%', alignItems:'center', flexWrap:'wrap', gap:'16px'}}>
           <div className="foot-logo" style={{ display: 'flex', alignItems: 'center' }}>
-            <AlexIoLogo size={26} />
+            <AlexIoLogo size={36} badge />
           </div>
           <div style={{display:'flex', gap:'20px', flexWrap:'wrap', justifyContent:'center'}}>
             <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Política de Privacidad</a>

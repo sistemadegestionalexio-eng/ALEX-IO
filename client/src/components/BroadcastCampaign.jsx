@@ -88,7 +88,7 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
   // de leads + paywall de $19/campaña o convertirse en afiliado, en vez
   // del sistema de créditos comprados por lead que usa el resto de los
   // tenants.
-  const [closerInfo, setCloserInfo]     = useState(null); // { closerMode, closerFreeLeadsUsed, closerFreeLeadCap, closerPaidCampaignCredits }
+  const [closerInfo, setCloserInfo]     = useState(null); // { closerMode, closerFreeCampaignUsed, closerFreeLeadsUsed, closerFreeLeadCap, closerPaidCampaignCredits }
   const [closerPaywall, setCloserPaywall] = useState(null); // datos del 402 -- null = modal cerrado
   const [closerPhone, setCloserPhone]   = useState("");
   const [closerEmail, setCloserEmail]   = useState("");
@@ -531,11 +531,10 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
             >
               <X size={18} />
             </button>
-            <h2 className="text-lg font-black text-white mb-2">Límite gratis alcanzado</h2>
+            <h2 className="text-lg font-black text-white mb-2">Ya usaste tu campaña gratis</h2>
             <p className="text-sm text-slate-400 mb-5">
-              Usaste {closerPaywall.freeLeadsUsed} de {closerPaywall.freeLeadCap} leads gratis.
-              Para seguir mandando campañas, pagá $19 por esta campaña o aplicá para
-              convertirte en afiliado de ALEX IO.
+              Tu campaña de prueba gratis ya se envió. Para seguir mandando campañas,
+              pagá $19 por esta campaña o aplicá para convertirte en afiliado de ALEX IO.
             </p>
 
             <div className="space-y-3 mb-5">
@@ -877,7 +876,9 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
 
                 {closerInfo?.closerMode && (
                     <p className="text-[10px] text-slate-500 text-center -mb-1">
-                        {closerInfo.closerFreeLeadsUsed}/{closerInfo.closerFreeLeadCap} leads gratis usados
+                        {closerInfo.closerFreeCampaignUsed
+                            ? 'Ya usaste tu campaña de prueba gratis'
+                            : 'Tenés 1 campaña de prueba gratis disponible'}
                         {closerInfo.closerPaidCampaignCredits > 0 ? ` · ${closerInfo.closerPaidCampaignCredits} pase(s) pago(s) disponible(s)` : ''}
                     </p>
                 )}

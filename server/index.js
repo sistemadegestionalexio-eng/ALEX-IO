@@ -788,11 +788,31 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
             });
         }
 
-        const { data, error: pendingErr } = await supabaseAdmin
+        let { data, error: pendingErr } = await supabaseAdmin
             .from('pending_signups')
-            .select('full_name, address, whatsapp_number, business_description, verified_at')
+            .select('full_name, address, whatsapp_number, business_description, closer_trial, verified_at')
             .eq('id', verifiedSignup.signupId)
             .maybeSingle();
+
+        // Fail-safe si 55_CLOSER_TRIAL_CAMPAIGN.sql todavía no corrió --
+        // no bloquear el registro (el camino real de más volumen) por una
+        // columna que solo importa para el embudo de campaña de prueba.
+        // PostgREST no siempre devuelve el código Postgres real (42703), y
+        // el texto del mensaje difiere entre un INSERT/UPSERT ("Could not
+        // find the 'X' column of 'Y' in the schema cache", mismo patrón ya
+        // usado en leadsAndBroadcast.js PUT /bots/:id) y un SELECT directo
+        // ("column Y.X does not exist") -- se cubren ambos formatos.
+        const missingClosertrialCol =
+            pendingErr?.message?.match(/Could not find the '([^']+)' column/i)?.[1] ||
+            pendingErr?.message?.match(/column [\w.]+\.([\w]+) does not exist/i)?.[1];
+        if (pendingErr && missingClosertrialCol === 'closer_trial') {
+            console.warn('[Register] closer_trial no existe todavía en pending_signups -- reintentando sin ese campo');
+            ({ data, error: pendingErr } = await supabaseAdmin
+                .from('pending_signups')
+                .select('full_name, address, whatsapp_number, business_description, verified_at')
+                .eq('id', verifiedSignup.signupId)
+                .maybeSingle());
+        }
 
         if (pendingErr || !data || !data.verified_at) {
             return res.status(400).json({
@@ -804,7 +824,8 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
             full_name: data.full_name,
             address: data.address,
             whatsapp_number: data.whatsapp_number,
-            business_description: data.business_description
+            business_description: data.business_description,
+            closer_trial: data.closer_trial === true
         };
     } else {
         // Ya validados/requeridos por registerSchema (superRefine) cuando
@@ -814,7 +835,11 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
             full_name: req.body.fullName.trim(),
             address: req.body.address.trim(),
             whatsapp_number: normalizeWhatsapp(req.body.whatsappNumber),
-            business_description: req.body.businessDescription.trim()
+            business_description: req.body.businessDescription.trim(),
+            // El registro de campaña de prueba (Plan Closer) exige
+            // verificación real por WhatsApp -- sin ese flujo activo,
+            // nunca se puede pedir la activación automática de Modo Closer.
+            closer_trial: false
         };
     }
 
@@ -897,6 +922,24 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
             .then(({ error: updateErr }) => {
                 if (updateErr) console.error('[Register] No se pudieron guardar phone/address/business_description:', updateErr.message);
             });
+
+        // 11 sep 2026 (rediseño Plan Closer): si el registro vino de un
+        // link de campaña de prueba gratis, ya verificado por WhatsApp
+        // (closer_trial=true en pending_signups), se activa Modo Closer
+        // automático -- sin pasar por SuperAdmin ni ninguna cola de
+        // aprobación, decisión ya confirmada con el dueño. Fire-and-forget,
+        // no bloquea la respuesta del registro si falla.
+        if (signupData.closer_trial) {
+            supabaseAdmin
+                .from('business_settings')
+                .upsert(
+                    { tenant_id: data.user.id, closer_mode_enabled: true, closer_free_campaign_used: false },
+                    { onConflict: 'tenant_id' }
+                )
+                .then(({ error: closerErr }) => {
+                    if (closerErr) console.error('[Register] No se pudo activar Modo Closer automático:', closerErr.message);
+                });
+        }
 
         // --- LICENSE LIMIT CHECK & COUNT UPDATE ---
         if (partner) {

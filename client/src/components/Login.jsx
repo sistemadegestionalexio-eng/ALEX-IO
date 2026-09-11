@@ -103,6 +103,11 @@ export default function Login() {
     const [whatsappNumber, setWhatsappNumber] = useState('');
     const [businessDescription, setBusinessDescription] = useState('');
     const [isSignUp, setIsSignUp] = useState(false);
+    // 11 sep 2026 (rediseño Plan Closer): un link de campaña propia del
+    // dueño (?modo=prueba-gratis) fuerza la pestaña "Registrarse" y marca
+    // el registro para activación automática de Modo Closer al verificar
+    // el WhatsApp -- ver SignupVerification.jsx / POST /signup/start.
+    const [closerTrial, setCloserTrial] = useState(false);
     const [isResetting, setIsResetting] = useState(false);
     const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
     const [rememberSession, setRememberSession] = useState(true);
@@ -130,6 +135,21 @@ export default function Login() {
             }
         };
         fetchSignupConfig();
+    }, []);
+
+    useEffect(() => {
+        try {
+            const urlObj = new URL(window.location.href);
+            const hashStr = window.location.hash;
+            const modo = urlObj.searchParams.get('modo')
+                || new URLSearchParams(hashStr.split('?')[1]).get('modo');
+            if (modo === 'prueba-gratis') {
+                setCloserTrial(true);
+                setIsSignUp(true);
+            }
+        } catch (e) {
+            // no bloquea el resto del login si la URL es rara
+        }
     }, []);
 
     useEffect(() => {
@@ -434,6 +454,7 @@ export default function Login() {
                 {isSignUp && whatsappVerificationRequired === true && !isResetting && !isUpdatingPassword && (
                     <SignupVerification
                         branding={branding}
+                        closerTrial={closerTrial}
                         onDone={(msg) => { setIsSignUp(false); showMsg(msg, 'success'); }}
                     />
                 )}

@@ -72,7 +72,12 @@ const signupStartSchema = z.object({
     fullName: z.string().trim().min(2, 'Nombre muy corto').max(150),
     address: z.string().trim().min(5, 'Dirección muy corta').max(300),
     whatsappNumber: z.string().trim().regex(/^\+?[0-9]{8,15}$/, 'Número de WhatsApp inválido (incluí código de país)'),
-    businessDescription: z.string().trim().min(10, 'Contanos un poco más de tu negocio').max(1000)
+    businessDescription: z.string().trim().min(10, 'Contanos un poco más de tu negocio').max(1000),
+    // 11 sep 2026: viene de un link de campaña de prueba gratis (Plan
+    // Closer rediseñado) -- se guarda en pending_signups.closer_trial y
+    // viaja hasta POST /auth/register, donde activa closer_mode_enabled
+    // automático. Opcional, default false para cualquier registro normal.
+    closerTrial: z.boolean().optional()
 });
 
 const signupVerifySchema = z.object({
