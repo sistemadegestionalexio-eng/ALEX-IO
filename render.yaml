@@ -42,6 +42,17 @@ services:
     rootDir: client
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
+    # 15 sep 2026: sin esto, Render busca un archivo físico para cada URL
+    # (sitio estático puro) -- cualquier link directo a una ruta de React
+    # Router (/login, /dashboard, /partners, etc., no solo navegación
+    # interna por <Link>) devuelve "Not Found" en vez de servir la SPA y
+    # dejar que el router del cliente resuelva la ruta. Confirmado en
+    # producción real: alexio.online/login?modo=prueba-gratis -- el link
+    # de campaña de la sección "Plan Closer" -- daba "Not Found".
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
     headers:
       # 5 sep 2026: auditoría externa de seguridad de alexio.online encontró
       # que este sitio estático (whatsapp-fullstack-1, sin Helmet -- a

@@ -25,6 +25,13 @@ const AlexIoLogo = ({ size = 42, iconOnly = false, circle = false, ring = false 
   const src = iconOnly ? '/logo-alexio-icon.png' : '/logo-alexio-lockup.png';
   const ratio = iconOnly ? 300 / 360 : 1013 / 360; // ancho/alto reales de cada asset
 
+  // 15 sep 2026 (v3): el centerpiece del hero (`iconOnly circle`) quedó
+  // con el mismo problema que el nav/footer tenían antes de la última
+  // vuelta -- object-fit:cover en un PNG que no es perfectamente cuadrado
+  // recorta el ícono justo al borde del círculo (antena/burbuja pegadas
+  // al aro), sin aire. Mismo tratamiento `ring` de nav/footer, pero con
+  // el ícono solo (sin el wordmark ancho, que no entra bien a esa escala)
+  // y con padding real vía object-fit:contain en vez de cover.
   if (ring) {
     const ringWidth = Math.max(2, size * 0.035);
     return (
@@ -55,9 +62,11 @@ const AlexIoLogo = ({ size = 42, iconOnly = false, circle = false, ring = false 
           }}
         >
           <img
-            src="/logo-alexio-lockup.png"
+            src={iconOnly ? '/logo-alexio-icon.png' : '/logo-alexio-lockup.png'}
             alt="ALEX IO"
-            style={{ width: '76%', height: 'auto', objectFit: 'contain' }}
+            style={iconOnly
+              ? { width: '58%', height: '58%', objectFit: 'contain' }
+              : { width: '76%', height: 'auto', objectFit: 'contain' }}
           />
         </div>
       </div>
@@ -1564,7 +1573,7 @@ const LandingPage = () => {
           {/* Columna 2: Robot */}
           <div className="hero-col-center">
             <div className="hero-logo-container">
-              <AlexIoLogo size={180} iconOnly circle />
+              <AlexIoLogo size={180} iconOnly ring />
             </div>
           </div>
 
