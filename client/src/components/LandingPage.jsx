@@ -4,91 +4,37 @@ import SeoHead from './SeoHead';
 import SignupVerification from './SignupVerification';
 import { fetchJsonWithApiFallback } from '../api';
 
-// Logo lockup real (icono + wordmark "ALEX IO"), reemplaza el circulo
-// "Neural Command" viejo -- ver /public/logo-alexio-lockup.png (nav/footer,
-// horizontal, con wordmark) y /public/logo-alexio-icon.png (solo el icono,
-// para el centerpiece del hero).
-// 11 sep 2026: `circle` fuerza el badge redondo pedido explícitamente por
-// el dueño (mismo espíritu que el viejo circulo "Neural Command", pero con
-// el icono/marca actual) -- recorta el ícono cuadrado en un círculo real
-// vía un contenedor de igual ancho/alto + object-fit:cover, en vez de solo
-// redondear las esquinas del rectángulo (lo que antes daba una píldora,
-// no un círculo).
-// 15 sep 2026 (v2, con segunda captura de referencia más precisa): `ring`
-// es el logo real de nav/footer -- círculo negro con el lockup horizontal
-// real (ícono + wordmark "ALEX IO" lado a lado, mismo PNG de siempre) y un
-// anillo/borde en degradé cobre alrededor, tal cual la referencia. Se arma
-// con 2 círculos anidados (el de afuera es el color del anillo, el de
-// adentro es negro con un padding = grosor del anillo) en vez del truco de
-// doble-background-gradient -- más simple y más fácil de leer.
-const AlexIoLogo = ({ size = 42, iconOnly = false, circle = false, ring = false }) => {
-  const src = iconOnly ? '/logo-alexio-icon.png' : '/logo-alexio-lockup.png';
-  const ratio = iconOnly ? 300 / 360 : 1013 / 360; // ancho/alto reales de cada asset
-
-  // 15 sep 2026 (v3): el centerpiece del hero (`iconOnly circle`) quedó
-  // con el mismo problema que el nav/footer tenían antes de la última
-  // vuelta -- object-fit:cover en un PNG que no es perfectamente cuadrado
-  // recorta el ícono justo al borde del círculo (antena/burbuja pegadas
-  // al aro), sin aire. Mismo tratamiento `ring` de nav/footer, pero con
-  // el ícono solo (sin el wordmark ancho, que no entra bien a esa escala)
-  // y con padding real vía object-fit:contain en vez de cover.
-  if (ring) {
-    const ringWidth = Math.max(3, size * 0.06);
-    return (
-      <div
-        style={{
-          width: `${size}px`,
-          height: `${size}px`,
-          borderRadius: '50%',
-          background: 'linear-gradient(135deg, #8a4a1f 0%, #e8975a 45%, #8a4a1f 100%)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-          padding: `${ringWidth}px`,
-          boxSizing: 'border-box'
-        }}
-      >
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            borderRadius: '50%',
-            background: '#000000',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden'
-          }}
-        >
-          <img
-            src={iconOnly ? '/logo-alexio-icon.png' : '/logo-alexio-lockup.png'}
-            alt="ALEX IO"
-            style={iconOnly
-              ? { width: '58%', height: '58%', objectFit: 'contain' }
-              : { width: '76%', height: 'auto', objectFit: 'contain' }}
-          />
-        </div>
-      </div>
-    );
-  }
-
-  if (circle) {
-    return (
-      <div style={{ width: `${size}px`, height: `${size}px`, borderRadius: '50%', overflow: 'hidden', flexShrink: 0 }}>
-        <img src={src} alt="ALEX IO" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-      </div>
-    );
-  }
-
-  return (
+// 11 sep 2026: rediseño final del logo pedido por el dueño -- se sacaron
+// TODAS las variantes anteriores (badge stacked, ring con degradé cobre,
+// circle con object-fit:cover) porque ninguna coincidía con la imagen que
+// subió como referencia definitiva. Ahora hay UN solo tratamiento, usado
+// en los 3 lugares (nav/hero/footer) sin excepción: el lockup real tal
+// cual está en el archivo (icono + "ALEX"/"IO", fondo negro ya incluido
+// en el propio PNG) recortado en un círculo simple, sin anillo ni borde.
+// object-fit:contain (no cover) para no recortar el wordmark ancho --
+// como el fondo del PNG y el del contenedor son el mismo negro, el
+// recorte se ve como un círculo limpio con la marca centrada.
+const AlexIoLogo = ({ size = 42 }) => (
+  <div
+    style={{
+      width: `${size}px`,
+      height: `${size}px`,
+      borderRadius: '50%',
+      overflow: 'hidden',
+      flexShrink: 0,
+      background: '#000000',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center'
+    }}
+  >
     <img
-      src={src}
+      src="/logo-alexio-lockup.png"
       alt="ALEX IO"
-      style={{ height: `${size}px`, width: `${size * ratio}px`, flexShrink: 0, objectFit: 'contain', borderRadius: iconOnly ? `${size * 0.18}px` : `${size * 0.22}px` }}
+      style={{ width: '78%', height: 'auto', objectFit: 'contain' }}
     />
-  );
-};
+  </div>
+);
 
 // 11 sep 2026: formulario de registro para "closers"/corredores directo en
 // la landing, pedido explícito del dueño -- reusa el mismo flujo verificado
@@ -1521,7 +1467,7 @@ const LandingPage = () => {
       {/* NAV */}
       <nav id="nav">
         <a className="nav-logo" href="#" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
-          <AlexIoLogo size={48} iconOnly ring />
+          <AlexIoLogo size={48} />
         </a>
         <div className="nav-links">
           <div style={{position:'relative', display:'inline-block'}}>
@@ -1587,7 +1533,7 @@ const LandingPage = () => {
           {/* Columna 2: Robot */}
           <div className="hero-col-center">
             <div className="hero-logo-container">
-              <AlexIoLogo size={180} iconOnly ring />
+              <AlexIoLogo size={180} />
             </div>
           </div>
 
@@ -1852,7 +1798,7 @@ const LandingPage = () => {
       <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b2)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
         <div style={{display:'flex', justifyContent:'space-between', width:'100%', alignItems:'center', flexWrap:'wrap', gap:'16px'}}>
           <div className="foot-logo" style={{ display: 'flex', alignItems: 'center' }}>
-            <AlexIoLogo size={38} iconOnly ring />
+            <AlexIoLogo size={38} />
           </div>
           <div style={{display:'flex', gap:'20px', flexWrap:'wrap', justifyContent:'center'}}>
             <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Política de Privacidad</a>
