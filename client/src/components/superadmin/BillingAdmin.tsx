@@ -80,6 +80,22 @@ export default function BillingAdmin() {
         }
     };
 
+    // 11 sep 2026: toggle real de Campañas de Growth por tenant -- el resto
+    // de los addons (Seguimiento, Voz, Telnyx, Grupos de WhatsApp, Dialer)
+    // no necesitan esto: Seguimiento ya lo activa el propio tenant desde su
+    // dashboard, y los demás ya vienen incluidos solo con estar en
+    // Enterprise (addonAccess.js's hasAddon(), sin acción manual).
+    const toggleCampaigns = async (tenantId: string, enabled: boolean) => {
+        try {
+            await api.post('/api/superadmin/set-addon', { tenantId, addon: 'campaigns_purchased', enabled });
+            setActionMsg(`✅ Campañas de Growth ${enabled ? 'activadas' : 'desactivadas'}`);
+            await fetchData();
+            setTimeout(() => setActionMsg(''), 3000);
+        } catch (e: any) {
+            setActionMsg('❌ Error: ' + (e.response?.data?.error || e.message));
+        }
+    };
+
     const addCredits = async (tenantId: string, credits: number) => {
         try {
             await api.post('/api/superadmin/add-credits', { tenantId, credits });
@@ -274,6 +290,28 @@ export default function BillingAdmin() {
                                                             className="px-3 py-1.5 bg-indigo-800 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg">
                                                             +12 meses
                                                         </button>
+                                                    </div>
+
+                                                    {/* Addon: Campañas de Growth -- único addon con toggle manual acá.
+                                                        Seguimiento lo activa el propio tenant desde su dashboard;
+                                                        Voz/Telnyx/Grupos de WhatsApp/Dialer ya vienen incluidos solo
+                                                        con estar en Enterprise (hasAddon(), sin acción manual). */}
+                                                    <div className="mt-4">
+                                                        <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">
+                                                            Campañas de Growth
+                                                        </label>
+                                                        {(t.plan || 'FREE').toUpperCase() === 'ENTERPRISE' ? (
+                                                            <span className="text-xs text-amber-400">✓ Incluido en Enterprise</span>
+                                                        ) : (
+                                                            <button
+                                                                onClick={() => toggleCampaigns(t.id, !t.campaigns_purchased)}
+                                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all
+                                                                    ${t.campaigns_purchased
+                                                                        ? 'bg-emerald-900 text-emerald-300 hover:bg-emerald-800'
+                                                                        : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>
+                                                                {t.campaigns_purchased ? '✓ Activado — click para desactivar' : 'Desactivado — click para activar'}
+                                                            </button>
+                                                        )}
                                                     </div>
 
                                                     {/* Alta manual por transferencia -- comisión de afiliado a mano */}

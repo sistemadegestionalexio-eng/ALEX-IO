@@ -590,9 +590,13 @@ router.get('/billing-overview', async (req, res) => {
         // teléfono/email de contacto que deja el closer al tocar el
         // paywall, para que el SuperAdmin pueda hacer seguimiento
         // comercial sin abrir Supabase a mano.
+        // 11 sep 2026: se suma `campaigns_purchased` a esta misma query (una
+        // sola query batch, ya existente para Plan Closer) -- así la ficha
+        // de cada tenant en BillingAdmin.tsx puede mostrar/prender el addon
+        // de Campañas sin una consulta aparte.
         const { data: closerSettings } = await db
             .from('business_settings')
-            .select('tenant_id, closer_mode_enabled, closer_contact_phone, closer_contact_email, closer_free_leads_used, closer_paid_campaign_credits')
+            .select('tenant_id, closer_mode_enabled, closer_contact_phone, closer_contact_email, closer_free_leads_used, closer_paid_campaign_credits, campaigns_purchased')
             .in('tenant_id', tenantIds);
         const closerByTenant = {};
         for (const c of closerSettings || []) closerByTenant[c.tenant_id] = c;
@@ -603,7 +607,8 @@ router.get('/billing-overview', async (req, res) => {
                 ? Math.round((u.monthly_messages_used / u.monthly_message_limit) * 100)
                 : 0,
             recent_payments: paymentsByTenant[u.id] || [],
-            closer: closerByTenant[u.id] || null
+            closer: closerByTenant[u.id] || null,
+            campaigns_purchased: !!closerByTenant[u.id]?.campaigns_purchased
         }));
 
         // 22 agosto 2026: users.plan tiene mayúscula y minúscula mezcladas en
