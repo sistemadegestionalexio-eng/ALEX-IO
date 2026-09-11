@@ -14,41 +14,52 @@ import { fetchJsonWithApiFallback } from '../api';
 // vía un contenedor de igual ancho/alto + object-fit:cover, en vez de solo
 // redondear las esquinas del rectángulo (lo que antes daba una píldora,
 // no un círculo).
-// 15 sep 2026: `badge` es el logo real de nav/footer, pedido con una
-// captura de referencia puntual (círculo negro, ícono arriba, wordmark
-// "ALEX IO" abajo, ambos dentro del mismo círculo) -- no existe un asset
-// así generado, se arma el mismo lockup con CSS: el icono (ya con fondo
-// negro sólido, sin transparencia) sobre un contenedor también negro
-// (se funden sin costura) + el wordmark real en texto, mismo split de
-// color blanco/naranja que ya usa el lockup PNG.
-const AlexIoLogo = ({ size = 42, iconOnly = false, circle = false, badge = false }) => {
+// 15 sep 2026 (v2, con segunda captura de referencia más precisa): `ring`
+// es el logo real de nav/footer -- círculo negro con el lockup horizontal
+// real (ícono + wordmark "ALEX IO" lado a lado, mismo PNG de siempre) y un
+// anillo/borde en degradé cobre alrededor, tal cual la referencia. Se arma
+// con 2 círculos anidados (el de afuera es el color del anillo, el de
+// adentro es negro con un padding = grosor del anillo) en vez del truco de
+// doble-background-gradient -- más simple y más fácil de leer.
+const AlexIoLogo = ({ size = 42, iconOnly = false, circle = false, ring = false }) => {
   const src = iconOnly ? '/logo-alexio-icon.png' : '/logo-alexio-lockup.png';
   const ratio = iconOnly ? 300 / 360 : 1013 / 360; // ancho/alto reales de cada asset
 
-  if (badge) {
+  if (ring) {
+    const ringWidth = Math.max(2, size * 0.035);
     return (
       <div
         style={{
           width: `${size}px`,
           height: `${size}px`,
           borderRadius: '50%',
-          background: '#000000',
+          background: 'linear-gradient(135deg, #8a4a1f 0%, #e8975a 45%, #8a4a1f 100%)',
           display: 'flex',
-          flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
           flexShrink: 0,
-          overflow: 'hidden'
+          padding: `${ringWidth}px`,
+          boxSizing: 'border-box'
         }}
       >
-        <img
-          src="/logo-alexio-icon.png"
-          alt=""
-          style={{ width: `${size * 0.56}px`, height: `${size * 0.56}px`, objectFit: 'contain' }}
-        />
-        <span style={{ fontSize: `${size * 0.15}px`, fontWeight: 800, letterSpacing: '0.01em', lineHeight: 1, marginTop: `${size * 0.02}px`, whiteSpace: 'nowrap' }}>
-          <span style={{ color: '#fff' }}>ALEX</span> <span style={{ color: '#f97316' }}>IO</span>
-        </span>
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            borderRadius: '50%',
+            background: '#000000',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden'
+          }}
+        >
+          <img
+            src="/logo-alexio-lockup.png"
+            alt="ALEX IO"
+            style={{ width: '76%', height: 'auto', objectFit: 'contain' }}
+          />
+        </div>
       </div>
     );
   }
@@ -1487,7 +1498,7 @@ const LandingPage = () => {
       {/* NAV */}
       <nav id="nav">
         <a className="nav-logo" href="#" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
-          <AlexIoLogo size={46} badge />
+          <AlexIoLogo size={48} ring />
         </a>
         <div className="nav-links">
           <div style={{position:'relative', display:'inline-block'}}>
@@ -1818,7 +1829,7 @@ const LandingPage = () => {
       <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b2)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
         <div style={{display:'flex', justifyContent:'space-between', width:'100%', alignItems:'center', flexWrap:'wrap', gap:'16px'}}>
           <div className="foot-logo" style={{ display: 'flex', alignItems: 'center' }}>
-            <AlexIoLogo size={36} badge />
+            <AlexIoLogo size={38} ring />
           </div>
           <div style={{display:'flex', gap:'20px', flexWrap:'wrap', justifyContent:'center'}}>
             <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Política de Privacidad</a>

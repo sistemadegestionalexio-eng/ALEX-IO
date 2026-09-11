@@ -813,8 +813,15 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
                     memories.forEach(m => {
                         section += `- ${m.content} (${m.category}, relevancia: ${m.importance})\n`;
                     });
-                    // Touch memories (async, no bloquea)
-                    supabase.rpc('touch_memories', { p_ids: memories.map(m => m.id) }).catch(() => {});
+                    // Touch memories (async, no bloquea). No se le encadena
+                    // .catch() directo -- el builder de supabase-js es
+                    // thenable pero no implementa .catch() como método
+                    // propio (mismo anti-patrón ya documentado en este
+                    // proyecto), tira "X.catch is not a function" en vez de
+                    // rechazar la promesa. Se usa .then(onFulfilled) leyendo
+                    // el {error} del resultado en su lugar.
+                    supabase.rpc('touch_memories', { p_ids: memories.map(m => m.id) })
+                        .then(({ error }) => { if (error) console.warn('⚠️ [Memory] touch_memories RPC error:', error.message); });
                     return section;
                 } catch (e) {
                     console.warn('⚠️ [LongTermMemory] Search failed:', e.message);
@@ -1824,14 +1831,21 @@ Bot: ${botRes}`;
             console.log(`🧠 [Memory] Guardando: "${fact.content.substring(0, 60)}..."`);
             const embedding = await getEmbedding(fact.content);
             if (embedding) {
-                await supabase.rpc('upsert_customer_memory', {
+                // Mismo motivo que touch_memories arriba -- .catch() directo
+                // sobre el builder de supabase-js tira "X.catch is not a
+                // function" en vez de capturar un error real del RPC. Se
+                // await-ea y se revisa el {error} devuelto, envuelto por el
+                // try/catch de la función (mismo criterio que el resto del
+                // proyecto para RPCs con `await`).
+                const { error: upsertErr } = await supabase.rpc('upsert_customer_memory', {
                     p_tenant_id:   tenantId,
                     p_customer_id: customerId,
                     p_content:     fact.content,
                     p_embedding:   embedding,
                     p_category:    fact.category || 'fact',
                     p_importance:  fact.importance || 3
-                }).catch(e => console.warn('⚠️ [Memory] upsert_customer_memory RPC error:', e.message));
+                });
+                if (upsertErr) console.warn('⚠️ [Memory] upsert_customer_memory RPC error:', upsertErr.message);
             }
         }
     } catch (memErr) {

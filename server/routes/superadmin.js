@@ -211,55 +211,33 @@ router.get('/bots-health', async (req, res) => {
     const to = from + limit;
 
     try {
-        // 1. Obtener todos los bots de la tabla bots
-        const botsResult = await safeQuery(() =>
-            db.from('bots').select('id, tenant_id, name, status, created_at, updated_at')
-                .order('updated_at', { ascending: false })
-        );
-
-        // 2. Obtener todas las sesiones de whatsapp_sessions
+        // Antes esto también consultaba `bots` (id/tenant_id/name/status/
+        // created_at/updated_at) y trataba de cruzarla con
+        // `whatsapp_sessions` por `sessionsMap.get(b.id)` -- pero `bots.id`
+        // es un UUID propio, distinto de `instance_id` (formato
+        // `v5_<uuid>`), confirmado ya en otra investigación de este mismo
+        // proyecto (0 de 15 bots coincidían) -- ese cruce nunca podía
+        // encontrar nada. Encima `bots.updated_at` no existe como columna
+        // real, así que la query fallaba siempre (vía safeQuery, quedaba en
+        // silencio con `data:[]`) -- el bloque de abajo nunca aportaba
+        // nada, solo generaba el warning en cada request. `whatsapp_sessions`
+        // ya tiene todo lo que esta pantalla necesita (estado real de
+        // conexión, provider, última actividad) -- mismo criterio ya
+        // aplicado en /my-connectors y /connector-overview.
         const sessionsResult = await safeQuery(() =>
             db.from('whatsapp_sessions')
                 .select('instance_id, tenant_id, company_name, status, provider, updated_at')
                 .order('updated_at', { ascending: false })
         );
 
-        const sessionsMap = new Map();
-        for (const s of sessionsResult.data || []) {
-            sessionsMap.set(s.instance_id, s);
-        }
-
-        const mergedBots = [];
-        const seenInstanceIds = new Set();
-
-        // 3. Procesar bots y cruzarlos con su sesión si existe
-        for (const b of botsResult.data || []) {
-            const session = sessionsMap.get(b.id);
-            seenInstanceIds.add(b.id);
-
-            mergedBots.push({
-                instance_id: b.id,
-                tenant_id:   b.tenant_id || (session ? session.tenant_id : null),
-                name:        b.name || (session ? session.company_name : b.id),
-                status:      (session ? session.status : (b.status || 'OFFLINE')).toUpperCase(),
-                provider:    (session ? session.provider : 'baileys'),
-                updated_at:  b.updated_at || b.created_at,
-            });
-        }
-
-        // 4. Agregar sesiones que no tengan un registro correspondiente en la tabla bots
-        for (const s of sessionsResult.data || []) {
-            if (!seenInstanceIds.has(s.instance_id)) {
-                mergedBots.push({
-                    instance_id: s.instance_id,
-                    tenant_id:   s.tenant_id,
-                    name:        s.company_name || s.instance_id,
-                    status:      (s.status || 'OFFLINE').toUpperCase(),
-                    provider:    s.provider || 'baileys',
-                    updated_at:  s.updated_at,
-                });
-            }
-        }
+        const mergedBots = (sessionsResult.data || []).map(s => ({
+            instance_id: s.instance_id,
+            tenant_id:   s.tenant_id,
+            name:        s.company_name || s.instance_id,
+            status:      (s.status || 'OFFLINE').toUpperCase(),
+            provider:    s.provider || 'baileys',
+            updated_at:  s.updated_at,
+        }));
 
         const paginatedBots = mergedBots.slice(from, to);
         const total = mergedBots.length;
@@ -853,6 +831,20 @@ router.get('/ai-costs-detail', async (req, res) => {
         })).sort((a, b) => b.cost_usd - a.cost_usd);
 
         res.json({ costs });
+    } catch (e) {
+        res.status(500).json({ error: safeError(e) });
+    }
+});
+
+// ── GET /api/superadmin/workers ───────────────────────────────
+// Faltaba -- ControlCenter.tsx (pestaña "Workers") ya llama a esta ruta
+// desde que se escribió, pero acá solo existían POST/PATCH -- cualquier
+// carga de esa pestaña tiraba 404 real, confirmado en logs de producción.
+router.get('/workers', async (req, res) => {
+    try {
+        const { data, error } = await db.from('workers').select('*').order('id', { ascending: true });
+        if (error) throw error;
+        res.json({ workers: data || [] });
     } catch (e) {
         res.status(500).json({ error: safeError(e) });
     }
