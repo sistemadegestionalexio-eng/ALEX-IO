@@ -43,9 +43,9 @@ const AlexIoLogo = ({ size = 42 }) => (
 // server/routes/signupVerification.js). Se envuelve en un contenedor con
 // data-theme="dark" fijo (mismo criterio ya usado en Login.jsx, sección 46
 // de CLAUDE.md) para que las clases glass-input/glass-btn (definidas por
-// tokens de tema en index.css) resuelvan bien sin depender del toggle
-// claude-light/claude-dark propio de esta página, que usa una escala de
-// variables CSS distinta.
+// tokens de tema en index.css) resuelvan bien, sin depender de la paleta
+// de marca fija propia de esta página (--bg/--tx/etc., sección 12 sep
+// 2026), que usa una escala de variables CSS distinta.
 const CloserTrialSection = () => {
   const [whatsappVerificationRequired, setWhatsappVerificationRequired] = useState(null);
   const [doneMsg, setDoneMsg] = useState('');
@@ -101,7 +101,6 @@ const CloserTrialSection = () => {
 
 const LandingPage = () => {
   const navigate = useNavigate();
-  const [theme, setTheme] = useState('claude-light');
   const [lang, setLang] = useState('es');
 
   // 15 sep 2026: la app usa HashRouter -- un link de campaña compartido
@@ -119,8 +118,6 @@ const LandingPage = () => {
   }, []);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    
     const handleScroll = () => {
       const nav = document.getElementById('nav');
       nav?.classList.toggle('stuck', window.scrollY > 40);
@@ -162,10 +159,8 @@ const LandingPage = () => {
     }
 
     return () => window.removeEventListener('scroll', handleScroll);
-  }, [theme]);
+  }, []);
 
-  const toggleTheme = () => setTheme(theme === 'claude-light' ? 'claude-dark' : 'claude-light');
-  
   const scroll2 = (id) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -980,46 +975,31 @@ const LandingPage = () => {
         @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700;1,900&family=DM+Mono&display=swap');
 
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-        :root { 
+        :root {
           --gold:#FF6A00; /* ALEX IO Orange */
           --gold2:#e05f00;
           --gold3:#ff8a33;
           --gold-glow:rgba(255, 106, 0, 0.35);
           --gold-dim:rgba(255, 106, 0, 0.06);
           --gold-mid:rgba(255, 106, 0, 0.15);
-          --ff:'Outfit', 'Plus Jakarta Sans', sans-serif; 
-          --fb:'Plus Jakarta Sans', 'Outfit', sans-serif; 
-          --fm:'DM Mono',monospace; 
+          --ff:'Outfit', 'Plus Jakarta Sans', sans-serif;
+          --fb:'Plus Jakarta Sans', 'Outfit', sans-serif;
+          --fm:'DM Mono',monospace;
+
+          /* 12 sep 2026: paleta de marca fija (ver informe de Marketing) --
+             la landing pública ya no sigue el toggle claro/oscuro del resto
+             de la app (ese sigue vivo en dashboard/login vía ThemeContext),
+             tiene su propia identidad de marca única. */
+          --bg:#F4EDE4; /* Cream */
+          --bg2:#EAE1D5;
+          --bg3:#DDD2C2;
+          --tx:#080808; /* Black */
+          --tm:#4A4540;
+          --td:#6F6A65; /* Gray */
+          --glass:rgba(0,0,0,0.02);
+          --glass-h:rgba(0,0,0,0.04);
         }
-        
-        [data-theme="claude-light"] { 
-          --bg:#F5EFE9; /* Tostado claro background */
-          --bg2:#ECE6DE; 
-          --bg3:#E2DACF; 
-          --tx:#000000; /* Pure black text */
-          --tm:#4A4540; 
-          --td:#7A736D; 
-          --glass:rgba(0,0,0,0.02); 
-          --glass-h:rgba(0,0,0,0.04); 
-          --bg-logo:#ECE6DE; 
-          --logo-ring:#FF6A00;
-          --logo-text:#FF6A00;
-        }
-        
-        [data-theme="claude-dark"] { 
-          --bg:#0a0a0f; /* Pure dark black */
-          --bg2:#111827; /* Dark slate card background */
-          --bg3:#1f2937; /* Borders */
-          --tx:#FFFFFF; /* Pure white text */
-          --tm:#9ca3af; 
-          --td:#6b7280; 
-          --glass:rgba(255,255,255,0.02); 
-          --glass-h:rgba(255,255,255,0.04); 
-          --bg-logo:#0a0a0f; 
-          --logo-ring:#FF6A00;
-          --logo-text:#FF6A00;
-        }
-        
+
         body{background:var(--bg);color:var(--tx);font-family:var(--fb);overflow-x:hidden;}
         .landing-root { background: var(--bg); color: var(--tx); font-family: var(--fb); }
         
@@ -1496,14 +1476,6 @@ const LandingPage = () => {
           </div>
         </div>
         <div className="nav-r">
-          <button 
-            className="theme-btn" 
-            onClick={toggleTheme} 
-            style={{marginRight:'15px', background:'none', border:'none', cursor:'pointer', fontSize:'16px'}}
-            aria-label={theme === 'claude-light' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'}
-          >
-            {theme === 'claude-light' ? '🌙' : '☀️'}
-          </button>
           <button className="btn-gd" onClick={handleEnter}>{t.access}</button>
         </div>
       </nav>
