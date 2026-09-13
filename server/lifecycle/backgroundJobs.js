@@ -98,6 +98,16 @@ function startBackgroundProcessors() {
     } catch (groupContentErr) {
         console.error('❌ Failed to start WhatsApp group content processor:', groupContentErr.message);
     }
+
+    // Export de participantes de grupo a CSV, en tandas (pedido explícito,
+    // 12 sep 2026, separado del CRM) -- procesa 50 participantes por job
+    // pendiente cada 10 min, para no generar un pico de actividad de golpe.
+    try {
+        const { startGroupCsvExportProcessor } = require('../services/whatsapp/whatsappGroupService');
+        startGroupCsvExportProcessor(10 * 60 * 1000); // cada 10 minutos
+    } catch (groupCsvErr) {
+        console.error('❌ Failed to start WhatsApp group CSV export processor:', groupCsvErr.message);
+    }
 }
 
 // Cron de billing (expiración + reset mensual) + limpieza de sesiones stale

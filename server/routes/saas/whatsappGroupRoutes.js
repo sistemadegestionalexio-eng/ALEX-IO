@@ -19,7 +19,7 @@ const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../../services/s
 const { hasAddon } = require('../../services/addonAccess');
 const { verifyInstanceOwnership } = require('../../services/whatsapp/instanceOwnership');
 const { whatsappSockets } = require('../../services/whatsapp/whatsappRuntimeState');
-const { extractInviteCode, importGroupContactsAsLeads } = require('../../services/whatsapp/whatsappGroupService');
+const { extractInviteCode, importGroupContactsAsLeads, startGroupCsvExportJob } = require('../../services/whatsapp/whatsappGroupService');
 
 const db = () => supabaseAdmin || supabase;
 const isProd = process.env.NODE_ENV === 'production';
@@ -32,6 +32,19 @@ const hasPurchasedAddon = (req) => hasAddon(req, 'whatsapp_groups_purchased');
 // las 2 mitigaciones de riesgo de esta feature: cooldown entre lecturas
 // del mismo grupo + escritura en lotes (ver importGroupContactsAsLeads).
 const IMPORT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+// Export a CSV (12 sep 2026, pedido explícito: separado del import de
+// leads de arriba, "no mezclar con los de CRM") -- cooldown propio e
+// independiente del de leads, aunque comparten el mismo consentimiento de
+// fondo (contacts_import_consent_at: autorización para sacar los
+// contactos de este grupo, sin importar a qué formato terminen yendo).
+const CSV_EXPORT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+function csvEscape(value) {
+    const s = value === null || value === undefined ? '' : String(value);
+    if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+}
 
 const DEFAULT_SETTINGS = {
     enabled: false,
@@ -247,6 +260,153 @@ router.post('/:groupJid/import-contacts', async (req, res) => {
         res.json({ success: true, ...result });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e, 'No se pudieron importar los contactos del grupo.') });
+    }
+});
+
+// POST /api/saas/whatsapp-groups/:groupJid/csv-export/start
+// { instanceId, groupSubject?, consent? }
+//
+// Arranca un export de los participantes del grupo a CSV -- SEPARADO del
+// import de leads de arriba, no toca la tabla `leads` para nada (pedido
+// explícito del dueño). La lectura de WhatsApp es una sola llamada; el
+// archivo se arma de a tandas de 50 cada 10 min (ver
+// whatsappGroupService.js's checkGroupCsvExportJobs), para no generar un
+// pico de actividad de golpe -- se consulta el avance con
+// GET .../csv-export/:jobId/status.
+router.post('/:groupJid/csv-export/start', async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const { groupJid } = req.params;
+        const { instanceId, groupSubject, consent } = req.body || {};
+        if (!instanceId || !groupJid) return res.status(400).json({ error: 'instanceId y groupJid requeridos' });
+        if (!(await verifyInstanceOwnership(instanceId, req.tenant.id))) {
+            return res.status(404).json({ error: 'Bot no encontrado' });
+        }
+
+        const { data: existingSettings } = await db()
+            .from('whatsapp_group_settings')
+            .select('contacts_import_consent_at')
+            .eq('instance_id', instanceId)
+            .eq('group_jid', groupJid)
+            .maybeSingle();
+
+        if (!existingSettings?.contacts_import_consent_at) {
+            if (!consent) {
+                return res.status(400).json({
+                    error: 'Tenés que confirmar que tenés autorización para extraer los contactos de este grupo antes de exportar.',
+                    code: 'CONSENT_REQUIRED',
+                });
+            }
+            const { error: consentErr } = await db()
+                .from('whatsapp_group_settings')
+                .upsert({
+                    tenant_id: req.tenant.id,
+                    instance_id: instanceId,
+                    group_jid: groupJid,
+                    ...(groupSubject ? { group_subject: groupSubject } : {}),
+                    contacts_import_consent_at: new Date().toISOString(),
+                }, { onConflict: 'instance_id,group_jid' });
+            if (consentErr) throw consentErr;
+        }
+
+        // Cooldown propio (independiente del de leads): no arrancar un
+        // export nuevo de este mismo grupo si ya hay uno de las últimas 24hs.
+        const { data: recentJob } = await db()
+            .from('whatsapp_group_csv_exports')
+            .select('created_at')
+            .eq('instance_id', instanceId)
+            .eq('group_jid', groupJid)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (recentJob?.created_at) {
+            const elapsedMs = Date.now() - new Date(recentJob.created_at).getTime();
+            if (elapsedMs < CSV_EXPORT_COOLDOWN_MS) {
+                const hoursLeft = Math.ceil((CSV_EXPORT_COOLDOWN_MS - elapsedMs) / (60 * 60 * 1000));
+                return res.status(429).json({
+                    error: `Ya exportaste este grupo hace poco -- esperá ${hoursLeft}h más antes de repetirlo (evita patrones de actividad repetitiva).`,
+                    code: 'EXPORT_COOLDOWN',
+                });
+            }
+        }
+
+        const sock = whatsappSockets.get(instanceId);
+        if (!sock) return res.status(409).json({ error: 'El bot no está conectado ahora mismo -- reconectalo e intentá de nuevo.' });
+
+        const result = await startGroupCsvExportJob({
+            sock, instanceId, tenantId: req.tenant.id, groupJid, groupSubject,
+        });
+
+        res.json({ success: true, ...result });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e, 'No se pudo iniciar el export de contactos del grupo.') });
+    }
+});
+
+// GET /api/saas/whatsapp-groups/csv-export/:jobId/status
+router.get('/csv-export/:jobId/status', async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const { jobId } = req.params;
+        const { data: job, error } = await db()
+            .from('whatsapp_group_csv_exports')
+            .select('id, tenant_id, status, total_participants, processed_count, error_message')
+            .eq('id', jobId)
+            .maybeSingle();
+        if (error) throw error;
+        if (!job || job.tenant_id !== req.tenant.id) return res.status(404).json({ error: 'Export no encontrado' });
+
+        res.json({
+            status: job.status,
+            totalParticipants: job.total_participants,
+            processedCount: job.processed_count,
+            errorMessage: job.error_message || null,
+        });
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e, 'No se pudo consultar el estado del export.') });
+    }
+});
+
+// GET /api/saas/whatsapp-groups/csv-export/:jobId/download
+router.get('/csv-export/:jobId/download', async (req, res) => {
+    try {
+        if (!(await hasPurchasedAddon(req))) {
+            return res.status(403).json({ error: LOCKED_MESSAGE, code: 'ADDON_NOT_PURCHASED' });
+        }
+
+        const { jobId } = req.params;
+        const { data: job, error } = await db()
+            .from('whatsapp_group_csv_exports')
+            .select('id, tenant_id, group_subject, status, processed_rows')
+            .eq('id', jobId)
+            .maybeSingle();
+        if (error) throw error;
+        if (!job || job.tenant_id !== req.tenant.id) return res.status(404).json({ error: 'Export no encontrado' });
+        if (job.status !== 'completed') {
+            return res.status(409).json({ error: 'El export todavía no terminó de procesarse -- esperá a que el estado sea "completed".' });
+        }
+
+        const rows = Array.isArray(job.processed_rows) ? job.processed_rows : [];
+        const lines = ['telefono,jid,es_admin'];
+        for (const r of rows) {
+            lines.push([csvEscape(r.phone || ''), csvEscape(r.jid || ''), csvEscape(r.isAdmin ? 'si' : 'no')].join(','));
+        }
+        const csv = lines.join('\n');
+        const slug = String(job.group_subject || 'grupo').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'grupo';
+        const filename = `contactos-${slug}-${new Date().toISOString().slice(0, 10)}.csv`;
+
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.send(csv);
+    } catch (e) {
+        res.status(500).json({ error: safeMsg(e, 'No se pudo descargar el CSV.') });
     }
 });
 

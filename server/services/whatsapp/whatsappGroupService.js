@@ -255,21 +255,21 @@ async function checkGroupContentPosts() {
     }
 }
 
-// --- Importar contactos del grupo como leads (pedido explícito, 11 sep
-// 2026: "es para convertir en leads a grupos que ya estoy") ---
+// Resuelve la lista de participantes de un grupo a un formato genérico,
+// compartido por importGroupContactsAsLeads() y por el export a CSV -- una
+// sola llamada real a groupMetadata() (Baileys la devuelve completa, no
+// hay forma de leerla "de a partes"), un solo criterio de teléfono
+// real/opt-out para no duplicar esa lógica en 2 lugares.
 //
-// `sock.groupMetadata(jid).participants` devuelve la lista completa de
-// miembros sin importar si el bot es admin o miembro común -- confirmado
-// en la librería real de Baileys, no en la API oficial de Meta (que sí
-// restringe esto). Nunca pisa un lead ya existente (upsert con
-// `ignoreDuplicates:true` -- ON CONFLICT DO NOTHING real) para no
-// resetear temperatura/score/etapa de alguien que ya viene siendo
-// gestionado. Respeta opt_outs -- alguien que ya se dio de baja de este
-// tenant nunca se agrega como lead nuevo desde acá.
-async function importGroupContactsAsLeads({ sock, instanceId, tenantId, groupJid, groupSubject }) {
+// Mismo criterio ya establecido para chats @lid (sección 103): nunca se
+// adivina un teléfono real a partir de un @lid -- se devuelve igual el
+// participante, pero con `phone: null`, para que cada caller decida cómo
+// tratarlo (no ensuciar el CRM ni el CSV con un LID disfrazado de número).
+// Respeta opt_outs -- alguien que ya se dio de baja de este tenant nunca
+// se devuelve.
+async function resolveGroupParticipants({ sock, tenantId, groupJid }) {
     const metadata = await sock.groupMetadata(groupJid);
     const participants = metadata?.participants || [];
-
     const ownJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : null;
 
     const { data: optOutRows } = await db()
@@ -281,18 +281,13 @@ async function importGroupContactsAsLeads({ sock, instanceId, tenantId, groupJid
 
     let skippedOptedOut = 0;
     let skippedNoPhone = 0;
-    const rows = [];
-    const groupLabel = groupSubject || groupJid;
+    const resolved = [];
 
     for (const p of participants) {
         const jid = p.id;
         if (!jid) continue;
         if (ownJid && jidNormalizedUser(jid) === ownJid) continue; // nunca el propio bot
 
-        // Mismo criterio ya establecido para chats @lid (sección 103):
-        // nunca se adivina un teléfono real a partir de un @lid -- se
-        // guarda igual como lead, pero sin `phone`, para no ensuciar el
-        // CRM con un LID disfrazado de número real.
         const isRealNumber = jid.endsWith('@s.whatsapp.net');
         const phone = isRealNumber ? jid.split('@')[0].replace(/\D/g, '') : null;
 
@@ -300,18 +295,34 @@ async function importGroupContactsAsLeads({ sock, instanceId, tenantId, groupJid
             skippedOptedOut++;
             continue;
         }
-        if (!phone) skippedNoPhone++; // se importa igual, solo sin teléfono
+        if (!phone) skippedNoPhone++;
 
-        rows.push({
-            tenant_id: tenantId,
-            instance_id: instanceId,
-            remote_jid: jid,
-            phone,
-            temperature: 'COLD',
-            stage: 'new',
-            tags: [`grupo:${groupLabel}`],
-        });
+        resolved.push({ jid, phone, isAdmin: !!p.admin });
     }
+
+    return { totalParticipants: participants.length, resolved, skippedOptedOut, skippedNoPhone };
+}
+
+// --- Importar contactos del grupo como leads (pedido explícito, 11 sep
+// 2026: "es para convertir en leads a grupos que ya estoy") ---
+//
+// Nunca pisa un lead ya existente (upsert con `ignoreDuplicates:true` --
+// ON CONFLICT DO NOTHING real) para no resetear temperatura/score/etapa de
+// alguien que ya viene siendo gestionado.
+async function importGroupContactsAsLeads({ sock, instanceId, tenantId, groupJid, groupSubject }) {
+    const groupLabel = groupSubject || groupJid;
+    const { totalParticipants, resolved, skippedOptedOut, skippedNoPhone } =
+        await resolveGroupParticipants({ sock, tenantId, groupJid });
+
+    const rows = resolved.map(({ jid, phone }) => ({
+        tenant_id: tenantId,
+        instance_id: instanceId,
+        remote_jid: jid,
+        phone,
+        temperature: 'COLD',
+        stage: 'new',
+        tags: [`grupo:${groupLabel}`],
+    }));
 
     // Gradual, a pedido explícito del dueño (11 sep 2026): en vez de un solo
     // upsert masivo de golpe, se escribe en lotes chicos con una pausa real
@@ -337,15 +348,117 @@ async function importGroupContactsAsLeads({ sock, instanceId, tenantId, groupJid
         .eq('group_jid', groupJid);
     if (touchErr) console.warn(`[WhatsAppGroup] No se pudo actualizar contacts_last_imported_at (¿corriste 53_GROUP_CONTACTS_IMPORT_CONSENT.sql?):`, touchErr.message);
 
-    logBotEvent(instanceId, 'info', `Importados ${newLeadsCreated} leads nuevos del grupo "${groupLabel}"`, { groupJid, totalParticipants: participants.length, newLeadsCreated, skippedOptedOut });
+    logBotEvent(instanceId, 'info', `Importados ${newLeadsCreated} leads nuevos del grupo "${groupLabel}"`, { groupJid, totalParticipants, newLeadsCreated, skippedOptedOut });
 
     return {
-        totalParticipants: participants.length,
+        totalParticipants,
         newLeadsCreated,
         alreadyExisted: rows.length - newLeadsCreated,
         skippedOptedOut,
         skippedNoPhone,
     };
+}
+
+// --- Exportar participantes del grupo a un CSV, en tandas cada 10 min
+// (pedido explícito, 12 sep 2026: "no mezclar con los de CRM") ---
+//
+// Aclaración honesta: `groupMetadata()` ya trae la lista COMPLETA en una
+// sola llamada -- no hay forma de leerla "de a partes" desde WhatsApp. Lo
+// que se fracciona en el tiempo es el ARMADO de las filas del CSV
+// (`processCsvExportBatch`, llamado por el procesador de 10 min), para no
+// generar un pico de escritura de golpe. Nunca toca la tabla `leads`.
+const CSV_EXPORT_BATCH_SIZE = 50;
+
+async function startGroupCsvExportJob({ sock, tenantId, instanceId, groupJid, groupSubject }) {
+    const groupLabel = groupSubject || groupJid;
+    const { totalParticipants, resolved } = await resolveGroupParticipants({ sock, tenantId, groupJid });
+
+    const isDone = resolved.length === 0;
+    const { data, error } = await db()
+        .from('whatsapp_group_csv_exports')
+        .insert({
+            tenant_id: tenantId,
+            instance_id: instanceId,
+            group_jid: groupJid,
+            group_subject: groupLabel,
+            status: isDone ? 'completed' : 'pending',
+            participants_pending: resolved,
+            processed_rows: [],
+            total_participants: totalParticipants,
+            processed_count: 0,
+            ...(isDone ? { completed_at: new Date().toISOString() } : {}),
+        })
+        .select('id')
+        .single();
+    if (error) throw error;
+
+    logBotEvent(instanceId, 'info', `Export CSV iniciado para el grupo "${groupLabel}" (${totalParticipants} participantes)`, { groupJid, totalParticipants });
+    return { jobId: data.id, totalParticipants };
+}
+
+async function processCsvExportBatch(job) {
+    const pending = Array.isArray(job.participants_pending) ? job.participants_pending : [];
+    if (pending.length === 0) return; // ya completo -- checkGroupCsvExportJobs no debería traer esta fila de nuevo
+
+    const batch = pending.slice(0, CSV_EXPORT_BATCH_SIZE);
+    const remaining = pending.slice(CSV_EXPORT_BATCH_SIZE);
+    const processedRows = [...(Array.isArray(job.processed_rows) ? job.processed_rows : []), ...batch];
+    const isDone = remaining.length === 0;
+
+    const { error } = await db().from('whatsapp_group_csv_exports')
+        .update({
+            participants_pending: remaining,
+            processed_rows: processedRows,
+            processed_count: processedRows.length,
+            status: isDone ? 'completed' : 'running',
+            updated_at: new Date().toISOString(),
+            ...(isDone ? { completed_at: new Date().toISOString() } : {}),
+        })
+        .eq('id', job.id);
+    if (error) throw error;
+
+    logBotEvent(job.instance_id, 'info', `Tanda de export CSV procesada (${processedRows.length}/${job.total_participants}) -- grupo ${job.group_jid}`, { groupJid: job.group_jid, jobId: job.id });
+}
+
+async function checkGroupCsvExportJobs() {
+    if (!isSupabaseEnabled) return;
+
+    const { data: jobs, error } = await db()
+        .from('whatsapp_group_csv_exports')
+        .select('*')
+        .in('status', ['pending', 'running']);
+
+    if (error) {
+        console.error('[WhatsAppGroup] Error buscando exports de CSV pendientes:', error.message);
+        return;
+    }
+
+    for (const job of (jobs || [])) {
+        try {
+            await processCsvExportBatch(job);
+        } catch (e) {
+            console.error(`[WhatsAppGroup] Error procesando tanda de export CSV (job ${job.id}):`, e.message);
+            await db().from('whatsapp_group_csv_exports')
+                .update({ status: 'failed', error_message: e.message })
+                .eq('id', job.id);
+        }
+    }
+}
+
+let csvExportInterval = null;
+function startGroupCsvExportProcessor(intervalMs = 10 * 60 * 1000) {
+    if (csvExportInterval) clearInterval(csvExportInterval);
+    csvExportInterval = setInterval(() => {
+        checkGroupCsvExportJobs().catch(e => console.error('[WhatsAppGroup] Error en ciclo de export CSV:', e.message));
+    }, intervalMs);
+    console.log(`[WhatsAppGroup] Procesador de export CSV de grupos iniciado (intervalo: ${intervalMs}ms)`);
+}
+
+function stopGroupCsvExportProcessor() {
+    if (csvExportInterval) {
+        clearInterval(csvExportInterval);
+        csvExportInterval = null;
+    }
 }
 
 let pollingInterval = null;
@@ -374,4 +487,8 @@ module.exports = {
     importGroupContactsAsLeads,
     startWhatsAppGroupContentProcessor,
     stopWhatsAppGroupContentProcessor,
+    startGroupCsvExportJob,
+    checkGroupCsvExportJobs,
+    startGroupCsvExportProcessor,
+    stopGroupCsvExportProcessor,
 };

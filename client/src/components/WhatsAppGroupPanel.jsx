@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Lock, RefreshCw, Link2, ChevronDown, ChevronUp, Save, UserPlus } from 'lucide-react';
-import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
+import { Users, Lock, RefreshCw, Link2, ChevronDown, ChevronUp, Save, UserPlus, FileDown } from 'lucide-react';
+import { fetchJsonWithApiFallback, fetchWithApiFallback, getAuthHeaders } from '../api';
 
 // El bot de WhatsApp (Baileys) participando en grupos -- ver CLAUDE.md
 // sección 125. Mismo patrón visual y de addon que VoiceAgentPanel.jsx.
@@ -18,7 +18,12 @@ export default function WhatsAppGroupPanel({ instanceId }) {
     const [joinError, setJoinError] = useState(null);
     const [importingJid, setImportingJid] = useState(null);
     const [importResults, setImportResults] = useState({}); // jid -> {newLeadsCreated, totalParticipants, ...} | {error}
-    const [consentChecked, setConsentChecked] = useState({}); // jid -> bool, solo relevante antes del primer import
+    const [consentChecked, setConsentChecked] = useState({}); // jid -> bool, solo relevante antes del primer import/export
+    const [startingCsvJid, setStartingCsvJid] = useState(null);
+    const [checkingCsvJid, setCheckingCsvJid] = useState(null);
+    const [downloadingCsvJid, setDownloadingCsvJid] = useState(null);
+    // jid -> { jobId, status, totalParticipants, processedCount, error }
+    const [csvJobs, setCsvJobs] = useState({});
 
     const loadGroups = async () => {
         if (!instanceId) return;
@@ -93,6 +98,74 @@ export default function WhatsAppGroupPanel({ instanceId }) {
             setImportResults(prev => ({ ...prev, [group.jid]: { error: e.message } }));
         } finally {
             setImportingJid(null);
+        }
+    };
+
+    const handleStartCsvExport = async (group) => {
+        const alreadyConsented = !!group.contactsImportConsentAt;
+        if (!alreadyConsented && !consentChecked[group.jid]) return; // el botón queda deshabilitado, pero por las dudas
+        setStartingCsvJid(group.jid);
+        setCsvJobs(prev => ({ ...prev, [group.jid]: null }));
+        try {
+            const { response, data } = await fetchJsonWithApiFallback(
+                `/api/saas/whatsapp-groups/${encodeURIComponent(group.jid)}/csv-export/start`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+                    body: JSON.stringify({ instanceId, groupSubject: group.subject, consent: !alreadyConsented ? true : undefined })
+                }
+            );
+            if (!response.ok) throw new Error(data?.error || 'No se pudo iniciar el export');
+            setCsvJobs(prev => ({ ...prev, [group.jid]: { jobId: data.jobId, status: 'pending', totalParticipants: data.totalParticipants, processedCount: 0 } }));
+            await loadGroups();
+        } catch (e) {
+            setCsvJobs(prev => ({ ...prev, [group.jid]: { error: e.message } }));
+        } finally {
+            setStartingCsvJid(null);
+        }
+    };
+
+    const handleCheckCsvStatus = async (group) => {
+        const job = csvJobs[group.jid];
+        if (!job?.jobId) return;
+        setCheckingCsvJid(group.jid);
+        try {
+            const { response, data } = await fetchJsonWithApiFallback(
+                `/api/saas/whatsapp-groups/csv-export/${job.jobId}/status`,
+                { headers: getAuthHeaders() }
+            );
+            if (!response.ok) throw new Error(data?.error || 'No se pudo consultar el estado');
+            setCsvJobs(prev => ({ ...prev, [group.jid]: { ...job, status: data.status, totalParticipants: data.totalParticipants, processedCount: data.processedCount } }));
+        } catch (e) {
+            setCsvJobs(prev => ({ ...prev, [group.jid]: { ...job, error: e.message } }));
+        } finally {
+            setCheckingCsvJid(null);
+        }
+    };
+
+    const handleDownloadCsv = async (group) => {
+        const job = csvJobs[group.jid];
+        if (!job?.jobId) return;
+        setDownloadingCsvJid(group.jid);
+        try {
+            const res = await fetchWithApiFallback(`/api/saas/whatsapp-groups/csv-export/${job.jobId}/download`, { headers: getAuthHeaders() });
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data?.error || 'No se pudo descargar el CSV');
+            }
+            const blob = await res.blob();
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `contactos-${(group.subject || 'grupo').replace(/[^a-z0-9]+/gi, '-')}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (e) {
+            setCsvJobs(prev => ({ ...prev, [group.jid]: { ...job, error: e.message } }));
+        } finally {
+            setDownloadingCsvJid(null);
         }
     };
 
@@ -325,6 +398,73 @@ export default function WhatsAppGroupPanel({ instanceId }) {
                                                     {importResults[group.jid].skippedOptedOut > 0 && ` -- ${importResults[group.jid].skippedOptedOut} excluido(s) por baja previa`}.
                                                 </p>
                                             )
+                                        )}
+                                    </div>
+
+                                    <div className="pt-2 mt-2 border-t border-slate-100 space-y-2">
+                                        <p className="text-[10px] font-bold text-slate-500 flex items-center gap-1.5">
+                                            <FileDown size={12} className="text-[#F97316]" />
+                                            Exportar contactos a CSV (gradual, separado del CRM)
+                                        </p>
+                                        <p className="text-[10px] text-slate-400">
+                                            Genera un archivo descargable con teléfono/JID de cada participante -- no crea ningún lead
+                                            en el CRM. Se lee la lista completa del grupo una sola vez; se va armando el archivo de a 50
+                                            contactos cada 10 minutos para no generar un pico de actividad de golpe.
+                                        </p>
+
+                                        {!group.contactsImportConsentAt && (
+                                            <label className="flex items-start gap-2 text-[10px] text-slate-500">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={!!consentChecked[group.jid]}
+                                                    onChange={(e) => setConsentChecked(prev => ({ ...prev, [group.jid]: e.target.checked }))}
+                                                    className="mt-0.5"
+                                                />
+                                                Confirmo que tengo autorización para extraer los contactos de este grupo.
+                                            </label>
+                                        )}
+
+                                        {!csvJobs[group.jid]?.jobId ? (
+                                            <button
+                                                onClick={() => handleStartCsvExport(group)}
+                                                disabled={startingCsvJid === group.jid || !botOnline || (!group.contactsImportConsentAt && !consentChecked[group.jid])}
+                                                title={!botOnline ? 'El bot tiene que estar conectado para leer los contactos del grupo' : undefined}
+                                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-white hover:bg-slate-700 transition-all disabled:opacity-50"
+                                            >
+                                                <FileDown size={12} />
+                                                {startingCsvJid === group.jid ? 'Iniciando...' : 'Exportar contactos a CSV'}
+                                            </button>
+                                        ) : (
+                                            <div className="space-y-1.5">
+                                                <p className="text-[10px] text-slate-500">
+                                                    Estado: <span className="font-semibold">{csvJobs[group.jid].status || 'pending'}</span>
+                                                    {' -- '}{csvJobs[group.jid].processedCount || 0}/{csvJobs[group.jid].totalParticipants ?? '?'} procesados
+                                                </p>
+                                                <div className="flex gap-2">
+                                                    <button
+                                                        onClick={() => handleCheckCsvStatus(group)}
+                                                        disabled={checkingCsvJid === group.jid}
+                                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition-all disabled:opacity-50"
+                                                    >
+                                                        <RefreshCw size={12} className={checkingCsvJid === group.jid ? 'animate-spin' : ''} />
+                                                        Actualizar estado
+                                                    </button>
+                                                    {csvJobs[group.jid].status === 'completed' && (
+                                                        <button
+                                                            onClick={() => handleDownloadCsv(group)}
+                                                            disabled={downloadingCsvJid === group.jid}
+                                                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F97316] text-white hover:bg-[#EA6A0C] transition-all disabled:opacity-50"
+                                                        >
+                                                            <FileDown size={12} />
+                                                            {downloadingCsvJid === group.jid ? 'Descargando...' : 'Descargar CSV'}
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {csvJobs[group.jid]?.error && (
+                                            <p className="text-[10px] text-red-500">{csvJobs[group.jid].error}</p>
                                         )}
                                     </div>
                                 </div>
