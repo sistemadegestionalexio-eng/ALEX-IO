@@ -687,8 +687,20 @@ app.post('/api/auth/session-exchange', sessionExchangeLimiter, async (req, res) 
         return res.status(503).json({ error: 'Supabase connection is not available' });
     }
 
+    // 13 sep 2026 (auditoría externa Codex, P1 confirmado): antes, Turnstile
+    // solo se validaba SI `cf_token` ya venía en el body -- un cliente podía
+    // omitirlo y saltear el captcha entero, incluso con TURNSTILE_SECRET
+    // configurado en producción. Y si la llamada a Cloudflare fallaba
+    // (red/timeout/5xx), el catch solo logueaba y dejaba pasar (fail-open
+    // real). Este endpoint sigue exigiendo un access_token de Supabase
+    // válido preexistente -- saltear Turnstile no es un bypass de
+    // autenticación, pero sí anula la defensa anti-bot/anti-abuso.
     const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET;
-    if (TURNSTILE_SECRET && process.env.NODE_ENV === 'production' && cf_token) {
+    const turnstileEnabled = !!TURNSTILE_SECRET && process.env.NODE_ENV === 'production';
+    if (turnstileEnabled) {
+        if (!cf_token) {
+            return res.status(400).json({ error: 'Verificación de seguridad requerida.', code: 'CAPTCHA_REQUIRED' });
+        }
         try {
             const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
                 method: 'POST',
@@ -700,7 +712,10 @@ app.post('/api/auth/session-exchange', sessionExchangeLimiter, async (req, res) 
                 return res.status(400).json({ error: 'Captcha de verificación inválido' });
             }
         } catch (err) {
-            console.error('[Turnstile] Verification error (skipped):', err.message);
+            // Fail-closed: si no se puede verificar el captcha, no se deja
+            // pasar la request -- antes esto era fail-open (solo logueaba).
+            console.error('[Turnstile] Verification error (fail-closed):', err.message);
+            return res.status(503).json({ error: 'No se pudo verificar el captcha, intentá de nuevo en un momento.' });
         }
     }
 
@@ -1443,14 +1458,49 @@ app.post('/api/widget/message', async (req, res) => {
             }
         }
 
-        // Check message limit
-        if (user.monthly_message_limit > 0 && user.monthly_messages_used >= user.monthly_message_limit) {
+        // 13 sep 2026 (auditoría externa Codex, P0 confirmado): este endpoint
+        // validaba que `tenantId` existiera y tuviera WebChat activo, pero
+        // nunca validaba que `instanceId` (también del body, controlado por
+        // el cliente) le perteneciera a ESE tenant -- loadInstanceConfig()
+        // solo filtra por instance_id, nunca por tenant. Un atacante con su
+        // propio tenantId + el instanceId de OTRO tenant lograba que el
+        // widget respondiera con el prompt/personalidad de ese otro bot,
+        // atribuyendo el mensaje/lead/cuota al tenant del atacante. Se
+        // reusa verifyInstanceOwnership() (ya probado en
+        // routes/saas/whatsappGroupRoutes.js) en vez de tocar
+        // loadInstanceConfig(), que tiene otros callers de confianza que
+        // dependen de resolver sin una fila exacta (multi_*/discord_*/etc).
+        const resolvedInstanceId = instanceId || `webchat_${tenantId}`;
+        if (instanceId) {
+            const { verifyInstanceOwnership } = require('./services/whatsapp/instanceOwnership');
+            const owns = await verifyInstanceOwnership(instanceId, tenantId);
+            if (!owns) {
+                return res.status(404).json({ error: 'Instancia no encontrada' });
+            }
+        }
+
+        // Check message limit -- atómico, ANTES de llamar a la IA (mismo
+        // hallazgo del audit: el chequeo viejo leía un valor ya potencialmente
+        // viejo y el incremento corría DESPUÉS de la IA, fire-and-forget, sin
+        // await -- condición de carrera real). increment_message_counter()
+        // reserva el cupo en la misma consulta atómica (server/sql/57_ATOMIC_MESSAGE_COUNTER.sql).
+        const { data: counterRows, error: counterErr } = await supabase.rpc('increment_message_counter', { t_id: tenantId });
+        const counterRow = Array.isArray(counterRows) ? counterRows[0] : counterRows;
+        if (counterErr) {
+            // Migración todavía no corrida en esta base -- no se rompe la
+            // producción por eso, se cae al chequeo viejo (no atómico) con un
+            // aviso fuerte en logs para correr la migración.
+            console.error('🚨 [Widget] increment_message_counter no existe -- ¿corriste 57_ATOMIC_MESSAGE_COUNTER.sql? Fallback no atómico en uso.', counterErr.message);
+            if (user.monthly_message_limit > 0 && user.monthly_messages_used >= user.monthly_message_limit) {
+                return res.status(429).json({ reply: 'Lo siento, el servicio está temporalmente no disponible.' });
+            }
+            supabase.from('users').update({ monthly_messages_used: (user.monthly_messages_used || 0) + 1 }).eq('id', tenantId).then(() => {}).catch(() => {});
+        } else if (counterRow?.allowed === false) {
             return res.status(429).json({ reply: 'Lo siento, el servicio está temporalmente no disponible.' });
         }
 
         // Call alexBrain
         const alexBrain = require('./services/alexBrain');
-        const resolvedInstanceId = instanceId || `webchat_${tenantId}`;
         const config = await require('./services/instanceLoader').loadInstanceConfig(resolvedInstanceId, tenantId).catch(() => null);
 
         // SECURITY: Limit history length to prevent token injection
@@ -1529,17 +1579,6 @@ app.post('/api/widget/message', async (req, res) => {
                 'web'
             ).catch(e => console.warn('⚠️ [Widget] Lead process error:', e.message));
         }
-
-        // Increment message counter (fire and forget)
-        // SECURITY FIX (ISSUE-019): Use atomic RPC to prevent race conditions
-        supabase.rpc('increment_message_counter', { t_id: tenantId }).then(({ error }) => {
-            if (error) {
-                // Fallback to non-atomic if RPC is not yet created in the DB
-                supabase.from('users').update({
-                    monthly_messages_used: (user.monthly_messages_used || 0) + 1
-                }).eq('id', tenantId).then(() => {}).catch(() => {});
-            }
-        }).catch(() => {});
 
         res.json({
             reply: adapted.text,
