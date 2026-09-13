@@ -7,13 +7,19 @@ import { fetchJsonWithApiFallback } from '../api';
 // 11 sep 2026: rediseño final del logo pedido por el dueño -- se sacaron
 // TODAS las variantes anteriores (badge stacked, ring con degradé cobre,
 // circle con object-fit:cover) porque ninguna coincidía con la imagen que
-// subió como referencia definitiva. Ahora hay UN solo tratamiento, usado
-// en los 3 lugares (nav/hero/footer) sin excepción: el lockup real tal
-// cual está en el archivo (icono + "ALEX"/"IO", fondo negro ya incluido
-// en el propio PNG) recortado en un círculo simple, sin anillo ni borde.
-// object-fit:contain (no cover) para no recortar el wordmark ancho --
-// como el fondo del PNG y el del contenedor son el mismo negro, el
-// recorte se ve como un círculo limpio con la marca centrada.
+// subió como referencia definitiva. UN solo tratamiento, usado en los 3
+// lugares (nav/hero/footer) sin excepción: el lockup real tal cual está
+// en el archivo (icono + "ALEX"/"IO", fondo negro ya incluido en el
+// propio PNG) recortado en un círculo simple. object-fit:contain (no
+// cover) para no recortar el wordmark ancho -- como el fondo del PNG y
+// el del contenedor son el mismo negro, el recorte se ve limpio.
+//
+// 13 sep 2026: a pedido del dueño (siguiendo la Guía de Marca que
+// confirma la paleta negro/naranja/crema/gris), se suma un aro fino --
+// naranja `#FF6A00`, el color de acento de marca, en vez de blanco/gris.
+// `boxSizing:'border-box'` para que el aro quede DENTRO del `size`
+// pedido (no lo agranda) y `overflow:hidden` siga recortando la imagen
+// contra el mismo círculo.
 const AlexIoLogo = ({ size = 42 }) => (
   <div
     style={{
@@ -25,7 +31,9 @@ const AlexIoLogo = ({ size = 42 }) => (
       background: '#000000',
       display: 'flex',
       alignItems: 'center',
-      justifyContent: 'center'
+      justifyContent: 'center',
+      boxSizing: 'border-box',
+      border: `${Math.max(2, Math.round(size * 0.035))}px solid #FF6A00`
     }}
   >
     <img
@@ -1504,8 +1512,26 @@ const LandingPage = () => {
 
           {/* Columna 2: Robot */}
           <div className="hero-col-center">
-            <div className="hero-logo-container">
-              <AlexIoLogo size={180} />
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+              <div className="hero-logo-container">
+                <AlexIoLogo size={180} />
+              </div>
+              {/* 13 sep 2026: frase de marca de la Guía de Marca -- 3 análisis
+                  independientes convergieron solos en este mismo armazón de 3
+                  ideas, señal de convergencia real. Va pegada al logo grande,
+                  el único lugar de la landing donde el logo es protagonista. */}
+              <p style={{
+                marginTop: '14px',
+                fontFamily: 'var(--ff)',
+                fontWeight: 800,
+                fontSize: '13px',
+                letterSpacing: '0.04em',
+                textAlign: 'center',
+                color: 'var(--tm)',
+                whiteSpace: 'nowrap'
+              }}>
+                ALEX IO <span style={{ color: 'var(--gold)' }}>VENDE</span>. APRENDE. SE CONTROLA.
+              </p>
             </div>
           </div>
 
