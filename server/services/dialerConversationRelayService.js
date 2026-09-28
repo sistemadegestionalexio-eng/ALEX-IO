@@ -26,6 +26,7 @@ const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { runDialerAgentLoop } = require('./dialerAgentService');
 const { detectVoiceAccessibilitySignal, ACCESSIBILITY_INSTRUCTION } = require('./voiceAccessibilityIntent');
 const { TELNYX_API_BASE, authHeaders } = require('./telnyxProvisioningCore');
+const { verifyRelayToken } = require('./telnyxRelayToken');
 
 const db = () => supabaseAdmin || supabase;
 const DIALER_RELAY_WS_PATH = '/api/telnyx/dialer/stream';
@@ -81,19 +82,34 @@ function attachDialerRelayServer(httpServer) {
     wss.on('connection', (socket, req) => {
         const sessionId = `dialer_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
+        // 13 sep 2026 (audit externo #2, CRÍTICO confirmado): antes se leía
+        // tenantId/campaignId/leadId/etc. crudos de la query string de la
+        // conexión -- este WebSocket es alcanzable directo por cualquiera
+        // sin pasar por el webhook firmado (`/answered`), así que esos
+        // valores nunca fueron confiables. Ahora SOLO salen de un token
+        // firmado por ese mismo webhook ya verificado con ed25519 real de
+        // Telnyx (routes/telnyxDialerRelay.js). Sin token válido, la
+        // conexión queda sin contexto (mismo comportamiento inerte de
+        // siempre -- los frames 'prompt' ya se ignoraban sin dialerContext).
         let dialerContext = null;
         try {
             const url = new URL(req.url, 'http://localhost');
-            const tenantId = url.searchParams.get('tenantId');
-            const scriptType = url.searchParams.get('scriptType');
-            if (tenantId && scriptType) {
-                dialerContext = {
-                    tenantId,
-                    scriptType,
-                    campaignId: url.searchParams.get('campaignId') || null,
-                    leadId: url.searchParams.get('leadId') || null,
-                    collectionsAccountId: url.searchParams.get('collectionsAccountId') || null
-                };
+            const token = url.searchParams.get('token');
+            if (token) {
+                const decoded = verifyRelayToken(token);
+                if (decoded && decoded.tenantId && decoded.scriptType) {
+                    dialerContext = {
+                        tenantId: decoded.tenantId,
+                        scriptType: decoded.scriptType,
+                        campaignId: decoded.campaignId || null,
+                        leadId: decoded.leadId || null,
+                        collectionsAccountId: decoded.collectionsAccountId || null
+                    };
+                } else {
+                    console.warn(`⚠️ [DialerRelay] (${sessionId}) token de conexión inválido o vencido -- se cierra el socket.`);
+                    socket.close(1008, 'invalid or expired token');
+                    return;
+                }
             }
         } catch (e) {
             console.warn(`⚠️ [DialerRelay] (${sessionId}) no se pudo parsear la query string: ${e.message}`);
@@ -167,10 +183,22 @@ function attachDialerRelayServer(httpServer) {
                 case 'setup': {
                     callMeta = { callControlId: frame.callControlId, from: frame.from, to: frame.to };
                     findCallLogRow(frame.callControlId).then((row) => {
-                        if (row) {
-                            callLogId = row.id;
-                            db().from('dialer_call_log').update({ status: 'answered', updated_at: new Date().toISOString() }).eq('id', row.id).then(() => {});
+                        if (!row) return;
+                        // Defensa en profundidad (13 sep 2026, audit externo #2,
+                        // hallazgo #4): row.tenant_id es el dato REAL persistido
+                        // cuando se originó esta llamada -- si no coincide con
+                        // el tenant del token, algo no cierra (token de otra
+                        // llamada, IDs cruzados) y no se sigue confiando en
+                        // dialerContext para esta conexión.
+                        const mismatch = (dialerContext?.tenantId && row.tenant_id !== dialerContext.tenantId)
+                            || (dialerContext?.leadId && row.lead_id && row.lead_id !== dialerContext.leadId);
+                        if (mismatch) {
+                            console.warn(`⚠️ [DialerRelay] (${sessionId}) tenant/lead del token no coincide con dialer_call_log -- se descarta el contexto.`);
+                            dialerContext = null;
+                            return;
                         }
+                        callLogId = row.id;
+                        db().from('dialer_call_log').update({ status: 'answered', updated_at: new Date().toISOString() }).eq('id', row.id).then(() => {});
                     }).catch(() => {});
                     console.log(`📞 [DialerRelay] (${sessionId}) setup -- to=${frame.to} callControlId=${frame.callControlId}`);
                     break;

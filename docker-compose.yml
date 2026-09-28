@@ -36,7 +36,16 @@ services:
       # "ok" aunque Redis/Supabase/Bull estén caídos) -- Docker consideraba
       # "sano" un backend con sus dependencias reales rotas. /health/ready
       # sí verifica Supabase, Redis y la cola de campañas.
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health/ready"]
+      #
+      # 13 sep 2026 (audit externo #2, MEDIO confirmado): /health/ready
+      # exige el header x-admin-health-token en producción
+      # (healthRoutes.js, ADMIN_HEALTH_TOKEN ya obligatoria por
+      # envValidator) -- este healthcheck le pegaba SIN ese header, así
+      # que en un despliegue real vía este compose siempre daba 401 =
+      # "unhealthy", y frontend (depends_on: condition: service_healthy)
+      # nunca llegaba a arrancar. CMD-SHELL (no CMD) para que $ADMIN_HEALTH_TOKEN
+      # se expanda de verdad -- ya llega al contenedor vía env_file: .env.
+      test: ["CMD-SHELL", "wget -qO- --header=\"x-admin-health-token: $$ADMIN_HEALTH_TOKEN\" http://localhost:3000/health/ready || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3

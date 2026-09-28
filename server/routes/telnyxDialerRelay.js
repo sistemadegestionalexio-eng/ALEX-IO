@@ -11,6 +11,7 @@ const express = require('express');
 const router = express.Router();
 const { DIALER_RELAY_WS_PATH } = require('../services/dialerConversationRelayService');
 const { verifyTelnyxSignature } = require('../utils/telnyxSignature');
+const { signRelayToken } = require('../services/telnyxRelayToken');
 
 function xmlEscape(value) {
     return String(value || '')
@@ -35,13 +36,24 @@ function getRelayWsUrl(req) {
     }
     const wsBase = base.replace(/^https?:\/\//, 'wss://') + DIALER_RELAY_WS_PATH;
 
-    const query = new URLSearchParams({
+    // 13 sep 2026 (audit externo #2, CRÍTICO confirmado): tenantId/
+    // campaignId/leadId/etc. ya no viajan como query params crudos --
+    // este webhook (`/answered`) ya está protegido con firma ed25519 real
+    // de Telnyx (más abajo), así que estos valores en `req.query` son
+    // confiables acá (los pusimos nosotros al armar la llamada saliente
+    // real, Telnyx solo los reenvía) -- pero antes dialerConversationRelayService.js
+    // los leía directo de la query string de la conexión WS cruda, que
+    // CUALQUIERA puede alcanzar sin pasar por este webhook firmado. Se
+    // firman en un token de vida corta, y el relay nunca confía en la
+    // query string suelta.
+    const token = signRelayToken({
         tenantId: req.query.tenantId || '',
         scriptType: req.query.scriptType || '',
         campaignId: req.query.campaignId || '',
         leadId: req.query.leadId || '',
         collectionsAccountId: req.query.collectionsAccountId || ''
     });
+    const query = new URLSearchParams({ token });
     return `${wsBase}?${query.toString()}`;
 }
 

@@ -45,6 +45,26 @@ function paypalBase() {
 
 // ── Shared: activate a plan for a tenant ─────────────────────────────────────
 async function activatePlan(tenantId, planKey, provider, subscriptionId = null) {
+    // 13 sep 2026 (audit externo #2, ALTO confirmado): antes este UPDATE
+    // corría sin chequear si esa suscripción/invoice ya se había
+    // procesado -- un webhook reintentado (común en los 4 proveedores)
+    // volvía a extender subscription_ends_at 30 días y reseteaba
+    // monthly_messages_used a 0 cada vez. Mismo criterio ya usado en
+    // creditOneOffPurchase() (mismo archivo): chequear contra `payments`
+    // por (provider, provider_payment_id) antes de escribir.
+    if (subscriptionId) {
+        const { data: existing } = await supabase
+            .from('payments')
+            .select('id')
+            .eq('provider', provider)
+            .eq('provider_payment_id', String(subscriptionId))
+            .maybeSingle();
+        if (existing) {
+            console.log(`[BILLING] ${provider}/${subscriptionId} ya procesado -- omitido (idempotencia).`);
+            return;
+        }
+    }
+
     const config = PLAN_CONFIG[planKey] || PLAN_CONFIG.starter;
     const updateData = {
         plan:                  planKey,
@@ -67,6 +87,27 @@ async function activatePlan(tenantId, planKey, provider, subscriptionId = null) 
         console.error(`[BILLING] ❌ activatePlan DB error for ${tenantId}:`, error.message);
     } else {
         console.log(`[BILLING] ✅ Plan ${planKey} activado para tenant ${tenantId} via ${provider}`);
+
+        // Deja registro en `payments` para que la próxima entrega repetida
+        // de ESTE MISMO webhook (reintento del proveedor) se detecte por
+        // el chequeo de arriba y no vuelva a activar el plan. Fire-and-forget
+        // -- si falla el insert, la activación real ya ocurrió igual, solo
+        // se pierde la protección de idempotencia para este caso puntual.
+        if (subscriptionId) {
+            supabase.from('payments').insert({
+                tenant_id: tenantId,
+                user_id: tenantId,
+                provider,
+                provider_payment_id: String(subscriptionId),
+                type: 'plan_activation',
+                amount_usd: config.price_usd,
+                credits_added: 0,
+                plan_activated: planKey,
+                status: 'completed'
+            }).then(({ error: insErr }) => {
+                if (insErr) console.warn(`[BILLING] No se pudo registrar payments para idempotencia (${provider}/${subscriptionId}):`, insErr.message);
+            });
+        }
 
         // --- AFILIADOS / PARTNERS: Generate Commission ---
         // 1 sep 2026: reemplaza la lógica inline que vivía acá (sin dedup por
@@ -173,9 +214,17 @@ async function getPayPalAccessToken() {
 router.post('/astropay/webhook', async (req, res) => {
     if (!ASTROPAY_CLIENT_SECRET) return res.status(503).json({ error: 'AstroPay no configurado' });
 
-    // Verificar firma HMAC si AstroPay la provee en headers (ej. x-astropay-signature)
+    // 13 sep 2026 (audit externo #2, CRÍTICO confirmado): antes, la firma
+    // solo se verificaba SI el header x-astropay-signature venía en la
+    // request -- si se omitía, se seguía de largo y se procesaba el evento
+    // igual, activando un plan con tenant_id/plan controlados por quien
+    // mandara el POST. Fail-closed real: sin header, se rechaza.
     const sigHeader = req.headers['x-astropay-signature'];
-    if (sigHeader) {
+    if (!sigHeader) {
+        console.warn('[ASTROPAY] ❌ Falta x-astropay-signature');
+        return res.status(401).json({ error: 'Missing signature' });
+    }
+    {
         const rawBody = req.rawBody ? req.rawBody.toString() : JSON.stringify(req.body);
         const computed = crypto.createHmac('sha256', ASTROPAY_CLIENT_SECRET).update(rawBody).digest('hex');
         if (computed !== sigHeader) {
@@ -214,11 +263,23 @@ router.post('/mercadopago/webhook', async (req, res) => {
     const MP_TOKEN = process.env.MERCADOPAGO_ACCESS_TOKEN;
     if (!MP_TOKEN) return res.status(503).json({ error: 'MercadoPago not configured' });
 
-    // Verify HMAC-SHA256 signature
+    // 13 sep 2026 (audit externo #2, CRÍTICO confirmado -- regresión real:
+    // este mismo patrón ya se había encontrado y corregido en
+    // mercadopagoWebhook.js, sección 61 de CLAUDE.md, pero nunca se
+    // replicó acá): antes, la firma solo se verificaba SI se lograban
+    // extraer `ts` Y `v1` del header x-signature -- si faltaba o venía mal
+    // formado, se seguía de largo y se consultaba el pago real en la API
+    // de MercadoPago igual, activando un plan si estaba "approved".
+    // MercadoPago es uno de los 3 medios de pago realmente activos hoy --
+    // fail-closed real acá, sin excepción.
     const sigHeader = req.headers['x-signature'] || '';
     const tsMatch   = sigHeader.match(/ts=([^,]+)/);
     const v1Match   = sigHeader.match(/v1=([^,]+)/);
-    if (tsMatch && v1Match) {
+    if (!tsMatch || !v1Match) {
+        console.warn('[MP] ❌ Falta o está mal formado el header x-signature');
+        return res.status(401).json({ error: 'Missing or malformed signature' });
+    }
+    {
         const ts        = tsMatch[1];
         const expected  = v1Match[1];
         const toSign    = `id:${req.query.id};request-id:${req.headers['x-request-id']};ts:${ts};`;
@@ -403,13 +464,20 @@ router.post('/binance/webhook', async (req, res) => {
         return res.status(503).json({ returnCode: 'FAIL', returnMessage: 'Binance Pay not configured' });
     }
 
-    // ── Signature verification (HMAC-SHA512) ─────────────────────────────────
+    // 13 sep 2026 (audit externo #2, CRÍTICO confirmado): antes, la firma
+    // solo se verificaba SI los 3 headers estaban presentes -- si faltaba
+    // cualquiera de los 3, se seguía de largo y se procesaba el evento
+    // igual, activando un plan con datos del body. Fail-closed real.
     // Binance sends: BinancePay-Timestamp, BinancePay-Nonce, BinancePay-Signature
     const timestamp = req.headers['binancepay-timestamp'];
     const nonce     = req.headers['binancepay-nonce'];
     const sigHeader = req.headers['binancepay-signature'];
 
-    if (timestamp && nonce && sigHeader) {
+    if (!timestamp || !nonce || !sigHeader) {
+        console.warn('[BINANCE] ❌ Faltan headers de firma');
+        return res.status(401).json({ returnCode: 'FAIL', returnMessage: 'Missing signature headers' });
+    }
+    {
         const rawBody   = req.rawBody ? req.rawBody.toString() : JSON.stringify(req.body);
         const payload   = `${timestamp}\n${nonce}\n${rawBody}\n`;
         const computed  = crypto

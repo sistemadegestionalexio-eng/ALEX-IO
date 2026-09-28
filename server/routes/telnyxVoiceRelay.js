@@ -15,6 +15,7 @@ const express = require('express');
 const router = express.Router();
 const { CONVERSATION_RELAY_WS_PATH } = require('../services/telnyxConversationRelayService');
 const { verifyTelnyxSignature } = require('../utils/telnyxSignature');
+const { signRelayToken } = require('../services/telnyxRelayToken');
 const { supabase, supabaseAdmin } = require('../services/supabaseClient');
 
 const db = () => supabaseAdmin || supabase;
@@ -58,9 +59,13 @@ function xmlEscape(value) {
 
 // Fase 2: `session` es la fila real de whatsapp_sessions si el número
 // llamado ya está provisionado para un tenant (null en modo genérico de
-// Fase 0) -- sus tenantId/instanceId viajan como query params en la URL
-// del WebSocket para que telnyxConversationRelayService.js sepa a quién
-// pertenece la llamada, sin depender de que Telnyx los reenvíe solo.
+// Fase 0) -- sus tenantId/instanceId viajan FIRMADOS (13 sep 2026, audit
+// externo #2) en un token de vida corta dentro de la URL del WebSocket,
+// no como query params crudos -- telnyxConversationRelayService.js
+// verifica ese token y nunca confía en tenantId/instanceId sueltos de la
+// query string. Este webhook ya está protegido con firma ed25519 real de
+// Telnyx (más abajo), así que acá es el único lugar donde es seguro
+// emitir el token.
 function getRelayWsUrl(req, session) {
     const explicit = process.env.TELNYX_VOICE_RELAY_BASE_URL
         || process.env.PUBLIC_API_URL
@@ -78,10 +83,8 @@ function getRelayWsUrl(req, session) {
     const wsBase = base.replace(/^https?:\/\//, 'wss://') + CONVERSATION_RELAY_WS_PATH;
     if (!session) return wsBase;
 
-    const query = new URLSearchParams({
-        tenantId: session.tenant_id,
-        instanceId: session.instance_id
-    });
+    const token = signRelayToken({ tenantId: session.tenant_id, instanceId: session.instance_id });
+    const query = new URLSearchParams({ token });
     return `${wsBase}?${query.toString()}`;
 }
 

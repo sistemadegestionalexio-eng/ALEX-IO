@@ -31,6 +31,7 @@ const { loadInstanceConfig } = require('./instanceLoader');
 const { generateResponse } = require('./alexBrain');
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('./supabaseClient');
 const { processLeadAsync } = require('./leadProcessor');
+const { verifyRelayToken } = require('./telnyxRelayToken');
 
 const db = () => supabaseAdmin || supabase;
 
@@ -94,16 +95,30 @@ function attachConversationRelayServer(httpServer) {
 
         // Fase 2 (CLAUDE.md sección 108): si el número llamado ya está
         // provisionado para un tenant real, routes/telnyxVoiceRelay.js
-        // (`/incoming`) le agrega tenantId/instanceId como query params a
-        // la URL wss:// -- se leen acá para identificar de quién es la
-        // llamada. Ausentes = modo genérico de Fase 0 (número de prueba
-        // compartido, sin tenant real detrás todavía).
+        // (`/incoming`) le agrega un token FIRMADO (13 sep 2026, audit
+        // externo #2 -- antes eran tenantId/instanceId crudos en la query
+        // string, que cualquiera podía conectar con los valores que
+        // quisiera, ya que este WebSocket es alcanzable directo sin pasar
+        // por ningún webhook verificado) a la URL wss:// -- se verifica
+        // acá, y SOLO de ahí sale tenantContext. Un token ausente deja
+        // tenantContext en null a propósito (modo genérico de Fase 0,
+        // número de prueba compartido, sin cambios de comportamiento). Un
+        // token presente pero inválido/vencido corta la conexión -- eso sí
+        // es una señal real de manipulación, no un caso normal a tolerar.
         let tenantContext = null;
         try {
             const url = new URL(req.url, 'http://localhost');
-            const tenantId = url.searchParams.get('tenantId');
-            const instanceId = url.searchParams.get('instanceId');
-            if (tenantId && instanceId) tenantContext = { tenantId, instanceId };
+            const token = url.searchParams.get('token');
+            if (token) {
+                const decoded = verifyRelayToken(token);
+                if (decoded && decoded.tenantId && decoded.instanceId) {
+                    tenantContext = { tenantId: decoded.tenantId, instanceId: decoded.instanceId };
+                } else {
+                    console.warn(`⚠️ [ConversationRelay] (${sessionId}) token de conexión inválido o vencido -- se cierra el socket.`);
+                    socket.close(1008, 'invalid or expired token');
+                    return;
+                }
+            }
         } catch (e) {
             console.warn(`⚠️ [ConversationRelay] (${sessionId}) no se pudo parsear la query string de la conexión: ${e.message}`);
         }
