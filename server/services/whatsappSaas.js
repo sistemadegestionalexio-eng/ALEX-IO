@@ -732,6 +732,19 @@ async function connectToWhatsApp(instanceId, config, res = null) {
         return;
     }
 
+    // 1 oct 2026: ruteo real por worker (ver plan en
+    // elegant-pondering-babbage.md, CLAUDE.md sección 99) -- antes de
+    // intentar el lock/socket, confirmar que este proceso es el worker
+    // asignado a este tenant. Fail-open (ver workerOwnership.js) hasta que
+    // el dueño setee WORKER_ID a mano en Render -- sin eso, no cambia nada.
+    const { isResponsibleForTenant, getDefaultWorkerId } = require('./whatsapp/workerOwnership');
+    if (config.tenantId && !(await isResponsibleForTenant(config.tenantId))) {
+        const msg = `Este tenant está asignado a otro worker (no ${process.env.WORKER_ID || getDefaultWorkerId()}) -- conectate desde la URL del worker correcto.`;
+        console.warn(`⚠️ [${instanceId}] Intento de conectar un tenant no asignado a este worker. Rechazado.`);
+        if (res && !res.headersSent) res.status(503).json({ error: msg, code: 'WRONG_WORKER' });
+        return;
+    }
+
     // 1. Acquire Distributed Lock (SaaS Multi-instance safety)
     const lockKey = `lock:wa:connect:${instanceId}`;
     const hasLock = await acquireLock(lockKey, 90000); // 90s lock
@@ -1386,7 +1399,22 @@ const restoreSessions = async () => {
 
         // Filter: only restore sessions updated in last 24 hours (skip truly dead ones)
         const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        const restoreable = (sessions || []).filter(s => s.updated_at > cutoff);
+        const recentSessions = (sessions || []).filter(s => s.updated_at > cutoff);
+
+        // 1 oct 2026: ruteo real por worker (ver plan en
+        // elegant-pondering-babbage.md, CLAUDE.md sección 99) -- antes esta
+        // función restauraba TODAS las sesiones de TODOS los tenants, sin
+        // mirar si este proceso es el worker asignado. workerOwnership.js
+        // es fail-open (100% retrocompatible) hasta que el dueño setee
+        // WORKER_ID a mano en Render, así que este filtro no cambia nada en
+        // producción hasta ese momento.
+        const { isResponsibleForTenant } = require('./whatsapp/workerOwnership');
+        const ownershipChecks = await Promise.all(recentSessions.map(s => isResponsibleForTenant(s.tenant_id)));
+        const restoreable = recentSessions.filter((_, i) => ownershipChecks[i]);
+        const skippedForOtherWorker = recentSessions.length - restoreable.length;
+        if (skippedForOtherWorker > 0) {
+            console.log(`🧭 [RECOVERY] ${skippedForOtherWorker} sesión(es) salteadas -- pertenecen a tenants asignados a otro worker.`);
+        }
 
         // 10 sep 2026: ANTES había acá un bloque que "deduplicaba" quedándose
         // solo con la sesión más reciente POR TENANT y BORRABA PERMANENTEMENTE
