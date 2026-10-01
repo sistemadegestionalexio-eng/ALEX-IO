@@ -15026,3 +15026,89 @@ terminar -- confirmado con una consulta posterior (0 filas residuales).
    hash/verificación de OTP ya está cubierta por el mismo patrón
    verificado en `signupVerification.js` (sección 55-60), no se
    reinventó nada ahí.
+
+---
+
+## 134. RUTEO REAL POR WORKER -- CONSTRUIDO + SEGMENTAR POR PLAN (Render/DO) PAUSADO HASTA TENER DIGITALOCEAN REAL (1 octubre 2026)
+
+El dueño preguntó por el plan de infraestructura que creía tener ("2
+workers en Render y 2 en AWS replicados") -- investigado y corregido: no
+hay ningún AWS, nunca se planeó. Lo real es DigitalOcean (Terraform en
+`infra/`, nunca aplicado) + 2 workers de Render. Confirmado además con 3
+agentes Explore en paralelo (antes de tocar código) que `users.worker_id`
++ `POST /api/superadmin/move-tenant` ya existían pero eran 100%
+cosméticos -- nunca se consultaban al decidir qué proceso restaura/
+conecta una sesión real de WhatsApp, y eso ya había causado el incidente
+real de la sección 99 (2 workers peleándose la misma sesión de Baileys,
+error 440 en ráfagas).
+
+### ✅ Construido y pusheado -- `isResponsibleForTenant()`
+
+`server/services/whatsapp/workerOwnership.js` (nuevo) + 2 puntos de
+integración en `server/services/whatsappSaas.js`
+(`restoreSessions()`/`connectToWhatsApp()`): cada worker, antes de tocar
+una sesión, pregunta si `users.worker_id` de ese tenant coincide con su
+propio `process.env.WORKER_ID`. Diseño 100% retrocompatible -- fail-open
+mientras `WORKER_ID` no esté seteado (estado real de ambos Render hoy),
+y default a `worker-01` para cualquier tenant sin asignación explícita
+(prácticamente todos). Commit `a78500d`.
+
+**Hallazgo clave de la investigación (cambió el diseño de "proxy" a
+"chequeo de propiedad"):** hoy los 2 workers de Render son URLs
+independientes, SIN balanceador compartido -- a diferencia del diseño de
+DigitalOcean (sí tiene Load Balancer, nunca aplicado). El frontend y
+todos los webhooks apuntan a UNA sola URL fija (confirmado:
+`client/src/api.js`'s `getApiBases()` devuelve un array de 1 elemento;
+8+ archivos de webhooks -- Telegram, Meta, Telnyx, MercadoPago, etc. --
+arman la URL con el mismo fallback fijo `PUBLIC_API_URL`/`BACKEND_URL`).
+Por eso no hace falta ningún proxy para arreglar el bug real -- alcanza
+con que cada worker se pregunte si le corresponde la sesión.
+
+**Verificado con evidencia real:** `npm test` 44/44, 7/7 checks de
+lógica pura contra Supabase real (los 3 casos del diseño), y rechazo
+`503 WRONG_WORKER` confirmado con un `POST /connect` real contra un
+servidor real (`WORKER_ID=worker-01`) para un tenant asignado a
+`worker-02`.
+
+### Cómo activarlo hoy (operativo, sin código nuevo)
+
+1. Setear `WORKER_ID=worker-01`/`worker-02` en los 2 servicios reales de
+   Render (hoy ninguno lo tiene).
+2. Para un cliente a medida con worker propio: crear el servicio en
+   Render a mano (como ya se hizo con worker-02) + `move-tenant`.
+
+### 🔴 PAUSADO -- segmentar tenants por PLAN entre Render y DigitalOcean
+
+El dueño preguntó si se puede dejar los tenants de $39 en Render y los
+de $147/$297 en DigitalOcean. Respuesta honesta dada: el chequeo de
+arriba evita que se rompa algo, pero **no alcanza para que el tráfico
+llegue de verdad** -- faltan 3 piezas reales, ninguna construida:
+
+1. **DigitalOcean desplegado de verdad** (`terraform apply`) -- hoy es
+   solo código, cero droplets/LB reales.
+2. **Registro de webhooks worker-aware** -- los 8+ archivos que hoy arman
+   la URL del webhook con el fallback fijo (`telegramWebhook.js:502`,
+   `zernioConnect.js`, `manychatOAuth.js`, `ghlOAuth.js`,
+   `telnyxProvisioningCore.js`, `telnyxVoiceRelay.js`, `adminRoutes.js`,
+   `mercadopagoService.js`) tendrían que leer `workers.url` según el
+   `worker_id` real del tenant en vez de un fallback único.
+3. **Frontend con URL de API resuelta por tenant** -- hoy `VITE_API_URL`
+   es una sola URL fija compilada en el build estático, no se resuelve
+   por tenant/post-login. Es el cuello de botella real -- un cambio de
+   arquitectura del frontend, no un ajuste chico.
+
+**Además, un hallazgo nuevo sobre DigitalOcean específicamente** (dado
+que ahí SÍ hay Load Balancer en el diseño): un LB real reparte requests
+al azar entre droplets intercambiables -- no hay forma de "elegir" a qué
+droplet llega una request solo con la URL. Asignar tenants por plan a
+DO con el diseño actual de `infra/` (LB compartido) significaría que la
+mitad de las requests de esos tenants caerían en el droplet equivocado
+y serían rechazadas por el chequeo de ownership -- el diseño de DO tal
+como está (LB + droplets intercambiables) sirve para escalar capacidad
+del pool compartido, no para aislar un segmento de tenants.
+
+**Decisión del dueño: pausado hasta tener DigitalOcean realmente
+desplegado.** No se construye ninguna de las 3 piezas de arriba hasta
+entonces -- retomar recién cuando haya droplets/LB reales corriendo, y
+en ese momento planificar en modo plan (no improvisar) por el tamaño
+real del cambio de frontend.
