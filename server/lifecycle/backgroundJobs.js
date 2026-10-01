@@ -59,6 +59,15 @@ function startBackgroundProcessors() {
         console.error('❌ Failed to start reminder processor:', remErr.message);
     }
 
+    // Recordatorios de pago/cobranza (ver plan en
+    // elegant-pondering-babbage.md) -- mismo intervalo que el de citas.
+    try {
+        const { startPaymentReminderProcessor } = require('../services/paymentReminderService');
+        startPaymentReminderProcessor(60000);
+    } catch (payRemErr) {
+        console.error('❌ Failed to start payment reminder processor:', payRemErr.message);
+    }
+
     // Start follow-up agent processor (Fase 1, upsell pago -- solo
     // corre para tenants con business_settings.followup_agent_enabled)
     try {

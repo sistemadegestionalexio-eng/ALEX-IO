@@ -75,7 +75,8 @@ router.get('/status', async (req, res) => {
             active: session?.status === 'active',
             phoneNumber: session?.external_mapping_key || null,
             voice: value.voice || null,
-            language: value.language || null
+            language: value.language || null,
+            mode: value.mode || 'generic'
         });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e) });
@@ -144,7 +145,9 @@ router.post('/activate', requireTenantOwner, async (req, res) => {
     }
 });
 
-// POST /api/saas/voice-agent/settings  { voice?: string, language?: string }
+const VALID_MODES = ['generic', 'tech_support'];
+
+// POST /api/saas/voice-agent/settings  { voice?: string, language?: string, mode?: 'generic'|'tech_support' }
 //
 // Fase 3 (CLAUDE.md sección 111): voz/idioma por tenant, sin re-provisionar
 // ni pegarle a la API de Telnyx -- solo actualiza el `value` no sensible de
@@ -153,6 +156,11 @@ router.post('/activate', requireTenantOwner, async (req, res) => {
 // lista propia -- Telnyx es la fuente de verdad de qué voces existen
 // (developers.telnyx.com), inventar una lista acá arriesga bloquear
 // nombres válidos que no se conocían de antemano.
+//
+// `mode` (ver plan en elegant-pondering-babbage.md): branch real de "a qué
+// cerebro le pego" dentro de telnyxConversationRelayService.js -- en
+// 'tech_support' el agente responde con tools de function-calling y la
+// base de conocimiento del tenant (RAG) en vez del cerebro genérico.
 router.post('/settings', requireTenantOwner, async (req, res) => {
     try {
         if (!(await hasPurchasedAddon(req))) {
@@ -165,10 +173,15 @@ router.post('/settings', requireTenantOwner, async (req, res) => {
             return res.status(404).json({ error: 'Todavía no activaste el Agente de Voz.' });
         }
 
+        if (req.body?.mode !== undefined && !VALID_MODES.includes(req.body.mode)) {
+            return res.status(400).json({ error: `mode inválido -- valores permitidos: ${VALID_MODES.join(', ')}` });
+        }
+
         const current = parseVoiceValue(existing.value);
         const voice = req.body?.voice !== undefined ? (String(req.body.voice).trim() || null) : current.voice;
         const language = req.body?.language !== undefined ? (String(req.body.language).trim() || null) : current.language;
-        const nextValue = { ...current, voice, language };
+        const mode = req.body?.mode !== undefined ? req.body.mode : (current.mode || 'generic');
+        const nextValue = { ...current, voice, language, mode };
 
         const { error } = await db()
             .from('whatsapp_sessions')
@@ -176,7 +189,7 @@ router.post('/settings', requireTenantOwner, async (req, res) => {
             .eq('instance_id', existing.instance_id);
         if (error) throw error;
 
-        res.json({ success: true, voice, language });
+        res.json({ success: true, voice, language, mode });
     } catch (e) {
         res.status(500).json({ error: safeMsg(e) });
     }

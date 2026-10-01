@@ -17,6 +17,7 @@ export default function VoiceAgentPanel() {
     const [expanded, setExpanded] = useState(false);
     const [voice, setVoice] = useState('');
     const [language, setLanguage] = useState('');
+    const [mode, setMode] = useState('generic');
     const [savingSettings, setSavingSettings] = useState(false);
 
     const loadStatus = async () => {
@@ -30,6 +31,7 @@ export default function VoiceAgentPanel() {
                 setPhoneNumber(data.phoneNumber || null);
                 setVoice(data.voice || '');
                 setLanguage(data.language || '');
+                setMode(data.mode || 'generic');
             }
         } catch (e) {
             console.error('[VoiceAgentPanel] Error loading status:', e);
@@ -44,7 +46,7 @@ export default function VoiceAgentPanel() {
             const { response, data } = await fetchJsonWithApiFallback('/api/saas/voice-agent/settings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-                body: JSON.stringify({ voice, language })
+                body: JSON.stringify({ voice, language, mode })
             });
             if (!response.ok) throw new Error(data?.error || 'No se pudo guardar');
         } catch (e) {
@@ -182,6 +184,22 @@ export default function VoiceAgentPanel() {
 
                     {expanded && (
                         <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="md:col-span-2">
+                                <label className="block text-[10px] font-semibold text-slate-500 mb-1">Modo del agente</label>
+                                <select
+                                    value={mode}
+                                    onChange={(e) => setMode(e.target.value)}
+                                    className="w-full text-xs rounded-lg border border-slate-200 px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#F97316] bg-white"
+                                >
+                                    <option value="generic">Genérico (conversa con el prompt del bot)</option>
+                                    <option value="tech_support">Soporte técnico (responde con tools + base de conocimiento)</option>
+                                </select>
+                                {mode === 'tech_support' && (
+                                    <p className="text-[9px] text-slate-400 mt-1">
+                                        El agente responde usando los documentos ya cargados en Base de Conocimiento de este bot, y puede transferir a un humano si no encuentra la respuesta.
+                                    </p>
+                                )}
+                            </div>
                             <div>
                                 <label className="block text-[10px] font-semibold text-slate-500 mb-1">Voz (nombre exacto de Telnyx)</label>
                                 <input

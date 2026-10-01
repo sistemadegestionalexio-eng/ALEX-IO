@@ -17,6 +17,7 @@ const { requireTenantOwner } = require('../../middleware/auth');
 const { hasAddon } = require('../../services/addonAccess');
 const { supabase, supabaseAdmin } = require('../../services/supabaseClient');
 const { enqueueCall } = require('../../services/dialerQueueService');
+const { schedulePaymentReminders } = require('../../services/paymentReminderService');
 
 const db = () => supabaseAdmin || supabase;
 const isProd = process.env.NODE_ENV === 'production';
@@ -182,6 +183,7 @@ router.post('/campaigns/collections', requireTenantOwner, async (req, res) => {
                     phone,
                     amount_due: amount,
                     due_date: row.dueDate || null,
+                    instance_id: row.instanceId || null,
                     status: 'pending'
                 })
                 .select('id')
@@ -197,6 +199,14 @@ router.post('/campaigns/collections', requireTenantOwner, async (req, res) => {
             });
             if (result.enqueued) enqueued++;
             else errors.push({ row, reason: result.reason });
+
+            // Recordatorios de texto por WhatsApp, además de la llamada del
+            // dialer -- best-effort, nunca bloquea la respuesta del import.
+            if (row.dueDate) {
+                schedulePaymentReminders(tenantId, account.id, row.dueDate).catch((e) =>
+                    console.warn('[DialerRoutes] No se pudieron agendar recordatorios de pago:', e.message)
+                );
+            }
         }
 
         res.json({ success: true, enqueued, total: rows.length, errors });

@@ -32,8 +32,68 @@ const { generateResponse } = require('./alexBrain');
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('./supabaseClient');
 const { processLeadAsync } = require('./leadProcessor');
 const { verifyRelayToken } = require('./telnyxRelayToken');
+const { runSupportAgentLoop } = require('./supportAgentService');
 
 const db = () => supabaseAdmin || supabase;
+
+// Modo "soporte técnico" (ver plan en elegant-pondering-babbage.md) --
+// `mode` vive en whatsapp_sessions.value, igual que voice/language
+// (routes/voiceAgentRoutes.js, POST /settings). A propósito NO viaja en el
+// token firmado (evita bloat del payload y staleness si el tenant cambia
+// el modo a mitad de una llamada en curso) -- se resuelve con una consulta
+// fresca, cacheada por conexión, mismo criterio que `cachedBotConfig` ya
+// usa para loadInstanceConfig().
+async function resolveSessionMode(instanceId) {
+    try {
+        const { data } = await db()
+            .from('whatsapp_sessions')
+            .select('value')
+            .eq('instance_id', instanceId)
+            .maybeSingle();
+        if (!data?.value) return 'generic';
+        const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
+        return parsed?.mode === 'tech_support' ? 'tech_support' : 'generic';
+    } catch {
+        return 'generic';
+    }
+}
+
+// Guión de soporte técnico del tenant -- reusa el mismo campo que ya
+// arma el prompt del cerebro genérico (customPrompt), con una instrucción
+// fija que orienta el uso de las tools (mismo patrón que BASE_TUTOR_PERSONA
+// en studentChat.js: reglas fijas + contexto específico del negocio).
+const SUPPORT_AGENT_BASE_RULES = `Sos un agente de soporte técnico telefónico. Tu trabajo es ayudar al que llama a resolver su problema usando la base de conocimiento del negocio.
+
+REGLAS FIJAS:
+- Antes de responder cualquier pregunta técnica concreta, usá la tool search_knowledge_base para buscar la respuesta real -- nunca inventes un procedimiento que no esté en la base de conocimiento.
+- Si la base de conocimiento no tiene la respuesta, decilo con honestidad y ofrecé transferir a un humano.
+- Cuando la llamada llegue a una conclusión (resuelto o no), usá la tool log_resolution una sola vez, al final.
+- Si la persona pide hablar con un humano, o el problema no se puede resolver con la información disponible, usá transfer_to_human.
+- Mantené las respuestas breves y naturales para una llamada de voz, no leas una lista larga de pasos de una sola vez.`;
+
+async function buildSupportSystemPrompt(instanceConfig) {
+    const businessContext = instanceConfig.personality?.systemPrompt || instanceConfig.customPrompt || '';
+    const botName = instanceConfig.personality?.botName || instanceConfig.companyName || 'Asistente';
+    return `${SUPPORT_AGENT_BASE_RULES}\n\nSos ${botName}, el agente de soporte de este negocio.${businessContext ? `\n\nContexto del negocio:\n${businessContext}` : ''}`;
+}
+
+async function createSupportCallLog(tenantId, instanceId, phone) {
+    try {
+        const { data, error } = await db()
+            .from('support_call_log')
+            .insert({ tenant_id: tenantId, instance_id: instanceId, phone: phone || null, status: 'in_progress' })
+            .select('id')
+            .single();
+        if (error) {
+            console.warn('[ConversationRelay] No se pudo crear support_call_log:', error.message);
+            return null;
+        }
+        return data?.id || null;
+    } catch (err) {
+        console.warn('[ConversationRelay] Error creando support_call_log:', err.message);
+        return null;
+    }
+}
 
 // Fase 3: guarda la transcripción real de la llamada en `messages` (mismo
 // esquema que WhatsApp/Telegram/Discord/etc -- direction INBOUND/OUTBOUND,
@@ -133,6 +193,45 @@ function attachConversationRelayServer(httpServer) {
         const turnHistory = [];
         let cachedBotConfig = null;
 
+        // Modo "soporte técnico" (ver plan en elegant-pondering-babbage.md)
+        // -- resuelto una sola vez por conexión en 'setup', junto con la
+        // fila real de support_call_log si aplica.
+        let sessionMode = 'generic';
+        let supportSystemPrompt = null;
+        let supportCallLogId = null;
+        // Resuelto en 'setup' -- el 'prompt' real lo espera antes de
+        // branchear, para no arrancar un turno con el modo todavía sin
+        // confirmar (ventana angosta pero real entre 'setup' y el primer
+        // 'prompt' con contenido).
+        let modeResolutionPromise = Promise.resolve();
+
+        async function respondWithSupportAgent(voicePrompt, receivedAt) {
+            if (!supportSystemPrompt) {
+                const instanceConfig = await loadInstanceConfig(tenantContext.instanceId) || {};
+                supportSystemPrompt = await buildSupportSystemPrompt(instanceConfig);
+            }
+
+            const result = await runSupportAgentLoop({
+                systemPrompt: supportSystemPrompt,
+                history: turnHistory,
+                userMsg: voicePrompt,
+                tenantId: tenantContext.tenantId,
+                instanceId: tenantContext.instanceId,
+                callLogId: supportCallLogId
+            });
+            const reply = result.text || 'No tengo una respuesta en este momento, ¿podés repetir eso?';
+
+            turnHistory.push({ role: 'user', content: voicePrompt });
+            turnHistory.push({ role: 'assistant', content: reply });
+
+            socket.send(JSON.stringify({ type: 'text', token: reply, last: true }));
+            console.log(`⏱️ [ConversationRelay] (${sessionId}) latencia de respuesta (soporte técnico): ${Date.now() - receivedAt}ms`);
+
+            if (result.transferRequested) {
+                console.log(`↪️ [ConversationRelay] (${sessionId}) transferencia a humano solicitada -- motivo: ${result.transferReason || 'sin especificar'}`);
+            }
+        }
+
         async function respondWithRealBrain(voicePrompt, receivedAt) {
             if (!cachedBotConfig) {
                 const instanceConfig = await loadInstanceConfig(tenantContext.instanceId) || {};
@@ -181,6 +280,18 @@ function attachConversationRelayServer(httpServer) {
                         tenantContext
                     };
                     console.log(`📞 [ConversationRelay] (${sessionId}) setup — from=${frame.from} to=${frame.to} callSid=${frame.callSid} tenant=${tenantContext?.tenantId ? tenantContext.tenantId.substring(0, 8) + '...' : 'genérico'}`);
+
+                    if (tenantContext) {
+                        modeResolutionPromise = resolveSessionMode(tenantContext.instanceId).then(async (mode) => {
+                            sessionMode = mode;
+                            if (mode === 'tech_support') {
+                                supportCallLogId = await createSupportCallLog(tenantContext.tenantId, tenantContext.instanceId, frame.from);
+                                console.log(`🛠️ [ConversationRelay] (${sessionId}) modo soporte técnico -- callLogId=${supportCallLogId || 'sin guardar'}`);
+                            }
+                        }).catch((err) => {
+                            console.warn(`⚠️ [ConversationRelay] (${sessionId}) no se pudo resolver el modo de la sesión:`, err.message);
+                        });
+                    }
                     break;
                 }
 
@@ -203,7 +314,14 @@ function attachConversationRelayServer(httpServer) {
                         break;
                     }
 
-                    respondWithRealBrain(frame.voicePrompt, receivedAt).catch((err) => {
+                    (async () => {
+                        await modeResolutionPromise;
+                        if (sessionMode === 'tech_support') {
+                            await respondWithSupportAgent(frame.voicePrompt, receivedAt);
+                        } else {
+                            await respondWithRealBrain(frame.voicePrompt, receivedAt);
+                        }
+                    })().catch((err) => {
                         console.error(`❌ [ConversationRelay] (${sessionId}) error generando respuesta real:`, err.message);
                         try {
                             socket.send(JSON.stringify({ type: 'text', token: 'Disculpá, tuve un problema técnico. ¿Podés repetir eso?', last: true }));
@@ -237,6 +355,13 @@ function attachConversationRelayServer(httpServer) {
 
         socket.on('close', () => {
             console.log(`📴 [ConversationRelay] (${sessionId}) conexión cerrada -- callSid=${callMeta?.callSid || 'desconocido'}`);
+            if (supportCallLogId) {
+                // Si log_resolution ya corrió, esto no pisa resolved/outcome
+                // (solo toca status) -- si nunca corrió (ej. colgó sin que la
+                // IA llegara a cerrar el loop), igual queda marcada completed
+                // en vez de in_progress para siempre.
+                db().from('support_call_log').update({ status: 'completed', updated_at: new Date().toISOString() }).eq('id', supportCallLogId).then(() => {}).catch(() => {});
+            }
             persistCallTranscript(tenantContext, callMeta, turnHistory, sessionId).catch((err) => {
                 console.error(`❌ [ConversationRelay] (${sessionId}) fallo inesperado persistiendo la llamada:`, err.message);
             });

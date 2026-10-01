@@ -1,0 +1,206 @@
+/**
+ * server/services/paymentReminderService.js
+ *
+ * Recordatorios de pago/cobranza sobre `collections_accounts` -- clon
+ * deliberado de reminderService.js (citas), no una generalización de esa
+ * función: mismo criterio ya aplicado 3 veces en este proyecto para
+ * loops/procesadores (booking/dialer/tutor), cada feature tiene su propio
+ * archivo. `appointment_reminders` está hard-wired a `appointments` vía FK
+ * + join embebido -- no es reusable para esta fuente sin reescribir esa
+ * consulta. Ver plan en elegant-pondering-babbage.md.
+ *
+ * A diferencia de reminderService.js (que NO pasa socketMap a
+ * getAdapterByInstanceId, gap ya documentado), acá sí se pasa -- cierra
+ * ese hueco para este motor nuevo sin tocar el existente.
+ */
+const { getAdapterByInstanceId } = require('./adapterFactory');
+const { supabase, supabaseAdmin } = require('./supabaseClient');
+const { redis } = require('./redisService');
+const { withLock } = require('../utils/redisLock');
+const { whatsappSockets } = require('./whatsapp/whatsappRuntimeState');
+
+const db = () => supabaseAdmin || supabase;
+
+/**
+ * Agenda los recordatorios de una cuenta de cobranza -- uno por cada
+ * offset configurado, antes Y después del vencimiento (dunning).
+ */
+async function schedulePaymentReminders(tenantId, collectionsAccountId, dueDate) {
+    if (!collectionsAccountId || !dueDate) return;
+
+    const { data: settings } = await db()
+        .from('business_settings')
+        .select('payment_reminder_days_before, payment_reminder_overdue_days')
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+
+    const daysBefore = settings?.payment_reminder_days_before || [3, 1];
+    const overdueDays = settings?.payment_reminder_overdue_days || [1, 3, 7];
+    const due = new Date(`${dueDate}T12:00:00`); // mediodía para evitar corrimiento de huso horario
+    const now = new Date();
+    const inserts = [];
+
+    for (const days of daysBefore) {
+        const scheduledAt = new Date(due.getTime() - days * 24 * 60 * 60 * 1000);
+        if (scheduledAt > now) {
+            inserts.push({ collections_account_id: collectionsAccountId, scheduled_at: scheduledAt.toISOString(), channel: 'whatsapp', sent_at: null });
+        }
+    }
+    for (const days of overdueDays) {
+        const scheduledAt = new Date(due.getTime() + days * 24 * 60 * 60 * 1000);
+        if (scheduledAt > now) {
+            inserts.push({ collections_account_id: collectionsAccountId, scheduled_at: scheduledAt.toISOString(), channel: 'whatsapp', sent_at: null });
+        }
+    }
+
+    if (inserts.length === 0) return;
+
+    const { error } = await db().from('payment_reminders').insert(inserts);
+    if (error) {
+        console.error('[PaymentReminderService] Error agendando recordatorios:', error.message);
+    } else {
+        console.log(`[PaymentReminderService] Agendados ${inserts.length} recordatorios para la cuenta ${collectionsAccountId}`);
+    }
+}
+
+async function getTenantTimezone(tenantId, cache) {
+    if (cache.has(tenantId)) return cache.get(tenantId);
+    const { data } = await db().from('business_settings').select('timezone').eq('tenant_id', tenantId).maybeSingle();
+    const tz = data?.timezone || 'America/Mexico_City';
+    cache.set(tenantId, tz);
+    return tz;
+}
+
+// Fallback cuando la cuenta no tiene instance_id propio -- el bot Baileys
+// más reciente del tenant, mismo criterio de ambigüedad ya aceptado en
+// otros lugares del proyecto (GET /bots).
+const fallbackInstanceCache = new Map();
+async function getFallbackInstanceId(tenantId, cache) {
+    if (cache.has(tenantId)) return cache.get(tenantId);
+    const { data } = await db()
+        .from('whatsapp_sessions')
+        .select('instance_id')
+        .eq('tenant_id', tenantId)
+        .eq('provider', 'baileys')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+    const instanceId = data?.instance_id || null;
+    cache.set(tenantId, instanceId);
+    return instanceId;
+}
+
+function formatMoney(amount, currency) {
+    try {
+        return new Intl.NumberFormat('es-MX', { style: 'currency', currency: currency || 'USD' }).format(Number(amount));
+    } catch {
+        return `${currency || 'USD'} ${amount}`;
+    }
+}
+
+/**
+ * Procesa los recordatorios de pago vencidos -- clon de
+ * processDueReminders(), mismo lock/retry/manejo de errores.
+ */
+async function processDuePaymentReminders() {
+    return withLock(redis, 'payment_reminder_processor', 250, async () => {
+        const now = new Date().toISOString();
+
+        const { data: reminders, error } = await db()
+            .from('payment_reminders')
+            .select(`
+                id,
+                channel,
+                scheduled_at,
+                retry_count,
+                collections_accounts (
+                    id,
+                    tenant_id,
+                    instance_id,
+                    debtor_name,
+                    phone,
+                    amount_due,
+                    currency,
+                    due_date
+                )
+            `)
+            .is('sent_at', null)
+            .lte('scheduled_at', now)
+            .limit(50);
+
+        if (error) {
+            console.error('[PaymentReminderService] Falló la consulta de recordatorios vencidos:', error.message);
+            return;
+        }
+        if (!reminders || reminders.length === 0) return;
+
+        console.log(`[PaymentReminderService] Procesando ${reminders.length} recordatorios de pago vencidos...`);
+
+        const timezoneCache = new Map();
+
+        for (const rem of reminders) {
+            const acct = rem.collections_accounts;
+            if (!acct) {
+                await db().from('payment_reminders').update({ sent_at: now }).eq('id', rem.id);
+                continue;
+            }
+
+            const tenantTimezone = await getTenantTimezone(acct.tenant_id, timezoneCache);
+            const formattedDue = acct.due_date
+                ? new Date(`${acct.due_date}T12:00:00`).toLocaleDateString('es-MX', { timeZone: tenantTimezone, day: '2-digit', month: '2-digit', year: 'numeric' })
+                : 'próximamente';
+            const isOverdue = acct.due_date && new Date(`${acct.due_date}T12:00:00`) < new Date(rem.scheduled_at);
+            const amountText = formatMoney(acct.amount_due, acct.currency);
+            const name = acct.debtor_name || 'hola';
+
+            const msgText = isOverdue
+                ? `🔔 Hola ${name}, tu pago de *${amountText}* venció el *${formattedDue}* y sigue pendiente. ¿Podemos ayudarte a regularizarlo?`
+                : `🔔 Hola ${name}, te recordamos que tenés un pago de *${amountText}* que vence el *${formattedDue}*.`;
+
+            try {
+                const instanceId = acct.instance_id || await getFallbackInstanceId(acct.tenant_id, fallbackInstanceCache);
+                if (!instanceId) throw new Error(`Sin instance_id para el tenant ${acct.tenant_id} y sin bot de WhatsApp disponible como fallback`);
+
+                const adapter = await getAdapterByInstanceId(instanceId, whatsappSockets);
+                if (!adapter) throw new Error(`No se pudo obtener el adaptador para instanceId: ${instanceId}`);
+
+                const cleanPhone = String(acct.phone).trim();
+                await adapter.sendMessage(cleanPhone, msgText);
+
+                await db().from('payment_reminders').update({ sent_at: new Date().toISOString() }).eq('id', rem.id);
+                console.log(`[PaymentReminderService] Recordatorio enviado a ${cleanPhone} (cuenta ${acct.id})`);
+            } catch (err) {
+                console.error(`[PaymentReminderService] Falló el recordatorio id ${rem.id}:`, err.message);
+                const MAX_RETRIES = 5;
+                const retryCount = (rem.retry_count || 0) + 1;
+                if (retryCount >= MAX_RETRIES) {
+                    console.error(`[PaymentReminderService] Máximo de reintentos (${MAX_RETRIES}) alcanzado para ${rem.id}, se marca como fallido.`);
+                    await db().from('payment_reminders').update({ sent_at: new Date().toISOString(), error: err.message }).eq('id', rem.id);
+                } else {
+                    await db().from('payment_reminders').update({ retry_count: retryCount }).eq('id', rem.id);
+                }
+            }
+        }
+    });
+}
+
+let pollingInterval = null;
+function startPaymentReminderProcessor(intervalMs = 60000) {
+    if (pollingInterval) clearInterval(pollingInterval);
+    pollingInterval = setInterval(processDuePaymentReminders, intervalMs);
+    console.log(`[PaymentReminderService] Procesador de recordatorios de pago iniciado (intervalo: ${intervalMs}ms)`);
+}
+
+function stopPaymentReminderProcessor() {
+    if (pollingInterval) {
+        clearInterval(pollingInterval);
+        pollingInterval = null;
+    }
+}
+
+module.exports = {
+    schedulePaymentReminders,
+    processDuePaymentReminders,
+    startPaymentReminderProcessor,
+    stopPaymentReminderProcessor
+};
