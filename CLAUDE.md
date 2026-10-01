@@ -14815,3 +14815,214 @@ adicional.
 4. Probar el Asistente del Dueño y el Dialer con infraestructura real
    (WhatsApp real + cuenta de Telnyx Voice real) -- ninguno de los dos
    se probó todavía más allá de la verificación de código/mocks.
+
+---
+
+## 132. FASE 4 -- RECORDATORIOS DE PAGO/COBRANZA + MODO SOPORTE TÉCNICO DEL AGENTE DE VOZ (1 octubre 2026)
+
+El dueño pidió 2 conectores nuevos en la misma instrucción: (a) extender
+el motor de recordatorios (hoy solo citas) a pagos/cobranzas "para todos
+los canales"; (b) un modo de "soporte técnico" para el Agente de Voz
+entrante, reusando el patrón de tool-calling ya probado en el Dialer
+saliente (sección 131), en vez de construir otro tutor de idiomas.
+Investigado con 2 agentes Explore en paralelo antes de diseñar (ver plan
+completo, todavía guardado en `elegant-pondering-babbage.md`) -- hallazgo
+clave: `collections_accounts` ya existía (construida el mismo 10 de
+septiembre para el Dialer), así que no hacía falta inventar una tabla de
+deudas nueva, solo recordatorios SOBRE esa.
+
+### A. Recordatorios de pago
+
+- `sql/53_PAYMENT_REMINDERS.sql`: `collections_accounts.instance_id`
+  (nullable, canal propio del recordatorio -- la tabla no tenía ninguno,
+  a diferencia de `appointments`), tabla nueva `payment_reminders`
+  (paralela a `appointment_reminders`, NO una alteración -- esa está
+  hard-wired a `appointments` vía FK + join embebido, no reusable para
+  otra fuente sin reescribir la consulta), y
+  `business_settings.payment_reminder_days_before`/
+  `_overdue_days` (offsets configurables, antes Y después del
+  vencimiento -- dunning).
+- `server/services/paymentReminderService.js` (nuevo, clon deliberado de
+  `reminderService.js`, mismo criterio de "cada feature su propio
+  archivo" ya aplicado 3 veces): `schedulePaymentReminders()` inserta una
+  fila por offset; `processDuePaymentReminders()` clon de
+  `processDueReminders()` (mismo lock/retry/timezone), resolviendo el
+  canal vía `collections_accounts.instance_id` o cayendo al bot Baileys
+  más reciente del tenant. **Con el `socketMap` real pasado a
+  `getAdapterByInstanceId()`** -- cierra el gap ya documentado de
+  `reminderService.js` (que nunca lo pasa, y por eso un tenant con
+  Baileys como canal de recordatorios de citas falla en silencio) sin
+  tocar ese archivo existente.
+- Enganchado en `POST /api/saas/dialer/campaigns/collections`
+  (`dialerRoutes.js`) -- al importar una cuenta de cobranza con
+  `dueDate`, se agendan los recordatorios de texto además de encolar la
+  llamada de voz del Dialer.
+- `startPaymentReminderProcessor(60000)` agregado a
+  `backgroundJobs.js`, mismo lugar que los otros 5 procesadores.
+- Gating: reusa `outbound_dialer_purchased` (no un addon nuevo) -- opera
+  sobre la misma tabla ya gateada por ese addon.
+
+### B. Modo "soporte técnico" del Agente de Voz entrante
+
+- `voiceAgentRoutes.js`'s `POST /settings` acepta `mode?:
+  'generic'|'tech_support'`, mergeado en `whatsapp_sessions.value`
+  (mismo JSON donde ya viven `voice`/`language`) -- sin tabla nueva para
+  el flag.
+- `telnyxConversationRelayService.js`: dentro del `case 'prompt'`, se
+  resuelve el modo con una consulta liviana cacheada por conexión (mismo
+  patrón que `cachedBotConfig`) -- a propósito NO viaja en el token
+  firmado (evita bloat y staleness si el tenant cambia el modo a mitad
+  de una llamada). Con `mode==='tech_support'`, llama a
+  `respondWithSupportAgent()` (nueva, sibling de `respondWithRealBrain()`)
+  en vez del cerebro genérico -- el número de prueba/modo genérico
+  siguen con el comportamiento ya verificado, sin regresión.
+- `server/services/supportAgentService.js`/`supportTools.js` (nuevos,
+  clon de `dialerAgentService.js`, NO una generalización compartida --
+  mismo criterio ya aplicado 4 veces en el proyecto): tools
+  `search_knowledge_base` (reusa `ragService.js`'s `queryKnowledgeBase()`
+  tal cual -- el contenido de soporte es lookup libre, no currícula
+  secuencial como el tutor, así que acá SÍ es el caso correcto para
+  RAG), `log_resolution` (nunca se infiere del texto libre si el
+  problema quedó resuelto, se escribe estructurado en `support_call_log`),
+  `transfer_to_human`.
+- `sql/54_SUPPORT_CALL_LOG.sql`: tabla propia `support_call_log` --
+  **no** una extensión de `dialer_call_log` (su `CHECK` de `script_type`
+  está limitado a `sales`/`collections`, y asume una sola llamada por
+  fila; un ticket de soporte puede necesitar más de una).
+- Gating: sin addon nuevo -- es un modo del Agente de Voz ya gateado
+  (`voice_agent_purchased`).
+- Frontend: selector de modo en `VoiceAgentPanel.jsx`, mismo panel donde
+  ya se edita voz/idioma.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 10 archivos backend, `npm test` 44/44 sin regresión,
+  lógica pura de offsets antes/después del vencimiento (5/5 casos).
+- Boot real del servidor completo (`PROCESS_ROLE=backup`) + `curl` a las
+  rutas nuevas, sin errores.
+- Commit `c2961dd`, pusheado a `origin/main`.
+
+### Pendiente
+
+Correr `sql/53` y `sql/54` en Supabase -- **✅ RESUELTO el mismo día**,
+ver cierre de verificación en la sección 133.
+
+---
+
+## 133. TUTOR DE IDIOMAS + COACH DE ENTREVISTAS LABORALES -- CERRADOS Y COMMITEADOS (1 octubre 2026)
+
+El dueño preguntó por el tutor de idiomas y el coach de entrevistas
+(construidos en una fase muy anterior de esta misma sesión, antes de un
+corte de contexto) -- investigado con evidencia real, no de memoria: el
+tutor estaba **100% construido pero nunca commiteado** (archivos sueltos
+en el working directory, nunca llegaron a `origin/main`, por eso no
+aparecía en ningún lado de este documento -- confirmado con
+`grep -i tutor CLAUDE.md` → 0 resultados antes de esta sección), y el
+coach de entrevistas **nunca se había construido** (quedó explícitamente
+diferido para después de validar el tutor).
+
+### Revisión del código viejo antes de commitear (no se aceptó a ciegas)
+
+Se leyó cada archivo del tutor antes de subirlo -- `tutorAgentService.js`/
+`tutorTools.js` (loop clonado de `runBookingAgentLoop()`, tools
+`get_current_lesson`/`report_mistake`/`mark_lesson_complete`,
+determinísticas igual que el resto del proyecto),
+`studentAuth.js`/`studentChat.js`/`middleware/studentAuth.js` (OTP por
+email, JWT propio rol `STUDENT`, nunca pasa por `authenticateTenant`),
+`StudentApp.jsx`/`tutor-widget.js` -- todo consistente con las
+convenciones actuales del proyecto, sintaxis limpia.
+
+**🔴 Bug real encontrado en esa revisión (no reportado antes, corregido
+antes de commitear):** `client/src/api.js`'s `fetchWithApiFallback()`
+arma `mergedHeaders = {...headers, ...authHeaders}` -- `authHeaders`
+(el token de NEGOCIO, `getAuthHeaders()`, leído de
+`localStorage['alex_io_token']`) se spreadea DESPUÉS de los headers que
+pasa el caller, así que siempre gana. `StudentApp.jsx` pasa su propio
+`Authorization: Bearer <token_de_alumno>` -- si el dueño del negocio
+tenía sesión abierta en el dashboard en el MISMO navegador donde probaba
+el tutor (el caso más probable de testing real), su token de negocio
+pisaba en silencio el del alumno, y cada request del tutor fallaba con
+`401 Token inválido` sin ninguna pista real de por qué. Corregido
+invirtiendo el orden del merge (`{...authHeaders, ...headers}`) --
+confirmado con `grep` que el único otro caller que pasa headers
+explícitos (`WhatsAppGroupPanel.jsx`) usa el mismo `getAuthHeaders()`,
+sin cambio de comportamiento para ese caso.
+
+### Coach de entrevistas -- construido clonando el mismo armazón
+
+Mismo patrón exacto del tutor, con `difficulty_tier`/`track` en vez de
+`cefr_level`/`language`:
+- `sql/62_INTERVIEW_COACH.sql`: `interview_rounds`/`interview_progress`/
+  `interview_mistakes` + `business_settings.interview_coach_purchased`.
+- `interviewCoachTools.js`/`interviewCoachAgentService.js`: clon de
+  `tutorTools.js`/`tutorAgentService.js` -- `get_current_round`/
+  `report_mistake`/`mark_round_complete`.
+- `interviewCoachAuth.js`: clon de `studentAuth.js`, **reusa las MISMAS
+  tablas `students`/`pending_student_otp`** (un alumno puede usar el
+  tutor Y el coach con el mismo email sin cuenta duplicada), gate propio
+  por `interview_coach_purchased` (distinto del `language_tutor_purchased`
+  del tutor).
+- `interviewCoachChat.js`/`InterviewCoachApp.jsx`/
+  `interview-coach-widget.js`: clones directos de sus equivalentes del
+  tutor.
+
+**Aclaración dada al dueño (preguntó si compartir `students` mezclaba el
+progreso entre alumnos distintos):** NO -- lo único compartido es la
+*cuenta* (login), nunca el progreso. `student_progress`/
+`interview_progress` tienen `UNIQUE(student_id, tenant_id, language/track)`
+-- cada persona real (email distinto = `student_id` distinto) tiene sus
+propias filas, completamente aisladas. Verificado después con evidencia
+real (ver abajo): 2 alumnos distintos (`studentId`/`studentId2`,
+simulando "vos" y "Pedrito") con progreso de coach completamente
+independiente.
+
+### Commits y push
+
+- `c2961dd` -- Fase 4 (sección 132).
+- `a5687d1` -- tutor + coach + los 2 fixes (franc-min ya se usaba de una
+  sesión anterior sin commitear; el bug de `api.js` de arriba).
+- Ambos confirmados en `origin/main` (`git rev-list HEAD...origin/main`
+  → 0).
+
+### Verificado (evidencia real, de punta a punta, contra Supabase de
+producción, con un tenant 100% descartable -- borrado al terminar)
+
+Las 6 migraciones de esta sesión (53, 54, 59, 60, 61, 62) confirmadas
+aplicadas en producción (14/14 columnas/tablas chequeadas). Script
+descartable después -- **12/12 checks**:
+- `schedulePaymentReminders()` real crea 5 filas (2 antes + 3 después
+  del vencimiento) en `payment_reminders`.
+- `hasAddonForTenant()` real -- `false` sin el addon, `true` con el
+  addon prendido, para `language_tutor_purchased` E
+  `interview_coach_purchased` por separado.
+- **Tutor, ciclo completo real:** `get_current_lesson` devuelve la
+  lección de `order_index` más bajo; `report_mistake` persiste en
+  `student_mistakes`; `mark_lesson_complete` avanza de verdad a la
+  lección siguiente; `get_current_lesson` posterior ya refleja el
+  avance.
+- **Coach, mismo ciclo, alumno distinto:** `get_current_round` devuelve
+  la ronda 1; `mark_round_complete` avanza a la ronda 2 (`medium`).
+- **Aislamiento real confirmado:** el alumno del tutor (`studentId`) y
+  "Pedrito" (`studentId2`) tienen progreso de coach 100% independiente
+  -- ninguno ve ni modifica el avance del otro.
+
+Tenant, lecciones, rondas, mensajes y progreso de prueba borrados al
+terminar -- confirmado con una consulta posterior (0 filas residuales).
+
+### Pendiente (acción del dueño, no de código)
+
+1. Prender los addons para el/los tenant(s) reales que vayan a usar cada
+   producto: `POST /api/superadmin/set-addon` con
+   `{tenantId, addon: 'language_tutor_purchased'|'interview_coach_purchased', enabled: true}`.
+2. Cargar contenido pedagógico real en `lessons` (A1→B2 por idioma) e
+   `interview_rounds` (easy/medium/hard por track) -- contenido real, no
+   se inventa sin que el dueño lo revise, mismo criterio ya establecido
+   para el tutor desde el diseño original.
+3. Embeber los widgets (`tutor-widget.js`/`interview-coach-widget.js`)
+   en los sitios reales, o usar las rutas directas
+   (`/#/tutor/:tenantId`, `/#/entrevistas/:tenantId`).
+4. No probado con un envío real de OTP por email (requeriría una
+   casilla real para confirmar recepción) -- la lógica de generación/
+   hash/verificación de OTP ya está cubierta por el mismo patrón
+   verificado en `signupVerification.js` (sección 55-60), no se
+   reinventó nada ahí.
