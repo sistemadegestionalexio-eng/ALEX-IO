@@ -762,6 +762,25 @@ app.get('/api/auth/me', authenticateTenant, (req, res) => {
 const signupVerificationRouter = require('./routes/signupVerification');
 app.use('/api/auth/signup', signupVerificationRouter);
 
+// 30 sep 2026: login de alumno para los tenants "solo web" (tutor de
+// idiomas / coach de entrevistas) -- rol STUDENT, JWT separado del de
+// negocio (ver middleware/studentAuth.js). /auth público (sin JWT, el
+// alumno todavía no tiene sesión); /chat detrás de authenticateStudent
+// (dentro de studentChat.js mismo).
+const studentAuthRouter = require('./routes/studentAuth');
+const studentChatRouter = require('./routes/studentChat');
+app.use('/api/student/auth', studentAuthRouter);
+app.use('/api/student/chat', studentChatRouter);
+
+// 1 oct 2026: coach de entrevistas laborales -- mismo armazón del tutor
+// de idiomas (mismas tablas students/pending_student_otp, mismo JWT de
+// alumno), gate propio por interview_coach_purchased. Ver
+// routes/interviewCoachAuth.js / interviewCoachChat.js.
+const interviewCoachAuthRouter = require('./routes/interviewCoachAuth');
+const interviewCoachChatRouter = require('./routes/interviewCoachChat');
+app.use('/api/interview-coach/auth', interviewCoachAuthRouter);
+app.use('/api/interview-coach/chat', interviewCoachChatRouter);
+
 // Multi-usuario por tenant (ver CLAUDE.md): GET /:token + POST /accept --
 // público, sin JWT (el invitado todavía no tiene cuenta). Gestión
 // autenticada (invitar/listar/revocar) en /api/saas/team, montada más

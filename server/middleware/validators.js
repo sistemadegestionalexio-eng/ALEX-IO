@@ -99,6 +99,23 @@ const teamAcceptSchema = z.object({
 });
 
 /**
+ * 30 sep 2026: login de alumno (tenants "solo web" -- tutor de idiomas /
+ * coach de entrevistas). Mismo patrón de OTP que signupStartSchema/
+ * signupVerifySchema, pero por email en vez de WhatsApp -- ver
+ * routes/studentAuth.js.
+ */
+const studentOtpStartSchema = z.object({
+    tenantId: z.string().uuid('tenantId inválido'),
+    email: z.string().trim().email('Email inválido').max(255),
+    name: z.string().trim().min(1).max(150).optional()
+});
+
+const studentOtpVerifySchema = z.object({
+    pendingId: z.string().uuid('pendingId inválido'),
+    code: z.string().regex(/^[0-9]{6}$/, 'Código inválido')
+});
+
+/**
  * Middleware genérico para validar el body de un request contra un esquema Zod.
  */
 const validate = (schema) => (req, res, next) => {
@@ -123,5 +140,7 @@ module.exports = {
     signupStartSchema,
     signupVerifySchema,
     teamInviteSchema,
-    teamAcceptSchema
+    teamAcceptSchema,
+    studentOtpStartSchema,
+    studentOtpVerifySchema
 };

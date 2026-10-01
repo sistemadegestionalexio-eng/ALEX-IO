@@ -53,9 +53,15 @@ export const fetchWithApiFallback = async (path, options = {}) => {
   const bases = getApiBases();
   const errors = [];
 
-  // Inject Authorization header globally
+  // Inject Authorization header globally -- pero un Authorization explícito
+  // pasado por el caller (ej. StudentApp.jsx con el JWT del alumno, role
+  // STUDENT) tiene que ganar: si no, un dueño de negocio con sesión activa
+  // en el mismo navegador (alex_io_token en localStorage) pisa en silencio
+  // el token del alumno y cada request del tutor falla con 401 "Token
+  // inválido" -- bug real encontrado al revisar este archivo antes de
+  // commitear la feature del tutor de idiomas.
   const authHeaders = getAuthHeaders();
-  const mergedHeaders = { 'Content-Type': 'application/json', ...headers, ...authHeaders };
+  const mergedHeaders = { 'Content-Type': 'application/json', ...authHeaders, ...headers };
 
   // Debug log for the 401 loop investigation
   if (path.includes('/api/saas/status')) {

@@ -17,6 +17,8 @@ const SuperAdminDashboard = lazy(() => import('./components/SuperAdminDashboard'
 const SuperAdminLogin = lazy(() => import('./components/SuperAdminLogin'));
 const MemoryManager = lazy(() => import('./components/MemoryManager'));
 const PartnerDashboard = lazy(() => import('./components/PartnerDashboard'));
+const StudentApp = lazy(() => import('./components/StudentApp'));
+const InterviewCoachApp = lazy(() => import('./components/InterviewCoachApp'));
 
 // Componente WebChat de prueba
 import WebChatWidget from './components/WebChatWidget';
@@ -387,6 +389,8 @@ function App() {
               />
 
               <Route path="/" element={<LandingPage />} />
+              <Route path="/tutor/:tenantId" element={<StudentApp />} />
+              <Route path="/entrevistas/:tenantId" element={<InterviewCoachApp />} />
               <Route path="/ia-gratis-de-whatsapp-vs-alexio" element={<ComparisonPage pageKey="ia-gratis-whatsapp" />} />
               <Route path="/comparativas/alexio-vs-respondio" element={<ComparisonPage pageKey="vs-respondio" />} />
               <Route path="/comparativas/alexio-vs-cliengo" element={<ComparisonPage pageKey="vs-cliengo" />} />

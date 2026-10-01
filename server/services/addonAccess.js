@@ -49,4 +49,24 @@ async function hasAddon(req, column) {
     return !!data?.[column];
 }
 
-module.exports = { hasAddon };
+/**
+ * Mismo chequeo que hasAddon(), pero a partir de un tenantId crudo en vez
+ * de un req autenticado -- hace falta para rutas donde el que llama NO
+ * es el dueño del negocio logueado (ej. un alumno del tutor de idiomas,
+ * ver middleware/studentAuth.js), así que no existe req.tenant.
+ */
+async function hasAddonForTenant(tenantId, column) {
+    if (!tenantId) return false;
+    const realPlan = await resolveTenantPlan(db(), tenantId, false);
+    if (realPlan === 'ENTERPRISE') return true;
+
+    const { data } = await db()
+        .from('business_settings')
+        .select(column)
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+
+    return !!data?.[column];
+}
+
+module.exports = { hasAddon, hasAddonForTenant };

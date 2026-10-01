@@ -3,10 +3,29 @@ const OpenAI = require('openai');
 const NodeCache = require('node-cache');
 const crypto = require('crypto');
 // franc-min v6+ is ESM-only; use dynamic import with lazy init for CJS compat
+//
+// 1 oct 2026: esta función existía pero NADIE la llamaba en todo el
+// proyecto (confirmado con grep) -- la "detección de idioma" real que
+// promete la landing dependía 100% de pedirle al LLM que se detecte solo
+// (ver REGLA DE IDIOMA más abajo), sin ningún respaldo verificado. Ahora
+// sí se usa (ver generateResponse), como refuerzo real a esa regla, no
+// como reemplazo -- un mensaje corto ("ok", "si") sigue sin dato
+// confiable (franc-min necesita texto real para detectar bien) y en ese
+// caso no se inyecta nada, el modelo sigue guiándose por el historial.
+//
+// `only` restringe la detección a los 5 idiomas reales que atiende el
+// negocio -- sin esto, franc-min (que reconoce ~80 idiomas) confunde
+// frases cortas en inglés/portugués con idiomas totalmente ajenos
+// (confirmado probando en vivo: "hello, how are you today my friend"
+// sin restricción daba "plt" -- malgache de meseta -- en vez de inglés).
+const SUPPORTED_LANG_CODES = ['spa', 'eng', 'por', 'fra', 'deu'];
+const LANG_NAMES = { spa: 'español', eng: 'inglés', por: 'portugués', fra: 'francés', deu: 'alemán' };
 let _franc = null;
 async function detectLang(text) {
-    if (!_franc) { try { _franc = (await import('franc-min')).franc; } catch(e) { _franc = () => 'und'; } }
-    return _franc(text);
+    const trimmed = String(text || '').trim();
+    if (trimmed.length < 8) return 'und'; // muy corto para una detección confiable
+    if (!_franc) { try { _franc = (await import('franc-min')).franc; } catch (e) { _franc = () => 'und'; } }
+    return _franc(trimmed, { only: SUPPORTED_LANG_CODES });
 }
 const fs = require('fs');
 const os = require('os');
@@ -486,6 +505,7 @@ async function generateResponse({ message, history = [], botConfig = {}, isAudio
     const botName     = botConfig.personality?.botName || botConfig.bot_name || botConfig.companyName || 'Asistente';
     const customerId  = botConfig.customerId || botConfig.remoteJid || 'unknown';
     const normalizedUserMsg = String(message || "").trim();
+    const detectedLangCode = await detectLang(normalizedUserMsg);
     // 3 agosto 2026: la key original NO incluía el historial -- si el mismo
     // cliente decía un mensaje corto y común ("Si", "No", "Ok") dos veces en
     // dos puntos distintos de la conversación dentro del TTL (30 min), la
@@ -645,6 +665,18 @@ DATOS DE CONTACTO:
     // corregida, sección 50) -- para reducir que se repita se agrega una
     // regla universal explícita, aplicada tanto al prompt de demo como
     // al de cada tenant.
+    // 1 oct 2026: refuerzo real de idioma -- ver detectLang() arriba. Antes
+    // la única señal de idioma era pedirle al modelo que se detecte solo
+    // (REGLA DE IDIOMA, dentro del branch de tenant); acá se agrega un dato
+    // verificado cuando franc-min pudo detectar con confianza, aplicado a
+    // AMBOS modos (tenant y demo -- el demo no tenía ninguna regla de
+    // idioma hasta ahora). Mensajes cortos ("ok", "si") no generan
+    // detección confiable -- en ese caso no se agrega nada, el modelo sigue
+    // guiándose por el historial de la charla, como ya hacía.
+    if (detectedLangCode && detectedLangCode !== 'und' && LANG_NAMES[detectedLangCode]) {
+        systemCore += `\n\nIDIOMA DETECTADO (verificado, no es una suposición del modelo): el último mensaje del usuario está escrito en ${LANG_NAMES[detectedLangCode]}. Respondé en ${LANG_NAMES[detectedLangCode]} para este turno, salvo que el usuario haya cambiado de idioma de forma explícita en ese mismo mensaje.`;
+    }
+
     systemCore += `
 
 ACLARACIÓN IMPORTANTE: cuando VOS le preguntás al cliente su email o teléfono (para confirmar una cita, un pedido, etc.) y el cliente responde afirmativamente (ej. "sí", "ok", "dale"), es su confirmación de que te lo va a pasar -- no te está pidiendo TUS datos. Nunca te niegues a "proporcionar información de contacto" en ese caso: esperá el dato real en su próximo mensaje y seguí la conversación con naturalidad.`;
