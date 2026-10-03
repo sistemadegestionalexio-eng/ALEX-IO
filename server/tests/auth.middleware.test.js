@@ -143,3 +143,29 @@ test('authenticateTenant ignores a stale plan baked into the JWT and uses the re
     assert.equal(req.tenant.id, 'tenant_stale');
     assert.equal(req.tenant.plan, 'PRO');
 });
+
+// 3 oct 2026: hallazgo crítico (investigación de integración con Puentes
+// Globales) -- un JWT de alumno (role: 'STUDENT', mismo JWT_SECRET que el
+// de negocio) pasaba authenticateTenant como si fuera el dueño del tenant.
+// Confirma que la rama de JWT local lo rechaza con 403 ANTES de llamar a
+// setAuthContext/next -- nunca debe llegar a comportarse como un tenant real.
+test('authenticateTenant rejects a STUDENT-role token with 403, never calls next', async () => {
+    const studentToken = jwt.sign(
+        { tenantId: 'tenant_abc', studentId: 'student_123', email: 'alumno@example.com', role: 'STUDENT' },
+        getJwtSecret(),
+        { algorithm: 'HS256', expiresIn: '30d' }
+    );
+
+    const req = { headers: { authorization: `Bearer ${studentToken}` } };
+    const res = createRes();
+    let called = false;
+
+    await authenticateTenant(req, res, () => {
+        called = true;
+    });
+
+    assert.equal(called, false, 'next() nunca debe llamarse para un token de alumno');
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.body.code, 'STUDENT_TOKEN_NOT_ALLOWED');
+    assert.equal(req.tenant, undefined, 'req.tenant nunca debe poblarse para un token de alumno');
+});

@@ -257,6 +257,23 @@ const authenticateTenant = async (req, res, next) => {
         }
         const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
 
+        // 3 oct 2026: hallazgo crítico confirmado por 2 agentes de auditoría
+        // independientes (investigación de integración con Puentes Globales)
+        // -- el JWT de alumno (role:'STUDENT', ver routes/studentAuth.js/
+        // interviewCoachAuth.js) se firma con el MISMO JWT_SECRET que el de
+        // negocio, y esta rama nunca rechazaba ese rol -- un token de alumno
+        // pasaba authenticateTenant como si fuera el dueño del tenant,
+        // habilitando /api/saas/* (bots, leads, mensajes, broadcast) con solo
+        // loguearse como alumno. middleware/studentAuth.js (authenticateStudent)
+        // es el único gate pensado para ese rol -- nunca debe llegar hasta acá.
+        if (decoded.role === 'STUDENT') {
+            console.error('🚨 [SECURITY] Token de alumno (role: STUDENT) usado contra authenticateTenant -- rechazado.');
+            return res.status(403).json({
+                error: 'Este token no es válido para esta operación.',
+                code: 'STUDENT_TOKEN_NOT_ALLOWED'
+            });
+        }
+
         // 22 agosto 2026: igual que el camino B (Supabase Auth, arriba) --
         // `decoded.plan` es una FOTO tomada al momento de emitir este JWT
         // (buildToken() en index.js), no se actualiza sola. Si SuperAdmin
