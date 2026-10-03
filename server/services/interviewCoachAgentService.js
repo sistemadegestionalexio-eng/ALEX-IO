@@ -11,8 +11,14 @@ const OpenAI = require('openai');
 const { getInterviewToolDefinitions, executeInterviewTool } = require('./interviewCoachTools');
 
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
+
+// 3 oct 2026 (investigación de integración con Puentes Globales) -- ver
+// comentario completo en tutorAgentService.js. Mismo interruptor, mismo
+// default apagado: DeepSeek (servidores en China) no debe recibir
+// conversaciones de alumnos de la UE sin un interruptor explícito.
+const STUDENT_ENABLE_DEEPSEEK = process.env.STUDENT_ENABLE_DEEPSEEK === 'true';
 let deepseekClient = null;
-if (process.env.DEEPSEEK_API_KEY) {
+if (STUDENT_ENABLE_DEEPSEEK && process.env.DEEPSEEK_API_KEY) {
     deepseekClient = new OpenAI({ apiKey: process.env.DEEPSEEK_API_KEY, baseURL: 'https://api.deepseek.com' });
 }
 

@@ -18,8 +18,20 @@ const OpenAI = require('openai');
 const { getTutorToolDefinitions, executeTutorTool } = require('./tutorTools');
 
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
+
+// 3 oct 2026 (investigación de integración con Puentes Globales): DeepSeek
+// corre en servidores en China -- los alumnos del tutor/coach son personas
+// reales de la UE, y mandarles su conversación a un proveedor fuera de
+// UE/EE.UU. sin un acuerdo de procesamiento de datos es un riesgo real de
+// RGPD, no solo técnico. APAGADO por defecto -- solo se habilita si alguien
+// pone explícitamente STUDENT_ENABLE_DEEPSEEK=true en el entorno. Con el
+// interruptor apagado (el caso de hoy), si falla OpenAI no hay a quién
+// pasarle la conversación -- el loop tira un error claro (NO_TOOL_PROVIDER_AVAILABLE/
+// ALL_TOOL_PROVIDERS_FAILED) en vez de filtrar el mensaje del alumno a otro
+// proveedor en silencio.
+const STUDENT_ENABLE_DEEPSEEK = process.env.STUDENT_ENABLE_DEEPSEEK === 'true';
 let deepseekClient = null;
-if (process.env.DEEPSEEK_API_KEY) {
+if (STUDENT_ENABLE_DEEPSEEK && process.env.DEEPSEEK_API_KEY) {
     deepseekClient = new OpenAI({ apiKey: process.env.DEEPSEEK_API_KEY, baseURL: 'https://api.deepseek.com' });
 }
 
