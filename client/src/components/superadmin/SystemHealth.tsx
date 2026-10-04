@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle, Send, MessageSquare, DollarSign, Plus } from 'lucide-react';
+import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle, Send, MessageSquare, DollarSign, Plus, Key, Ban } from 'lucide-react';
 import api from '../../api';
 
 // 17 julio 2026: chequeo en vivo de las 4 keys de IA configuradas en Render
@@ -98,6 +98,55 @@ export default function SystemHealth() {
             alert('Error registrando la carga: ' + (err.response?.data?.error || err.message));
         } finally {
             setSubmittingLoad(false);
+        }
+    };
+
+    // 4 oct 2026 (API motor, Etapa 3): Puentes Globales no tiene login en
+    // el dashboard (server-to-server puro) -- esto es la única forma real
+    // de generar/revocar sus API keys. plainKey SOLO se muestra una vez,
+    // justo después de generarla -- no se guarda ni se puede volver a leer.
+    const [engineTenantId, setEngineTenantId] = useState('');
+    const [engineKeys, setEngineKeys] = useState(null);
+    const [loadingEngineKeys, setLoadingEngineKeys] = useState(false);
+    const [engineKeyLabel, setEngineKeyLabel] = useState('');
+    const [generatingEngineKey, setGeneratingEngineKey] = useState(false);
+    const [justGeneratedKey, setJustGeneratedKey] = useState(null);
+
+    const loadEngineKeys = async () => {
+        if (!engineTenantId.trim()) return;
+        setLoadingEngineKeys(true);
+        setJustGeneratedKey(null);
+        try {
+            const { data } = await api.get(`/api/superadmin/engine-api-keys/${engineTenantId.trim()}`);
+            setEngineKeys(data.keys);
+        } catch (err) {
+            alert('Error cargando claves: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setLoadingEngineKeys(false);
+        }
+    };
+
+    const generateEngineKey = async () => {
+        if (!engineTenantId.trim()) return;
+        setGeneratingEngineKey(true);
+        try {
+            const { data } = await api.post('/api/superadmin/engine-api-keys', { tenantId: engineTenantId.trim(), label: engineKeyLabel || undefined });
+            setJustGeneratedKey(data.plain_key);
+            setEngineKeyLabel('');
+            await loadEngineKeys();
+        } catch (err) {
+            alert('Error generando la clave: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setGeneratingEngineKey(false);
+        }
+    };
+
+    const toggleEngineKey = async (keyId, active) => {
+        try {
+            await api.patch(`/api/superadmin/engine-api-keys/${keyId}`, { active });
+            await loadEngineKeys();
+        } catch (err) {
+            alert('Error actualizando la clave: ' + (err.response?.data?.error || err.message));
         }
     };
 
@@ -596,6 +645,93 @@ export default function SystemHealth() {
                         >
                             {submittingLoad ? <RefreshCw size={12} className="animate-spin" /> : <Plus size={12} />}
                             Registrar carga
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {/* API Motor (Puentes Globales) -- generar/revocar API keys server-to-server */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center gap-2">
+                    <Key size={16} className="text-violet-400" />
+                    <h3 className="font-bold text-white text-sm">API Motor (Puentes Globales)</h3>
+                </div>
+                <div className="p-4 space-y-4">
+                    <p className="text-[11px] text-slate-500">
+                        Puentes Globales no tiene login en el dashboard -- habla server-to-server con /api/engine.
+                        Generá/revocá sus claves acá. El valor en texto plano solo se muestra UNA vez, justo al generarla.
+                        Máximo 2 claves activas por tenant (para poder rotar sin downtime).
+                    </p>
+
+                    <div className="flex flex-wrap items-end gap-2">
+                        <div className="flex-1 min-w-[220px]">
+                            <label className="block text-[10px] text-slate-500 uppercase mb-1">Tenant ID (UUID)</label>
+                            <input
+                                type="text"
+                                value={engineTenantId}
+                                onChange={(e) => setEngineTenantId(e.target.value)}
+                                placeholder="uuid del tenant de Puentes Globales"
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-violet-500"
+                            />
+                        </div>
+                        <button
+                            onClick={loadEngineKeys}
+                            disabled={loadingEngineKeys || !engineTenantId.trim()}
+                            className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                        >
+                            {loadingEngineKeys ? <RefreshCw size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                            Cargar claves
+                        </button>
+                    </div>
+
+                    {justGeneratedKey && (
+                        <div className="p-3 rounded-lg border bg-violet-950/40 border-violet-800 space-y-1">
+                            <p className="text-[11px] font-bold text-violet-300">⚠️ Clave generada -- copiala ahora, no se vuelve a mostrar:</p>
+                            <code className="block text-xs text-white font-mono break-all bg-slate-950 rounded px-2 py-1">{justGeneratedKey}</code>
+                        </div>
+                    )}
+
+                    {engineKeys && (
+                        <div className="space-y-2">
+                            {engineKeys.length === 0 && <p className="text-[11px] text-slate-500 italic">Sin claves todavía para este tenant.</p>}
+                            {engineKeys.map(k => (
+                                <div key={k.id} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-800/50 border border-slate-700">
+                                    <div className="text-[11px] text-slate-300">
+                                        <span className="font-mono text-white">{k.key_prefix}...</span>
+                                        {k.label && <span className="ml-2 text-slate-500">({k.label})</span>}
+                                        <span className={`ml-2 font-bold ${k.active ? 'text-emerald-400' : 'text-slate-500'}`}>{k.active ? 'Activa' : 'Revocada'}</span>
+                                        {k.last_used_at && <span className="ml-2 text-slate-500">· último uso: {new Date(k.last_used_at).toLocaleString()}</span>}
+                                    </div>
+                                    <button
+                                        onClick={() => toggleEngineKey(k.id, !k.active)}
+                                        className={`text-[10px] px-2 py-1 rounded-lg flex items-center gap-1 ${k.active ? 'bg-rose-900/50 text-rose-300 hover:bg-rose-900' : 'bg-emerald-900/50 text-emerald-300 hover:bg-emerald-900'}`}
+                                    >
+                                        {k.active ? <Ban size={10} /> : <CheckCircle size={10} />}
+                                        {k.active ? 'Revocar' : 'Reactivar'}
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-slate-800">
+                        <div className="flex-1 min-w-[160px]">
+                            <label className="block text-[10px] text-slate-500 uppercase mb-1">Etiqueta (opcional)</label>
+                            <input
+                                type="text"
+                                value={engineKeyLabel}
+                                onChange={(e) => setEngineKeyLabel(e.target.value)}
+                                placeholder="ej: producción, staging"
+                                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-violet-500"
+                            />
+                        </div>
+                        <button
+                            onClick={generateEngineKey}
+                            disabled={generatingEngineKey || !engineTenantId.trim()}
+                            className="text-xs bg-violet-800 hover:bg-violet-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                        >
+                            {generatingEngineKey ? <RefreshCw size={12} className="animate-spin" /> : <Key size={12} />}
+                            Generar clave nueva
                         </button>
                     </div>
                 </div>

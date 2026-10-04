@@ -38,6 +38,7 @@ if (STUDENT_ENABLE_DEEPSEEK && process.env.DEEPSEEK_API_KEY) {
 }
 
 const circuitBreaker = require('./circuitBreaker');
+const { trackAIUsage } = require('./aiCostTracker');
 
 async function getEngineCoachCandidates() {
     const candidates = [];
@@ -97,8 +98,14 @@ async function runEngineCoachLoopWithClient({ client, provider, model, tools, ba
  * @param {string} params.tenantId
  * @param {string} params.studentRef -- seudónimo opaco, nunca PII
  * @param {string} params.trackOrLanguage
+ * @param {string} [params.sessionId] -- 4 oct 2026 (Etapa 3): engine_sessions.id,
+ *   usado como instanceId en ai_usage_logs para poder medir costo real por
+ *   proveedor/turno (antes de esto, el costo de los turnos del motor nunca
+ *   se trackeaba -- solo la rúbrica final de /end).
+ * @param {string} [params.orgRef] -- org_ref de marca blanca del caller, para
+ *   agregar costo por organización en GET /usage.
  */
-async function runEngineCoachLoop({ systemPrompt, history, userMsg, tenantId, studentRef, trackOrLanguage }) {
+async function runEngineCoachLoop({ systemPrompt, history, userMsg, tenantId, studentRef, trackOrLanguage, sessionId, orgRef }) {
     const tools = getEngineCoachToolDefinitions();
     const baseMessages = [
         { role: 'system', content: systemPrompt },
@@ -116,6 +123,15 @@ async function runEngineCoachLoop({ systemPrompt, history, userMsg, tenantId, st
         try {
             const result = await runEngineCoachLoopWithClient({ ...candidate, tools, baseMessages, context });
             circuitBreaker.recordSuccess(candidate.provider);
+            try {
+                trackAIUsage({
+                    tenantId, instanceId: sessionId, orgRef,
+                    provider: result.provider, model: result.model,
+                    tokensIn: result.tokensIn, tokensOut: result.tokensOut
+                });
+            } catch (e) {
+                console.warn('[EngineCoachAgent] No se pudo trackear el costo de IA:', e.message);
+            }
             return result;
         } catch (err) {
             lastErr = err;

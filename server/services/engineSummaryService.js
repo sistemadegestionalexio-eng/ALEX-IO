@@ -51,7 +51,7 @@ function transcriptToPrompt(turns, assistantLabel) {
         .join('\n');
 }
 
-async function generateFinalEvaluation({ product, tenantId, instanceId, turns, systemPrompt, transcriptIntro }) {
+async function generateFinalEvaluation({ product, tenantId, instanceId, orgRef, turns, systemPrompt, transcriptIntro }) {
     if (!turns || turns.length === 0) return null;
 
     const userPrompt = `${transcriptIntro}\n\n${transcriptToPrompt(turns, PRODUCT_LABELS[product] || 'Asistente')}\n\nDevolvé solo el JSON de la rúbrica.`;
@@ -76,6 +76,7 @@ async function generateFinalEvaluation({ product, tenantId, instanceId, turns, s
         trackAIUsage({
             tenantId,
             instanceId,
+            orgRef,
             provider: result.provider,
             model: result.provider,
             tokensIn: Math.ceil(userPrompt.length / 4),
@@ -92,12 +93,13 @@ async function generateFinalEvaluation({ product, tenantId, instanceId, turns, s
  * @param {object} params
  * @param {string} params.tenantId
  * @param {string} params.instanceId
+ * @param {string} [params.orgRef]
  * @param {Array<{role:'user'|'assistant', content:string}>} params.turns
  * @returns {Promise<object|null>} la rúbrica, o null si todos los proveedores fallaron
  */
-async function generateCoachFinalEvaluation({ tenantId, instanceId, turns }) {
+async function generateCoachFinalEvaluation({ tenantId, instanceId, orgRef, turns }) {
     return generateFinalEvaluation({
-        product: 'coach', tenantId, instanceId, turns,
+        product: 'coach', tenantId, instanceId, orgRef, turns,
         systemPrompt: COACH_SYSTEM_PROMPT,
         transcriptIntro: 'Transcripción de la entrevista:'
     });
@@ -107,12 +109,13 @@ async function generateCoachFinalEvaluation({ tenantId, instanceId, turns }) {
  * @param {object} params
  * @param {string} params.tenantId
  * @param {string} params.instanceId
+ * @param {string} [params.orgRef]
  * @param {Array<{role:'user'|'assistant', content:string}>} params.turns
  * @returns {Promise<object|null>} la rúbrica, o null si todos los proveedores fallaron
  */
-async function generateTutorFinalEvaluation({ tenantId, instanceId, turns }) {
+async function generateTutorFinalEvaluation({ tenantId, instanceId, orgRef, turns }) {
     return generateFinalEvaluation({
-        product: 'tutor', tenantId, instanceId, turns,
+        product: 'tutor', tenantId, instanceId, orgRef, turns,
         systemPrompt: TUTOR_SYSTEM_PROMPT,
         transcriptIntro: 'Transcripción de la clase:'
     });

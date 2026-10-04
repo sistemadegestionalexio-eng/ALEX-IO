@@ -69,8 +69,12 @@ function calculateCost(model, tokensIn, tokensOut) {
  * @param {number} params.tokensIn    - Input tokens (prompt)
  * @param {number} params.tokensOut   - Output tokens (completion)
  * @param {string} [params.messageId] - Optional message ID for tracing
+ * @param {string} [params.orgRef] - 4 oct 2026 (API motor, Etapa 3): org_ref
+ *   de marca blanca del lado del caller (ej. Puentes Globales) -- permite
+ *   agregar gasto por organización en vez de solo por tenant. Opcional,
+ *   null para cualquier tráfico que no venga de la API motor.
  */
-function trackAIUsage({ tenantId, instanceId, provider, model, tokensIn = 0, tokensOut = 0, messageId = null }) {
+function trackAIUsage({ tenantId, instanceId, provider, model, tokensIn = 0, tokensOut = 0, messageId = null, orgRef = null }) {
     if (!tenantId || !supabase) return;
 
     // Fire and forget — don't await, don't block
@@ -83,6 +87,7 @@ function trackAIUsage({ tenantId, instanceId, provider, model, tokensIn = 0, tok
                 tenant_id:   tenantId,
                 instance_id: instanceId,
                 message_id:  messageId,
+                org_ref:     orgRef,
                 provider:    provider || 'unknown',
                 model:       model    || 'unknown',
                 tokens_in:   tokensIn,
@@ -173,6 +178,65 @@ async function getTenantCostSummary(tenantId, days = 30) {
     return summary;
 }
 
+// ── Uso agregado por org_ref (API motor, Etapa 3 -- GET /api/engine/usage) ───
+
+/**
+ * Agrega ai_usage_logs de un tenant por org_ref, para que un caller
+ * server-to-server (ej. Puentes Globales) pueda ver cuánto gastó, total y
+ * por organización de marca blanca, sin acceso directo a la tabla.
+ * @param {string} tenantId
+ * @param {object} [opts]
+ * @param {Date} [opts.since] - default: hace 30 días
+ * @param {Date} [opts.until] - default: ahora
+ * @param {string} [opts.orgRef] - si viene, filtra solo esa organización
+ */
+async function getTenantUsageByOrgRef(tenantId, { since, until, orgRef } = {}) {
+    if (!tenantId || !supabase) return { total_cost_usd: 0, total_tokens: 0, total_messages: 0, by_org_ref: {} };
+
+    const sinceDate = since || (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d; })();
+    const untilDate = until || new Date();
+
+    let query = supabase
+        .from('ai_usage_logs')
+        .select('org_ref, tokens_in, tokens_out, total_tokens, cost_usd, created_at')
+        .eq('tenant_id', tenantId)
+        .gte('created_at', sinceDate.toISOString())
+        .lte('created_at', untilDate.toISOString());
+
+    if (orgRef) query = query.eq('org_ref', orgRef);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const logs = data || [];
+    const result = {
+        since: sinceDate.toISOString(),
+        until: untilDate.toISOString(),
+        total_cost_usd: 0,
+        total_tokens: 0,
+        total_messages: logs.length,
+        by_org_ref: {}
+    };
+
+    for (const log of logs) {
+        const key = log.org_ref || 'sin_org_ref';
+        if (!result.by_org_ref[key]) result.by_org_ref[key] = { cost_usd: 0, tokens: 0, messages: 0 };
+        result.by_org_ref[key].cost_usd += log.cost_usd || 0;
+        result.by_org_ref[key].tokens += log.total_tokens || 0;
+        result.by_org_ref[key].messages += 1;
+
+        result.total_cost_usd += log.cost_usd || 0;
+        result.total_tokens += log.total_tokens || 0;
+    }
+
+    result.total_cost_usd = Math.round(result.total_cost_usd * 1_000_000) / 1_000_000;
+    for (const key of Object.keys(result.by_org_ref)) {
+        result.by_org_ref[key].cost_usd = Math.round(result.by_org_ref[key].cost_usd * 1_000_000) / 1_000_000;
+    }
+
+    return result;
+}
+
 // ── Get all tenants cost summary (SuperAdmin) ─────────────────────────────────
 
 async function getAllTenantsCostSummary(days = 30) {
@@ -206,4 +270,4 @@ async function getAllTenantsCostSummary(days = 30) {
     })).sort((a, b) => b.cost_usd - a.cost_usd);
 }
 
-module.exports = { trackAIUsage, getTenantCostSummary, getAllTenantsCostSummary, calculateCost };
+module.exports = { trackAIUsage, getTenantCostSummary, getAllTenantsCostSummary, getTenantUsageByOrgRef, calculateCost };

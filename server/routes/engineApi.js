@@ -24,6 +24,7 @@ const { getCurrentRound } = require('../services/engineCoachTools');
 const { runEngineTutorLoop } = require('../services/engineTutorAgentService');
 const { getCurrentLesson } = require('../services/engineTutorTools');
 const { generateCoachFinalEvaluation, generateTutorFinalEvaluation } = require('../services/engineSummaryService');
+const { getTenantUsageByOrgRef } = require('../services/aiCostTracker');
 
 router.use(authenticateEngineApiKey, engineRateLimiter);
 
@@ -154,6 +155,36 @@ router.get('/catalog', async (req, res) => {
         });
     } catch (err) {
         console.error('[EngineAPI] Error en GET /catalog:', err.message);
+        res.status(500).json({ error: 'Error interno.', code: 'INTERNAL_ERROR' });
+    }
+});
+
+// GET /usage -- gasto real agregado del tenant, por org_ref de marca
+// blanca. ?from=ISO&to=ISO (default: últimos 30 días), ?org_ref=X opcional
+// para ver una sola organización. Nunca expone datos de otro tenant --
+// aislamiento real vía req.engineTenant.id, nunca un parámetro del caller.
+router.get('/usage', async (req, res) => {
+    try {
+        const tenantId = req.engineTenant.id;
+        const { from, to, org_ref } = req.query;
+
+        let since, until;
+        if (from) {
+            since = new Date(from);
+            if (isNaN(since.getTime())) return res.status(400).json({ error: "from inválido (usar formato ISO, ej. '2026-10-01').", code: 'INVALID_DATE_RANGE' });
+        }
+        if (to) {
+            until = new Date(to);
+            if (isNaN(until.getTime())) return res.status(400).json({ error: "to inválido (usar formato ISO, ej. '2026-10-31').", code: 'INVALID_DATE_RANGE' });
+        }
+        if (since && until && since.getTime() > until.getTime()) {
+            return res.status(400).json({ error: 'from no puede ser posterior a to.', code: 'INVALID_DATE_RANGE' });
+        }
+
+        const usage = await getTenantUsageByOrgRef(tenantId, { since, until, orgRef: org_ref || undefined });
+        res.json(usage);
+    } catch (err) {
+        console.error('[EngineAPI] Error en GET /usage:', err.message);
         res.status(500).json({ error: 'Error interno.', code: 'INTERNAL_ERROR' });
     }
 });
@@ -294,7 +325,8 @@ router.post('/sessions/:id/turns', async (req, res) => {
 
         const result = await config.runLoop({
             systemPrompt, history, userMsg: trimmedText,
-            tenantId, studentRef: session.student_ref, trackOrLanguage
+            tenantId, studentRef: session.student_ref, trackOrLanguage,
+            sessionId: session.id, orgRef: session.org_ref
         });
         const reply = result.text || 'Disculpá, no pude procesar eso. ¿Podés repetirlo?';
         const evaluacionDelTurno = buildTurnEvaluation(result.toolCalls);
@@ -338,7 +370,7 @@ router.post('/sessions/:id/end', async (req, res) => {
 
         const config = PRODUCT_CONFIG[session.product];
         const finalEvaluation = await config.generateFinalEvaluation({
-            tenantId, instanceId: session.id,
+            tenantId, instanceId: session.id, orgRef: session.org_ref,
             turns: (turns || []).map(t => ({ role: t.role, content: t.content }))
         });
 

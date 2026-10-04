@@ -30,6 +30,7 @@ if (STUDENT_ENABLE_DEEPSEEK && process.env.DEEPSEEK_API_KEY) {
 }
 
 const circuitBreaker = require('./circuitBreaker');
+const { trackAIUsage } = require('./aiCostTracker');
 
 async function getEngineTutorCandidates() {
     const candidates = [];
@@ -89,8 +90,10 @@ async function runEngineTutorLoopWithClient({ client, provider, model, tools, ba
  * @param {string} params.tenantId
  * @param {string} params.studentRef -- seudónimo opaco, nunca PII
  * @param {string} params.trackOrLanguage -- código de idioma
+ * @param {string} [params.sessionId] -- ver comentario en engineCoachAgentService.js
+ * @param {string} [params.orgRef] -- ver comentario en engineCoachAgentService.js
  */
-async function runEngineTutorLoop({ systemPrompt, history, userMsg, tenantId, studentRef, trackOrLanguage }) {
+async function runEngineTutorLoop({ systemPrompt, history, userMsg, tenantId, studentRef, trackOrLanguage, sessionId, orgRef }) {
     const tools = getEngineTutorToolDefinitions();
     const baseMessages = [
         { role: 'system', content: systemPrompt },
@@ -108,6 +111,15 @@ async function runEngineTutorLoop({ systemPrompt, history, userMsg, tenantId, st
         try {
             const result = await runEngineTutorLoopWithClient({ ...candidate, tools, baseMessages, context });
             circuitBreaker.recordSuccess(candidate.provider);
+            try {
+                trackAIUsage({
+                    tenantId, instanceId: sessionId, orgRef,
+                    provider: result.provider, model: result.model,
+                    tokensIn: result.tokensIn, tokensOut: result.tokensOut
+                });
+            } catch (e) {
+                console.warn('[EngineTutorAgent] No se pudo trackear el costo de IA:', e.message);
+            }
             return result;
         } catch (err) {
             lastErr = err;
