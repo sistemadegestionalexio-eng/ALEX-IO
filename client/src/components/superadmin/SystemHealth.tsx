@@ -693,7 +693,7 @@ export default function SystemHealth() {
                             />
                         </div>
                         <button
-                            onClick={() => { setJustGeneratedKey(null); loadEngineKeys(); }}
+                            onClick={loadEngineKeys}
                             disabled={loadingEngineKeys || !engineTenantId.trim()}
                             className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
                         >
@@ -704,7 +704,10 @@ export default function SystemHealth() {
 
                     {justGeneratedKey && (
                         <div className="p-3 rounded-lg border bg-violet-950/40 border-violet-800 space-y-1">
-                            <p className="text-[11px] font-bold text-violet-300">⚠️ Clave generada -- copiala ahora, no se vuelve a mostrar:</p>
+                            <div className="flex items-center justify-between">
+                                <p className="text-[11px] font-bold text-violet-300">⚠️ Clave generada -- copiala ahora, no se vuelve a mostrar:</p>
+                                <button onClick={() => setJustGeneratedKey(null)} className="text-[10px] text-slate-400 hover:text-white">Cerrar ✕</button>
+                            </div>
                             <div className="flex items-center gap-2">
                                 <code className="flex-1 block text-xs text-white font-mono break-all bg-slate-950 rounded px-2 py-1">{justGeneratedKey}</code>
                                 <button
@@ -715,6 +718,7 @@ export default function SystemHealth() {
                                     {engineKeyCopied ? 'Copiado' : 'Copiar'}
                                 </button>
                             </div>
+                            <p className="text-[10px] text-slate-500">Este cartel se queda visible hasta que lo cierres vos (ya no desaparece solo al tocar "Cargar claves").</p>
                         </div>
                     )}
 
