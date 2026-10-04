@@ -105,21 +105,42 @@ export default function SystemHealth() {
     // el dashboard (server-to-server puro) -- esto es la única forma real
     // de generar/revocar sus API keys. plainKey SOLO se muestra una vez,
     // justo después de generarla -- no se guarda ni se puede volver a leer.
+    const ENGINE_KEY_STORAGE_KEY = 'alexio_just_generated_engine_key';
+
+    // 4 oct 2026: la 3ra vuelta de este bug -- las 2 veces anteriores
+    // arreglaban por qué el ESTADO DE REACT se limpiaba (ver notas de
+    // abajo), pero un estado de React NUNCA sobrevive un reload de
+    // página (el banner de "Reinicia para actualizar" que tiene este
+    // mismo dashboard, o un F5 sin querer, lo borran igual sin que el
+    // código de este componente tenga ninguna culpa). Confirmado en vivo
+    // por el dueño: la clave se perdía de nuevo incluso con los 2 fixes
+    // anteriores ya desplegados. Fix real esta vez: justGeneratedKey se
+    // guarda también en sessionStorage (sobrevive un reload de la
+    // pestaña, se borra solo al cerrarla) -- el estado inicial de React
+    // se lee de ahí, así que un reload accidental ya no pierde nada.
+    // Además, ahora se copia sola al portapapeles apenas se genera (no
+    // depende de que el dueño llegue a tocar ningún botón a tiempo) --
+    // best-effort, puede fallar según el navegador, por eso el cuadro
+    // visual persistido sigue siendo el respaldo real.
     const [engineTenantId, setEngineTenantId] = useState('');
     const [engineKeys, setEngineKeys] = useState(null);
     const [loadingEngineKeys, setLoadingEngineKeys] = useState(false);
     const [engineKeyLabel, setEngineKeyLabel] = useState('');
     const [generatingEngineKey, setGeneratingEngineKey] = useState(false);
-    const [justGeneratedKey, setJustGeneratedKey] = useState(null);
+    const [justGeneratedKey, setJustGeneratedKeyState] = useState(() => {
+        try { return sessionStorage.getItem(ENGINE_KEY_STORAGE_KEY) || null; } catch (_) { return null; }
+    });
     const [engineKeyCopied, setEngineKeyCopied] = useState(false);
+    const [engineKeyAutoCopied, setEngineKeyAutoCopied] = useState(false);
 
-    // 4 oct 2026: BUG real encontrado por el dueño -- generateEngineKey()
-    // seteaba justGeneratedKey y, en la misma función, llamaba a
-    // loadEngineKeys(), que lo limpiaba a null de nuevo de inmediato (lo
-    // tenía acá, pensado solo para el botón manual "Cargar claves") --
-    // la clave recién generada nunca llegaba a mostrarse. loadEngineKeys
-    // ya NO limpia nada por su cuenta; quien quiera limpiar el cartel lo
-    // hace explícito (botón "Cargar claves" / cambiar de tenant).
+    const persistGeneratedKey = (value) => {
+        setJustGeneratedKeyState(value);
+        try {
+            if (value) sessionStorage.setItem(ENGINE_KEY_STORAGE_KEY, value);
+            else sessionStorage.removeItem(ENGINE_KEY_STORAGE_KEY);
+        } catch (_) { /* sessionStorage puede fallar en modo privado -- el estado de React sigue funcionando igual para esta misma carga de página */ }
+    };
+
     const loadEngineKeys = async () => {
         if (!engineTenantId.trim()) return;
         setLoadingEngineKeys(true);
@@ -138,8 +159,11 @@ export default function SystemHealth() {
         setGeneratingEngineKey(true);
         try {
             const { data } = await api.post('/api/superadmin/engine-api-keys', { tenantId: engineTenantId.trim(), label: engineKeyLabel || undefined });
-            setJustGeneratedKey(data.plain_key);
+            persistGeneratedKey(data.plain_key);
             setEngineKeyLabel('');
+            let autoCopied = false;
+            try { await navigator.clipboard.writeText(data.plain_key); autoCopied = true; } catch (_) { /* best-effort, el cuadro persistido es el respaldo real */ }
+            setEngineKeyAutoCopied(autoCopied);
             await loadEngineKeys();
         } catch (err) {
             alert('Error generando la clave: ' + (err.response?.data?.error || err.message));
@@ -687,7 +711,7 @@ export default function SystemHealth() {
                             <input
                                 type="text"
                                 value={engineTenantId}
-                                onChange={(e) => { setEngineTenantId(e.target.value); setJustGeneratedKey(null); }}
+                                onChange={(e) => { setEngineTenantId(e.target.value); persistGeneratedKey(null); }}
                                 placeholder="uuid del tenant de Puentes Globales"
                                 className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-violet-500"
                             />
@@ -706,7 +730,7 @@ export default function SystemHealth() {
                         <div className="p-3 rounded-lg border bg-violet-950/40 border-violet-800 space-y-1">
                             <div className="flex items-center justify-between">
                                 <p className="text-[11px] font-bold text-violet-300">⚠️ Clave generada -- copiala ahora, no se vuelve a mostrar:</p>
-                                <button onClick={() => setJustGeneratedKey(null)} className="text-[10px] text-slate-400 hover:text-white">Cerrar ✕</button>
+                                <button onClick={() => persistGeneratedKey(null)} className="text-[10px] text-slate-400 hover:text-white">Cerrar ✕</button>
                             </div>
                             <div className="flex items-center gap-2">
                                 <code className="flex-1 block text-xs text-white font-mono break-all bg-slate-950 rounded px-2 py-1">{justGeneratedKey}</code>
@@ -718,7 +742,12 @@ export default function SystemHealth() {
                                     {engineKeyCopied ? 'Copiado' : 'Copiar'}
                                 </button>
                             </div>
-                            <p className="text-[10px] text-slate-500">Este cartel se queda visible hasta que lo cierres vos (ya no desaparece solo al tocar "Cargar claves").</p>
+                            <p className={`text-[10px] ${engineKeyAutoCopied ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                {engineKeyAutoCopied
+                                    ? '✅ Ya se copió sola al portapapeles al generarla -- podés pegarla (Ctrl+V) donde la necesites.'
+                                    : '⚠️ No se pudo copiar sola (permiso del navegador) -- usá el botón "Copiar" de arriba.'}
+                            </p>
+                            <p className="text-[10px] text-slate-500">Este cartel sobrevive un reload de la página y se queda visible hasta que lo cierres vos a mano.</p>
                         </div>
                     )}
 
