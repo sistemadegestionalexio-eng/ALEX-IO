@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle, Send, MessageSquare, DollarSign, Plus, Key, Ban } from 'lucide-react';
+import { Activity, Server, AlertTriangle, AlertOctagon, CheckCircle, RefreshCw, Cpu, Database, Sparkles, XCircle, Send, MessageSquare, DollarSign, Plus, Key, Ban, Copy } from 'lucide-react';
 import api from '../../api';
 
 // 17 julio 2026: chequeo en vivo de las 4 keys de IA configuradas en Render
@@ -111,11 +111,18 @@ export default function SystemHealth() {
     const [engineKeyLabel, setEngineKeyLabel] = useState('');
     const [generatingEngineKey, setGeneratingEngineKey] = useState(false);
     const [justGeneratedKey, setJustGeneratedKey] = useState(null);
+    const [engineKeyCopied, setEngineKeyCopied] = useState(false);
 
+    // 4 oct 2026: BUG real encontrado por el dueño -- generateEngineKey()
+    // seteaba justGeneratedKey y, en la misma función, llamaba a
+    // loadEngineKeys(), que lo limpiaba a null de nuevo de inmediato (lo
+    // tenía acá, pensado solo para el botón manual "Cargar claves") --
+    // la clave recién generada nunca llegaba a mostrarse. loadEngineKeys
+    // ya NO limpia nada por su cuenta; quien quiera limpiar el cartel lo
+    // hace explícito (botón "Cargar claves" / cambiar de tenant).
     const loadEngineKeys = async () => {
         if (!engineTenantId.trim()) return;
         setLoadingEngineKeys(true);
-        setJustGeneratedKey(null);
         try {
             const { data } = await api.get(`/api/superadmin/engine-api-keys/${engineTenantId.trim()}`);
             setEngineKeys(data.keys);
@@ -147,6 +154,17 @@ export default function SystemHealth() {
             await loadEngineKeys();
         } catch (err) {
             alert('Error actualizando la clave: ' + (err.response?.data?.error || err.message));
+        }
+    };
+
+    const copyGeneratedKey = async () => {
+        if (!justGeneratedKey) return;
+        try {
+            await navigator.clipboard.writeText(justGeneratedKey);
+            setEngineKeyCopied(true);
+            setTimeout(() => setEngineKeyCopied(false), 2500);
+        } catch (err) {
+            alert('No se pudo copiar automáticamente -- seleccioná el texto a mano y copialo (Ctrl+C).');
         }
     };
 
@@ -669,13 +687,13 @@ export default function SystemHealth() {
                             <input
                                 type="text"
                                 value={engineTenantId}
-                                onChange={(e) => setEngineTenantId(e.target.value)}
+                                onChange={(e) => { setEngineTenantId(e.target.value); setJustGeneratedKey(null); }}
                                 placeholder="uuid del tenant de Puentes Globales"
                                 className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-violet-500"
                             />
                         </div>
                         <button
-                            onClick={loadEngineKeys}
+                            onClick={() => { setJustGeneratedKey(null); loadEngineKeys(); }}
                             disabled={loadingEngineKeys || !engineTenantId.trim()}
                             className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
                         >
@@ -687,7 +705,16 @@ export default function SystemHealth() {
                     {justGeneratedKey && (
                         <div className="p-3 rounded-lg border bg-violet-950/40 border-violet-800 space-y-1">
                             <p className="text-[11px] font-bold text-violet-300">⚠️ Clave generada -- copiala ahora, no se vuelve a mostrar:</p>
-                            <code className="block text-xs text-white font-mono break-all bg-slate-950 rounded px-2 py-1">{justGeneratedKey}</code>
+                            <div className="flex items-center gap-2">
+                                <code className="flex-1 block text-xs text-white font-mono break-all bg-slate-950 rounded px-2 py-1">{justGeneratedKey}</code>
+                                <button
+                                    onClick={copyGeneratedKey}
+                                    className={`shrink-0 text-[10px] px-2 py-1.5 rounded-lg flex items-center gap-1 ${engineKeyCopied ? 'bg-emerald-800 text-white' : 'bg-violet-900/60 text-violet-200 hover:bg-violet-900'}`}
+                                >
+                                    {engineKeyCopied ? <CheckCircle size={12} /> : <Copy size={12} />}
+                                    {engineKeyCopied ? 'Copiado' : 'Copiar'}
+                                </button>
+                            </div>
                         </div>
                     )}
 
