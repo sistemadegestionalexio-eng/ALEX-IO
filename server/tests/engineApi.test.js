@@ -85,21 +85,38 @@ describe('engineApi.__testables.buildTurnEvaluation', () => {
         assert.equal(evaluation, null);
     });
 
-    test('mark_round_complete con avance real -> round_advanced true + datos de la próxima ronda', () => {
+    test('mark_round_complete (coach) con avance real -> advanced true + datos de la próxima ronda', () => {
         const evaluation = buildTurnEvaluation([
             { name: 'mark_round_complete', args: {}, result: { advanced: true, next_round_title: 'Entrevista técnica avanzada', next_difficulty_tier: 'hard' } }
         ]);
-        assert.equal(evaluation.round_advanced, true);
-        assert.equal(evaluation.next_round_title, 'Entrevista técnica avanzada');
-        assert.equal(evaluation.next_difficulty_tier, 'hard');
+        assert.equal(evaluation.advanced, true);
+        assert.equal(evaluation.next_item_title, 'Entrevista técnica avanzada');
+        assert.equal(evaluation.next_level, 'hard');
     });
 
-    test('mark_round_complete sin próxima ronda disponible -> round_advanced false, sin datos inventados', () => {
+    test('mark_round_complete (coach) sin próxima ronda disponible -> advanced false, sin datos inventados', () => {
         const evaluation = buildTurnEvaluation([
             { name: 'mark_round_complete', args: {}, result: { advanced: false, message: 'última ronda' } }
         ]);
-        assert.equal(evaluation.round_advanced, false);
-        assert.equal(evaluation.next_round_title, undefined);
+        assert.equal(evaluation.advanced, false);
+        assert.equal(evaluation.next_item_title, undefined);
+    });
+
+    test('mark_lesson_complete (tutor) con avance real -> mismo campo product-agnóstico que coach', () => {
+        const evaluation = buildTurnEvaluation([
+            { name: 'mark_lesson_complete', args: {}, result: { advanced: true, next_lesson_title: 'Pasado simple', next_cefr_level: 'B1' } }
+        ]);
+        assert.equal(evaluation.advanced, true);
+        assert.equal(evaluation.next_item_title, 'Pasado simple');
+        assert.equal(evaluation.next_level, 'B1');
+    });
+
+    test('mark_lesson_complete (tutor) sin próxima lección -> advanced false, sin datos inventados', () => {
+        const evaluation = buildTurnEvaluation([
+            { name: 'mark_lesson_complete', args: {}, result: { advanced: false, message: 'última lección' } }
+        ]);
+        assert.equal(evaluation.advanced, false);
+        assert.equal(evaluation.next_item_title, undefined);
     });
 
     test('ambas tools en el mismo turno se combinan en un solo objeto', () => {
@@ -108,6 +125,6 @@ describe('engineApi.__testables.buildTurnEvaluation', () => {
             { name: 'mark_round_complete', args: {}, result: { advanced: true, next_round_title: 'Ronda 2', next_difficulty_tier: 'medium' } }
         ]);
         assert.ok(evaluation.mistake);
-        assert.equal(evaluation.round_advanced, true);
+        assert.equal(evaluation.advanced, true);
     });
 });
