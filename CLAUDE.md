@@ -15112,3 +15112,138 @@ desplegado.** No se construye ninguna de las 3 piezas de arriba hasta
 entonces -- retomar recién cuando haya droplets/LB reales corriendo, y
 en ese momento planificar en modo plan (no improvisar) por el tamaño
 real del cambio de frontend.
+
+---
+
+## 135. API MOTOR PARA PUENTES GLOBALES -- ETAPA 3 (GET /usage por org_ref + rotación de API keys) (4 octubre 2026)
+
+Cierre de las 3 etapas planificadas del motor (Etapa 1: coach +
+`/sessions`/`/turns`/`/end`, sección 131-132; Etapa 2: `tutor` +
+`GET /catalog`, sección 133). Esta etapa agrega el único endpoint que
+faltaba (`GET /usage`) y resuelve un gap real de fondo que se arrastraba
+desde la Etapa 1: **el gasto de IA de los turnos nunca se trackeaba** --
+solo la rúbrica final de `/end` llamaba a `trackAIUsage()`. Sin esto,
+`GET /usage` hubiera mostrado solo una fracción mínima del costo real.
+
+### Fix de fondo: `org_ref` nunca se escribía en `ai_usage_logs`
+
+`ai_usage_logs.org_ref` existe desde la migración 63 (`ALTER TABLE`
+agregada a propósito "para no migrar dos veces"), pero ningún caller lo
+pasaba nunca -- ni `trackAIUsage()` lo aceptaba como parámetro. Corregido
+en `aiCostTracker.js` (`orgRef` opcional, se inserta tal cual) y threadeado
+desde `engineApi.js` (`session.org_ref`) hasta los 3 puntos reales que
+llaman a `trackAIUsage()`: `engineCoachAgentService.js`/
+`engineTutorAgentService.js` (loop de turnos -- **nuevo**, antes no
+trackeaban nada) y `engineSummaryService.js` (rúbrica final de `/end`,
+ya existía, solo le faltaba el `orgRef`).
+
+### `GET /api/engine/usage` (nuevo)
+
+`?from=ISO&to=ISO` (default: últimos 30 días) + `?org_ref=X` opcional.
+Agrega `ai_usage_logs` del tenant real (`req.engineTenant.id`, nunca un
+parámetro del caller) por organización de marca blanca -- nueva
+`getTenantUsageByOrgRef()` en `aiCostTracker.js`, mismo patrón que
+`getTenantCostSummary()` ya existente pero agrupado por `org_ref` en vez
+de por proveedor/modelo.
+
+### `GET /api/engine/catalog` -- sin cambios de esta sesión, ya estaba (Etapa 2)
+
+### Rotación de API keys -- 3 endpoints nuevos en SuperAdmin
+
+Puentes Globales no tiene login en el dashboard (server-to-server puro)
+-- la única forma real de generar/revocar sus claves es que el equipo de
+ALEX IO lo haga desde SuperAdmin:
+- `POST /api/superadmin/engine-api-keys` `{tenantId, label?}` -- genera
+  una clave real, la devuelve en texto plano **una sola vez** (nunca se
+  puede volver a leer, mismo criterio que `otpHelper.js`). Rechaza con
+  `409 MAX_ACTIVE_KEYS_REACHED` si el tenant ya tiene 2 claves activas
+  (el tope ya documentado desde la migración 63 -- esta es la primera vez
+  que se aplica de verdad, antes era solo un comentario en el SQL).
+- `GET /api/superadmin/engine-api-keys/:tenantId` -- lista (prefijo,
+  label, activa/revocada, último uso) -- nunca el hash ni el valor real.
+- `PATCH /api/superadmin/engine-api-keys/:id` `{active}` -- revocar/
+  reactivar, mismo tope de 2 activas al reactivar.
+
+Panel nuevo en SuperAdmin -> Salud del Sistema -> "API Motor (Puentes
+Globales)": campo de Tenant ID + listar/generar/revocar, con el
+valor en texto plano mostrado una sola vez justo al generarlo.
+
+### Verificado (evidencia real, contra Supabase de producción)
+
+- `node -c` en los 6 archivos backend tocados/nuevos. `npm test`: 63/63
+  (sin tests nuevos esta sesión -- los cambios son de agregación/gestión,
+  no de lógica pura nueva que amerite un test aislado distinto de lo ya
+  cubierto).
+- `npx vite build` limpio -- `SuperAdminDashboard` creció (166.90 kB),
+  confirma que el panel nuevo entró al bundle.
+- **Script descartable, servidor Express real (routers reales de
+  `engineApi.js` + `superadmin.js`) + Supabase real, tenant/API keys
+  descartables -- 21/21 checks**: `GET /usage` vacío → ceros reales;
+  con 3 filas insertadas directo (2 `org_a` + 1 `org_b`) → agregación
+  real correcta por organización y total; filtro `?org_ref=org_a` →
+  solo esa organización; rango de fechas inválido/invertido → `400`;
+  **aislamiento real confirmado** (un segundo tenant sin datos no ve
+  nada del primero); generar 2da clave → `201` con `plain_key` real;
+  generar una 3ra con 2 ya activas → `409 MAX_ACTIVE_KEYS_REACHED`;
+  revocar la 1ra → `200`, y esa clave **ya no autentica** (`401` real
+  contra `/usage`); la 2da clave (todavía activa) sigue autenticando;
+  liberado el espacio, generar una nueva clave vuelve a funcionar;
+  `tenantId` inexistente → `404`. Datos de prueba borrados al terminar.
+
+### Referencia -- formato real de carga de contenido pedagógico
+
+Ninguna de las 3 etapas inventa contenido -- el dueño (o quien cargue
+el currículum real) tiene que insertar filas reales en estas 2 tablas
+antes de que un tenant pueda abrir una sesión de ese track/idioma
+(`POST /sessions` responde `409 NO_CONTENT_FOR_CONTEXT` si no hay nada
+cargado todavía). `GET /catalog` sirve para confirmar qué hay cargado
+sin tener que mirar la base directo.
+
+**`interview_rounds`** (producto `coach`, `sql/62_INTERVIEW_COACH.sql`):
+| Columna | Tipo | Nota |
+|---|---|---|
+| `tenant_id` | UUID | el tenant real |
+| `track` | TEXT | el valor que el caller manda como `context.track` |
+| `order_index` | INT | orden real dentro del track (1, 2, 3...) -- define la secuencia de avance |
+| `difficulty_tier` | TEXT | libre (ej. `easy`/`medium`/`hard`) -- se expone tal cual en `evaluacion_del_turno.next_level` |
+| `title` | TEXT | título real de la ronda |
+| `objectives` | TEXT | qué tiene que demostrar el alumno para que `mark_round_complete` tenga sentido |
+| `interviewer_prompt_fragment` | TEXT | el contenido real que arma el prompt -- lo que el entrevistador de IA tiene que preguntar/evaluar en esa ronda |
+
+**`lessons`** (producto `tutor`, ya existía desde el Tutor de Idiomas
+original, sección 59): misma lógica, `language` en vez de `track`
+(código real, ej. `'en'`/`'de'`/`'fr'`/`'pt'` -- lo que el caller manda
+como `context.language`), `cefr_level` en vez de `difficulty_tier`
+(A1/A2/B1/B2/C1/C2), `teaching_prompt_fragment` en vez de
+`interviewer_prompt_fragment`.
+
+En ambos casos: **sin orden secuencial correcto en `order_index`, el
+avance real (`mark_round_complete`/`mark_lesson_complete`) no tiene
+sentido** -- busca la siguiente fila con `order_index` mayor dentro del
+mismo track/idioma, así que filas desordenadas o con huecos grandes no
+rompen nada técnicamente, pero si dos filas comparten el mismo
+`order_index` el resultado de "cuál es la siguiente" es ambiguo (depende
+del orden de desempate de Postgres, no determinístico desde la
+aplicación). Cargar con `order_index` único y consecutivo por
+track/idioma.
+
+### Las 3 etapas, resumen final
+
+| Etapa | Qué agrega | Estado |
+|---|---|---|
+| 1 | Esquema SQL, auth por API key, `coach`, `/sessions`+`/turns`+`/end`, `store:false` | ✅ Cerrada, verificada, en producción |
+| 2 | Producto `tutor`, `GET /catalog` | ✅ Cerrada, verificada, en producción |
+| 3 | `GET /usage` por `org_ref`, rotación de API keys, fix de tracking de costo de turnos | ✅ Cerrada, verificada, en producción |
+
+### Pendiente (acción del dueño/negocio, no técnica)
+
+1. Generar la primera API key real para Puentes Globales desde SuperAdmin
+   -> Salud del Sistema -> "API Motor" una vez que tengan un `tenantId`
+   real asignado (crear el tenant si todavía no existe uno dedicado para
+   ellos).
+2. Cargar contenido pedagógico real en `interview_rounds`/`lessons` --
+   formato documentado arriba, contenido real a decisión del dueño/socio
+   pedagógico, no se inventa desde código.
+3. Validar precio/rúbricas con Puentes Globales (pendiente ya anotado en
+   secciones anteriores, sigue abierto -- es decisión de negocio, no
+   bloquea nada técnico de lo ya construido).
