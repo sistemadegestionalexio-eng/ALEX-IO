@@ -14,6 +14,7 @@
 const express = require('express');
 const router = express.Router();
 const { getTenantDb } = require('../utils/tenantHelper');
+const { supabaseAdmin, supabase } = require('../services/supabaseClient');
 const { authenticateEngineApiKey, engineRateLimiter } = require('../middleware/engineApiKeyAuth');
 const { runEngineCoachLoop } = require('../services/engineCoachAgentService');
 const { getCurrentRound } = require('../services/engineCoachTools');
@@ -36,6 +37,13 @@ REGLAS FIJAS:
 - Cada vez que la respuesta del alumno sea débil (contenido vago, mal estructurada, poco clara), usá la tool report_mistake para registrarlo con una versión mejorada -- nunca lo dejes solo mencionado en el texto libre.
 - Cuando el alumno demuestre manejar los objetivos de la ronda actual, usá mark_round_complete para avanzarlo a la siguiente dificultad -- nunca lo anunciés sin haber llamado esa tool primero.
 - Mantené el tono profesional pero alentador, como un entrevistador real -- no des una lista larga de consejos genéricos de una.`;
+
+// engine_turns deliberadamente NO tiene columna tenant_id (su aislamiento
+// real es vía session_id -> engine_sessions.tenant_id, ya verificado antes
+// de tocar esta tabla en cada ruta) -- getTenantDb() le inyectaría
+// tenant_id a cada query/insert y rompería contra esa tabla ("Could not
+// find the 'tenant_id' column"). Un cliente crudo es correcto acá.
+const rawDb = () => supabaseAdmin || supabase;
 
 function isSessionExpired(session) {
     return new Date(session.expires_at).getTime() < Date.now();
@@ -153,7 +161,7 @@ router.post('/sessions/:id/turns', async (req, res) => {
 
         // Idempotencia real: si esta clave ya se procesó, devolvemos lo
         // que ya se calculó en vez de llamar a la IA de nuevo.
-        const { data: existingAssistantTurn } = await db
+        const { data: existingAssistantTurn } = await rawDb()
             .from('engine_turns')
             .select('content, evaluation')
             .eq('session_id', sessionId)
@@ -175,7 +183,7 @@ router.post('/sessions/:id/turns', async (req, res) => {
             return res.status(409).json({ error: round.message || 'No hay rondas cargadas.', code: 'NO_ROUNDS_FOR_TRACK' });
         }
 
-        const { data: pastTurns } = await db
+        const { data: pastTurns } = await rawDb()
             .from('engine_turns')
             .select('role, content, created_at')
             .eq('session_id', sessionId)
@@ -187,7 +195,7 @@ router.post('/sessions/:id/turns', async (req, res) => {
 
         const trimmedText = text.trim();
 
-        const { error: userInsertErr } = await db.from('engine_turns').insert({
+        const { error: userInsertErr } = await rawDb().from('engine_turns').insert({
             session_id: sessionId, idempotency_key, role: 'user', content: trimmedText
         });
         if (userInsertErr && userInsertErr.code !== '23505') throw userInsertErr; // 23505 = ya existía (reintento concurrente), seguimos igual
@@ -199,7 +207,7 @@ router.post('/sessions/:id/turns', async (req, res) => {
         const reply = result.text || 'Disculpá, no pude procesar eso. ¿Podés repetirlo?';
         const evaluacionDelTurno = buildTurnEvaluation(result.toolCalls);
 
-        await db.from('engine_turns').insert({
+        await rawDb().from('engine_turns').insert({
             session_id: sessionId, idempotency_key, role: 'assistant',
             content: reply, evaluation: evaluacionDelTurno
         });
@@ -229,7 +237,7 @@ router.post('/sessions/:id/end', async (req, res) => {
             return res.json({ session_id: sessionId, status: 'ended', final_evaluation: session.final_evaluation || null, already_ended: true });
         }
 
-        const { data: turns } = await db
+        const { data: turns } = await rawDb()
             .from('engine_turns')
             .select('role, content, created_at')
             .eq('session_id', sessionId)
