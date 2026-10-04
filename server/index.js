@@ -781,6 +781,12 @@ const interviewCoachChatRouter = require('./routes/interviewCoachChat');
 app.use('/api/interview-coach/auth', interviewCoachAuthRouter);
 app.use('/api/interview-coach/chat', interviewCoachChatRouter);
 
+// 4 oct 2026: API motor para Puentes Globales -- server-to-server puro
+// (nunca un navegador), auth por API key hasheada (ver
+// middleware/engineApiKeyAuth.js, montada dentro de engineApi.js mismo).
+// Etapa 1: coach con 1 track, /sessions + /turns + /end, store:false.
+app.use('/api/engine', require('./routes/engineApi'));
+
 // Multi-usuario por tenant (ver CLAUDE.md): GET /:token + POST /accept --
 // público, sin JWT (el invitado todavía no tiene cuenta). Gestión
 // autenticada (invitar/listar/revocar) en /api/saas/team, montada más
