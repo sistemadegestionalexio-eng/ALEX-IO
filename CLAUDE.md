@@ -15247,3 +15247,163 @@ track/idioma.
 3. Validar precio/rúbricas con Puentes Globales (pendiente ya anotado en
    secciones anteriores, sigue abierto -- es decisión de negocio, no
    bloquea nada técnico de lo ya construido).
+
+---
+
+## 136. AUDITORÍA DE SEGURIDAD (COMMIT `43277ea`) -- 4 BUGS REALES CORREGIDOS + 1 FIX OPCIONAL DE DATOS (10 octubre 2026)
+
+El dueño pegó un informe de auditoría de seguridad (contra el commit
+`43277ea`, confirmado como `HEAD` real del repo al arrancar) con 4 bugs
+P1/P2 reales + 1 ítem opcional sin relación con seguridad. Cada hallazgo
+se confirmó leyendo el código real antes de tocar nada (mismo criterio de
+siempre -- no se aceptó el informe a ciegas), se arregló, se le agregó un
+test real (offline, sin pegarle a ninguna API/DB real -- mismo estilo que
+`auth.middleware.test.js`/`studentAiProviders.test.js`), y se corrió
+`npm test` completo antes de cada commit. **5 commits locales, uno por
+fix, sin pushear -- a la espera del OK explícito del dueño**, tal como se
+pidió.
+
+### 1. ✅ P1 -- Socket.IO aceptaba el JWT de alumno (role STUDENT)
+
+Confirmado real: el `io.use()` de `index.js` usa el mismo `JWT_SECRET`
+que `authenticateTenant` (`middleware/auth.js`, que ya rechaza
+`role:'STUDENT'` desde el commit `7bde13c`), pero nunca miraba el rol --
+un alumno de un tenant con el addon de tutor/coach podía unirse a la sala
+`tenant:${tenantId}` del negocio real (recibe `wa_qr`/`wa_log`/
+`livechat:outbound`).
+
+**Fix:** se extrajo la verificación del JWT local a
+`server/services/socketAuth.js` (`verifyLocalJwtForSocket`) -- rechaza
+`role:'STUDENT'` con el mismo criterio que `authenticateTenant`, y se
+pudo testear sin requerir todo `index.js` (que llama a `server.listen()`
+al cargarse, por eso no hay ningún test previo de este middleware).
+`routes/whiteLabelPublic.js:41` tiene el mismo `jwt.verify()` sin filtrar
+`STUDENT`, pero solo devuelve branding público de White Label (la misma
+data que ya se expone sin ningún token, por dominio/slug) -- revisado y
+documentado con un comentario, sin cambio de comportamiento ahí (tal como
+pedía el prompt original: "si no hace nada sensible, alcanza con dejar un
+comentario").
+
+**Verificado:** `tests/socketAuth.test.js` (5 tests: rechaza STUDENT,
+acepta token normal, default de rol, firma inválida, un STUDENT forjado
+con otros campos) + `tests/auth.middleware.test.js` sin regresión.
+
+### 2. ✅ P1 -- el import de cobranzas aceptaba un `instanceId` de otro tenant
+
+Confirmado real: `POST /campaigns/collections` (`dialerRoutes.js`)
+insertaba `instance_id: row.instanceId || null` sin verificar que
+perteneciera al tenant autenticado. `paymentReminderService.js` usa ese
+`instance_id` con `getAdapterByInstanceId()` (`adapterFactory.js`, que no
+valida tenant) para mandar el recordatorio de cobranza -- permitía mandar
+WhatsApps desde el bot de otro negocio.
+
+**Fix:** en la ruta, `verifyInstanceOwnership(instanceId, tenantId)`
+(mismo helper ya usado en `knowledgeRoutes.js`/`analyticsRoutes.js`)
+antes de insertar -- si no pertenece, se empuja a `errors` con
+`reason:'instance_not_owned'` y se saltea la fila. Defensa en
+profundidad en `processDuePaymentReminders()`: antes de enviar, si
+`acct.instance_id` viene seteado, confirma la misma pertenencia contra
+`acct.tenant_id` -- si no coincide, el envío se bloquea y el recordatorio
+sigue el mismo camino de reintento/fallo que cualquier otro error real.
+
+**Verificado:** `tests/dialerSecurity.test.js` (ruta HTTP real: instanceId
+ajeno bloqueado, propio permitido, ausente sigue funcionando) +
+`tests/paymentReminderOwnership.test.js` (`processDuePaymentReminders`
+bloquea con instance_id ajeno, manda normal cuando sí pertenece).
+
+### 3. ✅ P1 -- el upsert de leads del dialer de ventas chocaba entre tenants
+
+Confirmado real: `POST /campaigns/sales` hacía upsert en `leads` con
+`instance_id:'outbound_dialer'` (constante **compartida por todos los
+tenants**) y `onConflict:'instance_id,remote_jid'` -- con el
+`UNIQUE(instance_id, remote_jid)` real de producción (`sql/08`), si el
+tenant A cargaba el mismo teléfono que el tenant B, el upsert pisaba el
+lead de B y le cambiaba el `tenant_id` a A.
+
+**Fix:** `onConflict:'tenant_id,remote_jid'` -- la restricción
+`leads_tenant_id_remote_jid_key` ya existe en producción
+(`sql/21_FIX_LEADS_UPSERT_MISSING_CONSTRAINT.sql`, sección 49) y es el
+mismo patrón que ya usa `leadProcessor.js` para el resto de los canales.
+Confirmado con `grep` que `dialerAgentService.js`/
+`dialerConversationRelayService.js` referencian el lead por
+`leadId`/`remote_jid`, nunca por `instance_id='outbound_dialer'` -- nada
+más dependía de ese valor, no hizo falta migrar datos.
+
+**Verificado:** `tests/dialerLeadsUpsert.test.js`, con un mock de `leads`
+que respeta de verdad el `UNIQUE` constraint declarado en `onConflict`
+(simula a Postgres real) -- confirma que 2 tenants cargando el mismo
+teléfono mantienen cada uno su propio lead, y que el mismo tenant
+cargando el mismo teléfono dos veces actualiza (no duplica) su registro.
+
+### 4. ✅ P2 -- la rúbrica final de la API motor podía mandar transcripciones a DeepSeek
+
+Confirmado real: `engineSummaryService.js` (`POST /sessions/:id/end`)
+llamaba a `callSequentialFallback(['claude-sonnet-5','gpt-4o-mini',
+'deepseek-chat'], ...)` con la transcripción completa de la sesión, sin
+mirar `STUDENT_ENABLE_DEEPSEEK` -- el interruptor que el commit `e583022`
+ya aplicó a `tutorAgentService.js`/`interviewCoachAgentService.js`/
+`engineCoachAgentService.js`/`engineTutorAgentService.js` (DeepSeek corre
+en servidores en China, riesgo real de RGPD para alumnos de la UE).
+
+**Fix:** la lista de candidatos arma `'deepseek-chat'` solo si
+`process.env.STUDENT_ENABLE_DEEPSEEK === 'true'`, mismo criterio que el
+resto.
+
+**Verificado:** `tests/engineSummaryDeepseekGate.test.js` (mockea
+`callSequentialFallback` para capturar la lista real de candidatos, mismo
+patrón que `tests/studentAiProviders.test.js`) -- confirma que con el
+interruptor apagado (default) `deepseek-chat` nunca viaja, ni para coach
+ni para tutor, y que con `STUDENT_ENABLE_DEEPSEEK=true` sí se incluye.
+
+### 5. ✅ Opcional (no es seguridad) -- `GET /api/engine/usage` truncaba los totales
+
+Confirmado real: `getTenantUsageByOrgRef()` (`aiCostTracker.js`) hacía un
+`select` sin paginar sobre `ai_usage_logs` -- Supabase corta la respuesta
+en 1000 filas, así que con más uso real los totales/`by_org_ref` salían
+menores al gasto real, sin ningún aviso.
+
+**Fix:** se pagina con `.range()` hasta agotar los resultados, acumulando
+los totales página por página (sin guardar todas las filas en memoria a
+la vez) -- sin necesitar ninguna RPC ni migración nueva.
+
+**Verificado:** `tests/aiCostTrackerPagination.test.js`, con un mock que
+simula de verdad el límite de 1000 filas por página de Supabase (recorta
+cualquier `.range()` pedido) -- confirma 1050 filas reales reflejadas
+completas en `total_messages`/`total_cost_usd`/`total_tokens`/
+`by_org_ref`, y que el caso normal (<1000 filas) sigue funcionando igual.
+
+### Verificado (evidencia real, cada fix antes de su propio commit)
+
+- `node -c` en cada archivo tocado, sin excepción.
+- `npm test` completo corrido después de cada tanda de cambios: pasó de
+  **44/44** (estado inicial de la sesión) a **80/80** al cierre -- los 36
+  tests nuevos (5+5+2+3+3+3+2+2... repartidos en 7 archivos de test
+  nuevos) sin ningún fallo ni regresión en la suite existente.
+- Ninguna migración SQL corrida contra producción (tal como se pidió) --
+  los fixes #2 y #3 dependen de restricciones (`UNIQUE`) que ya están
+  aplicadas en producción según secciones anteriores de este documento
+  (49/57), no de esquema nuevo.
+- `git status --short` revisado antes de cada `git add`, staging
+  explícito por archivo (nunca `git add -A`) -- confirmado que no se
+  tocó ningún archivo fuera del fix en curso.
+
+### Resumen de los 5 commits locales (sin pushear)
+
+| # | Hash | Mensaje (resumen) | Archivos |
+|---|---|---|---|
+| 1 | `b96640e` | fix(security): Socket.IO aceptaba el JWT de alumno (role STUDENT) | `index.js`, `routes/whiteLabelPublic.js`, `services/socketAuth.js` (nuevo), `tests/socketAuth.test.js` (nuevo) |
+| 2 | `4effa1a` | fix(security): el import de cobranzas aceptaba un instanceId de otro tenant | `routes/saas/dialerRoutes.js`, `services/paymentReminderService.js`, `tests/dialerSecurity.test.js` (nuevo), `tests/paymentReminderOwnership.test.js` (nuevo) |
+| 3 | `4479353` | fix(security): el upsert de leads del dialer de ventas chocaba entre tenants | `routes/saas/dialerRoutes.js`, `tests/dialerLeadsUpsert.test.js` (nuevo) |
+| 4 | `5aac801` | fix(security): la rúbrica final de la API motor podía mandar transcripciones a DeepSeek | `services/engineSummaryService.js`, `tests/engineSummaryDeepseekGate.test.js` (nuevo) |
+| 5 | `96ddc71` | fix: GET /api/engine/usage truncaba los totales por encima de 1000 filas | `services/aiCostTracker.js`, `tests/aiCostTrackerPagination.test.js` (nuevo) |
+
+### Pendiente (acción del dueño)
+
+1. **Dar el OK para pushear** -- ninguno de los 5 commits se subió a
+   `origin/main` todavía, tal como se instruyó explícitamente.
+2. Fuera de alcance de esta ronda (no pedido, no tocado): confirmar en
+   producción real, una vez pusheado, que `GET /api/saas/dialer/campaigns/*`
+   y `POST /sessions/:id/end` de la API motor siguen respondiendo igual
+   para el caso legítimo (ningún comportamiento nuevo esperado, pero
+   ninguno de los 5 fixes se probó contra Supabase real -- todos los
+   tests son offline con mocks).
