@@ -21,6 +21,16 @@
 const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
 const { trackAIUsage } = require('./aiCostTracker');
 
+// SECURITY FIX (auditoría 43277ea, bug #4): el commit e583022 decidió que
+// DeepSeek (corre en servidores en China, riesgo real de RGPD) no reciba
+// conversaciones de alumnos salvo que STUDENT_ENABLE_DEEPSEEK=true esté
+// puesto a mano -- mismo interruptor ya aplicado en tutorAgentService.js/
+// interviewCoachAgentService.js/engineCoachAgentService.js/
+// engineTutorAgentService.js. Esta rúbrica final (POST /sessions/:id/end)
+// mandaba la transcripción completa a callSequentialFallback() incluyendo
+// 'deepseek-chat' sin mirar ese interruptor.
+const STUDENT_ENABLE_DEEPSEEK = process.env.STUDENT_ENABLE_DEEPSEEK === 'true';
+
 const COACH_SYSTEM_PROMPT = `Sos un evaluador objetivo de simulacros de entrevista laboral. Vas a recibir la transcripción completa de una práctica de entrevista entre un alumno y un coach de IA. Tu única tarea es calificarla con una rúbrica de 4 criterios, 0 a 10 cada uno (enteros), más un comentario breve por criterio y un resumen general.
 
 Respondé EXCLUSIVAMENTE con un JSON válido, sin texto antes ni después, con esta forma exacta:
@@ -56,8 +66,9 @@ async function generateFinalEvaluation({ product, tenantId, instanceId, orgRef, 
 
     const userPrompt = `${transcriptIntro}\n\n${transcriptToPrompt(turns, PRODUCT_LABELS[product] || 'Asistente')}\n\nDevolvé solo el JSON de la rúbrica.`;
 
+    const candidates = ['claude-sonnet-5', 'gpt-4o-mini', ...(STUDENT_ENABLE_DEEPSEEK ? ['deepseek-chat'] : [])];
     const result = await callSequentialFallback(
-        ['claude-sonnet-5', 'gpt-4o-mini', 'deepseek-chat'],
+        candidates,
         systemPrompt,
         userPrompt,
         { maxTokens: 700, timeout: 25000 }
