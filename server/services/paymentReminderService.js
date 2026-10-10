@@ -18,6 +18,7 @@ const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { redis } = require('./redisService');
 const { withLock } = require('../utils/redisLock');
 const { whatsappSockets } = require('./whatsapp/whatsappRuntimeState');
+const { verifyInstanceOwnership } = require('./whatsapp/instanceOwnership');
 
 const db = () => supabaseAdmin || supabase;
 
@@ -160,6 +161,18 @@ async function processDuePaymentReminders() {
             try {
                 const instanceId = acct.instance_id || await getFallbackInstanceId(acct.tenant_id, fallbackInstanceCache);
                 if (!instanceId) throw new Error(`Sin instance_id para el tenant ${acct.tenant_id} y sin bot de WhatsApp disponible como fallback`);
+
+                // SECURITY FIX (auditoría 43277ea, bug #2 -- defensa en
+                // profundidad): si acct.instance_id viene seteado, confirmar
+                // que esa sesión pertenece de verdad a acct.tenant_id antes
+                // de usarla para mandar. El fix real está en dialerRoutes.js
+                // (ya no se puede insertar una cuenta con un instanceId
+                // ajeno), pero una fila vieja/corrupta no debe poder mandar
+                // igual desde el bot de otro negocio.
+                if (acct.instance_id) {
+                    const owns = await verifyInstanceOwnership(acct.instance_id, acct.tenant_id);
+                    if (!owns) throw new Error(`instance_id ${acct.instance_id} no pertenece al tenant ${acct.tenant_id} -- recordatorio bloqueado`);
+                }
 
                 const adapter = await getAdapterByInstanceId(instanceId, whatsappSockets);
                 if (!adapter) throw new Error(`No se pudo obtener el adaptador para instanceId: ${instanceId}`);

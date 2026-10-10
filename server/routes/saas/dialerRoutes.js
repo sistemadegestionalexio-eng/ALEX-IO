@@ -18,6 +18,7 @@ const { hasAddon } = require('../../services/addonAccess');
 const { supabase, supabaseAdmin } = require('../../services/supabaseClient');
 const { enqueueCall } = require('../../services/dialerQueueService');
 const { schedulePaymentReminders } = require('../../services/paymentReminderService');
+const { verifyInstanceOwnership } = require('../../services/whatsapp/instanceOwnership');
 
 const db = () => supabaseAdmin || supabase;
 const isProd = process.env.NODE_ENV === 'production';
@@ -173,6 +174,22 @@ router.post('/campaigns/collections', requireTenantOwner, async (req, res) => {
             if (!phone || !Number.isFinite(amount) || amount <= 0) {
                 errors.push({ row, reason: 'missing_phone_or_invalid_amount' });
                 continue;
+            }
+
+            // SECURITY FIX (auditoría 43277ea, bug #2): row.instanceId venía
+            // del body sin verificar que perteneciera a este tenant --
+            // paymentReminderService.js's processDuePaymentReminders() lo usa
+            // con getAdapterByInstanceId() (adapterFactory.js, que no chequea
+            // tenant) para mandar el recordatorio, permitiendo enviar
+            // WhatsApps desde el bot de otro negocio. Mismo patrón que
+            // verifyInstanceOwnership() ya usa el resto del proyecto
+            // (knowledgeRoutes.js/analyticsRoutes.js).
+            if (row.instanceId) {
+                const owns = await verifyInstanceOwnership(row.instanceId, tenantId);
+                if (!owns) {
+                    errors.push({ row, reason: 'instance_not_owned' });
+                    continue;
+                }
             }
 
             const { data: account, error } = await db()
