@@ -32,6 +32,14 @@ router.get('/api/saas/white-label-config', sensitiveLimiter, async (req, res) =>
         }
 
         // 1. Authenticated flow (Client requesting branding for their dashboard)
+        // SECURITY NOTE (auditoría 43277ea, bug #1): este jwt.verify() usa el
+        // mismo JWT_SECRET que authenticateTenant, sin filtrar role:'STUDENT'
+        // -- un JWT de alumno (tenantId = tenant_id real del negocio) pasa
+        // igual. Revisado y aceptado: esta ruta solo devuelve branding de
+        // White Label (nombre/logo/colores/email de soporte), nunca datos de
+        // negocio -- y la rama 2 (abajo) ya expone exactamente los mismos
+        // datos sin ningún token, por dominio/slug. No hay nada sensible que
+        // filtrar acá, no se requiere el mismo rechazo que en index.js/auth.js.
         if (token) {
             try {
                 const jwt = require('jsonwebtoken');

@@ -25,6 +25,7 @@ const path = require('path');
 const fs = require('fs');
 const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('./middleware/auth');
+const { verifyLocalJwtForSocket } = require('./services/socketAuth');
 
 const { isConfiguredAdminEmail, getConfiguredAdminEmails } = require('./utils/adminConfig');
 
@@ -203,14 +204,19 @@ io.use(async (socket, next) => {
     if (!token) return next(new Error('Authentication error: Token missing'));
     try {
         // 1. Try ALEX IO Local JWT
+        // SECURITY FIX (auditoría 43277ea, bug #1): verifyLocalJwtForSocket
+        // rechaza un JWT de alumno (role:'STUDENT') -- mismo criterio que
+        // authenticateTenant en middleware/auth.js. Sin esto, cualquier
+        // email registrado como alumno de un tenant con el addon de tutor/
+        // coach podía unirse a la sala `tenant:${tenantId}` del negocio real
+        // (wa_qr/wa_log/livechat:outbound).
         try {
-            const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
-            socket.tenant = {
-                id: decoded.tenantId,
-                role: decoded.role || 'OWNER'
-            };
+            socket.tenant = verifyLocalJwtForSocket(token, getJwtSecret());
             return next();
         } catch (e) {
+            if (e.code === 'STUDENT_TOKEN_NOT_ALLOWED') {
+                return next(new Error('Authentication error: student token not allowed'));
+            }
             // Not a local JWT or invalid secret, try Supabase
         }
 
