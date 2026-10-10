@@ -196,37 +196,52 @@ async function getTenantUsageByOrgRef(tenantId, { since, until, orgRef } = {}) {
     const sinceDate = since || (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d; })();
     const untilDate = until || new Date();
 
-    let query = supabase
-        .from('ai_usage_logs')
-        .select('org_ref, tokens_in, tokens_out, total_tokens, cost_usd, created_at')
-        .eq('tenant_id', tenantId)
-        .gte('created_at', sinceDate.toISOString())
-        .lte('created_at', untilDate.toISOString());
-
-    if (orgRef) query = query.eq('org_ref', orgRef);
-
-    const { data, error } = await query;
-    if (error) throw error;
-
-    const logs = data || [];
     const result = {
         since: sinceDate.toISOString(),
         until: untilDate.toISOString(),
         total_cost_usd: 0,
         total_tokens: 0,
-        total_messages: logs.length,
+        total_messages: 0,
         by_org_ref: {}
     };
 
-    for (const log of logs) {
-        const key = log.org_ref || 'sin_org_ref';
-        if (!result.by_org_ref[key]) result.by_org_ref[key] = { cost_usd: 0, tokens: 0, messages: 0 };
-        result.by_org_ref[key].cost_usd += log.cost_usd || 0;
-        result.by_org_ref[key].tokens += log.total_tokens || 0;
-        result.by_org_ref[key].messages += 1;
+    // PAGINATION FIX (auditoría 43277ea, bug #5, opcional/no-seguridad): un
+    // select sin paginar sobre ai_usage_logs corta en 1000 filas (límite de
+    // Supabase) -- con más uso real, los totales salían MENORES al gasto
+    // real, sin ningún aviso. Se pagina con .range() hasta agotar los
+    // resultados, acumulando los totales página por página (sin guardar
+    // todas las filas en memoria a la vez).
+    const PAGE_SIZE = 1000;
+    let from = 0;
+    while (true) {
+        let query = supabase
+            .from('ai_usage_logs')
+            .select('org_ref, tokens_in, tokens_out, total_tokens, cost_usd, created_at')
+            .eq('tenant_id', tenantId)
+            .gte('created_at', sinceDate.toISOString())
+            .lte('created_at', untilDate.toISOString())
+            .range(from, from + PAGE_SIZE - 1);
 
-        result.total_cost_usd += log.cost_usd || 0;
-        result.total_tokens += log.total_tokens || 0;
+        if (orgRef) query = query.eq('org_ref', orgRef);
+
+        const { data, error } = await query;
+        if (error) throw error;
+
+        const logs = data || [];
+        for (const log of logs) {
+            const key = log.org_ref || 'sin_org_ref';
+            if (!result.by_org_ref[key]) result.by_org_ref[key] = { cost_usd: 0, tokens: 0, messages: 0 };
+            result.by_org_ref[key].cost_usd += log.cost_usd || 0;
+            result.by_org_ref[key].tokens += log.total_tokens || 0;
+            result.by_org_ref[key].messages += 1;
+
+            result.total_cost_usd += log.cost_usd || 0;
+            result.total_tokens += log.total_tokens || 0;
+            result.total_messages += 1;
+        }
+
+        if (logs.length < PAGE_SIZE) break;
+        from += PAGE_SIZE;
     }
 
     result.total_cost_usd = Math.round(result.total_cost_usd * 1_000_000) / 1_000_000;
