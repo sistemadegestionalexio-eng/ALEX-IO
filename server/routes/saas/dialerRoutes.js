@@ -123,6 +123,20 @@ router.post('/campaigns/sales', requireTenantOwner, async (req, res) => {
             // Consentimiento real -- se registra ANTES de encolar la llamada,
             // nunca se llama sin este registro. Reusa/actualiza el lead si
             // ya existe (mismo remote_jid), lo crea si no.
+            //
+            // SECURITY FIX (auditoría 43277ea, bug #3): 'outbound_dialer' es
+            // un instance_id constante, COMPARTIDO por todos los tenants.
+            // Con onConflict:'instance_id,remote_jid' (UNIQUE real en
+            // producción, sql/08), si el tenant A carga el mismo teléfono
+            // que el tenant B, este upsert pisaba el lead de B y le cambiaba
+            // el tenant_id a A. Se usa 'tenant_id,remote_jid' en su lugar --
+            // la restricción leads_tenant_id_remote_jid_key ya existe en
+            // producción (sql/21_FIX_LEADS_UPSERT_MISSING_CONSTRAINT.sql) y
+            // es el mismo onConflict que ya usa leadProcessor.js para el
+            // resto de los canales. Nada más lee leads por
+            // instance_id='outbound_dialer' (confirmado con grep en
+            // dialerAgentService.js/dialerConversationRelayService.js --
+            // referencian el lead por leadId/remote_jid, no por ese valor).
             const remoteJid = `${phone}@dialer`;
             const { data: leadRow } = await db()
                 .from('leads')
@@ -134,7 +148,7 @@ router.post('/campaigns/sales', requireTenantOwner, async (req, res) => {
                     name: row.name || null,
                     call_consent_at: new Date().toISOString(),
                     consent_source: String(row.consentSource).slice(0, 200)
-                }, { onConflict: 'instance_id,remote_jid' })
+                }, { onConflict: 'tenant_id,remote_jid' })
                 .select('id')
                 .single();
 
