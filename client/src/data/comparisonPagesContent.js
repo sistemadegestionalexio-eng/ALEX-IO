@@ -24,7 +24,7 @@ export const masterFaq = [
   },
   {
     q: 'Si el celular del negocio se queda sin batería, ¿el chatbot de WhatsApp sigue funcionando?',
-    a: 'Depende del sistema. Una app de WhatsApp Business corriendo atada a un celular puede pausarse si ese teléfono se queda sin batería o conexión. Sistemas con redundancia de conexión (API oficial más proveedores alternativos corriendo en paralelo, como ALEX IO) no dependen de un único dispositivo prendido.'
+    a: 'Depende del sistema. Una app de WhatsApp Business corriendo atada a un celular puede pausarse si ese teléfono se queda sin batería o conexión. Con la conexión oficial de WhatsApp (disponible desde el plan Starter), ALEX IO corre en la nube y no depende de que tu celular esté prendido.'
   },
   {
     q: '¿Hay alguna alternativa a Respond.io o Cliengo en español, pensada para pymes?',
@@ -50,7 +50,7 @@ const comparisonPagesContent = {
       { type: 'pair', no: 'No arma un perfil de cliente — cada conversación empieza de cero.', si: 'ALEX IO tiene CRM nativo con historial y score de 0 a 100 por conversación.' },
       { type: 'pair', no: 'No hace seguimiento a un lead que preguntó y no cerró.', si: 'ALEX IO tiene 19 disparadores de seguimiento en 3 fases (leads, turnos, post-venta).' },
       { type: 'pair', no: 'No traduce ni ejecuta una acción en el idioma del cliente.', si: 'ALEX IO detecta el idioma de cada cliente y responde y actúa en el mismo.' },
-      { type: 'pair', no: 'Si el celular del negocio se queda sin batería, deja de contestar.', si: 'ALEX IO corre en la nube, con redundancia de canal y de servidor — nunca se cae.' }
+      { type: 'pair', no: 'Si el celular del negocio se queda sin batería, deja de contestar.', si: 'ALEX IO corre en la nube, diseñado con redundancia de canal y de servidor.' }
     ],
     closing: 'Contestar no es lo mismo que vender.',
     finalParagraph: 'Si tu negocio ya pasó de los mensajes sueltos a necesitar seguimiento, agenda y cotización automática, ahí es donde entra ALEX IO — desde US$39/mes.',
