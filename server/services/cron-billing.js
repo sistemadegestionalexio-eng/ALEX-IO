@@ -7,7 +7,12 @@
  *   2. Monthly message reset (1st of month, 0am UTC) — resets monthly_messages_used.
  *
  * Also exports a manual HTTP endpoint:  POST /api/cron/run
- * Header: x-master-key: ALEX_BRAIN_SECRET_2026
+ * Header: x-master-key: <value of CRON_MASTER_KEY in env>
+ * (17 oct 2026, auditoría de seguridad: este comentario documentaba un
+ * valor literal específico como si fuera "el" header real -- riesgo de
+ * que alguien lo use tal cual en Render en vez de una clave propia
+ * aleatoria, dado que el repo es legible. El código nunca tuvo ese
+ * string como fallback, solo caía a ADMIN_HEALTH_TOKEN; ver abajo.)
  */
 
 'use strict';
@@ -167,7 +172,9 @@ function startCronJobs() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Manual trigger router  POST /api/cron/run
-// Header: x-master-key: ALEX_BRAIN_SECRET_2026
+// Header: x-master-key: <valor real de CRON_MASTER_KEY, nunca un literal
+// documentado acá -- generarlo con `openssl rand -hex 32` y cargarlo en
+// Render, nunca reusar ADMIN_HEALTH_TOKEN a propósito>
 // ─────────────────────────────────────────────────────────────────────────────
 const cronRouter = express.Router();
 
