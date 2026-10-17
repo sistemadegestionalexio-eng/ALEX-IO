@@ -16,6 +16,7 @@ const https      = require('https');
 const crypto     = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
 const PLANS = require('../config/plans');
+const { safeCompareHex, isTimestampFresh } = require('../utils/safeCompare');
 
 // ── Supabase ──────────────────────────────────────────────────────────────────
 const supabase = createClient(
@@ -44,7 +45,7 @@ function paypalBase() {
 }
 
 // ── Shared: activate a plan for a tenant ─────────────────────────────────────
-async function activatePlan(tenantId, planKey, provider, subscriptionId = null) {
+async function activatePlan(tenantId, planKey, provider, subscriptionId = null, couponId = null, couponAmountSaved = 0) {
     // 13 sep 2026 (audit externo #2, ALTO confirmado): antes este UPDATE
     // corría sin chequear si esa suscripción/invoice ya se había
     // procesado -- un webhook reintentado (común en los 4 proveedores)
@@ -134,6 +135,32 @@ async function activatePlan(tenantId, planKey, provider, subscriptionId = null) 
             });
         } catch (commErr) {
             console.error(`[PARTNERS] Error generating commission:`, commErr.message);
+        }
+
+        // --- CUPONES: consumo atómico, recién acá (pago confirmado) ---
+        // 17 oct 2026 (auditoría de seguridad): el cupón ya no se consume en
+        // create-checkout (billing-portal.js) -- se valida y se pasa el
+        // coupon_id al proveedor, y el consumo real/atómico pasa acá, una vez
+        // que el pago está confirmado. Si la RPC devuelve false (cupón
+        // agotado justo en el medio) o falla, NO se bloquea la activación
+        // del plan -- el cliente ya pagó.
+        if (couponId) {
+            try {
+                const { data: consumed, error: consumeErr } = await supabase.rpc('consume_discount_code', {
+                    p_code_id: couponId,
+                    p_tenant_id: tenantId,
+                    p_plan_key: planKey,
+                    p_amount_saved: couponAmountSaved,
+                    p_payment_ref: subscriptionId ? String(subscriptionId) : null,
+                });
+                if (consumeErr) {
+                    console.warn(`[BILLING] consume_discount_code falló para cupón ${couponId} (tenant ${tenantId}):`, consumeErr.message);
+                } else if (consumed === false) {
+                    console.warn(`[BILLING] Cupón ${couponId} agotado/inactivo al momento de confirmar el pago -- plan igual activado para ${tenantId}.`);
+                }
+            } catch (couponErr) {
+                console.warn(`[BILLING] Error llamando a consume_discount_code (cupón ${couponId}):`, couponErr.message);
+            }
         }
     }
 
@@ -227,7 +254,7 @@ router.post('/astropay/webhook', async (req, res) => {
     {
         const rawBody = req.rawBody ? req.rawBody.toString() : JSON.stringify(req.body);
         const computed = crypto.createHmac('sha256', ASTROPAY_CLIENT_SECRET).update(rawBody).digest('hex');
-        if (computed !== sigHeader) {
+        if (!safeCompareHex(sigHeader, computed)) {
             console.warn('[ASTROPAY] ❌ Firma inválida');
             return res.status(401).json({ error: 'Invalid signature' });
         }
@@ -263,15 +290,16 @@ router.post('/mercadopago/webhook', async (req, res) => {
     const MP_TOKEN = process.env.MERCADOPAGO_ACCESS_TOKEN;
     if (!MP_TOKEN) return res.status(503).json({ error: 'MercadoPago not configured' });
 
-    // 13 sep 2026 (audit externo #2, CRÍTICO confirmado -- regresión real:
-    // este mismo patrón ya se había encontrado y corregido en
-    // mercadopagoWebhook.js, sección 61 de CLAUDE.md, pero nunca se
-    // replicó acá): antes, la firma solo se verificaba SI se lograban
-    // extraer `ts` Y `v1` del header x-signature -- si faltaba o venía mal
-    // formado, se seguía de largo y se consultaba el pago real en la API
-    // de MercadoPago igual, activando un plan si estaba "approved".
-    // MercadoPago es uno de los 3 medios de pago realmente activos hoy --
-    // fail-closed real acá, sin excepción.
+    // 17 oct 2026 (auditoría de seguridad): el HMAC se firmaba con
+    // MERCADOPAGO_ACCESS_TOKEN -- hoy, con el access token, las
+    // notificaciones reales de MercadoPago nunca pasan la verificación
+    // (la clave real que MP usa para firmar es el secreto del webhook,
+    // configurado aparte en el panel de MP). MP_TOKEN se sigue usando
+    // para la llamada real a la API (consultar el pago), pero la firma
+    // ahora se verifica contra MERCADOPAGO_WEBHOOK_SECRET.
+    const MP_WEBHOOK_SECRET = process.env.MERCADOPAGO_WEBHOOK_SECRET;
+    if (!MP_WEBHOOK_SECRET) return res.status(503).json({ error: 'MercadoPago webhook secret not configured' });
+
     const sigHeader = req.headers['x-signature'] || '';
     const tsMatch   = sigHeader.match(/ts=([^,]+)/);
     const v1Match   = sigHeader.match(/v1=([^,]+)/);
@@ -279,23 +307,40 @@ router.post('/mercadopago/webhook', async (req, res) => {
         console.warn('[MP] ❌ Falta o está mal formado el header x-signature');
         return res.status(401).json({ error: 'Missing or malformed signature' });
     }
+
+    const ts = tsMatch[1];
+    if (!isTimestampFresh(ts)) {
+        console.warn('[MP] ❌ Timestamp de la firma vencido (posible replay)');
+        return res.status(401).json({ error: 'Stale signature timestamp' });
+    }
+
+    // dataId real: el query param es la fuente canónica; si el body
+    // también trae data.id (algunas notificaciones lo incluyen) tiene que
+    // coincidir -- si no, una notificación firmada legítima podría
+    // reenviarse con un data.id distinto en el body para procesar un pago
+    // que no es el que la firma realmente cubre.
+    const dataId = req.query['data.id'] || req.query.id;
+    if (req.body?.data?.id && String(req.body.data.id) !== String(dataId)) {
+        console.warn('[MP] ❌ data.id del body no coincide con el de la query firmada');
+        return res.status(401).json({ error: 'data.id mismatch' });
+    }
+
     {
-        const ts        = tsMatch[1];
         const expected  = v1Match[1];
-        const toSign    = `id:${req.query.id};request-id:${req.headers['x-request-id']};ts:${ts};`;
-        const computed  = crypto.createHmac('sha256', MP_TOKEN).update(toSign).digest('hex');
-        if (computed !== expected) {
+        const toSign    = `id:${dataId};request-id:${req.headers['x-request-id']};ts:${ts};`;
+        const computed  = crypto.createHmac('sha256', MP_WEBHOOK_SECRET).update(toSign).digest('hex');
+        if (!safeCompareHex(expected, computed)) {
             console.warn('[MP] Firma inválida');
             return res.status(401).json({ error: 'Invalid signature' });
         }
     }
 
-    const { type, data } = req.body;
-    console.log(`[MP] Evento recibido: ${type}`, data);
+    const { type } = req.body;
+    console.log(`[MP] Evento recibido: ${type} | dataId: ${dataId}`);
 
     try {
         if (type === 'payment') {
-            const paymentId = data?.id;
+            const paymentId = dataId;
             if (!paymentId) return res.json({ received: true });
 
             // Fetch payment details from MP API
@@ -307,14 +352,16 @@ router.post('/mercadopago/webhook', async (req, res) => {
             if (payment.status === 'approved') {
                 const tenantId = payment.metadata?.user_id || payment.external_reference;
                 const planKey  = payment.metadata?.plan || 'starter';
+                const couponId = payment.metadata?.coupon_id || null;
+                const couponAmountSaved = payment.metadata?.coupon_amount_saved || 0;
                 if (tenantId) {
-                    await activatePlan(tenantId, planKey, 'mercadopago', String(paymentId));
+                    await activatePlan(tenantId, planKey, 'mercadopago', String(paymentId), couponId, couponAmountSaved);
                 }
             }
         }
 
         if (type === 'subscription_preapproval') {
-            const subId     = data?.id;
+            const subId     = dataId;
             const subRes    = await fetch(`https://api.mercadopago.com/preapproval/${subId}`, {
                 headers: { Authorization: `Bearer ${MP_TOKEN}` },
             });
@@ -412,7 +459,9 @@ router.post('/paypal/webhook', async (req, res) => {
                     }
                 } else {
                     const planKey = purchaseType || 'starter';
-                    if (tenantId) await activatePlan(tenantId, planKey, 'paypal', resource.id);
+                    const couponId = customData.coupon_id || null;
+                    const couponAmountSaved = customData.coupon_amount_saved || 0;
+                    if (tenantId) await activatePlan(tenantId, planKey, 'paypal', resource.id, couponId, couponAmountSaved);
                 }
                 break;
             }
@@ -477,16 +526,19 @@ router.post('/binance/webhook', async (req, res) => {
         console.warn('[BINANCE] ❌ Faltan headers de firma');
         return res.status(401).json({ returnCode: 'FAIL', returnMessage: 'Missing signature headers' });
     }
+    if (!isTimestampFresh(timestamp)) {
+        console.warn('[BINANCE] ❌ Timestamp vencido (posible replay)');
+        return res.status(401).json({ returnCode: 'FAIL', returnMessage: 'Stale timestamp' });
+    }
     {
         const rawBody   = req.rawBody ? req.rawBody.toString() : JSON.stringify(req.body);
         const payload   = `${timestamp}\n${nonce}\n${rawBody}\n`;
         const computed  = crypto
             .createHmac('sha512', BINANCE_SECRET)
             .update(payload)
-            .digest('hex')
-            .toUpperCase();
+            .digest('hex');
 
-        if (computed !== sigHeader.toUpperCase()) {
+        if (!safeCompareHex(sigHeader, computed)) {
             console.warn('[BINANCE] ❌ Firma inválida');
             // Binance expects specific response format on failure
             return res.status(401).json({ returnCode: 'FAIL', returnMessage: 'Invalid signature' });

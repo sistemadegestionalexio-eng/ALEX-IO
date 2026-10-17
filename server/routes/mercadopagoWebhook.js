@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const axios = require('axios');
 const { supabaseAdmin } = require('../services/supabaseClient');
 const PLANS = require('../config/plans');
+const { safeCompareHex, isTimestampFresh } = require('../utils/safeCompare');
 
 const MP_ACCESS_TOKEN = process.env.MERCADOPAGO_ACCESS_TOKEN;
 const MP_SECRET = process.env.MERCADOPAGO_WEBHOOK_SECRET;
@@ -53,9 +54,18 @@ router.post('/', async (req, res) => {
             return;
         }
 
+        // 17 oct 2026 (auditoría de seguridad): mismo chequeo de frescura
+        // de timestamp ya aplicado en webhooks-billing.js/mercadopagoWebhook.js
+        // -- rechaza una notificación real pero vieja, reenviada por un
+        // atacante que la interceptó.
+        if (!isTimestampFresh(ts)) {
+            console.error('❌ MercadoPago Webhook: timestamp vencido (posible replay), rechazado.');
+            return;
+        }
+
         const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`;
         const hmac = crypto.createHmac('sha256', MP_SECRET).update(manifest).digest('hex');
-        if (hmac !== v1) {
+        if (!safeCompareHex(v1, hmac)) {
             console.error('❌ MercadoPago Webhook: Firma HMAC inválida. Intento de fraude.');
             return;
         }
@@ -92,6 +102,29 @@ async function processPayment(paymentId) {
         const tenantId = metadata.tenant_id;
         const userId = metadata.user_id;
         if (!tenantId || !userId) return;
+
+        // 17 oct 2026 (auditoría de seguridad): consumo atómico del cupón,
+        // solo ahora que el pago está confirmado (status === 'approved',
+        // ya chequeado arriba) y resuelto a un tenant/usuario real --
+        // nunca bloquea la activación del resto del flujo si falla.
+        if (metadata.coupon_id) {
+            try {
+                const { data: consumed, error: consumeErr } = await supabaseAdmin.rpc('consume_discount_code', {
+                    p_code_id: metadata.coupon_id,
+                    p_tenant_id: tenantId,
+                    p_plan_key: metadata.plan || 'starter',
+                    p_amount_saved: metadata.coupon_amount_saved || 0,
+                    p_payment_ref: String(paymentId),
+                });
+                if (consumeErr) {
+                    console.warn('⚠️ MP processPayment: consume_discount_code falló:', consumeErr.message);
+                } else if (consumed === false) {
+                    console.warn(`⚠️ MP processPayment: cupón ${metadata.coupon_id} agotado/inactivo al confirmar el pago -- se sigue igual.`);
+                }
+            } catch (couponErr) {
+                console.warn('⚠️ MP processPayment: error llamando a consume_discount_code:', couponErr.message);
+            }
+        }
 
         // 2 sep 2026: metadata.credits puede ser 'closer_pass' (no numérico,
         // el pase de campaña Closer de $19) -- parseInt('closer_pass') da
