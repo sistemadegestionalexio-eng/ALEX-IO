@@ -371,7 +371,10 @@ function adaptResponse(text, profile) {
         // 15 julio 2026: sin \b esto matcheaba "si"/"no" como substring
         // dentro de cualquier palabra ("sistema", "así", "asistencia",
         // "nosotros" activaban quick replies sin ninguna pregunta real).
-        if (/¿?\b(si|no|quiere|desea|prefiere|necesita)\b/i.test(adapted)) {
+        // 17 oct 2026: no cubría las conjugaciones voseo ya usadas en el
+        // resto del proyecto (ej. "¿Querés que te agende el turno?" no
+        // activaba los quick replies, solo "¿Quiere que le agende...?").
+        if (/¿?\b(si|no|quiere|quer[ée]s|desea|dese[aá]s|prefiere|prefer[ií]s|necesita|necesit[aá]s)\b/i.test(adapted)) {
             quickReplies = ['✅ Sí', '❌ No', '🔄 Repetir'];
         }
     }
