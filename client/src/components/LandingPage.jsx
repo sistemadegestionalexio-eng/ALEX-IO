@@ -183,10 +183,10 @@ const LandingPage = () => {
     es: {
       seo: {
         title: 'Chatbot de WhatsApp con IA para tu negocio | ALEX IO',
-        description: 'Agente de ventas con IA para WhatsApp: responde, agenda, cotiza y hace seguimiento. Más de 400 negocios ya lo usan. Probá gratis.',
+        description: 'Agente de ventas con IA para WhatsApp: responde, agenda, cotiza y hace seguimiento. Probá gratis.',
         canonical: 'https://alexio.online/'
       },
-      badge: 'Más de 400 negocios ya automatizaron sus ventas con ALEX IO',
+      badge: 'Lo usamos en nuestros propios negocios',
       h1: ['Cada mensaje sin respuesta', 'es un cliente que se va', 'con tu competencia.'],
       sub: 'ALEX IO responde, califica y cierra clientes en WhatsApp, Instagram y Email — las 24 horas, sin que toques nada.',
       p: 'La IA gratis de WhatsApp contesta catálogo. ALEX IO vende, agenda y hace seguimiento.',
@@ -217,9 +217,9 @@ const LandingPage = () => {
         title: '¿Ya tenés la IA gratis de WhatsApp? Probá esto',
         rows: [
           { no: 'No arma un perfil de cliente — cada conversación empieza de cero.', si: 'ALEX IO tiene CRM nativo con historial y score de 0 a 100 por conversación.' },
-          { no: 'No hace seguimiento a un lead que preguntó y no cerró.', si: 'ALEX IO tiene 19 disparadores de seguimiento en 3 fases.' },
+          { no: 'No hace seguimiento a un lead que preguntó y no cerró.', si: 'ALEX IO tiene 19 disparadores de seguimiento en 3 fases (complemento opcional; incluido en Enterprise).' },
           { no: 'No traduce ni ejecuta una acción en el idioma del cliente.', si: 'ALEX IO detecta el idioma de cada cliente y responde y actúa en el mismo.' },
-          { no: 'Si el celular del negocio se queda sin batería, deja de contestar.', si: 'ALEX IO corre en la nube, con redundancia de canal y de servidor — nunca se cae.' }
+          { no: 'Si el celular del negocio se queda sin batería, deja de contestar.', si: 'ALEX IO corre en la nube, diseñado con redundancia de canal y de servidor.' }
         ],
         closing: 'Contestar no es lo mismo que vender.'
       },
@@ -233,8 +233,8 @@ const LandingPage = () => {
         title: 'Lo que tenés desde el primer día',
         items: [
           'CRM con cada lead organizado, con score y próxima acción.',
-          'Seguimiento automático de leads que no cerraron — 19 disparadores en 3 fases.',
-          'Nunca se cae — redundancia de modelo de IA, canal y servidor.',
+          'Seguimiento automático de leads que no cerraron — 19 disparadores en 3 fases (complemento opcional; incluido en el plan Enterprise).',
+          'Diseñado con redundancia de modelo de IA, canal y servidor.',
           'Detecta el idioma de cada cliente y responde en el mismo.'
         ]
       },
@@ -259,7 +259,7 @@ const LandingPage = () => {
           },
           {
             q: 'Si el celular del negocio se queda sin batería, ¿el chatbot de WhatsApp sigue funcionando?',
-            a: 'Depende del sistema. Una app de WhatsApp Business corriendo atada a un celular puede pausarse si ese teléfono se queda sin batería o conexión. Sistemas con redundancia de conexión (API oficial más proveedores alternativos corriendo en paralelo, como ALEX IO) no dependen de un único dispositivo prendido.'
+            a: 'Depende del sistema. Una app de WhatsApp Business corriendo atada a un celular puede pausarse si ese teléfono se queda sin batería o conexión. Con la conexión oficial de WhatsApp (disponible desde el plan Starter), ALEX IO corre en la nube y no depende de que tu celular esté prendido.'
           },
           {
             q: '¿Un chatbot de WhatsApp con IA puede agendar turnos de verdad, sin un menú numerado?',
@@ -292,9 +292,10 @@ const LandingPage = () => {
         recommended: 'Más elegido',
         perMonth: '/mes',
         limit: 'hasta',
-        limitDesc: 'mensajes/mes por canal',
+        limitDesc: 'al mes por canal',
         convs: 'mensajes',
         cta: 'Empezar ahora',
+        freeNote: 'Empezá gratis con 200 mensajes en total: 1 bot, WhatsApp (Baileys) y bot en tu web.',
         plans: [
           {
             title: 'Starter',
@@ -303,7 +304,7 @@ const LandingPage = () => {
             desc: 'Para profesionales y negocios chicos que quieren automatizar sus primeros canales.',
             features: [
               '1 Bot de IA con conocimiento de tu negocio',
-              'Canal: WhatsApp (Baileys)',
+              'Canales: WhatsApp (Baileys y oficial) + Bot en tu web',
               'Base de conocimientos propia (RAG)',
               'Soporte por email'
             ]
@@ -315,7 +316,7 @@ const LandingPage = () => {
             desc: 'Para negocios en crecimiento que necesitan centralizar canales y cerrar más ventas.',
             features: [
               'Hasta 5 Bots de IA activos',
-              'Canales: WhatsApp (Baileys) + Discord + Telegram + Email',
+              'Canales: WhatsApp (Baileys y oficial) + Bot en tu web + Instagram y Facebook + Discord + Telegram + Email',
               'CRM nativo con lead scoring automático',
               'Auditoría inteligente en segundo plano',
               'Soporte prioritario 24/7',
@@ -328,7 +329,7 @@ const LandingPage = () => {
             limitNum: '40.000',
             desc: 'Para operaciones a gran escala con múltiples bots, equipos y clientes propios.',
             features: [
-              '5 Bots de IA activos',
+              'Hasta 10 Bots de IA activos',
               'Todos los conectores: WhatsApp oficial, Instagram, Messenger, Telegram, Discord, LINE, Kakao, TikTok, WebChat y SMS',
               'Agente de Seguimiento automático (leads fríos, calientes, turnos sin confirmar y más)',
               'Campañas de Growth masivas con protección anti-baneo',
@@ -352,7 +353,7 @@ const LandingPage = () => {
       }
     },
     en: {
-      badge: 'Over 400 businesses already automated their sales with ALEX IO',
+      badge: 'We use it in our own businesses',
       h1: ['Every unanswered message', 'is a customer leaving', 'for your competitor.'],
       sub: 'ALEX IO answers, qualifies and closes customers on WhatsApp, Instagram and Email — 24 hours a day, without you touching anything.',
       p: 'ALEX IO answers, qualifies, and converts customers automatically on WhatsApp and social media, 24/7.',
@@ -378,7 +379,7 @@ const LandingPage = () => {
             'Native CRM: each lead with score, history and next action',
             'Background auditing — detects errors before you do',
             'Detects the language of your customer and responds in it, naturally',
-            'Never goes down — automatic redundancy without intervention'
+            'Built with automatic redundancy, no manual intervention'
           ], 
           pct: '100%' 
         },
@@ -436,13 +437,14 @@ const LandingPage = () => {
       pricing: {
         promoBadge: '🔥 Launch pricing',
         title: '🔥 Prices — Launch pricing',
-        sub: 'Last spots with 50% discount. The price goes up when the first 100 customers are filled. ⏳ 23 spots left at launch price',
+        sub: 'Limited spots at the launch price. The price goes up when the first 100 customers are reached.',
         recommended: 'Most chosen',
         perMonth: '/mo',
         limit: 'up to',
-        limitDesc: 'messages/month per channel',
+        limitDesc: 'per month, per channel',
         convs: 'messages',
         cta: 'Get Started Now',
+        freeNote: 'Start free with 200 messages in total: 1 bot, WhatsApp (Baileys) and a web bot.',
         plans: [
           {
             title: 'Starter',
@@ -451,7 +453,7 @@ const LandingPage = () => {
             desc: 'For professionals and small businesses looking to automate their first channels.',
             features: [
               '1 Active AI Bot',
-              'Channel: WhatsApp (Baileys)',
+              'Channels: WhatsApp (Baileys and official) + Web bot',
               'Own Knowledge Base (RAG)',
               'Standard email support'
             ]
@@ -463,7 +465,7 @@ const LandingPage = () => {
             desc: 'For growing businesses that need to centralize channels and close more sales.',
             features: [
               'Up to 5 Active AI Bots',
-              'Channels: WhatsApp (Baileys) + Discord + Telegram + Email',
+              'Channels: WhatsApp (Baileys and official) + Web bot + Instagram and Facebook + Discord + Telegram + Email',
               'Native CRM with auto lead scoring',
               'Intelligent background auditing',
               '24/7 priority support',
@@ -498,7 +500,7 @@ const LandingPage = () => {
       }
     },
     fr: {
-      badge: 'Plus de 400 entreprises ont déjà automatisé leurs ventes avec ALEX IO',
+      badge: 'Nous l\'utilisons dans nos propres entreprises',
       h1: ['Chaque message sans réponse', 'est un client qui part', 'chez votre concurrent.'],
       sub: 'ALEX IO répond, qualifie et convertit les clients sur WhatsApp, Instagram et Email — 24h/24, sans que vous ayez à intervenir.',
       p: 'ALEX IO répond, qualifie et convertit les clients automatiquement sur WhatsApp et les réseaux sociaux, 24h/24 et 7j/7.',
@@ -524,7 +526,7 @@ const LandingPage = () => {
             'CRM natif : chaque lead avec score, historique et prochaine action',
             'Audit en arrière-plan — détecte les erreurs avant vous',
             'Détecte la langue de votre client et y répond automatiquement',
-            'Ne tombe jamais en panne — redondance automatique sans intervention'
+            'Conçu avec une redondance automatique, sans intervention'
           ], 
           pct: '100%' 
         },
@@ -582,13 +584,14 @@ const LandingPage = () => {
       pricing: {
         promoBadge: '🔥 Tarifs de lancement',
         title: '🔥 Tarifs — de lancement',
-        sub: 'Dernières places avec 50% de réduction. Le tarif augmentera une fois les 100 premiers clients atteints. ⏳ Il reste 23 places au prix de lancement.',
+        sub: 'Places limitées au prix de lancement. Le tarif augmentera une fois les 100 premiers clients atteints.',
         recommended: 'Le plus choisi',
         perMonth: '/mois',
         limit: 'jusqu’à',
-        limitDesc: 'messages/mois par canal',
+        limitDesc: 'par mois et par canal',
         convs: 'messages',
         cta: 'Commencer maintenant',
+        freeNote: 'Commencez gratuitement avec 200 messages au total : 1 bot, WhatsApp (Baileys) et un bot sur votre site.',
         plans: [
           {
             title: 'Starter',
@@ -597,7 +600,7 @@ const LandingPage = () => {
             desc: 'Pour les professionnels et petites entreprises qui souhaitent automatiser leurs premiers canaux.',
             features: [
               '1 Bot d’IA avec connaissance de votre entreprise',
-              'Canal : WhatsApp (Baileys)',
+              'Canaux : WhatsApp (Baileys et officiel) + Bot sur votre site web',
               'Base de connaissances propre (RAG)',
               'Soutien par e-mail standard'
             ]
@@ -609,7 +612,7 @@ const LandingPage = () => {
             desc: 'Pour les entreprises en croissance qui ont besoin de centraliser leurs canaux et de conclure plus de ventes.',
             features: [
               'Jusqu’à 5 Bots d’IA actifs',
-              'Canaux : WhatsApp (Baileys) + Discord + Telegram + Email',
+              'Canaux : WhatsApp (Baileys et officiel) + Bot sur votre site web + Instagram et Facebook + Discord + Telegram + Email',
               'CRM natif avec lead scoring automatique',
               'Audit intelligent en arrière-plan',
               'Support prioritaire 24h/24, 7j/7',
@@ -643,7 +646,7 @@ const LandingPage = () => {
       }
     },
     de: {
-      badge: 'Über 400 Unternehmen haben ihren Vertrieb bereits mit ALEX IO automatisiert',
+      badge: 'Wir nutzen es in unseren eigenen Unternehmen',
       h1: ['Jede unbeantwortete Nachricht', 'ist ein Kunde, der geht', '– direkt zu Ihrer Konkurrenz.'],
       sub: 'ALEX IO beantwortet, qualifiziert und gewinnt Kunden auf WhatsApp, Instagram und per E-Mail – rund um die Uhr, ohne Ihr Zutun.',
       p: 'ALEX IO antwortet, qualifiziert und konvertiert Kunden automatisch auf WhatsApp und in sozialen Medien, 24/7.',
@@ -669,7 +672,7 @@ const LandingPage = () => {
             'Natives CRM: Jeder Lead mit Score, Verlauf und nächster Aktion',
             'Hintergrund-Audit – findet Fehler, bevor Sie es tun',
             'Erkennt die Sprache Ihres Kunden und antwortet natürlich darin',
-            'Fällt nie aus – automatische Redundanz ohne Eingriff'
+            'Mit automatischer Redundanz konzipiert, ohne Eingriff'
           ], 
           pct: '100%' 
         },
@@ -727,13 +730,14 @@ const LandingPage = () => {
       pricing: {
         promoBadge: '🔥 Einführungspreise',
         title: '🔥 Preise — Einführungspreise',
-        sub: 'Letzte Plätze mit 50% Rabatt. Der Preis steigt, sobald die ersten 100 Kunden erreicht sind. ⏳ Nur noch 23 Plätze zum Einführungspreis verfügbar.',
+        sub: 'Begrenzte Plätze zum Einführungspreis. Der Preis steigt, sobald die ersten 100 Kunden erreicht sind.',
         recommended: 'Am beliebtesten',
         perMonth: '/Monat',
         limit: 'bis zu',
-        limitDesc: 'Nachrichten/Monat pro Kanal',
+        limitDesc: 'pro Monat und Kanal',
         convs: 'Nachrichten',
         cta: 'Jetzt starten',
+        freeNote: 'Starten Sie kostenlos mit insgesamt 200 Nachrichten: 1 Bot, WhatsApp (Baileys) und ein Web-Bot.',
         plans: [
           {
             title: 'Starter',
@@ -742,7 +746,7 @@ const LandingPage = () => {
             desc: 'Für Freiberufler und kleine Unternehmen, die ihre ersten Kanäle automatisieren möchten.',
             features: [
               '1 aktiver KI-Bot mit Unternehmenswissen',
-              'Kanal: WhatsApp (Baileys)',
+              'Kanäle: WhatsApp (Baileys und offiziell) + Web-Bot',
               'Eigene Wissensdatenbank (RAG)',
               'Standard-E-Mail-Support'
             ]
@@ -754,7 +758,7 @@ const LandingPage = () => {
             desc: 'Für wachsende Unternehmen, die Kanäle zentralisieren und mehr Verkäufe abschließen müssen.',
             features: [
               'Bis zu 5 aktive KI-Bots',
-              'Kanäle: WhatsApp (Baileys) + Discord + Telegram + E-Mail',
+              'Kanäle: WhatsApp (Baileys und offiziell) + Web-Bot + Instagram und Facebook + Discord + Telegram + E-Mail',
               'Natives CRM mit automatischem Lead Scoring',
               'Intelligentes Hintergrund-Audit',
               'Priorisierter Support rund um die Uhr, 7 Tage die Woche',
@@ -767,7 +771,7 @@ const LandingPage = () => {
             limitNum: '40.000',
             desc: 'Für Großbetriebe mit mehreren Bots, Teams und eigenen Kunden.',
             features: [
-              'Bis zu 10 active KI-Bots',
+              'Bis zu 10 aktive KI-Bots',
               'Alle Connectors: offizielles Meta, ManyChat, 360dialog, LINE, Kakao, Telnyx, TikTok',
               'Intelligentes Multi-Bot-Routing',
               'Erweiterte Shadow-Audits mit Claude',
@@ -789,7 +793,7 @@ const LandingPage = () => {
       }
     },
     pt: {
-      badge: 'Mais de 400 empresas já automatizaram suas vendas com o ALEX IO',
+      badge: 'Nós usamos nos nossos próprios negócios',
       h1: ['Cada mensagem sem resposta', 'é um cliente que vai embora', 'para o seu concorrente.'],
       sub: 'O ALEX IO responde, qualifica e fecha clientes no WhatsApp, Instagram e E-mail — 24 horas por dia, sem você precisar fazer nada.',
       p: 'O ALEX IO responde, qualifica e converte clientes automaticamente no WhatsApp e redes sociais, 24 horas por dia, 7 dias por semana.',
@@ -815,7 +819,7 @@ const LandingPage = () => {
             'CRM Nativo: cada lead com pontuação, histórico e próxima ação',
             'Auditoria em segundo plano — detecta erros antes de você',
             'Detecta o idioma do seu cliente e responde naturalmente nele',
-            'Nunca cai — redundância automática sem necessidade de intervenção'
+            'Projetado com redundância automática, sem necessidade de intervenção'
           ], 
           pct: '100%' 
         },
@@ -873,13 +877,14 @@ const LandingPage = () => {
       pricing: {
         promoBadge: '🔥 Preços de lançamento',
         title: '🔥 Preços — de lançamento',
-        sub: 'Últimas vagas com 50% de desconto. O preço aumentará assim que preenchermos os primeiros 100 clientes. ⏳ Restam 23 vagas no preço de lançamento.',
+        sub: 'Vagas limitadas no preço de lançamento. O preço aumentará assim que preenchermos os primeiros 100 clientes.',
         recommended: 'Mais escolhido',
         perMonth: '/mês',
         limit: 'até',
-        limitDesc: 'mensagens/mês por canal',
+        limitDesc: 'por mês, por canal',
         convs: 'mensagens',
         cta: 'Começar Agora',
+        freeNote: 'Comece grátis com 200 mensagens no total: 1 bot, WhatsApp (Baileys) e um bot no seu site.',
         plans: [
           {
             title: 'Starter',
@@ -888,7 +893,7 @@ const LandingPage = () => {
             desc: 'Para profissionais e pequenas empresas que buscam automatizar seus primeiros canais.',
             features: [
               '1 Bot de IA ativo com conhecimento da sua empresa',
-              'Canal: WhatsApp (Baileys)',
+              'Canais: WhatsApp (Baileys e oficial) + Bot no seu site',
               'Base de conhecimento própria (RAG)',
               'Suporte básico por e-mail'
             ]
@@ -900,7 +905,7 @@ const LandingPage = () => {
             desc: 'Para empresas em crescimento que precisam centralizar canais e fechar mais vendas.',
             features: [
               'Até 5 Bots de IA ativos',
-              'Canais: WhatsApp (Baileys) + Discord + Telegram + E-mail',
+              'Canais: WhatsApp (Baileys e oficial) + Bot no seu site + Instagram e Facebook + Discord + Telegram + E-mail',
               'CRM nativo com lead scoring automático',
               'Auditoria inteligente em segundo plano',
               'Suporte prioritário 24/7',
@@ -1712,6 +1717,9 @@ const LandingPage = () => {
             <em>{t.pricing.title.split(' — ')[1]}</em>
           </h2>
           <p style={{ color: 'var(--tm)', fontSize: '15px', marginTop: '10px' }}>{t.pricing.sub}</p>
+          {t.pricing.freeNote && (
+            <p style={{ color: 'var(--tm)', fontSize: '14px', marginTop: '8px', fontWeight: 600 }}>{t.pricing.freeNote}</p>
+          )}
         </div>
         
         <div className="pricing-grid">
