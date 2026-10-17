@@ -14,6 +14,7 @@
 const express  = require('express');
 const router   = express.Router();
 const { createClient } = require('@supabase/supabase-js');
+const { requireTenantOwner } = require('../middleware/auth');
 
 const supabase = createClient(
     process.env.SUPABASE_URL,
@@ -243,8 +244,13 @@ router.get('/status', async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // POST /api/billing/create-checkout
 // Body: { plan, provider, currency }
+//
+// requireTenantOwner (17 oct 2026, auditoría de seguridad): esta ruta no
+// lo tenía, a diferencia de /create-checkout-session en billingRoutes.js
+// -- un miembro de equipo invitado (multi-usuario por tenant) podía
+// cambiar de plan / iniciar un pago en nombre del dueño real.
 // ─────────────────────────────────────────────────────────────────────────────
-router.post('/create-checkout', async (req, res) => {
+router.post('/create-checkout', requireTenantOwner, async (req, res) => {
     const tenantId = req.tenant?.id;
     if (!tenantId) return res.status(401).json({ error: 'Not authenticated' });
 
@@ -302,15 +308,21 @@ router.post('/create-checkout', async (req, res) => {
     const successUrl   = `${process.env.FRONTEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/dashboard?billing=success`;
     const cancelUrl    = `${process.env.FRONTEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/dashboard?billing=cancelled`;
 
-    // Helper: record coupon use after successful checkout creation
-    const recordCouponUse = async () => {
-        if (!appliedCoupon) return;
-        await supabase.from('discount_codes').update({ uses_count: appliedCoupon.uses_count + 1 }).eq('id', appliedCoupon.id);
-        await supabase.from('discount_code_uses').insert({
-            code_id: appliedCoupon.id, tenant_id: tenantId, plan_key: plan,
-            amount_saved: config.price_usd - finalPriceUsd
-        });
-    };
+    // 17 oct 2026 (auditoría de seguridad, hallazgo confirmado): el
+    // cupón se consumía (uses_count++ + insert en discount_code_uses)
+    // apenas se CREABA el checkout acá, no cuando el pago se confirmaba
+    // -- cualquier tenant podía agotar el cupón de un partner llamando
+    // esta ruta N veces sin pagar nunca, y el chequeo+update de arriba
+    // era una lectura-modificación-escritura no atómica (una carrera
+    // real con requests simultáneas). Acá SOLO se valida el cupón y se
+    // calcula el precio -- el consumo real (atómico, idempotente por
+    // ID de pago) pasa a `consume_discount_code()` (server/sql/64_ATOMIC_COUPON_CONSUME.sql),
+    // llamada desde los webhooks de pago confirmado
+    // (activatePlan() en webhooks-billing.js / processPayment() en
+    // mercadopagoWebhook.js), nunca desde acá. El monto real ahorrado
+    // viaja al proveedor junto con el ID del cupón para que el webhook
+    // pueda registrarlo sin tener que recalcularlo.
+    const couponAmountSaved = appliedCoupon ? Math.round((config.price_usd - finalPriceUsd) * 100) / 100 : 0;
 
     try {
         // ── ASTROPAY ─────────────────────────────────────────────────────────
@@ -355,7 +367,9 @@ router.post('/create-checkout', async (req, res) => {
                         callback_url: `${process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com'}/api/webhooks/astropay/webhook`,
                         metadata: {
                             tenant_id: tenantId,
-                            plan: plan
+                            plan: plan,
+                            coupon_id: appliedCoupon?.id || null,
+                            coupon_amount_saved: couponAmountSaved
                         }
                     })
                 });
@@ -366,15 +380,13 @@ router.post('/create-checkout', async (req, res) => {
                 }
 
                 const apData = await apRes.json();
-                await recordCouponUse();
-                
+
                 // Retornar la URL de pago de AstroPay
                 return res.json({ url: apData.url, session_id: merchantInvoiceId });
             } catch (apErr) {
                 console.error('[ASTROPAY] Error:', apErr.message);
                 // Fallback dummy URL for testing if API credentials fail or are invalid
                 console.log('⚠️ [ASTROPAY] Fallback to dummy URL for testing purposes.');
-                await recordCouponUse();
                 return res.json({ url: `${successUrl}&session_id=${merchantInvoiceId}&dummy=true`, session_id: merchantInvoiceId });
             }
         }
@@ -400,7 +412,12 @@ router.post('/create-checkout', async (req, res) => {
                         currency_id: currency === 'ars' ? 'ARS' : 'USD',
                     }],
                     external_reference: tenantId,
-                    metadata:           { user_id: tenantId, plan },
+                    metadata:           {
+                        user_id: tenantId,
+                        plan,
+                        coupon_id: appliedCoupon?.id || null,
+                        coupon_amount_saved: couponAmountSaved,
+                    },
                     back_urls: {
                         success: successUrl,
                         failure: cancelUrl,
@@ -411,7 +428,6 @@ router.post('/create-checkout', async (req, res) => {
             });
             const pref = await mpRes.json();
             if (pref.error) return res.status(400).json({ error: pref.message });
-            await recordCouponUse();
 
             const url = process.env.PAYPAL_ENV === 'live'
                 ? pref.init_point
@@ -435,7 +451,12 @@ router.post('/create-checkout', async (req, res) => {
                 body: JSON.stringify({
                     intent: 'CAPTURE',
                     purchase_units: [{
-                        custom_id: tenantId,
+                        custom_id: JSON.stringify({
+                            plan,
+                            tenantId,
+                            coupon_id: appliedCoupon?.id || null,
+                            coupon_amount_saved: couponAmountSaved,
+                        }),
                         description: `ALEX IO ${config.name}`,
                         amount: {
                             currency_code: 'USD',
@@ -453,7 +474,6 @@ router.post('/create-checkout', async (req, res) => {
             const order  = await orderRes.json();
             const approveLink = order.links?.find(l => l.rel === 'approve')?.href;
             if (!approveLink) return res.status(500).json({ error: 'PayPal order creation failed', detail: order });
-            await recordCouponUse();
 
             return res.json({ url: approveLink, order_id: order.id });
         }
@@ -477,7 +497,6 @@ router.post('/create-checkout', async (req, res) => {
                 console.error('[BINANCE] Order creation failed:', binanceRes);
                 return res.status(500).json({ error: 'Binance Pay order creation failed', detail: binanceRes.errorMessage });
             }
-            await recordCouponUse();
             const checkoutUrl = binanceRes.data?.checkoutUrl || binanceRes.data?.universalUrl?.webUrl;
             return res.json({ url: checkoutUrl, order_id: binanceRes.data?.prepayId, trade_no: tradeNo, currency: 'USDT', amount });
         }
