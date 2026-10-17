@@ -1532,6 +1532,13 @@ router.get('/connector-overview', async (req, res) => {
         // whatsapp_sessions.provider guarda 'baileys' para WhatsApp -- mismo
         // mapeo ya establecido en saas.js (/my-connectors), sección 37.
         const PROVIDER_TO_CHANNEL = { baileys: 'whatsapp' };
+        // 'online' es el valor real que usa whatsapp_sessions.status para un
+        // canal genuinamente conectado (Baileys, Zernio, TikTok, etc. -- ver
+        // 18+ archivos del proyecto). El literal 'connected' solo lo puede
+        // traer connector_status (tabla legacy); antes connected_count/
+        // channel_totals solo comparaban contra 'connected' y por eso nunca
+        // contaban un bot real conectado.
+        const CONNECTED_STATUSES = ['online', 'connected'];
 
         const overview = (tenants || []).map(tenant => {
             const tenantBots = (bots || [])
@@ -1564,7 +1571,7 @@ router.get('/connector-overview', async (req, res) => {
             }, {});
 
             const connected_count = Object.values(channels)
-                .filter(c => c.status === 'connected').length;
+                .filter(c => CONNECTED_STATUSES.includes(c.status)).length;
 
             return {
                 tenant_id:       tenant.id,
@@ -1582,8 +1589,8 @@ router.get('/connector-overview', async (req, res) => {
             summary: {
                 total_tenants: overview.length,
                 channel_totals: CHANNELS.reduce((acc, ch) => {
-                    acc[ch] = overview.filter(t => 
-                        t.channels[ch]?.status === 'connected'
+                    acc[ch] = overview.filter(t =>
+                        CONNECTED_STATUSES.includes(t.channels[ch]?.status)
                     ).length;
                     return acc;
                 }, {})
