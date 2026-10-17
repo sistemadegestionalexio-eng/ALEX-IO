@@ -15399,11 +15399,136 @@ completas en `total_messages`/`total_cost_usd`/`total_tokens`/
 
 ### Pendiente (acción del dueño)
 
-1. **Dar el OK para pushear** -- ninguno de los 5 commits se subió a
-   `origin/main` todavía, tal como se instruyó explícitamente.
+1. ~~**Dar el OK para pushear**~~ -- ✅ **RESUELTO (17 octubre 2026).** El
+   dueño confirmó, y los 5 commits se pushearon a `origin/main` junto con
+   los 2 commits de los Hallazgos 1/2 de billing (sección 137) -- ver
+   detalle del push y de la divergencia real que hubo que reconciliar en
+   esa misma sección.
 2. Fuera de alcance de esta ronda (no pedido, no tocado): confirmar en
    producción real, una vez pusheado, que `GET /api/saas/dialer/campaigns/*`
    y `POST /sessions/:id/end` de la API motor siguen respondiendo igual
    para el caso legítimo (ningún comportamiento nuevo esperado, pero
    ninguno de los 5 fixes se probó contra Supabase real -- todos los
    tests son offline con mocks).
+
+---
+
+## 137. HALLAZGOS 1 Y 2 — CUPONES SE CONSUMÍAN ANTES DE CONFIRMAR EL PAGO + COMPARACIONES DE FIRMA NO CONSTANT-TIME (17 octubre 2026)
+
+Auditoría de seguridad puntual pedida por el dueño sobre `server/routes/billing-portal.js` (coupons/checkout) y los webhooks de pago reales (`webhooks-billing.js`, `mercadopagoWebhook.js`), con 2 hallazgos confirmados y corregidos.
+
+### Hallazgo 1 -- el cupón se consumía al crear el checkout, no al confirmar el pago
+
+`POST /create-checkout` incrementaba `discount_codes.uses_count` + insertaba en `discount_code_uses` (`recordCouponUse()`) apenas se creaba el checkout -- **antes de que el cliente pagara de verdad**. Esto permitía que cualquier tenant agotara el cupón de un partner llamando la ruta N veces sin pagar nunca, y el propio chequeo+update era una lectura-modificación-escritura **no atómica** (carrera real posible con requests simultáneas, el mismo patrón de bug ya corregido una vez para `increment_message_counter()`, sección 57).
+
+**Fix:**
+- `requireTenantOwner` agregado a `/create-checkout` (faltaba, a diferencia de `/create-checkout-session` en `billingRoutes.js` -- un miembro de equipo invitado, sección 104, podía cambiar de plan en nombre del dueño real).
+- Se eliminó `recordCouponUse()` de los 5 call sites (AstroPay éxito/fallback, MercadoPago, PayPal, Binance) -- la ruta ahora solo valida el cupón y calcula el precio; el `coupon_id`/`coupon_amount_saved` viajan al proveedor de pago (metadata en MP/AstroPay; dentro del JSON de `custom_id` en PayPal -- esto además corrige de rebote un bug latente donde el webhook de PayPal hacía `JSON.parse(custom_id)` sobre un string plano y fallaba a `{}`; Binance sin cambios, por indicación explícita del dueño: "hoy no funciona, alcanza con no consumir el cupón ahí").
+- Nueva RPC atómica e idempotente `consume_discount_code()`
+  (`server/sql/64_ATOMIC_COUPON_CONSUME.sql`, **pendiente de correr en
+  Supabase** -- el dueño tiene el SQL exacto, todavía no confirmó haberlo
+  corrido): `UPDATE ... WHERE ... RETURNING` a nivel de fila (mismo
+  patrón ya usado en `increment_message_counter()`) + idempotencia real
+  por `payment_ref` vía `INSERT ... ON CONFLICT (payment_ref) DO NOTHING`
+  -- un webhook reintentado por el proveedor no vuelve a descontar el
+  cupón.
+- La RPC se llama recién cuando el pago está confirmado: `activatePlan()`
+  en `webhooks-billing.js` (parámetros nuevos `couponId`/
+  `couponAmountSaved`) y `processPayment()` en `mercadopagoWebhook.js`.
+  Si la RPC devuelve `false` (cupón agotado justo en el medio) o falla,
+  **nunca bloquea la activación del plan** -- el cliente ya pagó, solo se
+  loguea un warning.
+- No se tocó `/validate-coupon` ni el cálculo de precio, tal como se
+  pidió.
+
+### Hallazgo 2 -- comparaciones de firma con `!==` (no constant-time) + firma de MP incompleta
+
+Las 4 comparaciones de firma de webhook (AstroPay, MercadoPago en
+`webhooks-billing.js`, MercadoPago en `mercadopagoWebhook.js`, Binance)
+usaban `!==` sobre strings hex -- vulnerable a timing attacks (la
+comparación corta apenas encuentra el primer carácter distinto, filtrando
+información del timing). Además, el webhook de MP en `webhooks-billing.js`
+firmaba con `MERCADOPAGO_ACCESS_TOKEN` en vez del secreto real del
+webhook (`MERCADOPAGO_WEBHOOK_SECRET`) y no cubría el ID del pago
+realmente procesado si venía distinto entre query y body.
+
+**Fix:**
+- Nuevo `server/utils/safeCompare.js`: `safeCompareHex()`
+  (`crypto.timingSafeEqual`, con validación de longitud hex antes de
+  decodificar -- `Buffer.from(str,'hex')` trunca silenciosamente un hex
+  malformado en vez de tirar error) + `isTimestampFresh()` (ventana de
+  ±5 min, auto-detecta si el timestamp viene en ms o en segundos por
+  magnitud).
+- Las 4 comparaciones reemplazadas por `safeCompareHex()`.
+- Webhook de MP en `webhooks-billing.js`: `dataId` ahora sale de
+  `req.query['data.id']` (fuente canónica real); si el body también
+  trae `data.id` y no coincide → `401`; HMAC firmado con
+  `MERCADOPAGO_WEBHOOK_SECRET`, con `503` fail-closed si la variable no
+  está configurada.
+- Chequeo de frescura de timestamp (±5 min) agregado en los 3 webhooks
+  reales (MP en ambos archivos, Binance) -- rechaza una notificación
+  real pero vieja, reenviada por un atacante que la interceptó.
+- Todo sigue fail-closed -- ningún camino nuevo deja pasar una request
+  sin validar ante fallo o excepción.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 5 archivos tocados/nuevos, limpio.
+- Nuevo `server/tests/billing-signature-security.test.js` (17 tests,
+  `node:test`, con la misma cadena `express.json({verify})` que usa
+  `index.js` real): firma correcta/incorrecta/malformada en los 3
+  proveedores, mismatch de `data.id`, timestamp vencido (MP y Binance),
+  cupón en `create-checkout` deja `discount_codes`/`discount_code_uses`
+  sin tocar, el webhook de pago confirmado consume el cupón exactamente
+  una vez (vía la llamada a la RPC, no una DB real), reenviar el mismo
+  webhook no lo vuelve a consumir (gracias al chequeo de idempotencia
+  previo que ya tenía `activatePlan()` por `provider`+
+  `provider_payment_id`), `TEAM_MEMBER` → `403` en `create-checkout`.
+- `npm test`: **97/97** (80 preexistentes + 17 nuevos), sin regresión.
+- **No se pudo probar** "5 llamadas concurrentes a la RPC con
+  `max_uses=1` → exactamente 1 devuelve `true`" -- requiere un Postgres
+  real con locking de fila genuino, no simulable en este sandbox. Queda
+  para que el dueño lo corra contra una base local/staging, nunca
+  producción (se le explicó que es opcional: el patrón `UPDATE ...
+  WHERE ... RETURNING` es una garantía de Postgres mismo, ya usada y
+  probada en otro lado de este proyecto).
+
+### Commits y push
+
+- `6290f1e` -- Hallazgo 1 (`billing-portal.js` + la migración SQL
+  nueva).
+- `5cf8ce2` -- Hallazgo 2 (`safeCompare.js` + `webhooks-billing.js` +
+  `mercadopagoWebhook.js` + el test nuevo -- incluye también el wiring
+  de `coupon_id`/`coupon_amount_saved` en estos mismos webhooks, porque
+  ambos hallazgos tocan las mismas funciones de confirmación de pago y
+  no se pudieron separar a nivel de archivo sin romper el código a
+  mitad de camino).
+- Al pushear, `git push` rechazó por **divergencia real** -- `origin/main`
+  tenía un commit (`5851ba0`, fix de copy de la landing) que el local no
+  tenía, y el local tenía 7 commits que origin no tenía (los 2 de arriba
+  + los 5 de la sección 136, que en esa misma conversación el dueño
+  terminó de aprobar para pushear). Se investigó antes de mergear:
+  `client/src/components/LandingPage.jsx` y
+  `client/src/data/comparisonPagesContent.js` tenían cambios sueltos sin
+  commitear en el working directory, **idénticos byte a byte** (hash de
+  Git comparado dos veces, por `git diff` y por `git hash-object`) al
+  contenido ya commiteado en `5851ba0` -- se descartaron esos cambios
+  sueltos sin pérdida de datos y se mergeó `origin/main` sin ningún
+  conflicto (`558bad9`). `npm test` repetido después del merge: 97/97.
+  Push final confirmado: `origin/main` → `558bad9`.
+
+### Pendiente (acción del dueño)
+
+1. **Correr la migración `server/sql/64_ATOMIC_COUPON_CONSUME.sql`** en
+   el SQL Editor de Supabase -- se le pasó el contenido exacto, todavía
+   no confirmó haberlo corrido.
+2. Opcional, no bloqueante: la prueba de concurrencia real (5 pagos
+   simultáneos contra un cupón con `max_uses=1`) contra una base local o
+   de staging, nunca producción -- explicado como salteable dado que la
+   garantía real la da Postgres, no el código de la aplicación.
+3. Confirmar en Render, una vez que el deploy propague, que los 3
+   webhooks de pago (AstroPay, MercadoPago en ambos archivos, Binance,
+   PayPal) siguen recibiendo y procesando notificaciones reales de los
+   proveedores sin rechazos inesperados -- ninguno de los 3 fixes de
+   firma se probó contra una notificación real de producción, solo
+   contra firmas construidas a mano en el test.
