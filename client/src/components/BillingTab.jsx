@@ -360,7 +360,11 @@ const BillingTab = () => {
                 <div className="grid grid-cols-2 gap-3">
                   {[
                     { id: 'astropay', name: 'AstroPay / Tarjeta', icon: CreditCard },
-                    { id: 'mercadopago', name: 'MercadoPago (ARS)', icon: CreditCard },
+                    // 18 oct 2026: MercadoPago oculto del checkout a pedido
+                    // explícito del dueño -- "no quiero que lo actives, solo
+                    // PayPal". El backend (billing-portal.js) ya quedó
+                    // arreglado (ver commit d50dc0e) para el día que se
+                    // reactive, pero por ahora no se ofrece al cliente.
                     { id: 'paypal', name: 'PayPal (USD)', icon: Globe },
                     { id: 'binance', name: 'Binance Pay (Crypto)', icon: Zap },
                   ].map((p) => {
