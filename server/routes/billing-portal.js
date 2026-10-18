@@ -424,14 +424,28 @@ router.post('/create-checkout', requireTenantOwner, async (req, res) => {
                         pending: cancelUrl,
                     },
                     auto_return: 'approved',
+                    // 18 oct 2026 (bug real confirmado -- "solo PayPal activa"):
+                    // sin esto, MercadoPago manda el aviso de pago a lo que esté
+                    // configurado en el panel de la cuenta (fuera de nuestro
+                    // control/visibilidad) -- ahora queda explícito, apunta al
+                    // mismo webhook ya verificado con MERCADOPAGO_WEBHOOK_SECRET.
+                    notification_url: `${process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || ''}/api/payments/mercadopago/webhook`,
                 }),
             });
             const pref = await mpRes.json();
             if (pref.error) return res.status(400).json({ error: pref.message });
 
-            const url = process.env.PAYPAL_ENV === 'live'
-                ? pref.init_point
-                : pref.sandbox_init_point;
+            // 18 oct 2026 (bug real confirmado): acá se usaba PAYPAL_ENV --la
+            // variable de PayPal, no de MercadoPago-- para decidir entre la URL
+            // de checkout real y la de pruebas. Sin PAYPAL_ENV=live seteado en
+            // Render (el default documentado en .env.example es 'sandbox'),
+            // TODO cliente pagando con MercadoPago caía en sandbox_init_point
+            // -- nunca procesaba un pago real. El entorno real de MP depende
+            // únicamente del access token usado para crear la preferencia:
+            // los de producción empiezan con 'APP_USR-', los de prueba con
+            // 'TEST-' (convención propia de MercadoPago).
+            const isTestToken = MP_TOKEN.startsWith('TEST-');
+            const url = isTestToken ? pref.sandbox_init_point : pref.init_point;
             return res.json({ url, preference_id: pref.id });
         }
 
