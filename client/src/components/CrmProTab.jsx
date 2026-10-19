@@ -47,6 +47,8 @@ export default function CrmProTab() {
   const [loading, setLoading] = useState(false);
   const [tempFilter, setTempFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [selectedLeadForInsights, setSelectedLeadForInsights] = useState(null);
   const [isMedicalTenant, setIsMedicalTenant] = useState(false);
   const [showGeneralReport, setShowGeneralReport] = useState(false);
@@ -287,16 +289,28 @@ export default function CrmProTab() {
   };
 
   // Filtros reales (antes eran decorativos -- ver plan, punto 4): por
-  // temperatura (chips) y por nombre/teléfono (buscador), aplicados ANTES
-  // de agrupar por columna.
+  // temperatura (chips), por nombre/teléfono/email (buscador) y por fecha
+  // (último mensaje), aplicados ANTES de agrupar por columna.
+  // 19 oct 2026: agregado el filtro de fecha, a pedido del dueño -- usa
+  // last_message_at (el mismo campo ya usado en la exportación CSV, "cuándo
+  // habló por última vez"), no created_at. Con el filtro activo, un lead sin
+  // last_message_at se excluye (no hay forma de confirmar que cae en rango).
   const filteredLeads = useMemo(() => {
     const term = search.trim().toLowerCase();
+    const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
+    const toTime = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
     return leads.filter(l => {
       if (tempFilter !== 'all' && (l.temperature || '').toLowerCase() !== tempFilter) return false;
       if (term && !(`${l.name || ''} ${l.phone || ''} ${l.email || ''}`.toLowerCase().includes(term))) return false;
+      if (fromTime !== null || toTime !== null) {
+        const t = l.last_message_at ? new Date(l.last_message_at).getTime() : NaN;
+        if (Number.isNaN(t)) return false;
+        if (fromTime !== null && t < fromTime) return false;
+        if (toTime !== null && t > toTime) return false;
+      }
       return true;
     });
-  }, [leads, tempFilter, search]);
+  }, [leads, tempFilter, search, dateFrom, dateTo]);
 
   const leadsByStage = useMemo(() => {
     const grouped = Object.fromEntries(COLUMNS.map(c => [c.id, []]));
@@ -492,15 +506,48 @@ export default function CrmProTab() {
             <Download size={12} /> Exportar CSV
           </button>
         </div>
-        <div className="relative">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Buscar por nombre, teléfono o email..."
-            className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm text-[#0F172A] focus:outline-none focus:border-[#F97316] transition-all w-full md:w-64"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          {/* 19 oct 2026: filtro por fecha (último mensaje), a pedido del
+              dueño -- se combina con temperatura/buscador en filteredLeads. */}
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5">
+            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Desde</label>
+            <input
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={e => setDateFrom(e.target.value)}
+              className="text-xs text-[#0F172A] focus:outline-none bg-transparent"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5">
+            <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Hasta</label>
+            <input
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={e => setDateTo(e.target.value)}
+              className="text-xs text-[#0F172A] focus:outline-none bg-transparent"
+            />
+          </div>
+          {(dateFrom || dateTo) && (
+            <button
+              onClick={() => { setDateFrom(''); setDateTo(''); }}
+              title="Limpiar filtro de fecha"
+              className="flex items-center gap-1 px-2 py-1.5 rounded-full text-xs font-semibold text-slate-400 hover:text-slate-600 transition-all"
+            >
+              <X size={12} /> Fechas
+            </button>
+          )}
+          <div className="relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Buscar por nombre, teléfono o email..."
+              className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm text-[#0F172A] focus:outline-none focus:border-[#F97316] transition-all w-full md:w-64"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+            />
+          </div>
         </div>
       </div>
 
