@@ -233,14 +233,14 @@ export default function FollowUpPanel() {
                 <h3 className="text-[11px] font-bold text-slate-500">Notificarme por WhatsApp</h3>
             </div>
             <p className="text-[10px] text-slate-400 mb-2">
-                Cargá tu número y ALEX IO te manda por WhatsApp las mismas alertas que hoy recibís por email (lead caliente, resumen diario, bot desconectado) -- y podés escribirle a ese mismo número para preguntar cosas de tu negocio ("resumen", "leads calientes", "¿está conectado mi bot?"). Requiere tener un bot de WhatsApp (Baileys) conectado.
+                Cargá tu número y ALEX IO te manda por WhatsApp las mismas alertas que hoy recibís por email (lead caliente, resumen diario, bot desconectado) -- y podés escribirle a ese mismo número para preguntar cosas de tu negocio ("resumen", "leads calientes", "¿está conectado mi bot?"). Requiere tener un bot de WhatsApp (Baileys) conectado. Podés cargar más de un número separándolos con coma -- todos reciben las alertas, pero solo el que te escribe activa el asistente.
             </p>
             <div className="flex items-center gap-2">
                 <input
                     type="tel"
                     value={ownerPhone}
                     onChange={(e) => setOwnerPhone(e.target.value)}
-                    placeholder="Ej: 5491122334455"
+                    placeholder="Ej: 5491122334455, 5491199887766"
                     className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#F97316] transition-all"
                 />
                 <button

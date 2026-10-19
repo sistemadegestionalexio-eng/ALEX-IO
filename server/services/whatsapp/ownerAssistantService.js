@@ -21,8 +21,21 @@ function normalizeDigits(value) {
 }
 
 /**
- * ¿El remoteJid que escribe coincide con el número de admin cargado por
- * el tenant? Comparación exacta de dígitos -- sin fuzzy match.
+ * 19 oct 2026: owner_admin_phone pasa a aceptar varios números reales,
+ * separados por coma (ej. "5491122334455, 5491199887766") -- el dueño
+ * pidió poder sumar otro contacto además del suyo, sin agregar columna
+ * ni migración nueva, reusando el mismo campo TEXT ya existente.
+ */
+function parseOwnerPhones(raw) {
+    return String(raw || '')
+        .split(',')
+        .map(p => normalizeDigits(p))
+        .filter(Boolean);
+}
+
+/**
+ * ¿El remoteJid que escribe coincide con ALGUNO de los números de admin
+ * cargados por el tenant? Comparación exacta de dígitos -- sin fuzzy match.
  */
 async function isOwnerAdminMessage(tenantId, remoteJid) {
     if (!tenantId || !remoteJid) return false;
@@ -35,11 +48,11 @@ async function isOwnerAdminMessage(tenantId, remoteJid) {
 
     if (error || !settings?.owner_admin_phone) return false;
 
-    const ownerDigits = normalizeDigits(settings.owner_admin_phone);
-    if (!ownerDigits) return false;
+    const ownerDigitsList = parseOwnerPhones(settings.owner_admin_phone);
+    if (ownerDigitsList.length === 0) return false;
 
     const jidDigits = normalizeDigits(String(remoteJid).split('@')[0]);
-    return jidDigits.length > 0 && jidDigits === ownerDigits;
+    return jidDigits.length > 0 && ownerDigitsList.includes(jidDigits);
 }
 
 // Mismo criterio que isBaileysDisconnected() de followUpAgentService.js

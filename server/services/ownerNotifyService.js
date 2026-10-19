@@ -2,9 +2,10 @@
  * server/services/ownerNotifyService.js
  *
  * Wrapper sobre sendOwnerAlertEmail() (emailChannel.js) que además intenta
- * mandar la misma alerta por WhatsApp al dueño del tenant, si cargó su
- * número (business_settings.owner_admin_phone, ver sql/51_OWNER_ADMIN_PHONE.sql
- * y el plan "Asistente de WhatsApp para el dueño de cada tenant").
+ * mandar la misma alerta por WhatsApp a uno o más números del tenant, si
+ * cargó alguno (business_settings.owner_admin_phone, ver
+ * sql/51_OWNER_ADMIN_PHONE.sql y el plan "Asistente de WhatsApp para el
+ * dueño de cada tenant"). Acepta varios números reales separados por coma.
  *
  * Restringido a Baileys en v1 -- es texto libre sin restricción de
  * ventana/template, a diferencia de 360dialog/Meta Cloud (ver
@@ -18,6 +19,18 @@ const { getAdapterByInstanceId } = require('./adapterFactory');
 
 const db = () => supabaseAdmin || supabase;
 
+// 19 oct 2026: owner_admin_phone acepta varios números reales, separados
+// por coma (ej. "5491122334455, 5491199887766") -- el dueño pidió poder
+// sumar otro contacto de aviso, sin columna/migración nueva, reusando el
+// mismo campo TEXT ya existente (mismo criterio que
+// services/whatsapp/ownerAssistantService.js, que valida el lado inverso).
+function parseOwnerPhones(raw) {
+    return String(raw || '')
+        .split(',')
+        .map(p => p.trim())
+        .filter(Boolean);
+}
+
 async function sendOwnerWhatsApp(tenantId, text) {
     if (!tenantId || !text) return { sent: false, reason: 'missing_tenant_or_text' };
 
@@ -27,8 +40,8 @@ async function sendOwnerWhatsApp(tenantId, text) {
         .eq('tenant_id', tenantId)
         .maybeSingle();
 
-    const phone = settings?.owner_admin_phone;
-    if (!phone) return { sent: false, reason: 'no_owner_admin_phone' };
+    const phones = parseOwnerPhones(settings?.owner_admin_phone);
+    if (phones.length === 0) return { sent: false, reason: 'no_owner_admin_phone' };
 
     const { data: sessions } = await db()
         .from('whatsapp_sessions')
@@ -44,12 +57,13 @@ async function sendOwnerWhatsApp(tenantId, text) {
     const adapter = await getAdapterByInstanceId(instanceId);
     if (!adapter) return { sent: false, reason: 'no_adapter' };
 
-    try {
-        await adapter.sendMessage(phone, text);
-        return { sent: true };
-    } catch (err) {
-        return { sent: false, reason: err.message };
+    const results = await Promise.allSettled(phones.map(phone => adapter.sendMessage(phone, text)));
+    const sentCount = results.filter(r => r.status === 'fulfilled').length;
+    if (sentCount === 0) {
+        const firstError = results.find(r => r.status === 'rejected');
+        return { sent: false, reason: firstError?.reason?.message || 'all_sends_failed' };
     }
+    return { sent: true, sentCount, totalPhones: phones.length };
 }
 
 /**
