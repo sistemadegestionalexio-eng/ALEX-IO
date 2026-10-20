@@ -15519,9 +15519,14 @@ realmente procesado si venía distinto entre query y body.
 
 ### Pendiente (acción del dueño)
 
-1. **Correr la migración `server/sql/64_ATOMIC_COUPON_CONSUME.sql`** en
-   el SQL Editor de Supabase -- se le pasó el contenido exacto, todavía
-   no confirmó haberlo corrido.
+1. ~~**Correr la migración `server/sql/64_ATOMIC_COUPON_CONSUME.sql`**~~
+   -- ✅ **RESUELTO (18 octubre 2026).** El dueño la corrió -- tiró
+   `42P01: relation "public.discount_code_uses" does not exist` al
+   primer intento, porque las tablas base de cupones
+   (`discount_codes`/`discount_code_uses`, de `sql/discount-codes.sql`)
+   nunca se habían creado en producción. Se armó un script combinado
+   (esa migración base + la de arriba) y el dueño confirmó "sin
+   errores" al correrlo.
 2. Opcional, no bloqueante: la prueba de concurrencia real (5 pagos
    simultáneos contra un cupón con `max_uses=1`) contra una base local o
    de staging, nunca producción -- explicado como salteable dado que la
@@ -15532,3 +15537,157 @@ realmente procesado si venía distinto entre query y body.
    proveedores sin rechazos inesperados -- ninguno de los 3 fixes de
    firma se probó contra una notificación real de producción, solo
    contra firmas construidas a mano en el test.
+
+---
+
+## 138. FOTO CONSOLIDADA DE TODOS LOS PENDIENTES REALES (20 octubre 2026)
+
+El dueño pidió una lista única de "todo lo que tenemos que hacer" --
+dado que el documento ya tenía 117 menciones de "Pendiente" repartidas
+en 137 secciones (muchas resueltas más adelante en el propio
+documento), se usó un agente dedicado para leer el archivo completo
+(893 KB en ese momento) y deduplicar, cruzando cada ítem contra
+secciones posteriores que ya lo marcaran resuelto. Mismo día: también
+se confirmó y cargó `WORKER_ID` en los 2 servicios de Render (ver
+secciones 99/134) -- tachado abajo por estar ya resuelto.
+
+### A. Acción manual del dueño en Render/Supabase
+
+- Correr las migraciones SQL pendientes (todas aditivas, bajo riesgo --
+  varias bloquean features ya construidas y vendibles): `15` (WhatsApp
+  Calling), `23` (refinamiento de prompt Fase B), `30` (whitelist de
+  dominios del widget), `32` (reglas de seguimiento por tenant), `33`
+  (auditoría de arranque), `38` (test de estrés diario), `39` (Agente
+  de Voz), `41` (créditos de IA), `43` (perfil Zernio), `46` (anti-ban
+  de campañas), `47` (notificaciones del dashboard), `48` (grupos de
+  WhatsApp), `49`+`50` (modo Closer).
+- ~~Setear `WORKER_ID` en los 2 servicios de Render~~ -- ✅ **RESUELTO
+  el mismo día**: `whatsapp-fullstack` tenía `WORKER_ID` sin cargar (el
+  dueño lo agregó, confirmado con captura real), `saas-alex-io-v5` ya
+  lo tenía (`worker-02`).
+- Regenerar `META_APP_SECRET` -- quedó expuesto en el chat durante un
+  debug (sección 76).
+- Confirmar que `FRONTEND_URL` esté cargado en Render (defensa extra
+  del fix de redirect de Zernio, sección 131).
+- Cargar `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID` reales si se quiere
+  reactivar ese proveedor de IA (sección 106).
+- Aprobar en Meta/Telnyx el Message Template de OTP para el registro
+  verificado por WhatsApp + cargar `SIGNUP_OTP_TEMPLATE_NAME`
+  (sección 60).
+- Grabar y subir el video de bienvenida + cargar
+  `VITE_ONBOARDING_VIDEO_URL` (sección 60).
+- Confirmar `YCLOUD_*`/`ZERNIO_*` cargadas en Render y tocar "Registrar
+  webhook" de Zernio en SuperAdmin (sección 119).
+
+### B. Requiere probar con infraestructura/cuenta real
+
+- Llamada telefónica real por Telnyx para el Agente de Voz entrante --
+  nunca probado con audio real, incluye manejo de interrupciones
+  (secciones 108-112).
+- Llamada real del Dialer saliente (ventas/cobranzas) -- confirmar el
+  endpoint real de TeXML outbound y el comando de Transfer
+  (sección 131).
+- Tocar "Chequear ahora" en Salud del Sistema para Telnyx, Discord,
+  Telegram y MiniMax contra las credenciales reales de Render
+  (secciones 72, 86, 106).
+- Probar Discord con un servidor/app real del Developer Portal
+  (sección 114).
+- Probar TikTok contra la API real -- requiere aprobación de Business
+  Messaging por TikTok, fuera de nuestro control (sección 74).
+- Probar Zernio/YCloud conectando una cuenta real de WhatsApp/
+  Instagram/Facebook (sección 119).
+- Probar el addon de Grupos de WhatsApp con un grupo real (unirse por
+  link, mención, contenido propio) (sección 125).
+- Confirmar visualmente en producción los rediseños de UI recientes
+  (CRM Kanban, Agenda, sidebar colapsable) (secciones 101-102, 124).
+- Validar la hipótesis de negocio "China/1688" con 10-15 conversaciones
+  reales antes de construir nada más de esa línea (sección 16).
+
+### C. Decisión de negocio pendiente
+
+- **Urgente/con fecha ya vencida**: las tarifas de Meta para mensajes
+  de seguimiento fuera de la ventana de 24hs entraron en vigencia el
+  1° de octubre de 2026 -- ya pasó esa fecha; hay que revisar el costo
+  real y el precio del upsell de Seguimiento para tenants en
+  360dialog/Meta Cloud (sección 22).
+- Precio final y casos de uso del upsell de WhatsApp Calling
+  (construido, sin precio ni segmento definido) (sección 23).
+- Margen de reventa por minuto y checklist final de lanzamiento de
+  Voz/Dialer (sección 112).
+- Reformular el marketing de "ALEX Inclusive" (sobre-promete detección
+  de problemas auditivos) (sección 20).
+- Decidir si consolidar mensajería de WhatsApp en Telnyx o mantener
+  360dialog + Telnyx en paralelo (sección 24).
+- Decidir si avanzar con la migración completa a DigitalOcean
+  (Terraform listo, nunca aplicado) o seguir 100% en Render -- bloquea
+  también la idea de segmentar tenants por plan entre proveedores
+  (secciones 10, 55, 99, 134).
+- Validar con clientes reales los precios/umbrales del agente de
+  seguimiento y otros addons (fueron números de partida sin testear en
+  mercado) (sección 11).
+
+### D. Tarea de código sin empezar o incompleta
+
+- Terminar el refactor de `whatsappSaas.js` (handler de mensajes +
+  motor de conexión) -- pausado, requiere prueba manual con WhatsApp
+  real (sección 71).
+- `isTemplate` sigue sin cablearse en las campañas de broadcast
+  **generales** (Campañas de Growth) para Meta Cloud/360dialog fuera de
+  24hs -- sí se arregló para el Agente de Seguimiento, no para
+  campañas manuales (sección 22).
+- Reprogramar turnos conversacionalmente vía IA no está implementado,
+  solo cancelar (sección 30).
+- No existe el proxy real de ruteo tenant→worker entre Render y
+  DigitalOcean -- hoy solo hay un chequeo defensivo (ya activo, ver
+  arriba), falta repartir tráfico de verdad (sección 134).
+- El "reporte de salud del sistema" consolidado (APIs+bugs+seguridad+
+  prompt) para el dueño, pedido explícitamente, nunca se construyó --
+  pendiente de decisiones de diseño (sección 96).
+- Unificar `STRIPE_PRICE_PRO`/`STRIPE_PRO_PRICE_ID` (mismo concepto,
+  dos variables leídas por archivos distintos) (sección 82).
+- Auditoría de accesibilidad de botones solo-ícono sin `aria-label`
+  nunca ejecutada (sección 35).
+- GoHighLevel v2: creación de oportunidad/pipeline para leads HOT no
+  migrada (sí existe en v1) (sección 56).
+
+### E. Riesgos de seguridad/arquitectura conocidos, no resueltos
+
+- `getEmbedding()` (RAG+memoria) y `transcribeAudio()` (notas de voz)
+  dependen 100% de OpenAI sin ningún respaldo -- si OpenAI cae, ambas
+  fallan para toda la plataforma (sección 121).
+- Simulacro real de restore de backup de Supabase nunca se hizo (PITR
+  está activo, pero no probado en la práctica) -- pausado por decisión
+  explícita del dueño (secciones 18, 64).
+- Un miembro de equipo invitado y luego revocado sigue con acceso
+  hasta 24hs (vida del JWT) en cierto camino de login (sección 104).
+- El widget público de WebChat no exige whitelist de dominio por
+  defecto -- riesgo de abuso de cuota aceptado explícitamente, no
+  mitigado (sección 62).
+- RLS confirmado activo en las 65 tablas, pero nunca se auditó si cada
+  política individual es correcta, solo que esté "encendida"
+  (sección 12).
+
+### Los 5 más importantes ahora mismo (según el agente que compiló esto)
+
+1. Revisar el costo real tras el cambio de tarifas de Meta (1° de
+   octubre, fecha ya pasada) -- impacto directo en el margen del
+   addon de Seguimiento.
+2. ~~Setear `WORKER_ID` en los 2 servicios de Render~~ -- resuelto el
+   mismo día que se compiló esta lista.
+3. Decidir sobre DigitalOcean -- Render ya causó una suspensión real
+   de producción una vez (sección 81); seguir sin infraestructura de
+   respaldo es el mayor riesgo de continuidad del negocio.
+4. Simulacro real de restore de backup -- nadie sabe hoy cuánto
+   tardaría recuperar la base ante un desastre real.
+5. Correr el lote de migraciones SQL pendientes -- varias features ya
+   construidas (créditos de IA, modo Closer, anti-ban, agente de voz)
+   están inertes solo por una migración sin correr -- la acción de
+   menor esfuerzo con mayor desbloqueo de ingresos.
+
+### Nota de alcance
+
+Esta sección es un índice de referencia rápida, no reemplaza el
+detalle real de cada sección citada -- antes de actuar sobre cualquier
+ítem, confirmar contra la sección numerada correspondiente (puede
+haberse resuelto en una sesión posterior a esta lista sin que se haya
+vuelto a actualizar acá).
