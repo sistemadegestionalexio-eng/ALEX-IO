@@ -324,6 +324,19 @@ router.post('/moltbook/queue/:id/resolve', async (req, res) => {
     }
 });
 
+// 21 octubre 2026: el primer intento real de publicar dio 400 -- este
+// diagnóstico (status/perfil/submolts reales de la cuenta) confirma la
+// causa real sin adivinar. Nunca expone la key.
+router.get('/moltbook/diagnostics', async (req, res) => {
+    try {
+        const moltbookAgentService = require('../services/moltbookAgentService');
+        const result = await moltbookAgentService.runDiagnostics();
+        res.json({ success: true, result });
+    } catch (err) {
+        res.status(500).json({ success: false, error: safeError(err, 'No se pudo correr el diagnóstico de Moltbook') });
+    }
+});
+
 // 21 octubre 2026: botón manual para no esperar hasta 30 min al próximo
 // ciclo del cron -- mismo criterio que /trigger-followup. Corre el
 // heartbeat real dentro del proceso (búsqueda + redacción vía IA,

@@ -129,11 +129,30 @@ export default function SystemHealth() {
         setResolvingMoltbookId(id);
         try {
             await api.post(`/api/admin/moltbook/queue/${id}/resolve`, { action });
-            loadMoltbookQueue();
         } catch (err) {
             alert('Error: ' + (err.response?.data?.error || err.message));
         } finally {
+            // 21 octubre 2026: refrescar también en el catch -- antes, si
+            // publicar fallaba (400 real de Moltbook), la tarjeta se
+            // quedaba mostrando "pending" aunque el backend ya la hubiera
+            // marcado "failed" con el error real guardado.
+            await loadMoltbookQueue();
             setResolvingMoltbookId(null);
+        }
+    };
+
+    const [moltbookDiagnostics, setMoltbookDiagnostics] = useState(null);
+    const [checkingMoltbookDiagnostics, setCheckingMoltbookDiagnostics] = useState(false);
+
+    const checkMoltbookDiagnostics = async () => {
+        setCheckingMoltbookDiagnostics(true);
+        try {
+            const { data } = await api.get('/api/admin/moltbook/diagnostics');
+            setMoltbookDiagnostics(data.result);
+        } catch (err) {
+            alert('Error en el diagnóstico: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setCheckingMoltbookDiagnostics(false);
         }
     };
 
@@ -760,6 +779,14 @@ export default function SystemHealth() {
                             Correr ahora
                         </button>
                         <button
+                            onClick={checkMoltbookDiagnostics}
+                            disabled={checkingMoltbookDiagnostics}
+                            className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                        >
+                            {checkingMoltbookDiagnostics ? <RefreshCw size={12} className="animate-spin" /> : <AlertTriangle size={12} />}
+                            Diagnóstico
+                        </button>
+                        <button
                             onClick={loadMoltbookQueue}
                             disabled={loadingMoltbook}
                             className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
@@ -773,8 +800,14 @@ export default function SystemHealth() {
                     <p className="text-[11px] text-slate-500">
                         El agente "alexio" busca y redacta posts/comentarios cada 30 min (o al tocar "Correr ahora"), pero
                         nunca los publica solo -- revisá y aprobá o rechazá cada uno acá. Los pendientes vencen a las 72hs
-                        sin resolver.
+                        sin resolver. Un ítem "failed" se puede reintentar.
                     </p>
+
+                    {moltbookDiagnostics && (
+                        <pre className="text-[10px] text-slate-400 bg-slate-950 border border-slate-700 rounded-lg p-2 overflow-x-auto whitespace-pre-wrap">
+                            {JSON.stringify(moltbookDiagnostics, null, 2)}
+                        </pre>
+                    )}
 
                     {moltbookQueue.length === 0 && (
                         <p className="text-[11px] text-slate-500 italic">Sin borradores todavía.</p>
@@ -800,21 +833,21 @@ export default function SystemHealth() {
                             <p className="text-xs text-slate-300 whitespace-pre-wrap">{item.draft_content}</p>
                             {item.rationale && <p className="text-[10px] text-slate-500 italic">Por qué: {item.rationale}</p>}
                             {item.error_message && <p className="text-[10px] text-red-400">Error al publicar: {item.error_message}</p>}
-                            {item.status === 'pending' && (
+                            {(item.status === 'pending' || item.status === 'failed') && (
                                 <div className="flex gap-2 pt-1">
                                     <button
                                         onClick={() => resolveMoltbookItem(item.id, 'approve')}
                                         disabled={resolvingMoltbookId === item.id}
                                         className="text-xs bg-emerald-800 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 disabled:opacity-50"
                                     >
-                                        <CheckCircle size={12} /> Aprobar y publicar
+                                        <CheckCircle size={12} /> {item.status === 'failed' ? 'Reintentar publicar' : 'Aprobar y publicar'}
                                     </button>
                                     <button
                                         onClick={() => resolveMoltbookItem(item.id, 'reject')}
                                         disabled={resolvingMoltbookId === item.id}
                                         className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-1.5 disabled:opacity-50"
                                     >
-                                        <XCircle size={12} /> Rechazar
+                                        <XCircle size={12} /> {item.status === 'failed' ? 'Descartar' : 'Rechazar'}
                                     </button>
                                 </div>
                             )}

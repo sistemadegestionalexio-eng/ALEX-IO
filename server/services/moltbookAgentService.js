@@ -98,6 +98,31 @@ async function callMoltbook(method, path, { data, params, timeout = 15000 } = {}
     });
 }
 
+/**
+ * 21 octubre 2026: el primer intento real de publicar un post dio un 400
+ * cuyo `error_message` guardado terminó siendo el genérico de axios
+ * ("Request failed with status code 400") -- `e.response?.data?.error`
+ * venía vacío porque el shape real de error de Moltbook no siempre es
+ * `{error: "..."}` (a veces es `{message: [...]}`, formato de validación
+ * tipo NestJS, confirmado contra la respuesta real del registro en la
+ * sección 149 de CLAUDE.md). Prueba varios campos antes de caer al
+ * mensaje genérico, para que el próximo fallo sea diagnosticable de
+ * verdad sin tener que adivinar.
+ */
+function extractMoltbookError(e) {
+    const body = e.response?.data;
+    if (!body) return `${e.message} (sin body de respuesta)`;
+    const fromField = body.error || body.message || body.hint;
+    if (fromField) {
+        return Array.isArray(fromField) ? fromField.join('; ') : String(fromField);
+    }
+    try {
+        return JSON.stringify(body).slice(0, 500);
+    } catch {
+        return e.message;
+    }
+}
+
 /** Resuelve el challenge obfuscado (lobster+matemática) vía IA. Devuelve el número como string con 2 decimales. */
 async function solveVerificationChallenge(challengeText) {
     const result = await callSequentialFallback(['claude-sonnet-5', 'gpt-4o-mini'], CHALLENGE_SOLVER_SYSTEM, challengeText, { maxTokens: 20 });
@@ -160,11 +185,39 @@ async function getHome() {
     return res.data;
 }
 
+async function getAgentProfile() {
+    const res = await callMoltbook('get', '/agents/me');
+    return res.data;
+}
+
+async function listSubmolts() {
+    const res = await callMoltbook('get', '/submolts');
+    return res.data;
+}
+
+/**
+ * 21 octubre 2026: el primer post real falló con 400 -- este diagnóstico
+ * (status/perfil/submolts reales) ayuda a confirmar la causa sin tener
+ * que adivinar (ej. si "general" no existe como submolt, o el agente
+ * todavía no puede postear por las restricciones de las primeras 24hs).
+ * Nunca expone la key.
+ */
+async function runDiagnostics() {
+    const result = {};
+    try { result.status = await getAgentStatus(); } catch (e) { result.statusError = extractMoltbookError(e); }
+    try { result.profile = await getAgentProfile(); } catch (e) { result.profileError = extractMoltbookError(e); }
+    try {
+        const submolts = await listSubmolts();
+        result.submolts = (submolts?.submolts || submolts?.data || submolts || []);
+    } catch (e) { result.submoltsError = extractMoltbookError(e); }
+    return result;
+}
+
 async function markPostNotificationsRead(postId) {
     try {
         await callMoltbook('post', `/notifications/read-by-post/${postId}`);
     } catch (e) {
-        console.warn('[MoltbookAgent] No se pudo marcar notificaciones como leídas:', e.response?.data?.error || e.message);
+        console.warn('[MoltbookAgent] No se pudo marcar notificaciones como leídas:', extractMoltbookError(e));
     }
 }
 
@@ -240,7 +293,12 @@ async function resolveMoltbookQueueItem(id, action, resolvedBy) {
 
     const { data: item, error: fetchErr } = await db().from('moltbook_agent_queue').select('*').eq('id', id).maybeSingle();
     if (fetchErr || !item) throw new Error('ITEM_NOT_FOUND');
-    if (item.status !== 'pending') throw new Error(`ITEM_ALREADY_RESOLVED:${item.status}`);
+    // 21 octubre 2026: un ítem 'failed' (la API real de Moltbook rechazó el
+    // intento anterior -- credenciales, submolt inválido, lo que sea) se
+    // puede reintentar con 'approve', o descartar con 'reject' -- antes
+    // quedaba trabado para siempre, sin forma de reintentar tras arreglar
+    // la causa real (ver extractMoltbookError/diagnóstico).
+    if (!['pending', 'failed'].includes(item.status)) throw new Error(`ITEM_ALREADY_RESOLVED:${item.status}`);
 
     if (new Date(item.expires_at) < new Date()) {
         await db().from('moltbook_agent_queue').update({ status: 'expired', resolved_at: new Date().toISOString() }).eq('id', id);
@@ -260,11 +318,11 @@ async function resolveMoltbookQueueItem(id, action, resolvedBy) {
         await logActivity(item.item_type === 'post' ? 'post' : 'comment', item.target_post_id);
         await db()
             .from('moltbook_agent_queue')
-            .update({ status: 'posted', resolved_at: new Date().toISOString(), resolved_by: resolvedBy || null })
+            .update({ status: 'posted', resolved_at: new Date().toISOString(), resolved_by: resolvedBy || null, error_message: null })
             .eq('id', id);
         return { status: 'posted' };
     } catch (e) {
-        const msg = e.response?.data?.error || e.message;
+        const msg = extractMoltbookError(e);
         await db()
             .from('moltbook_agent_queue')
             .update({ status: 'failed', resolved_at: new Date().toISOString(), resolved_by: resolvedBy || null, error_message: msg })
@@ -296,7 +354,7 @@ async function searchCandidatePosts() {
                 if (r.type === 'post' && id && !seen.has(id)) seen.set(id, r);
             }
         } catch (e) {
-            console.warn('[MoltbookAgent] Búsqueda falló:', q, e.response?.data?.error || e.message);
+            console.warn('[MoltbookAgent] Búsqueda falló:', q, extractMoltbookError(e));
         }
     }
     return [...seen.values()];
@@ -374,7 +432,7 @@ Redactá UNA respuesta breve (máx 400 caracteres) continuando la conversación 
                 });
             }
         } catch (e) {
-            console.warn('[MoltbookAgent] No se pudo preparar la respuesta en el post', item.post_id, e.response?.data?.error || e.message);
+            console.warn('[MoltbookAgent] No se pudo preparar la respuesta en el post', item.post_id, extractMoltbookError(e));
         }
     }
 }
@@ -423,7 +481,7 @@ async function runMoltbookHeartbeat() {
             return;
         }
     } catch (e) {
-        console.warn('[MoltbookAgent] No se pudo chequear el estado del agente:', e.response?.data?.error || e.message);
+        console.warn('[MoltbookAgent] No se pudo chequear el estado del agente:', extractMoltbookError(e));
         return;
     }
 
@@ -431,7 +489,7 @@ async function runMoltbookHeartbeat() {
     try {
         home = await getHome();
     } catch (e) {
-        console.warn('[MoltbookAgent] No se pudo leer /home:', e.response?.data?.error || e.message);
+        console.warn('[MoltbookAgent] No se pudo leer /home:', extractMoltbookError(e));
         return;
     }
 
@@ -471,6 +529,7 @@ module.exports = {
     stopMoltbookAgentProcessor,
     listQueue,
     resolveMoltbookQueueItem,
+    runDiagnostics,
     _internal: {
         callMoltbook,
         solveVerificationChallenge,
@@ -480,6 +539,8 @@ module.exports = {
         createPost,
         createComment,
         getAgentStatus,
+        getAgentProfile,
+        listSubmolts,
         getHome,
         hasConsideredPost,
         logActivity,
