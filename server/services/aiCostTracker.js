@@ -10,33 +10,49 @@
  */
 
 const { supabase } = require('./supabaseClient');
+const { MODELS } = require('../config/aiModels');
 
 // ── Cost table per 1K tokens (USD) ───────────────────────────────────────────
 // Source: official pricing pages as of 2026
+//
+// 20 octubre 2026: las claves de Claude ('claude-3-5-sonnet', 'claude-opus-4',
+// 'claude-sonnet-4') NUNCA coincidían con los modelos reales que de verdad se
+// llaman hoy (MODELS.CLAUDE='claude-sonnet-5', MODELS.CLAUDE_FAST=
+// 'claude-haiku-4-5') -- calculateCost() usa `.includes()` (substring), así
+// que cualquier llamada real a Claude caía en silencio al precio 'default'
+// ($1/$2 por 1K), no al precio real de Claude. Se agregan las claves reales
+// usando config/aiModels.js (una sola fuente para el ID del modelo); las
+// claves viejas se dejan para no romper el cálculo de filas históricas de
+// ai_usage_logs que ya tengan ese nombre guardado.
 const COST_PER_1K = {
     // OpenAI
     'gpt-4o':               { in: 0.005,    out: 0.015    },
-    'gpt-4o-mini':          { in: 0.00015,  out: 0.0006   },
+    [MODELS.OPENAI_CHAT]:   { in: 0.00015,  out: 0.0006   },
     'gpt-4-turbo':          { in: 0.01,     out: 0.03     },
     'gpt-3.5-turbo':        { in: 0.0005,   out: 0.0015   },
 
-    // Anthropic / Claude
+    // Anthropic / Claude -- precio real vigente (post precio introductorio,
+    // ver CLAUDE.md sección 22): Sonnet $3/$15 por millón, Haiku $1/$5 por millón.
+    [MODELS.CLAUDE]:        { in: 0.003,    out: 0.015    },
+    [MODELS.CLAUDE_FAST]:   { in: 0.001,    out: 0.005    },
+    // Nombres viejos/retirados -- solo para no romper el cálculo de filas
+    // históricas de ai_usage_logs que ya los tengan guardados.
     'claude-3-5-sonnet':    { in: 0.003,    out: 0.015    },
     'claude-3-haiku':       { in: 0.00025,  out: 0.00125  },
     'claude-opus-4':        { in: 0.015,    out: 0.075    },
     'claude-sonnet-4':      { in: 0.003,    out: 0.015    },
 
     // Google Gemini
-    'gemini-3.5-flash':     { in: 0.000075, out: 0.0003   },
+    [MODELS.GEMINI]:        { in: 0.000075, out: 0.0003   },
     'gemini-1.5-pro':       { in: 0.00125,  out: 0.005    },
     'gemini-1.5-flash':     { in: 0.000075, out: 0.0003   },
 
     // DeepSeek
-    'deepseek-chat':        { in: 0.00014,  out: 0.00028  },
+    [MODELS.DEEPSEEK]:      { in: 0.00014,  out: 0.00028  },
     'deepseek-reasoner':    { in: 0.00055,  out: 0.00219  },
 
     // MiniMax
-    'minimax-abab6.5s':     { in: 0.0001,   out: 0.0001   },
+    [MODELS.MINIMAX]:       { in: 0.0001,   out: 0.0001   },
 
     // Default fallback
     'default':              { in: 0.001,    out: 0.002    }

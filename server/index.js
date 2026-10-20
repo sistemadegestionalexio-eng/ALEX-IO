@@ -659,7 +659,16 @@ const buildToken = async (user) => {
             role: finalRole,
             isWhiteLabelUser,
             managedByPartner,
-            isTeamMember
+            isTeamMember,
+            // 21 octubre 2026: se embebe el auth.users.id REAL de quien se
+            // loguea (distinto de `tenantId` cuando es un miembro de equipo
+            // invitado -- `tenantId` ya apunta al dueño real) para que
+            // middleware/auth.js pueda re-chequear en vivo contra
+            // `team_members` si sigue activo, en vez de confiar ciegamente
+            // en el booleano `isTeamMember` durante las 24hs de vida del
+            // token (ver sección 104/146 de CLAUDE.md -- mismo tipo de
+            // staleness ya resuelto para `plan` en la sección 48).
+            userId: user.id
         }, getJwtSecret(), { expiresIn: '24h' }), // reduced from 7d — compromised tokens expire sooner
         refreshToken: jwt.sign({
             tenantId,

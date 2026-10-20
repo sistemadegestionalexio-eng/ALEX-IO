@@ -23,6 +23,7 @@
 
 const axios = require('axios');
 const circuitBreaker = require('./circuitBreaker');
+const { MODELS } = require('../config/aiModels');
 
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
@@ -37,7 +38,7 @@ function stripJsonFences(text) {
 async function callClaude(systemMsg, userPrompt, { maxTokens = 2000, timeout = 15000, thinkingDisabled = true } = {}) {
     if (!ANTHROPIC_KEY) throw new Error('ANTHROPIC_KEY_NOT_CONFIGURED');
     const res = await axios.post('https://api.anthropic.com/v1/messages', {
-        model: 'claude-sonnet-5',
+        model: MODELS.CLAUDE,
         max_tokens: maxTokens,
         ...(thinkingDisabled ? { thinking: { type: 'disabled' } } : {}),
         system: systemMsg,
@@ -59,7 +60,7 @@ async function callClaude(systemMsg, userPrompt, { maxTokens = 2000, timeout = 1
 async function callOpenAI(systemMsg, userPrompt, { maxTokens, timeout = 15000, temperature, jsonMode = false, messages } = {}) {
     if (!OPENAI_KEY) throw new Error('OPENAI_KEY_NOT_CONFIGURED');
     const body = {
-        model: 'gpt-4o-mini',
+        model: MODELS.OPENAI_CHAT,
         messages: messages || [{ role: 'system', content: systemMsg }, { role: 'user', content: userPrompt }]
     };
     if (maxTokens) body.max_tokens = maxTokens;
@@ -77,7 +78,7 @@ async function callOpenAI(systemMsg, userPrompt, { maxTokens, timeout = 15000, t
 async function callDeepSeek(systemMsg, userPrompt, { timeout = 15000, temperature, messages } = {}) {
     if (!DEEPSEEK_KEY) throw new Error('DEEPSEEK_KEY_NOT_CONFIGURED');
     const body = {
-        model: 'deepseek-chat',
+        model: MODELS.DEEPSEEK,
         messages: messages || [{ role: 'system', content: systemMsg }, { role: 'user', content: userPrompt }]
     };
     if (temperature !== undefined) body.temperature = temperature;
@@ -92,7 +93,7 @@ async function callDeepSeek(systemMsg, userPrompt, { timeout = 15000, temperatur
 /** Gemini gemini-3.5-flash, con un único texto de usuario ya armado (system+user combinados) -- shape distinto a los otros 3, no comparte firma. */
 async function callGemini(fullUserPrompt, { timeout = 15000, jsonMode = false } = {}) {
     if (!GEMINI_KEY) throw new Error('GEMINI_KEY_NOT_CONFIGURED');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_KEY}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.GEMINI}:generateContent?key=${GEMINI_KEY}`;
     const payload = {
         contents: [{ role: 'user', parts: [{ text: fullUserPrompt }] }],
         generationConfig: { thinkingConfig: { thinkingBudget: 0 }, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) }
@@ -104,9 +105,9 @@ async function callGemini(fullUserPrompt, { timeout = 15000, jsonMode = false } 
 }
 
 const RAW_CALLERS = {
-    'claude-sonnet-5': { fn: callClaude, breaker: 'CLAUDE' },
-    'gpt-4o-mini': { fn: callOpenAI, breaker: 'OPENAI' },
-    'deepseek-chat': { fn: callDeepSeek, breaker: 'DEEPSEEK' }
+    [MODELS.CLAUDE]: { fn: callClaude, breaker: 'CLAUDE' },
+    [MODELS.OPENAI_CHAT]: { fn: callOpenAI, breaker: 'OPENAI' },
+    [MODELS.DEEPSEEK]: { fn: callDeepSeek, breaker: 'DEEPSEEK' }
 };
 
 /**

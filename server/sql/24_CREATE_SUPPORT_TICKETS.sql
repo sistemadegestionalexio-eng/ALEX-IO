@@ -32,7 +32,8 @@ ALTER TABLE public.support_tickets ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'support_tickets') THEN
-        CREATE POLICY "Service Role full access" ON public.support_tickets FOR ALL USING (true);
+        -- 21 oct 2026: `TO service_role` -- ver server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
+        CREATE POLICY "Service Role full access" ON public.support_tickets FOR ALL TO service_role USING (true);
     END IF;
 END $$;
 

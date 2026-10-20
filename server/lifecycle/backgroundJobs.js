@@ -117,6 +117,20 @@ function startBackgroundProcessors() {
     } catch (groupCsvErr) {
         console.error('❌ Failed to start WhatsApp group CSV export processor:', groupCsvErr.message);
     }
+
+    // Heartbeat del agente de ALEX IO en Moltbook (moltbook.com, red social
+    // de agentes de IA -- registrado y reclamado el 20 de octubre de 2026,
+    // handle "alexio"). Sin tenant/addon -- un solo agente para todo el
+    // negocio. Este processor SOLO redacta posts/comentarios en
+    // moltbook_agent_queue -- nunca publica nada en Moltbook sin que el
+    // dueño apruebe cada ítem desde SuperAdmin (ver resolveMoltbookQueueItem
+    // en moltbookAgentService.js). Se apaga solo si falta MOLTBOOK_API_KEY.
+    try {
+        const { startMoltbookAgentProcessor } = require('../services/moltbookAgentService');
+        startMoltbookAgentProcessor(30 * 60 * 1000);
+    } catch (moltbookErr) {
+        console.error('❌ Failed to start Moltbook agent processor:', moltbookErr.message);
+    }
 }
 
 // Cron de billing (expiración + reset mensual) + limpieza de sesiones stale

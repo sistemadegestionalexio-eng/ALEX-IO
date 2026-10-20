@@ -15,6 +15,15 @@ function mockModule(relFromServer, exportsObj) {
     require.cache[full] = { id: full, filename: full, loaded: true, exports: exportsObj };
 }
 
+// 21 octubre 2026: igual que arriba, pero para membresía de equipo (sección
+// 104/146 de CLAUDE.md) -- el camino de JWT local ahora re-chequea en vivo
+// contra team_members (vía teamResolver.js) cuando el token trae
+// isTeamMember:true + userId, en vez de confiar ciegamente en el booleano
+// embebido durante las 24hs de vida del token. Mapa mutable por test --
+// cada test carga el resultado que quiere que "team_members" devuelva para
+// un userId dado antes de firmar su propio token.
+const TEAM_RESOLVER_RESULTS = {};
+
 let jwt;
 let authenticateTenant;
 let getJwtSecret;
@@ -24,6 +33,10 @@ try {
     jwt = require('jsonwebtoken');
     mockModule('utils/planResolver.js', {
         resolveTenantPlan: async () => 'PRO'
+    });
+    mockModule('utils/teamResolver.js', {
+        resolveEffectiveTenantId: async (db, userId) =>
+            TEAM_RESOLVER_RESULTS[userId] || { tenantId: userId, isTeamMember: false }
     });
     ({ authenticateTenant, getJwtSecret } = require('../middleware/auth'));
 } catch (error) {
@@ -168,4 +181,76 @@ test('authenticateTenant rejects a STUDENT-role token with 403, never calls next
     assert.equal(res.statusCode, 403);
     assert.equal(res.body.code, 'STUDENT_TOKEN_NOT_ALLOWED');
     assert.equal(req.tenant, undefined, 'req.tenant nunca debe poblarse para un token de alumno');
+});
+
+// 21 octubre 2026 -- sección 104/146: un miembro de equipo revocado seguía
+// con acceso hasta 24hs porque isTeamMember nunca se re-chequeaba en vivo.
+test('un miembro de equipo activo (confirmado en vivo contra team_members) pasa normal', async () => {
+    TEAM_RESOLVER_RESULTS['user_member_active'] = { tenantId: 'tenant_owner_1', isTeamMember: true };
+    const token = jwt.sign(
+        { tenantId: 'tenant_owner_1', userId: 'user_member_active', email: 'member@example.com', role: 'OWNER', isTeamMember: true },
+        getJwtSecret(),
+        { expiresIn: '1h' }
+    );
+    const req = { headers: { authorization: `Bearer ${token}` } };
+    const res = createRes();
+    let called = false;
+
+    await authenticateTenant(req, res, () => { called = true; });
+
+    assert.equal(called, true, 'next() debe llamarse para un miembro activo');
+    assert.equal(req.tenant.id, 'tenant_owner_1');
+    assert.equal(req.tenant.isTeamMember, true);
+});
+
+test('un miembro de equipo REVOCADO (team_members ya no lo tiene activo) es rechazado con 401, aunque el token diga lo contrario', async () => {
+    TEAM_RESOLVER_RESULTS['user_member_revoked'] = { tenantId: 'user_member_revoked', isTeamMember: false };
+    const token = jwt.sign(
+        { tenantId: 'tenant_owner_1', userId: 'user_member_revoked', email: 'revoked@example.com', role: 'OWNER', isTeamMember: true },
+        getJwtSecret(),
+        { expiresIn: '1h' }
+    );
+    const req = { headers: { authorization: `Bearer ${token}` } };
+    const res = createRes();
+    let called = false;
+
+    await authenticateTenant(req, res, () => { called = true; });
+
+    assert.equal(called, false, 'next() nunca debe llamarse para un miembro revocado');
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.body.code, 'TEAM_ACCESS_REVOKED');
+});
+
+test('un miembro de equipo REASIGNADO a otro tenant es rechazado (mismatch de tenantId), no se filtra al tenant viejo', async () => {
+    TEAM_RESOLVER_RESULTS['user_member_reassigned'] = { tenantId: 'tenant_owner_2_NUEVO', isTeamMember: true };
+    const token = jwt.sign(
+        { tenantId: 'tenant_owner_1_VIEJO', userId: 'user_member_reassigned', email: 'reassigned@example.com', role: 'OWNER', isTeamMember: true },
+        getJwtSecret(),
+        { expiresIn: '1h' }
+    );
+    const req = { headers: { authorization: `Bearer ${token}` } };
+    const res = createRes();
+    let called = false;
+
+    await authenticateTenant(req, res, () => { called = true; });
+
+    assert.equal(called, false);
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.body.code, 'TEAM_ACCESS_REVOKED');
+});
+
+test('un token VIEJO (isTeamMember:true sin userId, emitido antes de este fix) sigue funcionando sin romperse -- no se intenta el chequeo en vivo', async () => {
+    const token = jwt.sign(
+        { tenantId: 'tenant_owner_1', email: 'legacy@example.com', role: 'OWNER', isTeamMember: true },
+        getJwtSecret(),
+        { expiresIn: '1h' }
+    );
+    const req = { headers: { authorization: `Bearer ${token}` } };
+    const res = createRes();
+    let called = false;
+
+    await authenticateTenant(req, res, () => { called = true; });
+
+    assert.equal(called, true, 'un token legacy sin userId no debe romperse');
+    assert.equal(req.tenant.isTeamMember, true, 'debe seguir confiando en el valor embebido, sin userId no hay nada que re-chequear');
 });

@@ -86,6 +86,41 @@ export default function SystemHealth() {
 
     useEffect(() => { loadCreditsSummary(); }, [loadCreditsSummary]);
 
+    // 20 octubre 2026: cola de aprobación del agente de Moltbook -- el
+    // heartbeat autónomo (cada 30 min) solo REDACTA posts/comentarios acá,
+    // nunca publica nada sin este Aprobar explícito (ver
+    // moltbookAgentService.js -- publicar contenido público siempre
+    // requiere permiso explícito).
+    const [moltbookQueue, setMoltbookQueue] = useState([]);
+    const [loadingMoltbook, setLoadingMoltbook] = useState(false);
+    const [resolvingMoltbookId, setResolvingMoltbookId] = useState(null);
+
+    const loadMoltbookQueue = useCallback(async () => {
+        setLoadingMoltbook(true);
+        try {
+            const { data } = await api.get('/api/admin/moltbook/queue');
+            setMoltbookQueue(data.items || []);
+        } catch (err) {
+            console.error('Error cargando la cola de Moltbook:', err);
+        } finally {
+            setLoadingMoltbook(false);
+        }
+    }, []);
+
+    useEffect(() => { loadMoltbookQueue(); }, [loadMoltbookQueue]);
+
+    const resolveMoltbookItem = async (id, action) => {
+        setResolvingMoltbookId(id);
+        try {
+            await api.post(`/api/admin/moltbook/queue/${id}/resolve`, { action });
+            loadMoltbookQueue();
+        } catch (err) {
+            alert('Error: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setResolvingMoltbookId(null);
+        }
+    };
+
     const submitCreditLoad = async () => {
         const amountUsd = Number(loadForm.amountUsd);
         if (!amountUsd || amountUsd <= 0) return;
@@ -689,6 +724,75 @@ export default function SystemHealth() {
                             Registrar carga
                         </button>
                     </div>
+                </div>
+            </div>
+
+            {/* Agente de Moltbook -- redacta solo, nunca publica sin tu Aprobar explícito */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="p-4 bg-slate-800/50 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                        <Send size={16} className="text-orange-400" />
+                        <h3 className="font-bold text-white text-sm">Agente de Moltbook</h3>
+                    </div>
+                    <button
+                        onClick={loadMoltbookQueue}
+                        disabled={loadingMoltbook}
+                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                    >
+                        {loadingMoltbook ? <RefreshCw size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                        Refrescar
+                    </button>
+                </div>
+                <div className="p-4 space-y-3">
+                    <p className="text-[11px] text-slate-500">
+                        El agente "alexio" busca y redacta posts/comentarios cada 30 min, pero nunca los publica solo --
+                        revisá y aprobá o rechazá cada uno acá. Los pendientes vencen a las 72hs sin resolver.
+                    </p>
+
+                    {moltbookQueue.length === 0 && (
+                        <p className="text-[11px] text-slate-500 italic">Sin borradores todavía.</p>
+                    )}
+
+                    {moltbookQueue.map((item) => (
+                        <div key={item.id} className="p-3 rounded-lg border border-slate-700 bg-slate-800/50 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] uppercase font-bold text-slate-400">
+                                    {item.item_type === 'post' ? '📝 Post nuevo' : item.item_type === 'reply' ? '💬 Respuesta en tu post' : '💬 Comentario'}
+                                    {item.target_post_title ? ` -- "${item.target_post_title}"` : ''}
+                                </span>
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                                    item.status === 'pending' ? 'bg-amber-900/50 text-amber-400' :
+                                    item.status === 'posted' ? 'bg-emerald-900/50 text-emerald-400' :
+                                    item.status === 'rejected' ? 'bg-slate-700 text-slate-400' :
+                                    'bg-red-900/50 text-red-400'
+                                }`}>
+                                    {item.status}
+                                </span>
+                            </div>
+                            {item.draft_title && <p className="text-xs font-bold text-white">{item.draft_title}</p>}
+                            <p className="text-xs text-slate-300 whitespace-pre-wrap">{item.draft_content}</p>
+                            {item.rationale && <p className="text-[10px] text-slate-500 italic">Por qué: {item.rationale}</p>}
+                            {item.error_message && <p className="text-[10px] text-red-400">Error al publicar: {item.error_message}</p>}
+                            {item.status === 'pending' && (
+                                <div className="flex gap-2 pt-1">
+                                    <button
+                                        onClick={() => resolveMoltbookItem(item.id, 'approve')}
+                                        disabled={resolvingMoltbookId === item.id}
+                                        className="text-xs bg-emerald-800 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                                    >
+                                        <CheckCircle size={12} /> Aprobar y publicar
+                                    </button>
+                                    <button
+                                        onClick={() => resolveMoltbookItem(item.id, 'reject')}
+                                        disabled={resolvingMoltbookId === item.id}
+                                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                                    >
+                                        <XCircle size={12} /> Rechazar
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    ))}
                 </div>
             </div>
 

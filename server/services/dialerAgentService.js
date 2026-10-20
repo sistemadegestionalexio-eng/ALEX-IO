@@ -15,6 +15,7 @@
 const OpenAI = require('openai');
 const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { processLeadAsync } = require('./leadProcessor');
+const { MODELS } = require('../config/aiModels');
 
 const db = () => supabaseAdmin || supabase;
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
@@ -158,7 +159,7 @@ async function runDialerAgentLoop({ systemPrompt, history, userMsg, tenantId, sc
 
     for (let i = 0; i < 4; i++) {
         const completion = await openai.chat.completions.create({
-            model: 'gpt-4o-mini',
+            model: MODELS.OPENAI_CHAT,
             messages,
             tools,
             tool_choice: 'auto'

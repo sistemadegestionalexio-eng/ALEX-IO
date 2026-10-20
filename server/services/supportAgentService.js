@@ -11,6 +11,7 @@
  */
 const OpenAI = require('openai');
 const { getSupportToolDefinitions, executeSupportTool } = require('./supportTools');
+const { MODELS } = require('../config/aiModels');
 
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
 const openai = OPENAI_KEY ? new OpenAI({ apiKey: OPENAI_KEY }) : null;
@@ -41,7 +42,7 @@ async function runSupportAgentLoop({ systemPrompt, history, userMsg, tenantId, i
 
     for (let i = 0; i < 4; i++) {
         const completion = await openai.chat.completions.create({
-            model: 'gpt-4o-mini',
+            model: MODELS.OPENAI_CHAT,
             messages,
             tools,
             tool_choice: 'auto'

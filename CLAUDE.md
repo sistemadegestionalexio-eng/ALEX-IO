@@ -15553,14 +15553,15 @@ secciones 99/134) -- tachado abajo por estar ya resuelto.
 
 ### A. Acción manual del dueño en Render/Supabase
 
-- Correr las migraciones SQL pendientes (todas aditivas, bajo riesgo --
-  varias bloquean features ya construidas y vendibles): `15` (WhatsApp
-  Calling), `23` (refinamiento de prompt Fase B), `30` (whitelist de
-  dominios del widget), `32` (reglas de seguimiento por tenant), `33`
-  (auditoría de arranque), `38` (test de estrés diario), `39` (Agente
-  de Voz), `41` (créditos de IA), `43` (perfil Zernio), `46` (anti-ban
-  de campañas), `47` (notificaciones del dashboard), `48` (grupos de
-  WhatsApp), `49`+`50` (modo Closer).
+- ~~Correr las migraciones SQL pendientes~~ -- ✅ **RESUELTO (21 octubre
+  2026)**: las 13 corridas por el dueño en un solo lote ("Success. No
+  rows returned"), confirmado con captura real: `15` (WhatsApp Calling),
+  `23` (refinamiento de prompt Fase B), `30` (whitelist de dominios del
+  widget), `32` (reglas de seguimiento por tenant), `33` (auditoría de
+  arranque), `38` (test de estrés diario), `39` (Agente de Voz), `41`
+  (créditos de IA), `43` (perfil Zernio), `46` (anti-ban de campañas),
+  `47` (notificaciones del dashboard), `48` (grupos de WhatsApp),
+  `49`+`50` (modo Closer). Todas estas features dejan de estar inertes.
 - ~~Setear `WORKER_ID` en los 2 servicios de Render~~ -- ✅ **RESUELTO
   el mismo día**: `whatsapp-fullstack` tenía `WORKER_ID` sin cargar (el
   dueño lo agregó, confirmado con captura real), `saas-alex-io-v5` ya
@@ -15609,7 +15610,16 @@ secciones 99/134) -- tachado abajo por estar ya resuelto.
   de seguimiento fuera de la ventana de 24hs entraron en vigencia el
   1° de octubre de 2026 -- ya pasó esa fecha; hay que revisar el costo
   real y el precio del upsell de Seguimiento para tenants en
-  360dialog/Meta Cloud (sección 22).
+  360dialog/Meta Cloud (sección 22). **Parcialmente resuelto (20
+  octubre 2026, sección 139):** se confirmó que ese costo se cobra
+  aparte vía la billetera prepaga de YCloud (sin markup) y se recupera
+  con `whatsapp_overage_topup` -- no afecta el margen base. Falta
+  todavía: confirmar la tarifa real vigente de Meta por mercado/tipo de
+  mensaje y validarla contra el precio de recarga actual.
+- ~~Decidir qué plan de YCloud usar~~ -- **RESUELTO (20 octubre
+  2026):** arranca en **Pro ($89/mes)**, migra a **Enterprise
+  ($399/mes)** más adelante según crecimiento. Ver sección 139 para el
+  costo por cliente resultante y el breakeven de cuándo migrar.
 - Precio final y casos de uso del upsell de WhatsApp Calling
   (construido, sin precio ni segmento definido) (sección 23).
 - Margen de reventa por minuto y checklist final de lanzamiento de
@@ -15631,47 +15641,61 @@ secciones 99/134) -- tachado abajo por estar ya resuelto.
 - Terminar el refactor de `whatsappSaas.js` (handler de mensajes +
   motor de conexión) -- pausado, requiere prueba manual con WhatsApp
   real (sección 71).
-- `isTemplate` sigue sin cablearse en las campañas de broadcast
-  **generales** (Campañas de Growth) para Meta Cloud/360dialog fuera de
-  24hs -- sí se arregló para el Agente de Seguimiento, no para
-  campañas manuales (sección 22).
-- Reprogramar turnos conversacionalmente vía IA no está implementado,
-  solo cancelar (sección 30).
+- ~~`isTemplate` sin cablear en campañas de broadcast generales~~ -- ✅
+  **YA ESTABA RESUELTO** (commit `b4c043e`, 22 agosto 2026 -- nunca se
+  documentó en este archivo, confirmado el 21 octubre 2026, ver sección
+  142). No hacía falta ningún código nuevo.
+- ~~Reprogramar turnos conversacionalmente vía IA no está implementado,
+  solo cancelar~~ -- ✅ **YA ESTABA RESUELTO** (commit `5215ac7`, 11
+  septiembre 2026 -- nunca se documentó, confirmado el 21 octubre 2026,
+  ver sección 144).
 - No existe el proxy real de ruteo tenant→worker entre Render y
   DigitalOcean -- hoy solo hay un chequeo defensivo (ya activo, ver
   arriba), falta repartir tráfico de verdad (sección 134).
 - El "reporte de salud del sistema" consolidado (APIs+bugs+seguridad+
   prompt) para el dueño, pedido explícitamente, nunca se construyó --
   pendiente de decisiones de diseño (sección 96).
-- Unificar `STRIPE_PRICE_PRO`/`STRIPE_PRO_PRICE_ID` (mismo concepto,
-  dos variables leídas por archivos distintos) (sección 82).
-- Auditoría de accesibilidad de botones solo-ícono sin `aria-label`
-  nunca ejecutada (sección 35).
-- GoHighLevel v2: creación de oportunidad/pipeline para leads HOT no
-  migrada (sí existe en v1) (sección 56).
+- ~~Unificar `STRIPE_PRICE_PRO`/`STRIPE_PRO_PRICE_ID`~~ -- ✅ **RESUELTO
+  (21 octubre 2026, ver sección 141)**: ninguna de las dos variables
+  tenía uso real -- se limpiaron.
+- ~~Auditoría de accesibilidad de botones solo-ícono sin `aria-label`~~
+  -- ✅ **EJECUTADA (21 octubre 2026, ver sección 145)**: 2 casos reales
+  corregidos, el resto eran falsos positivos (ya tenían texto condicional).
+- ~~GoHighLevel v2: creación de oportunidad/pipeline para leads HOT no
+  migrada~~ -- ✅ **RESUELTO (21 octubre 2026, ver sección 143).**
 
 ### E. Riesgos de seguridad/arquitectura conocidos, no resueltos
 
-- `getEmbedding()` (RAG+memoria) y `transcribeAudio()` (notas de voz)
-  dependen 100% de OpenAI sin ningún respaldo -- si OpenAI cae, ambas
-  fallan para toda la plataforma (sección 121).
+- `getEmbedding()` (RAG+memoria) sigue dependiendo 100% de OpenAI --
+  **no resuelto a propósito** (cambiar de proveedor rompería la
+  dimensión del vector ya indexado, requiere una decisión de esquema
+  más grande, ver sección 121).
+- ~~`transcribeAudio()` (notas de voz) depende 100% de OpenAI sin
+  ningún respaldo~~ -- ✅ **RESUELTO (21 octubre 2026, ver sección
+  147)**: cae a Gemini si Whisper falla o no está configurado.
 - Simulacro real de restore de backup de Supabase nunca se hizo (PITR
   está activo, pero no probado en la práctica) -- pausado por decisión
   explícita del dueño (secciones 18, 64).
-- Un miembro de equipo invitado y luego revocado sigue con acceso
-  hasta 24hs (vida del JWT) en cierto camino de login (sección 104).
+- ~~Un miembro de equipo invitado y luego revocado sigue con acceso
+  hasta 24hs (vida del JWT) en cierto camino de login~~ -- ✅
+  **RESUELTO (21 octubre 2026, ver sección 146)**: revocación en vivo,
+  efecto inmediato en el próximo request.
 - El widget público de WebChat no exige whitelist de dominio por
   defecto -- riesgo de abuso de cuota aceptado explícitamente, no
   mitigado (sección 62).
-- RLS confirmado activo en las 65 tablas, pero nunca se auditó si cada
-  política individual es correcta, solo que esté "encendida"
-  (sección 12).
+- ~~RLS confirmado activo en las 65 tablas, pero nunca se auditó si cada
+  política individual es correcta, solo que esté "encendida"~~ -- ✅
+  **AUDITADO Y CORREGIDO (21 octubre 2026, ver sección 148)**: hallazgo
+  crítico real (21 tablas con una política mal configurada que anulaba
+  el aislamiento por tenant) -- migración corrida por el dueño el mismo
+  día. Pendiente solo la verificación de confirmación (query de
+  `pg_policies`, no bloqueante).
 
 ### Los 5 más importantes ahora mismo (según el agente que compiló esto)
 
 1. Revisar el costo real tras el cambio de tarifas de Meta (1° de
    octubre, fecha ya pasada) -- impacto directo en el margen del
-   addon de Seguimiento.
+   addon de Seguimiento. **Parcialmente resuelto, ver sección 139.**
 2. ~~Setear `WORKER_ID` en los 2 servicios de Render~~ -- resuelto el
    mismo día que se compiló esta lista.
 3. Decidir sobre DigitalOcean -- Render ya causó una suspensión real
@@ -15691,3 +15715,820 @@ detalle real de cada sección citada -- antes de actuar sobre cualquier
 ítem, confirmar contra la sección numerada correspondiente (puede
 haberse resuelto en una sesión posterior a esta lista sin que se haya
 vuelto a actualizar acá).
+
+---
+
+## 139. COSTOS REALES DE INFRAESTRUCTURA POR CLIENTE -- YCloud Pro ahora, Enterprise más adelante (20 octubre 2026)
+
+Decisión confirmada del dueño: arrancar con el plan **Pro de YCloud
+($89/mes)**, migrar a **Enterprise ($399/mes)** más adelante a medida
+que crezca la base de clientes -- no antes.
+
+### Costo fijo de infraestructura (base: 10 clientes)
+
+| Componente | Costo mensual |
+|---|---|
+| Render + Supabase + Redis + DigitalOcean (ya calculado en sesión anterior, sección 10/55) | $92 |
+| YCloud Pro (bridge de WhatsApp Business API, sin markup sobre mensajes -- sección 119) | $89 |
+| **Total** | **$181/mes → $18.10/cliente/mes** |
+
+Este número **no incluye** el costo real de los mensajes de Meta fuera
+de la ventana de 24hs (vigente desde el 1° de octubre de 2026, sección
+22) -- ese gasto se deduce de una billetera prepaga de YCloud al costo
+real de Meta, sin markup, y se recupera aparte vía la feature de
+recarga ya construida (`whatsapp_overage_topup`) -- no afecta el
+margen de los planes de abajo.
+
+### Costo directo por plan (infra + IA estimada, sin el pass-through de Meta)
+
+| Plan | Infra/cliente | + IA/cliente (estimado, sección 22) | = Costo directo | Precio venta | Margen aprox. |
+|---|---|---|---|---|---|
+| Starter | $18.10 | $0.47 | ~$18.57 | $39 | ~52% |
+| Pro | $18.10 | $4.73 | ~$22.83 | $147 | ~84% |
+| Enterprise | $18.10 | $12.60 | ~$30.70 | $297 | ~90% |
+
+### Cuándo migrar a YCloud Enterprise
+
+Breakeven: $399 - $89 = $310/mes extra, repartido entre los clientes
+activos en ese momento.
+- Con 10 clientes: $31/cliente extra (vs. $8.90 extra que hoy cuesta
+  el salto Pro→Enterprise de YCloud dividido entre 10).
+- Con 40+ clientes: el extra se diluye a menos de $8/cliente.
+
+Migrar recién cuando el volumen de mensajes/números supere lo que
+permite el plan Pro, o cuando la base de clientes sea grande como para
+que el extra mensual se diluya bien -- no antes, para no pagar
+capacidad que no se usa.
+
+---
+
+## 140. CATÁLOGO CENTRALIZADO DE MODELOS DE IA (`config/aiModels.js`) + AVISO AUTOMÁTICO SI UNO QUEDA ROTO (20 octubre 2026)
+
+El dueño preguntó qué pasa el día que un proveedor de IA cambie/retire un
+modelo -- si hay que tocar código a mano, y si se puede evitar que ALEX IO
+deje de funcionar sin que nadie se entere. Esto **no era hipotético**: ya
+pasó 3 veces en este mismo proyecto (Claude 3.5 Sonnet retirado, luego
+Claude 3 Haiku retirado -- ver secciones 22, 33, 52), cada vez detectado
+tarde porque el ID del modelo estaba escrito como texto suelto en varios
+archivos distintos, sin ningún lugar único donde arreglarlo.
+
+### Diagnóstico real (antes de tocar código)
+
+Un agente de exploración confirmó: **36 archivos** con el ID de un
+modelo (`'claude-sonnet-5'`, `'gpt-4o-mini'`, `'deepseek-chat'`,
+`'gemini-3.5-flash'`, etc.) escrito como string literal, repetido sin
+ninguna fuente única -- a diferencia de los precios de los planes, que sí
+tienen un solo lugar (`config/plans.js`, sección 56bis/127). El patrón
+más repetido: el fallback `['claude-sonnet-5', 'gpt-4o-mini'(, 'deepseek-
+chat')]`, copiado a mano en 10+ archivos distintos.
+
+**Bug real encontrado de yapa, no reportado antes:** `aiCostTracker.js`
+(la tabla que calcula el costo real para el panel de Créditos de IA,
+sección 117) tenía como claves de Claude los nombres VIEJOS
+(`'claude-3-5-sonnet'`, `'claude-opus-4'`, `'claude-sonnet-4'`) -- ninguno
+coincidía con el modelo real que de verdad se llama hoy
+(`'claude-sonnet-5'`/`'claude-haiku-4-5'`). Como `calculateCost()` usa
+`.includes()` (substring) y ninguna clave matcheaba, **cada llamada real
+a Claude caía en silencio al precio "default" ($1/$2 por 1K tokens)**, no
+al precio real de Claude ($3/$15 por millón) -- el costo de Claude
+venía subestimado en el panel de Créditos de IA desde que ese panel se
+construyó. Corregido como parte de este mismo cambio.
+
+### Lo que se hizo
+
+1. **`server/config/aiModels.js`** (nuevo) -- fuente única con:
+   - `MODELS`: el ID real de cada modelo (`CLAUDE`, `CLAUDE_FAST`,
+     `OPENAI_CHAT`, `OPENAI_EMBEDDING`, `OPENAI_WHISPER`, `DEEPSEEK`,
+     `GEMINI`, `MINIMAX`, `MINIMAX_API_MODEL`).
+   - `FALLBACK_CHAINS`: las listas de fallback reusables
+     (`CLAUDE_THEN_OPENAI`, `CLAUDE_THEN_OPENAI_THEN_DEEPSEEK`).
+   - `CHAT_CASCADE_PRIORITY`: el orden de la cascada principal de chat.
+   - `QUICK_COST_PER_1K`: el costo rápido por modelo usado en
+     `alexBrain.js`'s `selectModel()`.
+2. **20 archivos migrados** para importar de ahí en vez de escribir el
+   ID a mano: `alexBrain.js` (cascada principal, Sync Risk Gate, Shadow
+   Audit, traducción, transcripción Whisper, embeddings, extracción de
+   leads, memoria de largo plazo), `llmProviderCaller.js`,
+   `aiCostTracker.js` (+ el bug de Claude corregido), `promptConsensusService.js`,
+   `promptCritiqueService.js`, `promptSynthesisService.js`,
+   `promptRefinementService.js`, `followUpAgentService.js` (x2),
+   `dailyStressTestService.js`, `engineSummaryService.js`,
+   `tutorAgentService.js`, `interviewCoachAgentService.js`,
+   `engineCoachAgentService.js`, `engineTutorAgentService.js`,
+   `dialerAgentService.js`, `supportAgentService.js`,
+   `patternLearningService.js`, `ownerAssistantService.js`,
+   `whatsappGroupService.js`.
+3. **Aviso automático real** -- extendido el test de estrés diario ya
+   existente (`dailyStressTestService.js`, secciones 107/112, corre solo
+   a las 4am y ya manda email si algo anda mal) con
+   `getPersistentlyFailingProviders()`: compara el estado de hoy contra
+   las corridas guardadas de los días anteriores (`daily_stress_test_results`,
+   ya existente) y, si un proveedor configurado viene fallando **2+ días
+   seguidos** (no un blip transitorio de una sola corrida -- eso ya lo
+   cubre el circuit breaker normal), agrega al email una línea explícita:
+   *"X lleva N+ días seguidos fallando... revisar y actualizar
+   `server/config/aiModels.js`"*.
+
+### Lo que esto NO hace (honesto, no se prometió de más)
+
+**No elige un modelo nuevo solo.** Ningún proveedor (OpenAI, Anthropic,
+Google, DeepSeek) tiene una forma confiable de decir "ahora usá este
+modelo en vez del viejo" -- dejar que el sistema decidiera un reemplazo
+sin revisión podría disparar el costo o bajar la calidad sin que nadie se
+entere, cambiando solo el tipo de problema. Lo que sí es automático: (a)
+la cascada entre PROVEEDORES ya existente sigue funcionando aunque un
+modelo puntual esté roto (los otros responden), y (b) el aviso por mail
+de que algo viene fallando sostenido, para no tener que acordarse de
+revisarlo a mano. El día que un modelo se retire de verdad, arreglarlo
+pasa a ser **editar un solo valor en `config/aiModels.js`**, no buscarlo
+archivo por archivo.
+
+### Pendiente (honesto, no son los 36 archivos originales)
+
+Quedan **18 ocurrencias en 10 archivos** sin migrar (menor riesgo,
+referencias aisladas en rutas/diagnósticos/webhooks, no el patrón
+repetido que causó los 3 bugs reales): `index.js`, `routes/adminRoutes.js`,
+`routes/kakaoWebhook.js`, `routes/lineWebhook.js`,
+`routes/saas/messagingRoutes.js`, `services/UniversalRouter.js`,
+`services/aiRouter.js`, `services/conversationAnalysisService.js`,
+`services/translator.js`, `services/usageLogger.js` -- se pueden migrar
+en una pasada futura si se quiere llegar al 100%, no son bloqueantes.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 20 archivos tocados + el archivo nuevo -- limpio.
+- **Suite completa de tests: 104/104** (97 preexistentes + 7 nuevos),
+  antes y después de cada tanda de cambios, sin regresiones.
+- **Smoke-test real de `require()`** de los 20 módulos tocados (proceso
+  Node aparte, sin mocks) -- los 20 cargan sin error de runtime.
+- Nuevo `server/tests/dailyStressTestPersistentFailure.test.js` (7 tests,
+  mock vía `require.cache`, mismo patrón que el resto del proyecto): un
+  proveedor caído solo hoy (blip) no se marca persistente; caído hoy Y
+  ayer sí se marca; sin historial suficiente no asume nada; un proveedor
+  no configurado nunca se marca; si la consulta a Supabase falla,
+  degrada a vacío sin romper la corrida; el email de alerta incluye el
+  nombre del proveedor, el umbral de días, y el archivo a revisar.
+- Confirmado que las listas de fallback migradas (`FALLBACK_CHAINS.*`)
+  siguen teniendo exactamente los mismos valores de string que antes
+  (`MODELS.CLAUDE === 'claude-sonnet-5'`, etc.) -- los tests existentes
+  que comparan esos literales a mano (`engineSummaryDeepseekGate.test.js`,
+  `studentAiProviders.test.js`) siguen pasando sin tocarlos.
+
+### Pendiente del lado del dueño
+
+Ninguno -- este cambio no depende de ninguna migración SQL ni variable
+de entorno nueva. El cron diario ya corre solo; la próxima vez que un
+modelo quede roto 2+ días seguidos, el aviso llega solo por mail.
+
+---
+
+## 141. LIMPIEZA -- `STRIPE_PRICE_PRO`/`STRIPE_PRO_PRICE_ID` nunca tuvieron uso real (21 octubre 2026)
+
+Cierre del pendiente de la sección 82 ("dos nombres de variable
+coexisten para el mismo concepto -- setear AMBOS hasta unificar").
+Investigado antes de "unificar": confirmado con grep que **ninguna de
+las dos tenía uso real** desde la sección 127 (1 sep 2026) --
+`routes/billingRoutes.js` (el checkout real de los 3 planes) arma el
+precio en el momento con `price_data`/`price_monthly` de
+`config/plans.js`, sin depender de ningún Price ID precreado de Stripe.
+
+Lo que sí quedó vivo pero muerto:
+- `config/plans.js`'s campo `stripe_price_id` (alimentado por
+  `STRIPE_PRICE_STARTER/PRO/ENTERPRISE`) -- confirmado con grep que
+  `.stripe_price_id` nunca se lee en ningún archivo del proyecto.
+  Retirado el campo de los 3 planes.
+- `server/services/paymentService.js` -- una clase completa (checkout
+  Stripe con Price IDs fijos) con **cero `require()` en todo el
+  proyecto** -- código muerto desde que billingRoutes.js migró a
+  `price_data`. **No se borró** (el modo automático de Claude Code
+  bloqueó el borrado como "destrucción local irreversible") -- se dejó
+  con un comentario explícito al tope confirmando que está sin uso, para
+  que el dueño lo borre si quiere (o lo borre un asistente con el modo
+  de permisos ajustado para eso).
+- `.env.example`: se retiraron `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_PRO`,
+  `STRIPE_PRICE_ENTERPRISE`, `STRIPE_PRO_PRICE_ID` -- ninguna la lee
+  código real hoy. `STRIPE_WEBCHAT_PRICE_ID` se mantuvo intacto -- es el
+  único Price ID que sí es real (el addon de WebChat, precio fijo, sin
+  pasar por `price_data`).
+
+### Verificado (evidencia real)
+
+- Grep de `\.stripe_price_id` en todo `server/`: 0 resultados antes de
+  borrar el campo (ya era un campo muerto) y después (sigue en 0, sin
+  romper nada).
+- Grep de `paymentService` (minúscula, el nombre del módulo) en todo
+  `server/`: solo aparecía en el propio `.env.example` (comentario) --
+  cero `require()` reales.
+- `node -c` en `config/plans.js` y `services/paymentService.js`.
+- Test suite completo: **104/104**, antes y después del cambio, sin
+  regresión.
+
+### Pendiente
+
+Si el dueño quiere borrar `server/services/paymentService.js` de verdad
+(confirmado sin uso, seguro de borrar), puede hacerlo él mismo o pedirlo
+en un modo de permisos que permita operaciones destructivas -- quedó
+marcado con un comentario explícito en el propio archivo mientras tanto.
+
+---
+
+## 142. VERIFICACIÓN -- `isTemplate` en campañas de broadcast generales ya estaba cableado, nunca se documentó (21 octubre 2026)
+
+Al retomar el pendiente de la sección 138 ("isTemplate sigue sin
+cablearse en campañas de broadcast generales para Meta Cloud/360dialog
+fuera de 24hs") se encontró que **ya está resuelto en el código real**
+-- commit `b4c043e` ("fix(campaigns): resolver de instancia real,
+wiring de isTemplate, y token de auth de 360dialog", 22 de agosto de
+2026), que nunca se reflejó en ningún lugar de este documento. Mismo
+patrón ya visto una vez antes en esta sesión (sección 119, YCloud/Zernio)
+-- código real construido en una sesión que no actualizó `CLAUDE.md`.
+
+### Confirmado con evidencia real (lectura de código, no solo el commit)
+
+- **Frontend** (`BroadcastCampaign.jsx`): checkbox real "¿Es un Template
+  oficial?" (`isTemplate`/`setIsTemplate`), mandado en el payload del
+  `POST /broadcast` (línea 393).
+- **Backend** (`campaignQueueService.js`, el worker real de la cola de
+  Bull que procesa cada destinatario): si `isTemplate` viene en `true` y
+  el proveedor no es Baileys, usa `getTemplateConfig()` + el template de
+  re-enganche ya configurado por tenant (`business_settings.whatsapp_template_reengagement_name`,
+  mismo catálogo ya usado por el Agente de Seguimiento, sección 22) y
+  llama a `adapter.sendTemplateMessage()`/`sendTemplate()` según lo que
+  soporte el conector -- nunca manda texto libre que Meta rechazaría. Si
+  el tenant no tiene el template configurado, el job se salta con un
+  motivo claro (`template_not_configured`) en vez de fallar en silencio
+  o mandar algo inválido. Baileys sigue ignorando el flag a propósito
+  (no pasa por la API oficial de Meta, no tiene concepto de templates).
+
+### Verificado
+
+- Lectura completa de los 2 archivos reales (frontend + worker), sin
+  necesidad de tocar código -- nada que arreglar.
+- Test suite completo: **104/104**, sin cambios (no se tocó código en
+  esta verificación).
+
+### Pendiente
+
+Ninguno técnico. Queda como referencia para no volver a listarlo como
+pendiente -- confirmar en producción real con una campaña marcada como
+"Template" contra un tenant en Meta Cloud/360dialog si se quiere
+evidencia de un envío real (no se pudo probar desde este entorno, misma
+limitación de siempre: requiere una cuenta real conectada).
+
+---
+
+## 143. GOHIGHLEVEL V2 -- OPORTUNIDAD DE PIPELINE PARA LEADS HOT (21 octubre 2026)
+
+Cierre del pendiente de la sección 56: v1 (`goHighLevelService.js`)
+siempre creó una oportunidad en el pipeline configurado cuando un lead
+se clasifica `HOT` -- v2 (`goHighLevelServiceV2.js`, la migración OAuth
+2.0 de la sección 56, necesaria porque GHL dejó de emitir keys v1 a
+cuentas nuevas) nunca tuvo ese mismo paso.
+
+### Lo hecho
+
+Nuevo `GoHighLevelServiceV2.createOpportunity(contactId, leadData,
+credentials)` -- mismo disparador que v1 (`leadData.temperature ===
+'HOT'`), mismo `GHL_PIPELINE_ID` (reusado, no se inventó una variable
+nueva -- ya documentada en `.env.example` desde la migración v2 original),
+llamado desde dentro de `syncContact()` justo después de agregar la
+nota, con `.catch()` silencioso (si falla, el contacto queda sincronizado
+igual -- mismo criterio que el resto de los pasos "best-effort" de este
+archivo).
+
+**Honesto sobre lo no verificado:** el shape exacto del payload
+(`name`/`pipelineId`/`locationId`/`contactId`/`status`/`monetaryValue`/
+`source`) se tomó de la documentación pública de la API v2/LeadConnector
+de Opportunities -- **no se pudo confirmar contra una cuenta real de GHL**
+desde este entorno (sin credenciales reales, mismo tipo de límite ya
+documentado para otros conectores en este proyecto). Queda marcado con
+un comentario explícito en el propio código -- confirmar contra la
+primera llamada real antes de depender de esto en producción.
+
+### Verificado (evidencia real, con mocks -- sin pegarle a la API real de GHL)
+
+Nuevo `server/tests/goHighLevelV2Opportunity.test.js` (4 tests, `axios`
+mockeado vía `require.cache`, mismo patrón de todo el proyecto):
+- Lead HOT + `GHL_PIPELINE_ID` configurado -> llama al endpoint de
+  oportunidades con `pipelineId`/`locationId`/`contactId`/`status`/
+  `name` correctos.
+- Lead WARM -> nunca llama a ese endpoint.
+- Lead HOT sin `GHL_PIPELINE_ID` configurado -> se salta sin crashear,
+  el sync del contacto sigue funcionando.
+- La creación de la oportunidad falla (500 simulado) -> el sync del
+  contacto no se rompe, sigue devolviendo el `contactId` real.
+
+`node -c` limpio. Test suite completo: **108/108** (104 + 4 nuevos),
+sin regresión.
+
+### Pendiente
+
+Confirmar el shape real del payload contra la primera llamada real de
+un tenant con GHL v2 + pipeline configurados -- no ejecutable desde
+este entorno.
+
+---
+
+## 144. VERIFICACIÓN -- reprogramar turnos conversacionalmente ya estaba implementado, nunca se documentó (21 octubre 2026)
+
+Mismo patrón que las secciones 142/119 -- al retomar el pendiente
+("reprogramar turnos conversacionalmente vía IA no está implementado,
+solo cancelar", sección 30) se encontró que **ya está resuelto en el
+código real**, sin ningún rastro en este documento: commit `5215ac7`
+(11 septiembre 2026, "agenda con respaldo de proveedor y zona horaria
+real" -- parte de un commit más grande sobre varias features).
+
+### Confirmado con lectura de código real
+
+- `bookingTools.js`'s `getBookingToolDefinitions()` ya expone la tool
+  `reschedule_my_appointment` (busca el turno futuro más próximo por
+  teléfono, exige haber consultado `check_availability` primero según
+  su propia descripción para la IA).
+- `executeBookingTool('reschedule_my_appointment', ...)` ya resuelve el
+  turno real por `customer_phone`, valida el `new_datetime`, y llama a
+  `appointmentService.js`'s `rescheduleAppointment()` -- **implementación
+  real, no un stub**: recalcula el fin del turno según la duración real
+  del servicio y corre el MISMO chequeo de conflicto de horario que
+  `createAppointment()`, excluyendo el propio turno (para no "chocar"
+  contra sí mismo).
+- La IA (vía `runBookingAgentLoop()` en `alexBrain.js`) ya tiene esta
+  tool disponible en cualquier conversación real de un tenant con
+  agendamiento configurado -- no hace falta ningún cambio de wiring.
+
+### Verificado
+
+- Lectura completa de los 2 archivos reales (`bookingTools.js`,
+  `appointmentService.js`) -- nada que arreglar, la lógica es real y
+  completa.
+- No se encontró ningún test automatizado específico para esta tool
+  (ni para `cancel_my_appointment`, que ya vive desde antes) -- queda
+  anotado como mejora de cobertura, no bloqueante, dado que es código
+  ya en producción desde hace semanas sin incidentes reportados.
+- Test suite completo: **108/108**, sin cambios (no se tocó código en
+  esta verificación).
+
+### Pendiente
+
+Ninguno técnico. Mejora de cobertura opcional: agregar un test
+automatizado para `reschedule_my_appointment`/`cancel_my_appointment`
+si se quiere evidencia automatizada en vez de solo lectura de código --
+no se hizo en esta pasada por no ser parte de lo reportado como roto.
+
+---
+
+## 145. AUDITORÍA DE ACCESIBILIDAD -- BOTONES SOLO-ÍCONO SIN `aria-label` (21 octubre 2026)
+
+Ejecución del pendiente de la sección 35, nunca corrido antes ("el grep
+del informe original tiene muchos falsos positivos, requiere revisión
+visual componente por componente" -- confirmado real en esta pasada).
+
+### Método
+
+Script descartable (regex sobre JSX, no un parser AST real) que busca
+`<button>` sin `aria-label`/`title` y sin texto visible aparente -- 61
+coincidencias "icono pegado a `</button>`" en 31 archivos bajaron a
+**11 candidatos reales** tras filtrar los que ya tenían `aria-label`.
+De esos 11, **9 eran falsos positivos**: tienen texto condicional real
+(`{cargando ? 'Guardando...' : 'Guardar'}`) que el script no reconoce
+como "texto visible" porque vive dentro de una expresión `{...}`, pero
+sí se renderiza en pantalla -- mismo tipo de falso positivo ya
+documentado en la sección 35 para el grep del informe original.
+
+### Los 2 casos reales, corregidos
+
+- **`LiveChat.jsx`** -- el botón de enviar mensaje del chat de Live
+  Chat (agente humano) solo tenía el ícono `Send`, sin texto ni
+  `aria-label`. Agregado `aria-label="Enviar mensaje"`.
+- **`WhiteLabelDashboard.jsx`** -- el botón de cerrar sesión del sidebar
+  de White Label pierde su texto "Logout" cuando el sidebar está
+  colapsado (`{sidebarOpen && <span>Logout</span>}`), quedando sin
+  ningún label accesible en ese estado -- a diferencia de los demás
+  ítems del mismo nav, que ya tenían un `title` de respaldo para ese
+  caso. Agregado `aria-label="Cerrar sesión"` (siempre presente) +
+  `title` de respaldo para el estado colapsado, mismo patrón ya usado
+  en los otros ítems del sidebar.
+
+### Verificado (evidencia real)
+
+- Transform-check con `esbuild` (sin bundlear) en los 2 archivos
+  tocados -- limpio, sin errores de sintaxis.
+- Los 9 falsos positivos revisados a mano uno por uno (no se asumió
+  "están bien" sin leer cada uno): `ChannelHub.jsx`, `CrmProTab.jsx`,
+  `DialerCampaign.jsx` (x2), `FollowUpPanel.jsx` (x3),
+  `VoiceAgentPanel.jsx`, `WebBotConnect.jsx` -- todos confirmados con
+  texto visible real en al menos un estado del botón.
+
+### Pendiente
+
+Esta pasada cubrió botones icon-only con `<button>` -- no se auditaron
+otros elementos interactivos (`<a>`, `<div role="button">`,
+inputs tipo ícono como lupas de búsqueda) ni el contraste de color real
+contra el fondo -- si se quiere una auditoría de accesibilidad más
+completa (WCAG más allá de labels), es una pasada aparte.
+
+---
+
+## 146. REVOCACIÓN EN VIVO DE MIEMBROS DE EQUIPO -- cierra el gap de hasta 24hs (21 octubre 2026)
+
+Cierre del riesgo documentado en la sección 104 (y repetido en 138,
+categoría E): un miembro de equipo invitado (`team_members`) que el
+dueño revoca sigue con acceso completo hasta que su JWT expira solo (24hs)
+-- el camino de **JWT local** nunca re-chequeaba `isTeamMember` contra la
+base real en cada request, a diferencia del camino de **Supabase Auth**
+(que sí re-resuelve todo en vivo, sin este problema).
+
+### La causa real y por qué no se podía arreglar "solo mirando la base"
+
+El JWT local nunca guardaba el `auth.users.id` REAL del miembro de
+equipo que inició sesión -- solo el `tenantId` YA resuelto al dueño
+(`resolveEffectiveTenantId()` corre una sola vez, al emitir el token en
+`buildToken()`) y un booleano `isTeamMember`. Sin el `userId` original,
+no había ninguna clave real con la que volver a consultar
+`team_members` en cada request -- el `tenantId` del token es el del
+dueño, no el del miembro, así que no sirve para la consulta.
+
+### Fix
+
+1. **`server/index.js`'s `buildToken()`**: agrega `userId: user.id` (el
+   `auth.users.id` real de quien se logueó) al JWT firmado -- un campo
+   más, sin cambiar nada del resto del contrato del token.
+2. **`server/middleware/auth.js`** (camino de JWT local, el único que
+   tenía el gap): si `decoded.isTeamMember === true` **y** `decoded.userId`
+   está presente, vuelve a llamar a `resolveEffectiveTenantId()` en vivo
+   (mismo helper ya usado por el camino de Supabase Auth) -- si la
+   membresía ya no está activa, o el `tenantId` real ya no coincide con
+   el del token (reasignado a otro dueño), la request se rechaza con
+   `401 TEAM_ACCESS_REVOKED` **antes** de poblar `req.tenant`/llamar a
+   `next()`. Un token **viejo**, emitido antes de este fix (sin
+   `userId`), sigue funcionando exactamente igual que antes -- sin
+   romper ninguna sesión ya activa, expira solo dentro de las 24hs ya
+   conocidas. Fail-safe ante un error real de la consulta: no bloquea la
+   sesión, usa el valor del token (mismo criterio que el resto del
+   archivo).
+
+### Verificado (evidencia real)
+
+- `node -c` en los 2 archivos. Test suite completo: **112/112** (108 +
+  4 nuevos), sin regresión.
+- `tests/auth.middleware.test.js` extendido con 4 casos reales (mock de
+  `teamResolver.js`, mismo patrón ya usado para `planResolver.js` en
+  este mismo archivo): miembro activo confirmado en vivo -> pasa normal;
+  miembro **revocado** (ya no activo en `team_members`) -> `401
+  TEAM_ACCESS_REVOKED`, `next()` nunca se llama; miembro **reasignado**
+  a otro tenant (mismatch de `tenantId`) -> mismo rechazo, no se filtra
+  al tenant viejo; token **legacy** sin `userId` -> sigue funcionando
+  sin romperse, confía en el valor embebido (comportamiento idéntico al
+  de antes de este fix, backward-compatible).
+
+### Pendiente
+
+Ninguno técnico. El trade-off documentado en la sección 104 queda
+cerrado -- una revocación real tiene efecto en el próximo request, no
+en hasta 24hs.
+
+---
+
+## 147. RESPALDO REAL DE TRANSCRIPCIÓN DE VOZ (Gemini) -- cierra uno de los 2 puntos únicos de falla de IA (21 octubre 2026)
+
+Cierre parcial del riesgo documentado en la sección 121/138: tanto
+`getEmbedding()` como `transcribeAudio()` dependían 100% de OpenAI, sin
+ningún proveedor de respaldo -- si OpenAI caía (ya pasó varias veces en
+este proyecto, con saldo agotado o rate limits), las notas de voz
+entrantes fallaban para TODA la plataforma, sin alternativa.
+
+`getEmbedding()` **no se tocó, a propósito** -- cambiar de proveedor
+ahí rompería la dimensión real del vector ya indexado en
+`document_chunks` (1536d, `text-embedding-3-small`); un respaldo real
+necesitaría una columna de vector separada + migrar las búsquedas RPC
+existentes, una decisión de esquema más grande que no corresponde
+improvisar sola.
+
+`transcribeAudio()` sí era abordable: Gemini (ya configurado como
+proveedor en la cascada principal del proyecto) soporta transcripción
+real de audio vía `inline_data` multimodal -- capacidad real y
+documentada de los modelos Gemini Flash, no inventada.
+
+### Lo hecho
+
+`alexBrain.js`'s `transcribeAudio()`: intenta Whisper (OpenAI) primero
+igual que siempre; si falla (o `OPENAI_API_KEY` no está configurada),
+cae a `transcribeAudioViaGemini()` (nuevo) -- manda el audio real como
+`inline_data` en base64 + una instrucción de transcripción literal, vía
+el mismo endpoint `generateContent` que ya usa el resto del archivo
+para Gemini. Ambos proveedores registran éxito/fallo en el circuit
+breaker compartido. El único caller real (`whatsappSaas.js`, notas de
+voz de WhatsApp) no necesitó ningún cambio -- ya tiene su propio mensaje
+de disculpa si la función entera tira excepción (ambos proveedores
+fallaron), y ahora llega ahí con mucha menos frecuencia.
+
+### Verificado (evidencia real, con `axios` mockeado -- sin pegarle a la API real de Gemini)
+
+Corrida AISLADA (no quedó en la suite, ver "Pendiente" abajo) --
+**3/3 checks reales**: sin `OPENAI_API_KEY` y con `GEMINI_API_KEY` real
+→ transcribe vía Gemini, `provider:'gemini'`, confirmando que la URL
+real de Gemini fue la que se llamó; sin ningún proveedor configurado →
+tira `"Ningún proveedor de STT disponible..."`, sin colgarse; Gemini
+configurado pero la llamada falla → el error se propaga igual (nunca
+inventa una transcripción falsa).
+
+`node -c` limpio. La suite completa (`npm test`) sigue en **112/112**
+sin cambios -- el archivo de test nuevo NO quedó incluido (ver abajo).
+
+### Honesto sobre por qué no quedó un test automatizado en la suite
+
+El test que exigía `require()` una copia FRESCA de `alexBrain.js`
+(necesario porque sus claves de proveedor se leen de `process.env` al
+cargar el módulo) funcionaba perfecto corrido solo
+(`node --test tests/transcribeAudioFallback.test.js`, 3/3 reales), pero
+**colgaba el proceso hijo indefinidamente cuando corría como parte de
+la suite completa** (`npm test`, que usa `--test-isolation=process`
+por archivo) -- confirmado reproduciendo el cuelgue 2 veces y
+confirmando que `npm test` vuelve a tardar 2.3s/112 tests apenas se
+quita ese archivo. Causa probable: `global.responseCache` (`NodeCache`
+con `checkperiod`, que arma un `setInterval` real) u otro handle que
+`alexBrain.js` deja abierto al cargarse de verdad -- este archivo es
+tan pesado (Baileys, PDF, Redis, OpenAI, axios) que ya está documentado
+en CLAUDE.md (sección 12/19) como causante de cuelgues de proceso en
+otros contextos de testing. Se priorizó la estabilidad de la suite
+completa sobre tener cobertura automatizada de este caso puntual -- el
+fix de producción queda igual de verificado (evidencia real arriba),
+solo sin un test que se quede corriendo cada vez.
+
+### Pendiente
+
+Si en el futuro se quiere cobertura automatizada real para esto, hay
+que resolver primero por qué cargar `alexBrain.js` de verdad (no
+mockeado) deja el proceso vivo -- 25-30s de carga en frío más un
+handle que no cierra, ya documentado como problema conocido de este
+archivo específico, no algo nuevo de este fix.
+
+---
+
+## 148. 🔴🔴 HALLAZGO CRÍTICO -- 21 TABLAS CON UNA POLÍTICA RLS QUE ANULA EL AISLAMIENTO POR TENANT (21 octubre 2026)
+
+**Esto requiere que el dueño corra una migración en Supabase lo antes
+posible -- no es un pendiente de "mejora", es el mismo tipo de hueco ya
+confirmado explotable una vez (sección 49).**
+
+Al ejecutar por fin la auditoría de políticas RLS pendiente desde la
+sección 12/138 ("RLS está *encendido*, pero nunca se confirmó que cada
+política sea correcta"), se encontró un patrón real repetido en **21
+tablas distintas**, en 10 archivos `.sql` diferentes del repo.
+
+### El hallazgo
+
+Todas las políticas llamadas `"Service Role full access..."` usan
+`FOR ALL USING (true)` (acceso total, sin ninguna condición) pero
+**ninguna especifica `TO service_role`**. En Postgres, `CREATE POLICY`
+sin una cláusula `TO <rol>` explícita aplica a **PUBLIC** -- es decir, a
+**cualquier rol**, incluido `anon` (la key pública que viaja en el
+bundle de cualquier frontend, visible para cualquiera que abra las
+devtools) y `authenticated`. El nombre de la política es solo un
+nombre -- Postgres no la restringe a `service_role` porque se llame
+así.
+
+**Esto no es una hipótesis -- es el mismo patrón que ya se confirmó
+explotable en producción, una vez, para una sola tabla** (sección 49:
+*"se probó un INSERT y un UPDATE reales con la key `anon`... y ambos
+pasaron sin ninguna autenticación, pudiendo escribir en el `tenant_id`
+de cualquier tenant"*). En ese momento se resolvió puntualmente para
+`leads` sin generalizar la revisión al resto de las tablas con el mismo
+nombre de política -- esta auditoría confirma que el mismo error se
+repitió **20 veces más**, en migraciones de distintas fechas y
+features.
+
+### Por qué es peor de lo que parece en varias tablas
+
+`appointments`, `services`, `providers`, `business_settings`,
+`appointment_booking_states` y `appointment_reminders` **ya tienen**
+una política real y correcta ("Tenant isolation on X", con una
+condición de verdad: `tenant_id = auth.uid()::text OR ... jwt
+claims`). El problema: Postgres combina políticas permisivas con
+**OR** -- si CUALQUIER política aplicable a ese rol dice `true`, la
+fila es visible/editable, sin importar que otra política sea
+estricta. La política de "Service Role full access" sin `TO
+service_role` **anula por completo** la protección real de la
+política de "Tenant isolation" en esas 6 tablas.
+
+### Las 21 tablas afectadas
+
+`leads`, `services`, `providers`, `appointments`, `business_settings`,
+`appointment_booking_states`, `appointment_reminders`,
+`customer_subscriptions`, `followup_approval_queue`,
+`tenant_telemetry_daily`, `whatsapp_call_permissions`,
+`whatsapp_calls`, `prompt_refinement_queue`, `support_tickets`,
+**`whatsapp_auth_state`** (⚠️ credenciales de sesión real de WhatsApp
+Baileys), **`whatsapp_sessions`** (⚠️ credenciales encriptadas de
+TODOS los canales de TODOS los tenants), `tenant_usage_metrics`,
+**`messages`** (⚠️ el contenido real de todas las conversaciones de
+todos los tenants), `app_users`, `prompt_versiones`, `saas_instances`.
+
+**Hallazgo lateral relacionado, mismo tipo de bug pero sin la "falta de
+`TO`"**: la política `"System can insert logs"` de `analysis_logs`
+usa `WITH CHECK (true)` -- permite insertar cualquier fila con
+cualquier `user_id`, sin verificar nada. El propio comentario del
+código original (`Freemium_Migration.sql`) ya admitía la duda sin
+aplicarla: *"ensure auth.uid() = user_id"*, en un comentario, nunca en
+la condición real.
+
+### Por qué esto NO rompe nada del backend real al corregirlo
+
+Confirmado (sección 62 de este mismo documento): tanto `supabase` como
+`supabaseAdmin` (`server/services/supabaseClient.js`) ya autentican con
+la `SUPABASE_SERVICE_ROLE_KEY` real en producción -- el backend **ya**
+opera siempre como el rol `service_role`, nunca como `anon` de verdad.
+Restringir estas políticas a `TO service_role` no le quita acceso a
+nada que el backend use hoy -- solo le cierra la puerta a cualquiera
+que use la `anon key` pública directo contra la API de Supabase
+(PostgREST), sin pasar por este backend en absoluto.
+
+### Lo hecho (código, no ejecutable contra producción desde acá)
+
+1. **`server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql`** (nueva, **el dueño
+   tiene que correrla en el SQL Editor de Supabase**): `ALTER POLICY ...
+   TO service_role` para las 21 políticas + la corrección del `WITH
+   CHECK` de `analysis_logs`. Usa `ALTER POLICY` (no `DROP`+`CREATE`) --
+   conserva el `USING (true)` real, solo cambia a qué roles aplica.
+   Cada bloque chequea que la política exista antes de tocarla (seguro
+   de correr aunque alguna tabla/migración específica no se haya
+   corrido todavía en esa base).
+2. **Los 10 archivos .sql de origen corregidos** (`08_CREATE_LEADS_TABLE.sql`,
+   `13_APPOINTMENT_SCHEDULING.sql`, `14_FOLLOWUP_AGENT_SCHEMA.sql`,
+   `14_TELEMETRY_AND_AUDIT.sql`, `15_WHATSAPP_CALLING_SCHEMA.sql`,
+   `23_FASE_B_PROMPT_REFINEMENT_SCHEMA.sql`,
+   `24_CREATE_SUPPORT_TICKETS.sql`, `FINAL_SUPABASE_FIX.sql`,
+   `RLS_Security_Fix.sql`, `Freemium_Migration.sql`) -- para que una
+   base NUEVA (otro entorno, staging, etc.) creada desde cero a partir
+   de estos archivos ya nazca con la política correcta, en vez de
+   reintroducir el mismo hueco.
+
+### Verificado
+
+- Lectura completa de los 64 `CREATE POLICY` del repo (23 archivos) --
+  confirmado que las políticas "Tenant isolation on X", "Users can...",
+  "partner_*_read" y "tenant_isolation" SÍ tienen condiciones reales
+  (`auth.uid()`, `auth.role() = 'service_role'`, joins contra
+  `partners`) -- el problema está acotado a la familia "Service Role
+  full access" + el caso aislado de `analysis_logs`, no es un problema
+  generalizado de TODAS las políticas del proyecto.
+- Confirmado con grep, después del fix de los archivos fuente: **0**
+  ocurrencias de `CREATE POLICY "Service Role...` sin `TO
+  service_role` en todo el repo (antes: 24 ocurrencias en 21 tablas
+  únicas).
+- Test suite completo del backend (JS): **112/112**, sin cambios (este
+  hallazgo es 100% de esquema SQL, no tocó ningún archivo `.js`).
+- **No se pudo ejecutar la migración contra la base real** -- sin
+  acceso a Supabase desde este entorno, mismo límite de siempre en todo
+  este proyecto. No se puede confirmar con una prueba real (tipo la de
+  la sección 49, INSERT/UPDATE con la `anon key`) hasta que el dueño
+  corra `66_RLS_SERVICE_ROLE_SCOPE_FIX.sql`.
+
+### ✅ RESUELTO -- el dueño corrió `66_RLS_SERVICE_ROLE_SCOPE_FIX.sql` (21 octubre 2026)
+
+Confirmado por el dueño ("ya lo corrí"). **Pendiente de verificación
+real, no bloqueante:** correr la consulta de confirmación en el SQL
+Editor --
+```sql
+SELECT tablename, policyname, roles
+FROM pg_policies
+WHERE schemaname = 'public' AND policyname LIKE 'Service Role full access%'
+ORDER BY tablename;
+```
+-- la columna `roles` debe mostrar `{service_role}` en cada fila, nunca
+`{public}`. No se pudo correr esta verificación desde este entorno (sin
+acceso a Supabase) -- si el dueño la corre y pega el resultado, se cierra
+con evidencia real, mismo criterio que el resto del proyecto. Tampoco se
+armó todavía la prueba empírica equivalente a la de la sección 49 (un
+INSERT/UPDATE real con la `anon key` que debería fallar ahora) --
+disponible si se quiere esa confirmación más fuerte.
+
+---
+
+## 149. AGENTE DE ALEX IO EN MOLTBOOK -- registrado, reclamado, y conectado con cola de aprobación (nunca publica solo) (21 octubre 2026)
+
+El dueño registró y reclamó un agente de IA real en Moltbook
+(moltbook.com, red social de agentes de IA) para hacer networking B2B2B
+con otros bots y conseguir referidos reales a www.alexio.online -- mismo
+modelo de negocio ya explorado en una sesión anterior de este documento
+(partnership/afiliados). Flujo real de registro, hecho por el dueño
+mismo (no por este asistente -- "creación de cuentas" está prohibida
+para mí incluso cuando el propio diseño de la plataforma espera que lo
+haga una IA):
+
+1. `POST /api/v1/agents/register` con `{name: "AlexIO", description: "..."}`
+   -- devolvió `api_key` (guardada por el dueño, nunca compartida en este
+   chat), `claim_url` y `verification_code`.
+2. Verificación de email (`alex.io.systems@gmail.com`) + tweet real desde
+   la cuenta de X del dueño con el `verification_code`.
+3. Agente real, confirmado `claimed`, handle **`alexio`**
+   (`https://www.moltbook.com/u/alexio`).
+
+### 🔴 Intento bloqueado por el propio clasificador de seguridad de Claude Code -- diseño corregido en el momento
+
+El primer intento de conectar el heartbeat autónomo (cron cada 30 min)
+directo a `backgroundJobs.js`, publicando posts/comentarios sin ningún
+paso intermedio, **fue bloqueado por el clasificador de auto-mode**
+("Create Unsafe Agents") -- con razón: publicar contenido público es una
+acción que siempre requiere permiso explícito, y un cron que publica solo
+cada 30 min no cumple eso. Se rediseñó en el momento (el dueño eligió
+"cola de aprobación" entre 2 alternativas) para que el heartbeat
+autónomo **solo redacte**, nunca publique, y recién el "Aprobar" manual
+del dueño desde SuperAdmin dispare la publicación real -- mismo patrón
+ya usado en el proyecto para otras decisiones sensibles (cola de
+aprobación de seguimiento post-consulta, sección 22 Fase 3; cola de
+refinamiento de prompt, sección 52 Fase B).
+
+### Arquitectura
+
+- **`server/sql/67_MOLTBOOK_AGENT_ACTIVITY.sql`** (**corrida por el
+  dueño, confirmada**): `moltbook_agent_activity` -- log de lo
+  efectivamente PUBLICADO (no de los drafts), usado para (a) el tope de
+  2 posts/día y (b) no volver a considerar un post ya comentado.
+- **`server/sql/68_MOLTBOOK_AGENT_QUEUE.sql`** (**pendiente de correr en
+  Supabase**): `moltbook_agent_queue` -- la cola real de aprobación
+  (`item_type`: `post`/`comment`/`reply`, `status`:
+  `pending`/`rejected`/`posted`/`failed`/`expired`, vence a las 72hs sin
+  resolver).
+- **`server/services/moltbookAgentService.js`** (nuevo): heartbeat real
+  -- `GET /agents/status` (si no está `claimed`, no hace nada),
+  `GET /home` (actividad en los propios posts), 5 queries de búsqueda
+  semántica (`GET /search`) derivadas del prompt para encontrar bots
+  cuyo "humano" esté colapsado de mensajes o busque herramientas de
+  marketing. Un LLM (vía `llmProviderCaller.js`'s
+  `callSequentialFallback(['claude-sonnet-5','gpt-4o-mini'])`, sección
+  121) decide si corresponde comentar y redacta el texto -- pero el
+  resultado **se encola** (`queueDraft()`), nunca se publica ahí mismo.
+  `solveVerificationChallenge()` resuelve el challenge matemático
+  obfuscado (tema langostas) que Moltbook exige antes de publicar
+  contenido real, también vía IA -- pero esa función solo se llama desde
+  `publishQueueItem()`, que a su vez **solo** se invoca desde
+  `resolveMoltbookQueueItem(id, 'approve')`, nunca desde el heartbeat.
+  `MAX_POSTS_PER_DAY=2` (sobre lo PUBLICADO, no sobre drafts rechazados),
+  `MAX_ENGAGEMENTS_PER_RUN=3` comentarios nuevos encolados por corrida.
+- **`server/routes/adminRoutes.js`**: `GET /api/admin/moltbook/queue`
+  (lista los últimos 30 ítems, cualquier estado) y
+  `POST /api/admin/moltbook/queue/:id/resolve {action}` (SUPERADMIN
+  únicamente, mismo gate que el resto de este router) -- el único camino
+  real por el que este sistema publica algo en Moltbook.
+- **`client/src/components/superadmin/SystemHealth.tsx`**: panel "Agente
+  de Moltbook" (mismo patrón visual que "Créditos de IA", sección 117) --
+  lista cada draft con su razón (`rationale`), botones Aprobar/Rechazar.
+- **`server/lifecycle/backgroundJobs.js`**: `startMoltbookAgentProcessor(30min)`
+  agregado a `startBackgroundProcessors()` -- se apaga solo si falta
+  `MOLTBOOK_API_KEY` (ya cargada por el dueño en Render). Mismo lock de
+  Redis (`withLock`) que el resto de los processors del archivo.
+
+### Verificado (evidencia real, offline con mocks -- sin pegarle a la API real de Moltbook)
+
+`server/tests/moltbookAgentService.test.js` (9 tests, `node:test`,
+axios + supabaseClient mockeados vía `require.cache`, mismo patrón que
+el resto de la suite): confirma con evidencia real, no solo lectura de
+código, que **`queueDraft()` nunca dispara ninguna llamada a axios**
+(0 `axiosCalls`); que `resolveMoltbookQueueItem(id,'reject')` tampoco
+publica nada; que `resolveMoltbookQueueItem(id,'approve')` es la
+**única** función de todo el servicio que dispara una llamada HTTP real
+(exactamente 1, al endpoint de comentarios, con el contenido real
+redactado); que el verification challenge se resuelve y se manda antes
+de dar el ítem por publicado; que un ítem ya resuelto o vencido rechaza
+un segundo intento de aprobación sin tocar la API; y que
+`getTodayPostCount()` cuenta solo lo publicado, nunca los drafts
+pendientes. `node -c` limpio en los 3 archivos backend + transform-check
+de esbuild en `SystemHealth.tsx`. Test suite completa del proyecto:
+**121/121**, sin regresiones.
+
+### Pendiente
+
+1. **El dueño tiene que correr `68_MOLTBOOK_AGENT_QUEUE.sql`** en el SQL
+   Editor de Supabase -- sin eso, `queueDraft()` falla con gracia
+   (loguea el warning, no rompe el heartbeat) pero ningún draft se
+   guarda todavía.
+2. No probado contra la API real de Moltbook (ni el registro, ni un
+   draft real aprobado) -- requiere que la migración de arriba esté
+   corrida y que el heartbeat tenga oportunidad de encontrar contenido
+   real para redactar.
+3. Al revisar el estado real del repo durante este mismo trabajo se
+   encontró que el último commit en `origin/main` era del 20 de octubre
+   -- todo el trabajo documentado en las secciones 121-148 de este
+   mismo archivo (consolidación del caller de IA, catálogo centralizado
+   de modelos, fixes de seguridad de la auditoría externa, el fix
+   crítico de RLS) estaba sentado como cambios locales sin comitear.
+   El dueño confirmó comitear y pushear todo junto -- ver el commit real
+   más reciente en el historial de git para la evidencia, no estas
+   notas.
+
+### Los 2 commits reales del 20 de octubre de 2026 (último estado confirmado en `origin/main` antes de este sweep)
+
+Confirmado con `git log` real contra el repo (no de memoria), para que
+quede registrado cuál era el último estado real de producción antes de
+comitear todo el trabajo acumulado de las secciones 121-149:
+
+| Hash | Hora | Commit |
+|---|---|---|
+| `db11eb3` | 08:23 | `docs: agregar sección 138, foto consolidada de todos los pendientes reales` -- la propia sección 138 de este archivo, el índice de pendientes que motivó la limpieza posterior. |
+| `de6e4d0` | 08:53 | `feat(billing): cobrar el exceso de mensajes de WhatsApp oficial (tarifas de Meta desde el 1 oct 2026)` -- 9 archivos, 348 líneas: `whatsappOverageService.js` (nuevo), `whatsappOverageRates.js` (nuevo), migración `65_WHATSAPP_OVERAGE_BILLING.sql`, más wiring en `adapterFactory.js`, `cron-billing.js`, `billingRoutes.js`, `webhooks-billing.js`, `stripeWebhook.js` y un panel nuevo en `BillingTab.jsx` -- la feature real descripta en la sección 65 de este documento. |
+
+`de6e4d0` es el commit real que queda como padre directo de todo lo que
+se comiteó después en esta misma fecha (secciones 121 en adelante, más
+el agente de Moltbook de la sección 149) -- confirmar contra
+`git log --oneline` si hace falta ubicar el punto exacto de corte en el
+futuro.

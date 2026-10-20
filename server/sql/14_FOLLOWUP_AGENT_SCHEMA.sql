@@ -106,7 +106,8 @@ ALTER TABLE public.customer_subscriptions ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'customer_subscriptions') THEN
-        CREATE POLICY "Service Role full access" ON public.customer_subscriptions FOR ALL USING (true);
+        -- 21 oct 2026: `TO service_role` -- ver server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
+        CREATE POLICY "Service Role full access" ON public.customer_subscriptions FOR ALL TO service_role USING (true);
     END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_customer_subscriptions_renewal ON public.customer_subscriptions (tenant_id, status, renews_at);
@@ -138,7 +139,8 @@ ALTER TABLE public.followup_approval_queue ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'followup_approval_queue') THEN
-        CREATE POLICY "Service Role full access" ON public.followup_approval_queue FOR ALL USING (true);
+        -- 21 oct 2026: `TO service_role` -- ver server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
+        CREATE POLICY "Service Role full access" ON public.followup_approval_queue FOR ALL TO service_role USING (true);
     END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_followup_approval_queue_status ON public.followup_approval_queue (tenant_id, status, expires_at);

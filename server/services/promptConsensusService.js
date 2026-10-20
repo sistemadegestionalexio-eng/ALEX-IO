@@ -23,6 +23,7 @@
 
 const circuitBreaker = require('./circuitBreaker');
 const { callClaude, callOpenAI, stripJsonFences } = require('./llmProviderCaller');
+const { MODELS } = require('../config/aiModels');
 
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
@@ -47,12 +48,12 @@ const TIMEOUT_MS = 25000;
 const SYSTEM_MSG = 'Eres un arquitecto de prompts para SaaS conversacional. Responde únicamente JSON válido.';
 
 const PROVIDERS = {
-    'gpt-4o-mini': async (prompt) => {
+    [MODELS.OPENAI_CHAT]: async (prompt) => {
         const text = await callOpenAI(SYSTEM_MSG, prompt, { timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('OPENAI');
         return text;
     },
-    'claude-sonnet-5': async (prompt) => {
+    [MODELS.CLAUDE]: async (prompt) => {
         const text = await callClaude(SYSTEM_MSG, prompt, { maxTokens: 2000, timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('CLAUDE');
         return text;
@@ -62,8 +63,8 @@ const PROVIDERS = {
 /** Hasta `max` proveedores sanos (key configurada + circuit breaker no lo tumbó), en orden de prioridad. */
 function healthyProviders(max = 2) {
     const priority = [
-        ['gpt-4o-mini', OPENAI_KEY, 'OPENAI'],
-        ['claude-sonnet-5', ANTHROPIC_KEY, 'CLAUDE']
+        [MODELS.OPENAI_CHAT, OPENAI_KEY, 'OPENAI'],
+        [MODELS.CLAUDE, ANTHROPIC_KEY, 'CLAUDE']
     ];
     return priority
         .filter(([, key, breakerName]) => key && circuitBreaker.isAvailable(breakerName))
@@ -82,7 +83,7 @@ async function generateConsensusPrompt(jsonMetaPrompt) {
             PROVIDERS[name](jsonMetaPrompt)
                 .then(text => ({ provider: name, text }))
                 .catch(err => {
-                    const breakerName = name === 'gpt-4o-mini' ? 'OPENAI' : 'CLAUDE';
+                    const breakerName = name === MODELS.OPENAI_CHAT ? 'OPENAI' : 'CLAUDE';
                     circuitBreaker.recordFailure(breakerName, err.message);
                     throw err;
                 })

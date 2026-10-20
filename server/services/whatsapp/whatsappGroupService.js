@@ -22,6 +22,7 @@ const { jidNormalizedUser } = require('@whiskeysockets/baileys');
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../supabaseClient');
 const { loadInstanceConfig } = require('../instanceLoader');
 const { callSequentialFallback } = require('../llmProviderCaller');
+const { FALLBACK_CHAINS } = require('../../config/aiModels');
 const { notifyOwner } = require('../ownerNotifyService');
 const { logBotEvent } = require('./botTelemetry');
 const { whatsappSockets } = require('./whatsappRuntimeState');
@@ -105,7 +106,7 @@ Generá UN solo mensaje breve (máximo 300 caracteres) que aporte valor real al 
 Respondé ÚNICAMENTE con el texto del mensaje final, sin comillas ni explicación.${botConfig.customPrompt ? `\n\nCONTEXTO REAL DEL NEGOCIO:\n${botConfig.customPrompt}` : ''}`;
 
     const result = await callSequentialFallback(
-        ['claude-sonnet-5', 'gpt-4o-mini', 'deepseek-chat'],
+        FALLBACK_CHAINS.CLAUDE_THEN_OPENAI_THEN_DEEPSEEK,
         systemPrompt,
         'Generá el mensaje de valor para el grupo.',
         { maxTokens: 150, timeout: 15000 }

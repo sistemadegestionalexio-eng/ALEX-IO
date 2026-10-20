@@ -38,6 +38,7 @@ const { trackAIUsage } = require('./aiCostTracker');
 const circuitBreaker = require('./circuitBreaker');
 const { withTrace } = require('./observability');
 const { callOpenAI: llmCallOpenAI, callDeepSeek: llmCallDeepSeek, callSequentialFallback: llmCallSequentialFallback, stripJsonFences: llmStripJsonFences } = require('./llmProviderCaller');
+const { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K } = require('../config/aiModels');
 const memoryService = (() => { try { return require('./memoryService'); } catch(e) { return { getMemories: async () => [], saveMemory: async () => {} }; } })();
 const contextAssembler = (() => { try { return require('./contextAssembler'); } catch(e) { return { assemble: async () => '' }; } })();
 const { upsertLeadPro } = (() => { try { return require('./crmProService'); } catch(e) { return { upsertLeadPro: async () => {} }; } })();
@@ -75,12 +76,7 @@ const AI_BUDGETS = {
     anthropic: Number.parseFloat(process.env.ANTHROPIC_BUDGET_USD || ''),
     minimax: Number.parseFloat(process.env.MINIMAX_BUDGET_USD || '')
 };
-const MODEL_COST_PER_1K = {
-    'gemini-3.5-flash': 0.000075,
-    'minimax-abab6.5s-chat': 0.00010,
-    'deepseek-chat': 0.00014,
-    'gpt-4o-mini': 0.00015,
-};
+const MODEL_COST_PER_1K = QUICK_COST_PER_1K;
 const BUDGET_PER_REQUEST = 0.02; // USD cap per interaction
 
 /**
@@ -155,7 +151,7 @@ async function getEmbedding(text) {
     if (!OPENAI_KEY) return null;
     try {
         const res = await axios.post('https://api.openai.com/v1/embeddings', {
-            model: 'text-embedding-3-small',
+            model: MODELS.OPENAI_EMBEDDING,
             input: text.replace(/\n/g, ' ')
         }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 3000 });
         return res.data.data[0].embedding;
@@ -312,7 +308,7 @@ function selectModel(complexity, estimatedTokens) {
     const openaiOk = OPENAI_KEY && circuitBreaker.isAvailable('OPENAI');
 
     const availability = { openai: openaiOk, minimax: minimaxOk, deepseek: deepseekOk, gemini: geminiOk };
-    const modelName = { openai: 'gpt-4o-mini', minimax: 'minimax-abab6.5s-chat', deepseek: 'deepseek-chat', gemini: 'gemini-3.5-flash' };
+    const modelName = { openai: MODELS.OPENAI_CHAT, minimax: MODELS.MINIMAX, deepseek: MODELS.DEEPSEEK, gemini: MODELS.GEMINI };
 
     // Prioridad por tier: el más barato/rápido primero, siempre que esté
     // realmente disponible; OpenAI como red de contención confiable en cada
@@ -326,9 +322,9 @@ function selectModel(complexity, estimatedTokens) {
     // cargar -- revertir a minimax primero en simple/conversational una vez
     // que el chequeo de Salud del Sistema confirme la key real configurada.
     const PRIORITY = {
-        simple: ['deepseek', 'openai', 'minimax', 'gemini'],
-        conversational: ['deepseek', 'openai', 'minimax', 'gemini'],
-        complex: ['deepseek', 'openai', 'minimax', 'gemini']
+        simple: CHAT_CASCADE_PRIORITY,
+        conversational: CHAT_CASCADE_PRIORITY,
+        complex: CHAT_CASCADE_PRIORITY
     };
     const maxTokensByTier = { simple: 512, conversational: 1024, complex: 2048 };
 
@@ -419,10 +415,10 @@ console.log(`   - Anthropic/Claude: ${configured(ANTHROPIC_KEY)} (AUDITORÍA DE 
 async function getBookingToolCandidates() {
     const candidates = [];
     if (openai && circuitBreaker.isAvailable('OPENAI')) {
-        candidates.push({ client: openai, provider: 'OPENAI', model: 'gpt-4o-mini' });
+        candidates.push({ client: openai, provider: 'OPENAI', model: MODELS.OPENAI_CHAT });
     }
     if (deepseekClient && circuitBreaker.isAvailable('DEEPSEEK')) {
-        candidates.push({ client: deepseekClient, provider: 'DEEPSEEK', model: 'deepseek-chat' });
+        candidates.push({ client: deepseekClient, provider: 'DEEPSEEK', model: MODELS.DEEPSEEK });
     }
     return candidates;
 }
@@ -1095,7 +1091,7 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             if (!MINIMAX_KEY || !circuitBreaker.isAvailable('MINIMAX')) throw new Error('MINIMAX_UNAVAILABLE');
             const url = `https://api.minimax.chat/v1/text_generation/chat_completion_v2?GroupId=${MINIMAX_GROUP_ID}`;
             const mmRes = await axios.post(url, {
-                model: 'abab6.5s-chat',
+                model: MODELS.MINIMAX_API_MODEL,
                 messages: [{ role: 'system', content: systemPrompt }, ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text })), { role: 'user', content: normalizedUserMsg }],
                 max_tokens: maxTokens
             }, { headers: { Authorization: `Bearer ${MINIMAX_KEY}`, 'Content-Type': 'application/json' }, timeout: 5000 });
@@ -1105,28 +1101,28 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             // MiniMax es OpenAI-compatible -- mismo shape de `usage` (confirmado
             // contra su doc real antes de usarlo), misma razón que arriba.
             const mmUsage = mmRes.data.usage;
-            return { text, model: 'minimax-abab6.5s', usage: { tokensIn: mmUsage?.prompt_tokens || 0, tokensOut: mmUsage?.completion_tokens || 0 } };
+            return { text, model: MODELS.MINIMAX, usage: { tokensIn: mmUsage?.prompt_tokens || 0, tokensOut: mmUsage?.completion_tokens || 0 } };
         }
 
         // --- DEEPSEEK ---
         if (modelName.startsWith('deepseek')) {
             if (!DEEPSEEK_KEY || !circuitBreaker.isAvailable('DEEPSEEK')) throw new Error('DEEPSEEK_UNAVAILABLE');
             const dsRes = await axios.post('https://api.deepseek.com/v1/chat/completions', {
-                model: 'deepseek-chat',
+                model: MODELS.DEEPSEEK,
                 messages: [{ role: 'system', content: systemPrompt }, ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text })), { role: 'user', content: normalizedUserMsg }]
             }, { headers: { Authorization: `Bearer ${DEEPSEEK_KEY}` }, timeout: 5000 });
             const text = dsRes.data.choices[0].message.content;
             if (!text) throw new Error('DEEPSEEK_EMPTY_RESPONSE');
             circuitBreaker.recordSuccess('DEEPSEEK');
             const dsUsage = dsRes.data.usage;
-            return { text, model: 'deepseek-chat', usage: { tokensIn: dsUsage?.prompt_tokens || 0, tokensOut: dsUsage?.completion_tokens || 0 } };
+            return { text, model: MODELS.DEEPSEEK, usage: { tokensIn: dsUsage?.prompt_tokens || 0, tokensOut: dsUsage?.completion_tokens || 0 } };
         }
 
         // --- OPENAI ---
-        if (modelName === 'gpt-4o-mini') {
+        if (modelName === MODELS.OPENAI_CHAT) {
             if (!OPENAI_KEY || !circuitBreaker.isAvailable('OPENAI')) throw new Error('OPENAI_UNAVAILABLE');
             const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
-                model: 'gpt-4o-mini',
+                model: MODELS.OPENAI_CHAT,
                 messages: [{ role: 'system', content: systemPrompt }, ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text })), { role: 'user', content: normalizedUserMsg }]
             }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 6000 });
             const text = completion.data.choices[0].message.content;
@@ -1137,7 +1133,7 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             // el EXECUTION LOOP de más abajo, un solo call site para los 4
             // proveedores (antes solo OpenAI se trackeaba desde este archivo,
             // gemini/minimax/deepseek nunca -- ver panel de Créditos de IA).
-            return { text, model: 'gpt-4o-mini', usage: { tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 } };
+            return { text, model: MODELS.OPENAI_CHAT, usage: { tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 } };
         }
 
         throw new Error('MODEL_NOT_SUPPORTED');
@@ -1149,7 +1145,7 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
     // ver el comentario ahí arriba para el bug real que esto reemplaza.
     // Cada intento fallido registra su propio circuitBreaker.recordFailure,
     // no solo el primero.
-    const providerMap = { 'gemini-3.5-flash': 'GEMINI', 'minimax-abab6.5s-chat': 'MINIMAX', 'deepseek-chat': 'DEEPSEEK', 'gpt-4o-mini': 'OPENAI' };
+    const providerMap = { [MODELS.GEMINI]: 'GEMINI', [MODELS.MINIMAX]: 'MINIMAX', [MODELS.DEEPSEEK]: 'DEEPSEEK', [MODELS.OPENAI_CHAT]: 'OPENAI' };
     for (let i = 0; i < decision.candidates.length; i++) {
         const candidateModel = decision.candidates[i];
         const label = i === 0 ? 'Target' : `Fallback #${i}`;
@@ -1217,14 +1213,13 @@ Devuelve SOLO JSON:
                 const userPayload = `USUARIO DIJO: ${normalizedUserMsg}\nBOT QUIERE RESPONDER: ${responseText}`;
 
                 console.log(`🛡️ [SYNC RISK GATE] Evaluando salida de ALTO RIESGO...`);
-                // claude-3-haiku-20240307 (marzo 2024) -- mismo tipo de bug ya
-                // encontrado y corregido dos veces esta sesión (modelo Claude
-                // retirado). No se pudo probar en vivo acá (sin
-                // ANTHROPIC_API_KEY configurada localmente), pero
-                // claude-haiku-4-5 es la actualización directa (mismo tier
-                // rápido/económico) y un modelo real vigente confirmado.
+                // El modelo real vive en config/aiModels.js (MODELS.CLAUDE_FAST)
+                // -- antes estaba escrito acá como literal ('claude-3-haiku-
+                // 20240307', luego 'claude-haiku-4-5' a mano), mismo tipo de bug
+                // ya encontrado y corregido dos veces esta sesión (modelo Claude
+                // retirado, sin aviso hasta que se investigaba a mano).
                 const complianceRes = await withTrace('compliance.sync', { complexity, hasPII }, () => axios.post('https://api.anthropic.com/v1/messages', {
-                    model: 'claude-haiku-4-5',
+                    model: MODELS.CLAUDE_FAST,
                     max_tokens: 150,
                     temperature: 0,
                     system: complianceSystemMessage,
@@ -1527,7 +1522,7 @@ Extrae la información del usuario en un objeto JSON estricto con esta estructur
         if (geminiOk) {
             // --- Gemini path (con fallback real a OpenAI/DeepSeek si falla) ---
             try {
-                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_KEY}`;
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.GEMINI}:generateContent?key=${GEMINI_KEY}`;
                 const contents = [];
                 history.slice(-15).forEach(h => {
                     contents.push({ role: h.role === 'assistant' ? 'model' : 'user', parts: [{ text: h.content || h.text || "" }] });
@@ -1594,7 +1589,7 @@ async function translateIncomingMessage(text, targetLang = 'es') {
     if (geminiDead && OPENAI_KEY) {
         try {
             const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
-                model: 'gpt-4o-mini',
+                model: MODELS.OPENAI_CHAT,
                 messages: [
                     { role: 'system', content: `Analiza el texto. Si ya está en idioma '${targetLang}', devuélvelo exacto. Si está en otro idioma, tradúcelo naturalmente a '${targetLang}'. Devuelve SOLO el resultado, sin explicaciones.` },
                     { role: 'user', content: text }
@@ -1624,8 +1619,9 @@ async function translateIncomingMessage(text, targetLang = 'es') {
     }
 
     try {
-        // Use gemini-3.5-flash for maximum stability/latency in translation task
-        const model = 'gemini-3.5-flash';
+        // Modelo real en config/aiModels.js (MODELS.GEMINI) -- elegido por
+        // estabilidad/latencia para esta tarea de traducción.
+        const model = MODELS.GEMINI;
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
         const prompt = `Analiza el texto. Si ya está en idioma ISO '${targetLang}', devuelve exacto el mismo texto. Si está en OTRO idioma, tradúcelo de forma natural a '${targetLang}'. Devuelve SOLO la traducción o el texto original, sin explicaciones, comillas ni prefijos. Texto: "${text}"`;
 
@@ -1657,7 +1653,7 @@ async function translateIncomingMessage(text, targetLang = 'es') {
             try {
                 console.log(`🚀 [Translator] Usando Fallback OpenAI para traducción...`);
                 const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
-                    model: 'gpt-4o-mini',
+                    model: MODELS.OPENAI_CHAT,
                     messages: [
                         { role: 'system', content: `Traduce de forma natural a '${targetLang}'. Devuelve SOLO la traducción.` },
                         { role: 'user', content: text }
@@ -1677,30 +1673,78 @@ async function translateIncomingMessage(text, targetLang = 'es') {
 }
 
 /**
- * Transcribe un archivo de audio usando OpenAI Whisper.
+ * Respaldo real de transcripción vía Gemini (multimodal, audio como
+ * `inline_data` base64 -- capacidad real y documentada de los modelos
+ * Gemini Flash, no inventada). Solo se intenta si Whisper (abajo) falla o
+ * no está configurado -- nunca es el camino primario.
+ */
+async function transcribeAudioViaGemini(audioBuffer) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.GEMINI}:generateContent?key=${GEMINI_KEY}`;
+    const payload = {
+        contents: [{
+            role: 'user',
+            parts: [
+                { inline_data: { mime_type: 'audio/ogg', data: audioBuffer.toString('base64') } },
+                { text: 'Transcribí este audio literalmente, en el mismo idioma en que fue dicho. Devolvé SOLO la transcripción, sin comillas ni texto adicional.' }
+            ]
+        }],
+        generationConfig: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } }
+    };
+    const res = await axios.post(url, payload, { timeout: 15000 });
+    const text = res.data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error('GEMINI_STT_EMPTY_RESPONSE');
+    return text.trim();
+}
+
+/**
+ * Transcribe un archivo de audio real -- Whisper (OpenAI) primero, con
+ * respaldo real en Gemini si Whisper falla o no está configurado.
+ *
+ * 21 octubre 2026 (CLAUDE.md sección 121/138): antes esto dependía 100%
+ * de OpenAI -- si caía (rate limit, sin crédito, lo que sea), cualquier
+ * nota de voz real fallaba para TODA la plataforma, sin ningún respaldo.
+ * Mismo criterio de resiliencia ya aplicado al resto del proyecto esta
+ * sesión -- nunca un solo proveedor sin alternativa. El caller
+ * (`whatsappSaas.js`) ya tiene su propio mensaje de disculpa genérico si
+ * los DOS fallan -- este cambio reduce cuántas veces se llega a ese caso,
+ * no cambia el contrato de la función (sigue tirando una excepción si
+ * ningún proveedor responde).
  */
 async function transcribeAudio(audioBuffer) {
-    if (!openai) throw new Error('OpenAI no configurado para STT');
-
-    // Whisper requires a file, so we write the buffer to a temp file
-    const tmpFilePath = path.join(os.tmpdir(), `audio_${Date.now()}.ogg`);
-    fs.writeFileSync(tmpFilePath, audioBuffer);
-
-    try {
-        const transcription = await openai.audio.transcriptions.create({
-            file: fs.createReadStream(tmpFilePath),
-            model: 'whisper-1',
-            response_format: 'text' // Returns a raw string directly
-        });
-        return { text: transcription };
-    } catch (err) {
-        console.error('❌ Error en STT Whisper:', err);
-        throw err;
-    } finally {
-        if (fs.existsSync(tmpFilePath)) {
-            fs.unlinkSync(tmpFilePath);
+    if (openai) {
+        const tmpFilePath = path.join(os.tmpdir(), `audio_${Date.now()}.ogg`);
+        try {
+            // Whisper requires a file, so we write the buffer to a temp file
+            fs.writeFileSync(tmpFilePath, audioBuffer);
+            const transcription = await openai.audio.transcriptions.create({
+                file: fs.createReadStream(tmpFilePath),
+                model: MODELS.OPENAI_WHISPER,
+                response_format: 'text' // Returns a raw string directly
+            });
+            circuitBreaker.recordSuccess('OPENAI');
+            return { text: transcription, provider: 'openai' };
+        } catch (err) {
+            console.error('❌ [STT] Whisper (OpenAI) falló, probando el respaldo de Gemini:', err.message);
+            circuitBreaker.recordFailure('OPENAI', err.message);
+        } finally {
+            if (fs.existsSync(tmpFilePath)) {
+                fs.unlinkSync(tmpFilePath);
+            }
         }
     }
+
+    if (GEMINI_KEY && circuitBreaker.isAvailable('GEMINI')) {
+        try {
+            const text = await transcribeAudioViaGemini(audioBuffer);
+            circuitBreaker.recordSuccess('GEMINI');
+            return { text, provider: 'gemini' };
+        } catch (err) {
+            console.error('❌ [STT] Respaldo de Gemini también falló:', err.message);
+            circuitBreaker.recordFailure('GEMINI', err.message);
+        }
+    }
+
+    throw new Error('Ningún proveedor de STT disponible (OpenAI Whisper y Gemini fallaron o no están configurados).');
 }
 
 // --- SHADOW COMPLIANCE AUDITOR (Claude Sonnet 5, con fallback a OpenAI) ---
@@ -1749,7 +1793,7 @@ BOT RESPONDIÓ: ${aiResponse}
 `;
 
         const result = await llmCallSequentialFallback(
-            ['claude-sonnet-5', 'gpt-4o-mini'],
+            FALLBACK_CHAINS.CLAUDE_THEN_OPENAI,
             complianceSystemMessage,
             userPayload,
             { maxTokens: 250, jsonMode: true }
@@ -1829,7 +1873,7 @@ Bot: ${botRes}`;
         // Try Gemini first, fallback to OpenAI
         if (GEMINI_KEY) {
             try {
-                const res = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_KEY}`, {
+                const res = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/${MODELS.GEMINI}:generateContent?key=${GEMINI_KEY}`, {
                     contents: [{ role: 'user', parts: [{ text: extractionPrompt }] }],
                     generationConfig: { temperature: 0.1, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } }
                 }, { timeout: 15000 });
@@ -1844,7 +1888,7 @@ Bot: ${botRes}`;
             try {
                 const openaiClient = new OpenAI({ apiKey: OPENAI_KEY });
                 const res = await openaiClient.chat.completions.create({
-                    model: 'gpt-4o-mini',
+                    model: MODELS.OPENAI_CHAT,
                     messages: [{ role: 'user', content: extractionPrompt }],
                     temperature: 0.1,
                     response_format: { type: 'json_object' },

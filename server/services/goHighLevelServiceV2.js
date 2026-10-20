@@ -119,6 +119,17 @@ class GoHighLevelServiceV2 {
                 );
             }
 
+            // 21 octubre 2026: v1 (goHighLevelService.js) ya crea una
+            // oportunidad en el pipeline configurado cuando el lead es HOT
+            // -- v2 nunca lo tuvo (pendiente desde la sección 56 de
+            // CLAUDE.md). Mismo criterio: solo corre si el tenant configuró
+            // GHL_PIPELINE_ID, nunca bloquea el sync del contacto si falla.
+            if (contactId && leadData.temperature === 'HOT') {
+                await this.createOpportunity(contactId, leadData, freshCredentials).catch(e =>
+                    console.warn('[GHL v2] No se pudo crear la oportunidad:', e.message)
+                );
+            }
+
             return { contactId, credentials: freshCredentials };
         } catch (error) {
             console.error('❌ [GHL v2 Error]:', error.response?.data?.message || error.message);
@@ -135,6 +146,43 @@ class GoHighLevelServiceV2 {
 
         await axios.post(`${GHL_BASE_URL}/contacts/${contactId}/notes`, {
             body: `🤖 ALEX IO Bot — Resumen de Conversación\n\n${summary}\n\n[Lead Score: ${score || 0}/100]`
+        }, {
+            headers,
+            timeout: TIMEOUT_MS
+        });
+    }
+
+    /**
+     * Crea una oportunidad en el pipeline configurado, mismo disparador que
+     * v1 (lead HOT). Reusa `GHL_PIPELINE_ID` -- misma variable que ya usa
+     * goHighLevelService.js (v1), no se inventa una segunda.
+     *
+     * ⚠️ Forma del payload (`name`/`pipelineId`/`locationId`/`contactId`/
+     * `status`/`monetaryValue`/`source`) tomada de la documentación pública
+     * de la API v2/LeadConnector de Opportunities -- NO verificada contra
+     * una cuenta real de GHL (sin credenciales reales en este entorno,
+     * mismo tipo de limitación ya documentada para otros conectores en
+     * CLAUDE.md). Confirmar el shape exacto contra la primera llamada real
+     * antes de depender de esto en producción.
+     */
+    static async createOpportunity(contactId, leadData, credentials) {
+        const pipelineId = process.env.GHL_PIPELINE_ID;
+        if (!pipelineId || !credentials?.ghlLocationId) return;
+
+        const headers = {
+            'Authorization': `Bearer ${credentials.ghlAccessToken}`,
+            'Content-Type':  'application/json',
+            'Version':        API_VERSION
+        };
+
+        await axios.post(`${GHL_BASE_URL}/opportunities/`, {
+            pipelineId,
+            locationId:    credentials.ghlLocationId,
+            name:          `Lead WhatsApp - ${leadData.name || 'Anónimo'}`,
+            contactId,
+            status:        'open',
+            monetaryValue: 0,
+            source:        'ALEX IO WhatsApp'
         }, {
             headers,
             timeout: TIMEOUT_MS

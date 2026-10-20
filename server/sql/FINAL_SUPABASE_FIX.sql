@@ -80,30 +80,34 @@ BEGIN
 END $$;
 
 -- 4. CREATE SERVICE ROLE POLICIES (Access for Backend)
-DO $$ 
+DO $$
 BEGIN
-    -- This allows full access to the backend using the service role or authenticated keys.
+    -- 21 oct 2026: `TO service_role` agregado a las 4 -- el comentario
+    -- original ("service role or authenticated keys") era exactamente el
+    -- malentendido real: sin `TO service_role`, Postgres aplica la
+    -- política a PUBLIC (cualquier rol vía PostgREST, incluido `anon`),
+    -- no solo al backend. Ver server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'whatsapp_auth_state') THEN
         IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'whatsapp_auth_state') THEN
-            CREATE POLICY "Service Role full access" ON public.whatsapp_auth_state FOR ALL USING (true);
+            CREATE POLICY "Service Role full access" ON public.whatsapp_auth_state FOR ALL TO service_role USING (true);
         END IF;
     END IF;
 
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'whatsapp_sessions') THEN
         IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'whatsapp_sessions') THEN
-            CREATE POLICY "Service Role full access" ON public.whatsapp_sessions FOR ALL USING (true);
+            CREATE POLICY "Service Role full access" ON public.whatsapp_sessions FOR ALL TO service_role USING (true);
         END IF;
     END IF;
 
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'tenant_usage_metrics') THEN
         IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'tenant_usage_metrics') THEN
-            CREATE POLICY "Service Role full access" ON public.tenant_usage_metrics FOR ALL USING (true);
+            CREATE POLICY "Service Role full access" ON public.tenant_usage_metrics FOR ALL TO service_role USING (true);
         END IF;
     END IF;
-    
+
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'messages') THEN
         IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'messages') THEN
-            CREATE POLICY "Service Role full access" ON public.messages FOR ALL USING (true);
+            CREATE POLICY "Service Role full access" ON public.messages FOR ALL TO service_role USING (true);
         END IF;
     END IF;
 END $$;

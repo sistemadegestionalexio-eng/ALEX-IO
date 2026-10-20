@@ -47,6 +47,7 @@ const optOutService = require('./optOutService');
 const { notifyOwner } = require('./ownerNotifyService');
 const { createApprovalToken } = require('../utils/followupApprovalToken');
 const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
+const { FALLBACK_CHAINS } = require('../config/aiModels');
 const { createNotification } = require('./notificationService');
 
 const BACKEND_URL = process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
@@ -209,7 +210,7 @@ Contexto adicional: ${context || 'ninguno'}`;
     // beneficie de razonamiento extendido -- lo apaga explícito porque
     // Sonnet 5 corre thinking adaptativo por default si se omite.
     const result = await callSequentialFallback(
-        ['claude-sonnet-5', 'gpt-4o-mini'],
+        FALLBACK_CHAINS.CLAUDE_THEN_OPENAI,
         systemPrompt,
         userPayload,
         { maxTokens: 150, timeout: 15000 }
@@ -1042,7 +1043,7 @@ Marcá at_risk=true SOLO ante señales claras (queja explícita, pedido de cance
     // temperature:0 solo aplica a la llamada de OpenAI -- callClaude ignora
     // cualquier opción que no reconoce (Sonnet 5 rechaza temperature no-default).
     const result = await callSequentialFallback(
-        ['claude-sonnet-5', 'gpt-4o-mini'],
+        FALLBACK_CHAINS.CLAUDE_THEN_OPENAI,
         systemPrompt,
         userPayload,
         { maxTokens: 150, timeout: 15000, jsonMode: true, temperature: 0 }

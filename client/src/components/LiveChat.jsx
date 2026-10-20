@@ -416,6 +416,7 @@ export default function LiveChat({ instanceId, tenantId }) {
                             <button
                                 type="submit"
                                 disabled={!input.trim() || sending}
+                                aria-label="Enviar mensaje"
                                 className="bg-[#F97316] hover:bg-[#EA6A0C] disabled:opacity-50 text-white rounded-lg px-4 transition-colors flex items-center justify-center gap-2 font-bold"
                             >
                                 <Send size={18} />

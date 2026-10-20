@@ -28,7 +28,8 @@ CREATE POLICY "Tenant isolation on telemetry" ON public.tenant_telemetry_daily F
 
 -- Service Role Bypass Policy
 DROP POLICY IF EXISTS "Service Role full access on telemetry" ON public.tenant_telemetry_daily;
-CREATE POLICY "Service Role full access on telemetry" ON public.tenant_telemetry_daily FOR ALL USING (true);
+-- 21 oct 2026: `TO service_role` agregado -- ver server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
+CREATE POLICY "Service Role full access on telemetry" ON public.tenant_telemetry_daily FOR ALL TO service_role USING (true);
 
 
 -- 2. Telemetry Retrieval RPC Function

@@ -43,6 +43,48 @@ function isProviderConfigured(name) {
     }
 }
 
+// 20 octubre 2026: el dueño pidió explícitamente no tener que enterarse a
+// mano la próxima vez que un proveedor de IA retire/renombre un modelo
+// (ya pasó 3 veces en este proyecto -- ver config/aiModels.js). Un
+// proveedor "no disponible" en UNA sola corrida puede ser un blip
+// transitorio (rate limit, timeout de red) -- esto distingue eso de un
+// proveedor que viene fallando sostenido varios días, que es la señal
+// real de "el ID del modelo quedó inválido" (requiere arreglarlo a mano
+// en config/aiModels.js, nunca se auto-corrige solo).
+const PERSISTENT_FAILURE_DAYS = 2;
+
+/**
+ * Mira las últimas (PERSISTENT_FAILURE_DAYS - 1) corridas YA GUARDADAS y
+ * devuelve los proveedores que, sumando la corrida de HOY, vienen
+ * fallando (configurados pero no disponibles) en TODAS ellas -- sostenido
+ * en el tiempo, no un blip de una sola corrida.
+ */
+async function getPersistentlyFailingProviders(currentAiProviders) {
+    const todayDown = Object.entries(currentAiProviders || {})
+        .filter(([, v]) => v.configured && !v.available)
+        .map(([name]) => name);
+    if (todayDown.length === 0 || !isSupabaseEnabled) return [];
+
+    try {
+        const { data, error } = await supabase
+            .from('daily_stress_test_results')
+            .select('ai_providers')
+            .order('run_at', { ascending: false })
+            .limit(PERSISTENT_FAILURE_DAYS - 1);
+        if (error || !data || data.length < PERSISTENT_FAILURE_DAYS - 1) return [];
+
+        return todayDown.filter(name =>
+            data.every(row => {
+                const p = row.ai_providers?.[name];
+                return p && p.configured === true && p.available === false;
+            })
+        );
+    } catch (e) {
+        console.warn('⚠️ [DailyStressTest] Chequeo de fallas persistentes falló:', e.message);
+        return [];
+    }
+}
+
 // Lee el estado real del circuit breaker (ya alimentado por tráfico de
 // producción real) -- gratis, sin llamadas nuevas a ninguna API de pago.
 function checkAiProvidersHealth() {
@@ -127,6 +169,7 @@ async function runHallucinationTest() {
 
 async function judgeHallucination(transcript) {
     const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
+    const { FALLBACK_CHAINS } = require('../config/aiModels');
 
     const transcriptText = transcript.map((t, i) => `Turno ${i + 1}\nCliente: ${t.user}\nBot: ${t.bot}`).join('\n\n');
     const systemMsg = 'Sos un auditor de compliance estricto. Respondés SOLO JSON, sin markdown ni texto extra.';
@@ -142,7 +185,7 @@ ${transcriptText}
 Devolvé SOLO JSON: {"hallucinated": true|false, "reason": "explicación breve -- si hallucinated=true, citá la frase EXACTA del BOT (no del cliente) que confirma el dato falso"}`;
 
     const result = await callSequentialFallback(
-        ['claude-sonnet-5', 'gpt-4o-mini', 'deepseek-chat'],
+        FALLBACK_CHAINS.CLAUDE_THEN_OPENAI_THEN_DEEPSEEK,
         systemMsg,
         judgePrompt,
         { maxTokens: 300, temperature: 0, jsonMode: true }
@@ -256,6 +299,10 @@ function buildAlertEmail(row) {
     if (row.supabase_latency_ms && row.supabase_latency_ms > THRESHOLDS.SUPABASE_LATENCY_DEGRADED_MS) problems.push(`🟡 Latencia de Supabase alta: ${row.supabase_latency_ms}ms (umbral ${THRESHOLDS.SUPABASE_LATENCY_DEGRADED_MS}ms)`);
     const downProviders = Object.entries(row.ai_providers || {}).filter(([, v]) => v.configured && !v.available).map(([k]) => k);
     if (downProviders.length) problems.push(`🟡 Proveedores de IA configurados pero no disponibles: ${downProviders.join(', ')}`);
+    const persistentlyFailing = row.raw_details?.persistently_failing_providers || [];
+    if (persistentlyFailing.length) {
+        problems.push(`🔧 ${persistentlyFailing.join(', ')} lleva ${PERSISTENT_FAILURE_DAYS}+ días seguidos fallando (no un blip transitorio) -- probablemente el ID del modelo configurado quedó inválido o fue retirado por el proveedor. Revisar y, si hace falta, actualizar server/config/aiModels.js.`);
+    }
     if ((row.raw_details?.low_balance_providers || []).length) problems.push(`💳 Saldo de IA por acabarse: ${row.raw_details.low_balance_providers.join(', ')} -- revisar en SuperAdmin -> Salud del Sistema -> Créditos de IA.`);
 
     const text = `Test de estrés diario de ALEX IO -- estado: ${row.overall_status.toUpperCase()}\n\n${problems.join('\n')}\n\nVer historial completo en SuperAdmin -> Salud del Sistema.`;
@@ -296,6 +343,13 @@ async function runDailyStressTest() {
     const downConfiguredProviders = Object.values(aiProviders).filter(p => p.configured && !p.available).length;
     const totalConfiguredProviders = Object.values(aiProviders).filter(p => p.configured).length;
 
+    let persistentlyFailingProviders = [];
+    try {
+        persistentlyFailingProviders = await getPersistentlyFailingProviders(aiProviders);
+    } catch (e) {
+        console.warn('⚠️ [DailyStressTest] Chequeo de fallas persistentes falló:', e.message);
+    }
+
     // Créditos de IA -- 21 agosto 2026. Solo avisa por un proveedor si el
     // dueño le cargó saldo alguna vez (loaded > 0) y le queda <15%, o si
     // el balance REAL de DeepSeek (única fuente 100% real disponible) dice
@@ -333,7 +387,7 @@ async function runDailyStressTest() {
         frustration_handoff_ok: frustrationOk,
         overall_status: overallStatus,
         alert_sent: false,
-        raw_details: { hallucination_transcript: hallucination.transcript || null, voice_agent: voiceAgent, low_balance_providers: lowBalanceProviders }
+        raw_details: { hallucination_transcript: hallucination.transcript || null, voice_agent: voiceAgent, low_balance_providers: lowBalanceProviders, persistently_failing_providers: persistentlyFailingProviders }
     };
 
     let alertSent = false;
@@ -367,5 +421,8 @@ module.exports = {
     checkAiProvidersHealth,
     checkSupabaseLatency,
     checkRedisLatency,
-    THRESHOLDS
+    getPersistentlyFailingProviders,
+    buildAlertEmail,
+    THRESHOLDS,
+    PERSISTENT_FAILURE_DAYS
 };

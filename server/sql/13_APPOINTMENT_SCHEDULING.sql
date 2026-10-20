@@ -140,9 +140,14 @@ DROP POLICY IF EXISTS "Service Role full access on business_settings" ON public.
 DROP POLICY IF EXISTS "Service Role full access on appointment_booking_states" ON public.appointment_booking_states;
 DROP POLICY IF EXISTS "Service Role full access on appointment_reminders" ON public.appointment_reminders;
 
-CREATE POLICY "Service Role full access on services" ON public.services FOR ALL USING (true);
-CREATE POLICY "Service Role full access on providers" ON public.providers FOR ALL USING (true);
-CREATE POLICY "Service Role full access on appointments" ON public.appointments FOR ALL USING (true);
-CREATE POLICY "Service Role full access on business_settings" ON public.business_settings FOR ALL USING (true);
-CREATE POLICY "Service Role full access on appointment_booking_states" ON public.appointment_booking_states FOR ALL USING (true);
-CREATE POLICY "Service Role full access on appointment_reminders" ON public.appointment_reminders FOR ALL USING (true);
+-- 21 oct 2026: `TO service_role` agregado a las 6 -- sin esto, Postgres
+-- aplicaba la política a PUBLIC (cualquier rol via PostgREST, incluido
+-- `anon`), y como las políticas permisivas se combinan con OR, esto
+-- anulaba por completo la política real de "Tenant isolation on X" de
+-- más abajo en este mismo archivo. Ver server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
+CREATE POLICY "Service Role full access on services" ON public.services FOR ALL TO service_role USING (true);
+CREATE POLICY "Service Role full access on providers" ON public.providers FOR ALL TO service_role USING (true);
+CREATE POLICY "Service Role full access on appointments" ON public.appointments FOR ALL TO service_role USING (true);
+CREATE POLICY "Service Role full access on business_settings" ON public.business_settings FOR ALL TO service_role USING (true);
+CREATE POLICY "Service Role full access on appointment_booking_states" ON public.appointment_booking_states FOR ALL TO service_role USING (true);
+CREATE POLICY "Service Role full access on appointment_reminders" ON public.appointment_reminders FOR ALL TO service_role USING (true);

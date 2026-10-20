@@ -20,6 +20,7 @@
 
 const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
 const { trackAIUsage } = require('./aiCostTracker');
+const { MODELS } = require('../config/aiModels');
 
 // SECURITY FIX (auditoría 43277ea, bug #4): el commit e583022 decidió que
 // DeepSeek (corre en servidores en China, riesgo real de RGPD) no reciba
@@ -66,7 +67,7 @@ async function generateFinalEvaluation({ product, tenantId, instanceId, orgRef, 
 
     const userPrompt = `${transcriptIntro}\n\n${transcriptToPrompt(turns, PRODUCT_LABELS[product] || 'Asistente')}\n\nDevolvé solo el JSON de la rúbrica.`;
 
-    const candidates = ['claude-sonnet-5', 'gpt-4o-mini', ...(STUDENT_ENABLE_DEEPSEEK ? ['deepseek-chat'] : [])];
+    const candidates = [MODELS.CLAUDE, MODELS.OPENAI_CHAT, ...(STUDENT_ENABLE_DEEPSEEK ? [MODELS.DEEPSEEK] : [])];
     const result = await callSequentialFallback(
         candidates,
         systemPrompt,

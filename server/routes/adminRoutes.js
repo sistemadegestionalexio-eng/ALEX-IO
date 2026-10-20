@@ -289,6 +289,42 @@ router.get('/ai-credits/summary', async (req, res) => {
 });
 
 // ==========================================
+// COLA DE APROBACIÓN DEL AGENTE DE MOLTBOOK (solo SUPERADMIN)
+// ==========================================
+// 20 octubre 2026: el heartbeat autónomo (moltbookAgentService.js) solo
+// REDACTA posts/comentarios en moltbook_agent_queue -- nunca los publica
+// sin pasar por acá. Publicar contenido público siempre requiere permiso
+// explícito; estos 2 endpoints son la única vía por la que ese contenido
+// llega a publicarse de verdad en Moltbook.
+router.get('/moltbook/queue', async (req, res) => {
+    try {
+        const moltbookAgentService = require('../services/moltbookAgentService');
+        const items = await moltbookAgentService.listQueue();
+        res.json({ success: true, items });
+    } catch (err) {
+        res.status(500).json({ success: false, error: safeError(err, 'No se pudo leer la cola de Moltbook') });
+    }
+});
+
+router.post('/moltbook/queue/:id/resolve', async (req, res) => {
+    const { action } = req.body || {};
+    if (!['approve', 'reject'].includes(action)) {
+        return res.status(400).json({ success: false, error: 'action debe ser "approve" o "reject"' });
+    }
+    try {
+        const moltbookAgentService = require('../services/moltbookAgentService');
+        const result = await moltbookAgentService.resolveMoltbookQueueItem(
+            req.params.id,
+            action,
+            req.tenant?.email || req.tenant?.id || null
+        );
+        res.json({ success: true, ...result });
+    } catch (err) {
+        res.status(400).json({ success: false, error: safeError(err, 'No se pudo resolver el ítem') });
+    }
+});
+
+// ==========================================
 // DIAGNÓSTICO DE TELEGRAM (bot compartido, solo SUPERADMIN)
 // ==========================================
 // 23 julio 2026: confirmar en vivo si TELEGRAM_BOT_TOKEN está cargado en

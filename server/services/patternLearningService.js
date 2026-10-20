@@ -17,6 +17,7 @@ const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { redis } = require('./redisService');
 const { withLock } = require('../utils/redisLock');
 const { createNotification } = require('./notificationService');
+const { MODELS } = require('../config/aiModels');
 
 const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
@@ -111,7 +112,7 @@ Respondé ÚNICAMENTE con JSON estricto, sin markdown: {"patterns": [{"pattern_t
     if (GEMINI_KEY) {
         try {
             const response = await axios.post(
-                `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GEMINI_KEY}`,
+                `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.GEMINI}:generateContent?key=${GEMINI_KEY}`,
                 {
                     contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\n${userPayload}` }] }],
                     generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
@@ -130,7 +131,7 @@ Respondé ÚNICAMENTE con JSON estricto, sin markdown: {"patterns": [{"pattern_t
 
     try {
         const response = await axios.post('https://api.openai.com/v1/chat/completions', {
-            model: 'gpt-4o-mini',
+            model: MODELS.OPENAI_CHAT,
             messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userPayload }

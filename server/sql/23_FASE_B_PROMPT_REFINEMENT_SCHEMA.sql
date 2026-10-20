@@ -50,7 +50,8 @@ ALTER TABLE public.prompt_refinement_queue ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'prompt_refinement_queue') THEN
-        CREATE POLICY "Service Role full access" ON public.prompt_refinement_queue FOR ALL USING (true);
+        -- 21 oct 2026: `TO service_role` -- ver server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
+        CREATE POLICY "Service Role full access" ON public.prompt_refinement_queue FOR ALL TO service_role USING (true);
     END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_prompt_refinement_queue_status ON public.prompt_refinement_queue (tenant_id, status, expires_at);

@@ -286,12 +286,41 @@ const authenticateTenant = async (req, res, next) => {
         // fuente para que ningún gate futuro herede el mismo problema.
         const realPlan = await resolveTenantPlan(supabaseAdmin || supabase, decoded.tenantId, decoded.role === 'SUPERADMIN');
 
+        // 21 octubre 2026: mismo problema de fondo que el plan de arriba,
+        // pero para membresía de equipo (sección 104/146 de CLAUDE.md) --
+        // `decoded.isTeamMember` es una FOTO tomada al loguearse, válida
+        // hasta 24hs. Si el dueño revoca al miembro DESPUÉS de que ya inició
+        // sesión, el token seguía diciendo "activo" hasta que expirara solo.
+        // Con `decoded.userId` (el auth.users.id real de quien se logueó,
+        // agregado en esta misma sesión -- ver buildToken() en index.js) se
+        // puede re-chequear en vivo contra `team_members`, igual que ya hace
+        // el camino de Supabase Auth (arriba) en cada request. Tokens viejos
+        // emitidos ANTES de este cambio no tienen `userId` -- se dejan con
+        // el comportamiento de siempre (sin romper sesiones ya activas),
+        // expiran solos dentro de 24hs.
+        let effectiveTeamMember = !!decoded.isTeamMember;
+        if (decoded.isTeamMember && decoded.userId) {
+            try {
+                const liveCheck = await resolveEffectiveTenantId(supabaseAdmin || supabase, decoded.userId);
+                if (!liveCheck.isTeamMember || liveCheck.tenantId !== decoded.tenantId) {
+                    console.warn(`[Auth] Token de miembro de equipo (${decoded.userId}) ya no es válido (revocado o reasignado) -- sesión rechazada.`);
+                    return res.status(401).json({ error: 'Tu acceso a este equipo fue revocado. Iniciá sesión de nuevo.', code: 'TEAM_ACCESS_REVOKED' });
+                }
+                effectiveTeamMember = true;
+            } catch (err) {
+                // Fail-safe: ante un error de la consulta, no se bloquea la
+                // sesión (mismo criterio que resolveEffectiveTenantId usa
+                // internamente) -- se sigue confiando en el valor del token.
+                console.warn('[Auth] No se pudo re-verificar team_members en vivo, usando el valor del token:', err.message);
+            }
+        }
+
         await setAuthContext({
             id: decoded.tenantId,
             plan: realPlan,
             email: decoded.email,
             role: decoded.role || 'USER',
-            isTeamMember: !!decoded.isTeamMember
+            isTeamMember: effectiveTeamMember
         });
 
         if (process.env.NODE_ENV !== 'production') {

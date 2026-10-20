@@ -9,6 +9,7 @@
 
 const OpenAI = require('openai');
 const { getInterviewToolDefinitions, executeInterviewTool } = require('./interviewCoachTools');
+const { MODELS } = require('../config/aiModels');
 
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
 
@@ -27,10 +28,10 @@ const circuitBreaker = require('./circuitBreaker');
 async function getInterviewToolCandidates() {
     const candidates = [];
     if (openai && circuitBreaker.isAvailable('OPENAI')) {
-        candidates.push({ client: openai, provider: 'OPENAI', model: 'gpt-4o-mini' });
+        candidates.push({ client: openai, provider: 'OPENAI', model: MODELS.OPENAI_CHAT });
     }
     if (deepseekClient && circuitBreaker.isAvailable('DEEPSEEK')) {
-        candidates.push({ client: deepseekClient, provider: 'DEEPSEEK', model: 'deepseek-chat' });
+        candidates.push({ client: deepseekClient, provider: 'DEEPSEEK', model: MODELS.DEEPSEEK });
     }
     return candidates;
 }

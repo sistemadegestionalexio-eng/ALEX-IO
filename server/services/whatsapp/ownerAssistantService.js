@@ -13,6 +13,7 @@
  */
 const { supabase, supabaseAdmin } = require('../supabaseClient');
 const { callSequentialFallback } = require('../llmProviderCaller');
+const { FALLBACK_CHAINS } = require('../../config/aiModels');
 
 const db = () => supabaseAdmin || supabase;
 
@@ -140,7 +141,7 @@ async function answerWithAI(text, tenantId, companyName) {
 - Bots de WhatsApp conectados: ${data.totalBots - data.disconnectedBots.length}/${data.totalBots}
 Si la pregunta no se puede responder con estos datos, decilo con honestidad en vez de inventar.`;
 
-    const result = await callSequentialFallback(['claude-sonnet-5', 'gpt-4o-mini', 'deepseek-chat'], systemMsg, text, { thinkingDisabled: true, maxTokens: 300 });
+    const result = await callSequentialFallback(FALLBACK_CHAINS.CLAUDE_THEN_OPENAI_THEN_DEEPSEEK, systemMsg, text, { thinkingDisabled: true, maxTokens: 300 });
     if (!result) return 'No pude procesar tu consulta en este momento -- probá de nuevo en unos minutos.';
     return result.text;
 }

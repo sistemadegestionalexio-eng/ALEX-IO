@@ -26,6 +26,7 @@ const { createApprovalToken } = require('../utils/followupApprovalToken');
 const { applyPromptToBotTables } = require('./botConfigService');
 const conversationAnalysisService = require('./conversationAnalysisService');
 const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
+const { FALLBACK_CHAINS } = require('../config/aiModels');
 
 const BACKEND_URL = process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
 const db = () => supabaseAdmin || supabase;
@@ -89,7 +90,7 @@ Respondé ÚNICAMENTE con JSON estricto, sin markdown:
     const userPayload = `PROMPT ACTUAL DEL BOT:\n${currentPrompt}\n\nFRICCIONES DETECTADAS EN ${sampleSize} CONVERSACIONES RECIENTES:\n${notes.map(n => `- ${n}`).join('\n')}`;
 
     const result = await callSequentialFallback(
-        ['claude-sonnet-5', 'gpt-4o-mini'],
+        FALLBACK_CHAINS.CLAUDE_THEN_OPENAI,
         systemPrompt,
         userPayload,
         { maxTokens: 3000, timeout: 25000, jsonMode: true }

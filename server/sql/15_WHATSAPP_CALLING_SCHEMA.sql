@@ -43,7 +43,8 @@ ALTER TABLE public.whatsapp_call_permissions ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'whatsapp_call_permissions') THEN
-        CREATE POLICY "Service Role full access" ON public.whatsapp_call_permissions FOR ALL USING (true);
+        -- 21 oct 2026: `TO service_role` -- ver server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
+        CREATE POLICY "Service Role full access" ON public.whatsapp_call_permissions FOR ALL TO service_role USING (true);
     END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_call_permissions_lookup ON public.whatsapp_call_permissions (tenant_id, lead_id, status, requested_at);
@@ -67,7 +68,8 @@ ALTER TABLE public.whatsapp_calls ENABLE ROW LEVEL SECURITY;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service Role full access' AND tablename = 'whatsapp_calls') THEN
-        CREATE POLICY "Service Role full access" ON public.whatsapp_calls FOR ALL USING (true);
+        -- 21 oct 2026: `TO service_role` -- ver server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
+        CREATE POLICY "Service Role full access" ON public.whatsapp_calls FOR ALL TO service_role USING (true);
     END IF;
 END $$;
 CREATE INDEX IF NOT EXISTS idx_whatsapp_calls_lookup ON public.whatsapp_calls (tenant_id, status);

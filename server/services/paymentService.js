@@ -1,3 +1,12 @@
+// 21 octubre 2026: confirmado con grep en todo `server/` -- CERO `require()`
+// de este archivo en ningún lugar real del código (ni rutas, ni webhooks,
+// ni servicios). El checkout real de Stripe vive en `routes/billingRoutes.js`,
+// que desde la sección 127 (CLAUDE.md) arma el precio en el momento con
+// `price_data` -- ya no depende de ningún Price ID precreado como los que
+// usa esta clase (`STRIPE_PRICE_STARTER/PRO/ENTERPRISE`). Código muerto,
+// no se borró en esta pasada (bloqueo del modo automático de Claude Code
+// para borrados irreversibles) -- candidato real a eliminar si el dueño
+// confirma.
 // Lazy Stripe initialization to prevent crash when STRIPE_SECRET_KEY is missing
 let _stripe = null;
 const getStripe = () => {

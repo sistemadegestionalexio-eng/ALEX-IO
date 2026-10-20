@@ -18,6 +18,7 @@
 // gate de la Etapa 4 en promptWizardRoutes.js.
 
 const { callSequentialFallback, stripJsonFences } = require('./llmProviderCaller');
+const { FALLBACK_CHAINS } = require('../config/aiModels');
 
 const TIMEOUT_MS = 25000; // mismo margen que promptConsensusService.js/promptCritiqueService.js
 
@@ -44,7 +45,7 @@ const SYNTH_SCHEMA_INSTRUCTIONS = `Respondé SOLO con este JSON exacto, sin mark
 /** Claude primero, OpenAI como respaldo -- devuelve null si ambos fallan (el caller decide el siguiente fallback). */
 async function callWithFallback(systemMsg, userPrompt) {
     const result = await callSequentialFallback(
-        ['claude-sonnet-5', 'gpt-4o-mini'],
+        FALLBACK_CHAINS.CLAUDE_THEN_OPENAI,
         systemMsg,
         userPrompt,
         { maxTokens: 2500, timeout: TIMEOUT_MS, jsonMode: true }

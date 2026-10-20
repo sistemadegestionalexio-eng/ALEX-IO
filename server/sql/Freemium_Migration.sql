@@ -23,8 +23,13 @@ ALTER TABLE public.analysis_logs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Users can view own logs" ON public.analysis_logs
     FOR SELECT USING (auth.uid() = user_id);
 
+-- 21 oct 2026: `WITH CHECK (true)` permitía insertar CUALQUIER fila (con
+-- cualquier user_id) sin ninguna verificación -- el propio comentario
+-- original ya admitía la duda sin aplicarla de verdad. Corregido a exigir
+-- auth.uid() real o el backend (service_role) -- ver
+-- server/sql/66_RLS_SERVICE_ROLE_SCOPE_FIX.sql.
 CREATE POLICY "System can insert logs" ON public.analysis_logs
-    FOR INSERT WITH CHECK (true); -- Backend (service role) usually handles insertions, but if client does, ensure auth.uid() = user_id
+    FOR INSERT WITH CHECK (auth.uid() = user_id OR auth.role() = 'service_role');
 
 -- 4. Function to Reset Credits (Monthly) - Scheduler placeholder
 -- (To be run by a cron job or external trigger)

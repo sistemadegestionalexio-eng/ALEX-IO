@@ -12,6 +12,7 @@
 
 const OpenAI = require('openai');
 const { getEngineTutorToolDefinitions, executeEngineTutorTool } = require('./engineTutorTools');
+const { MODELS } = require('../config/aiModels');
 
 const OPENAI_TIMEOUT_MS = 25000;
 
@@ -35,10 +36,10 @@ const { trackAIUsage } = require('./aiCostTracker');
 async function getEngineTutorCandidates() {
     const candidates = [];
     if (openai && circuitBreaker.isAvailable('OPENAI')) {
-        candidates.push({ client: openai, provider: 'OPENAI', model: 'gpt-4o-mini' });
+        candidates.push({ client: openai, provider: 'OPENAI', model: MODELS.OPENAI_CHAT });
     }
     if (deepseekClient && circuitBreaker.isAvailable('DEEPSEEK')) {
-        candidates.push({ client: deepseekClient, provider: 'DEEPSEEK', model: 'deepseek-chat' });
+        candidates.push({ client: deepseekClient, provider: 'DEEPSEEK', model: MODELS.DEEPSEEK });
     }
     return candidates;
 }

@@ -158,6 +158,8 @@ const WhiteLabelDashboard = () => {
                 <div className="p-4 border-t border-white/10">
                     <button
                         onClick={handleLogout}
+                        aria-label="Cerrar sesión"
+                        title={!sidebarOpen ? 'Cerrar sesión' : undefined}
                         className={`w-full flex items-center gap-3 px-3 py-2 text-white/70 hover:text-white hover:bg-white/10 rounded-lg transition-colors ${sidebarOpen ? 'justify-start' : 'justify-center'}`}
                     >
                         <LogOut size={20} />

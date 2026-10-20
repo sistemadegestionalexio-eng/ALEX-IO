@@ -22,6 +22,7 @@
 const { z } = require('zod');
 const circuitBreaker = require('./circuitBreaker');
 const { callClaude, callOpenAI, callDeepSeek, stripJsonFences } = require('./llmProviderCaller');
+const { MODELS } = require('../config/aiModels');
 
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
@@ -91,30 +92,30 @@ Si no encontrás ningún problema real, devolvé {"findings": []} -- no inventes
 }
 
 const PROVIDERS = {
-    'gpt-4o-mini': async (prompt) => {
+    [MODELS.OPENAI_CHAT]: async (prompt) => {
         const text = await callOpenAI(CRITIC_SYSTEM_MSG, prompt, { timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('OPENAI');
         return text;
     },
-    'claude-sonnet-5': async (prompt) => {
+    [MODELS.CLAUDE]: async (prompt) => {
         const text = await callClaude(CRITIC_SYSTEM_MSG, prompt, { maxTokens: 2000, timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('CLAUDE');
         return text;
     },
-    'deepseek-chat': async (prompt) => {
+    [MODELS.DEEPSEEK]: async (prompt) => {
         const text = await callDeepSeek(CRITIC_SYSTEM_MSG, prompt, { timeout: TIMEOUT_MS });
         circuitBreaker.recordSuccess('DEEPSEEK');
         return text;
     }
 };
 
-const BREAKER_NAME = { 'gpt-4o-mini': 'OPENAI', 'claude-sonnet-5': 'CLAUDE', 'deepseek-chat': 'DEEPSEEK' };
+const BREAKER_NAME = { [MODELS.OPENAI_CHAT]: 'OPENAI', [MODELS.CLAUDE]: 'CLAUDE', [MODELS.DEEPSEEK]: 'DEEPSEEK' };
 
 function healthyProviders() {
     const priority = [
-        ['gpt-4o-mini', OPENAI_KEY, 'OPENAI'],
-        ['claude-sonnet-5', ANTHROPIC_KEY, 'CLAUDE'],
-        ['deepseek-chat', DEEPSEEK_KEY, 'DEEPSEEK']
+        [MODELS.OPENAI_CHAT, OPENAI_KEY, 'OPENAI'],
+        [MODELS.CLAUDE, ANTHROPIC_KEY, 'CLAUDE'],
+        [MODELS.DEEPSEEK, DEEPSEEK_KEY, 'DEEPSEEK']
     ];
     return priority.filter(([, key, breakerName]) => key && circuitBreaker.isAvailable(breakerName)).map(([name]) => name);
 }
