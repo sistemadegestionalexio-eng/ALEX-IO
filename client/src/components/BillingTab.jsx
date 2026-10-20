@@ -149,6 +149,34 @@ const BillingTab = () => {
     }
   };
 
+  // 20 oct 2026: recarga de saldo para el exceso de mensajes de WhatsApp
+  // oficial por arriba del regalo gratis de Meta (ver
+  // sql/65_WHATSAPP_OVERAGE_BILLING.sql) -- solo PayPal: es el único
+  // provider real que este buy-credits soporta y que sigue activo acá
+  // (Stripe nunca se ofrece en esta pantalla, MercadoPago está oculto a
+  // pedido del dueño).
+  const [buyingOverageTopup, setBuyingOverageTopup] = useState(false);
+  const [overageTopupError, setOverageTopupError] = useState('');
+  const handleBuyOverageTopup = async () => {
+    setBuyingOverageTopup(true);
+    setOverageTopupError('');
+    try {
+      const { response, data } = await fetchJsonWithApiFallback('/api/billing/buy-credits', {
+        method: 'POST',
+        body: JSON.stringify({ credits: 'whatsapp_overage_topup', provider: 'paypal' })
+      });
+      if (response.ok && data.url) {
+        window.location.href = data.url;
+      } else {
+        setOverageTopupError(data?.error || `Error al redirigir al checkout (HTTP ${response.status}).`);
+      }
+    } catch (err) {
+      setOverageTopupError(err.message || 'Error al procesar el pago.');
+    } finally {
+      setBuyingOverageTopup(false);
+    }
+  };
+
   // Get active plan details
   const activePlanCfg = plans.find(p => p.key === selectedPlan) || plans.find(p => p.key === 'pro');
 
@@ -268,6 +296,43 @@ const BillingTab = () => {
               <span>{status.usage_pct}% utilizado</span>
             </div>
           </div>
+
+          {/* 20 oct 2026: WhatsApp oficial (YCloud/360dialog/Meta Cloud/
+              Zernio) -- Meta cobra desde el 1 oct 2026 los mensajes que
+              pasan de 1.000 gratis/mes. Solo relevante para quien usa
+              WhatsApp oficial -- Baileys nunca gasta esto. */}
+          {status.whatsapp_official_free_limit !== undefined && (
+            <div className="mt-6 pt-6 border-t border-white/5 space-y-3">
+              <div className="flex justify-between text-xs md:text-sm">
+                <span className="text-slate-400 flex items-center gap-1.5">
+                  <DollarSign size={14} className="text-amber-500" />
+                  WhatsApp Oficial (más allá de los 1.000 gratis de Meta/mes)
+                </span>
+                <span className="font-semibold text-white">
+                  {safeNumber(status.whatsapp_official_messages_used, 0)} mensajes este mes
+                </span>
+              </div>
+              <div className="flex items-center justify-between bg-slate-900/60 px-4 py-2.5 rounded-2xl border border-white/5">
+                <span className="text-sm text-slate-300">
+                  Saldo disponible: <strong className="text-white">${safeNumber(status.whatsapp_overage_balance_usd, 2)}</strong>
+                </span>
+                <button
+                  onClick={handleBuyOverageTopup}
+                  disabled={buyingOverageTopup}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition-all disabled:opacity-40"
+                >
+                  {buyingOverageTopup ? <Loader size={12} className="animate-spin" /> : <DollarSign size={12} />}
+                  Recargar $10
+                </button>
+              </div>
+              {overageTopupError && (
+                <p className="text-[11px] text-red-400">{overageTopupError}</p>
+              )}
+              <p className="text-[11px] text-slate-500">
+                Solo aplica si conectaste WhatsApp oficial (no afecta a WhatsApp QR/Baileys). Si te quedás sin saldo, se pausa el envío por ese canal hasta que recargues -- nunca se corta tu bot entero.
+              </p>
+            </div>
+          )}
         </div>
       )}
 

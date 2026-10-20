@@ -110,15 +110,28 @@ async function runMonthlyResetJob() {
         // resetearan todos los meses, nunca se vería forzado a pagar
         // (bug de negocio encontrado el 13 julio 2026, ver
         // 17_FIX_NEW_USER_FREE_DEFAULTS.sql).
+        // 20 oct 2026: whatsapp_official_messages_used (el contador del
+        // regalo gratis de Meta, ver sql/65_WHATSAPP_OVERAGE_BILLING.sql)
+        // se resetea para TODOS los tenants, FREE incluido -- a
+        // diferencia de monthly_messages_used, el regalo de Meta es un
+        // beneficio mensual real que ofrece Meta mismo, no un tope de
+        // prueba de ALEX IO; no tiene el mismo riesgo de negocio que
+        // resetear el tope de FREE.
         const { data: reset, error } = await supabase
             .from('users')
             .update({
                 monthly_messages_used: 0,
+                whatsapp_official_messages_used: 0,
                 updated_at: new Date().toISOString(),
             })
             .eq('subscription_status', 'active')
             .neq('plan', 'FREE')
             .select('id');
+
+        await supabase
+            .from('users')
+            .update({ whatsapp_official_messages_used: 0, updated_at: new Date().toISOString() })
+            .eq('plan', 'FREE');
 
         if (error) {
             console.error('[CRON] Error en reset mensual:', error.message);

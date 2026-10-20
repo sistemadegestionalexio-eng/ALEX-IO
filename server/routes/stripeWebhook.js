@@ -92,6 +92,14 @@ async function processStripeEvent(event) {
                 { tenant_id: tenantId, closer_paid_campaign_credits: (bs?.closer_paid_campaign_credits || 0) + 1 },
                 { onConflict: 'tenant_id' }
             );
+        } else if (metadata.type === 'whatsapp_overage_topup') {
+            // 20 oct 2026 (ver sql/65_WHATSAPP_OVERAGE_BILLING.sql): acredita
+            // el monto real pagado como saldo en dólares -- no "créditos"
+            // de mensajes, la tarifa por mensaje varía por país.
+            const amountUsd = stripeObject.amount_total / 100;
+            const { data: user } = await supabaseAdmin.from('users').select('whatsapp_overage_balance_usd').eq('id', userId).single();
+            const newBalance = Number(user?.whatsapp_overage_balance_usd || 0) + amountUsd;
+            await supabaseAdmin.from('users').update({ whatsapp_overage_balance_usd: newBalance }).eq('id', userId);
         } else if (metadata.type === 'addon_webchat') {
             await supabaseAdmin.from('users').update({ webchat_enabled: true }).eq('id', userId);
             await supabaseAdmin.from('subscriptions').upsert({

@@ -195,6 +195,16 @@ async function creditOneOffPurchase(tenantId, type, paymentId, amountUsd) {
             { tenant_id: tenantId, closer_paid_campaign_credits: (bs?.closer_paid_campaign_credits || 0) + creditsAdded },
             { onConflict: 'tenant_id' }
         );
+    } else if (type === 'whatsapp_overage_topup') {
+        // 20 oct 2026 (ver sql/65_WHATSAPP_OVERAGE_BILLING.sql): acredita
+        // el monto real pagado (debería ser $10) directo como saldo en
+        // dólares -- no "créditos" de mensajes, porque la tarifa por
+        // mensaje varía por país (whatsappOverageRates.js).
+        const { data: user } = await supabase.from('users').select('whatsapp_overage_balance_usd').eq('id', tenantId).maybeSingle();
+        creditsAdded = amountUsd || 10;
+        await supabase.from('users').update({
+            whatsapp_overage_balance_usd: Number(user?.whatsapp_overage_balance_usd || 0) + creditsAdded
+        }).eq('id', tenantId);
     }
 
     await supabase.from('payments').insert({
@@ -449,10 +459,11 @@ router.post('/paypal/webhook', async (req, res) => {
             case 'PAYMENT.SALE.COMPLETED': {
                 const purchaseType = customData.plan;
                 // buy-credits (billingRoutes.js) reusa este mismo campo
-                // `plan` para mandar 'campaign_credits'/'closer_campaign_pass'
-                // -- no son planes de suscripción reales, van por un
-                // camino de crédito one-off en vez de activatePlan().
-                if (purchaseType === 'campaign_credits' || purchaseType === 'closer_campaign_pass') {
+                // `plan` para mandar 'campaign_credits'/'closer_campaign_pass'/
+                // 'whatsapp_overage_topup' -- no son planes de suscripción
+                // reales, van por un camino de crédito one-off en vez de
+                // activatePlan().
+                if (purchaseType === 'campaign_credits' || purchaseType === 'closer_campaign_pass' || purchaseType === 'whatsapp_overage_topup') {
                     if (tenantId) {
                         const amountUsd = resource?.amount?.value ? parseFloat(resource.amount.value) : null;
                         await creditOneOffPurchase(tenantId, purchaseType, resource.id, amountUsd);

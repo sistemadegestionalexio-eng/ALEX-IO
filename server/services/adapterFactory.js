@@ -21,6 +21,7 @@ const RedditAPI           = require('./redditAPI');
 const Dialog360Service    = require('./dialog360Service');
 const { loadInstanceConfig } = require('./instanceLoader');
 const { logError, logInfo }  = require('../utils/logger');
+const { checkAndChargeOverage, isOfficialWhatsAppProvider } = require('./whatsappOverageService');
 
 // In-memory cache for instanced adapters (persistent connections)
 const adapterCache = new Map(); // key: instance_id
@@ -226,6 +227,25 @@ function getAdapter(config, socketMap = null, hooks = {}) {
             default:
                 logError(`[AdapterFactory] Unsupported provider: ${config.provider}`);
                 return null;
+        }
+
+        // 20 oct 2026: Meta cobra los mensajes de WhatsApp oficial por
+        // arriba de 1.000/mes gratis desde el 1 oct 2026 -- decisión del
+        // dueño: no se absorbe, se cobra aparte vía créditos prepagos
+        // (ver whatsappOverageService.js). Se envuelve sendMessage() UNA
+        // sola vez acá, para los providers que realmente facturan contra
+        // Meta -- Baileys y el resto de los canales no se tocan.
+        if (instance && typeof instance.sendMessage === 'function' && isOfficialWhatsAppProvider(config.provider)) {
+            const tenantId = config.tenantId;
+            const provider = config.provider;
+            const realSendMessage = instance.sendMessage.bind(instance);
+            instance.sendMessage = async (to, text, options = {}) => {
+                const check = await checkAndChargeOverage(tenantId, provider, to);
+                if (!check.allowed) {
+                    throw new Error(check.reason);
+                }
+                return realSendMessage(to, text, options);
+            };
         }
 
         if (instance) {

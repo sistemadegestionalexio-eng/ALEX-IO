@@ -98,7 +98,7 @@ router.get('/status', authenticateTenant, async (req, res) => {
 
         const { data: user } = await supabaseAdmin
             .from('users')
-            .select('plan, campaign_credits_balance, monthly_message_limit, monthly_messages_used, webchat_enabled, subscription_status, subscription_ends_at, last_payment_at, payment_provider')
+            .select('plan, campaign_credits_balance, monthly_message_limit, monthly_messages_used, webchat_enabled, subscription_status, subscription_ends_at, last_payment_at, payment_provider, whatsapp_overage_balance_usd, whatsapp_official_messages_used')
             .eq('id', tenantId)
             .single();
 
@@ -134,6 +134,9 @@ router.get('/status', authenticateTenant, async (req, res) => {
             message_limit:    messageLimit,
             messages_used:    user?.monthly_messages_used || 0,
             campaign_credits: user?.campaign_credits_balance || 0,
+            whatsapp_overage_balance_usd: Number(user?.whatsapp_overage_balance_usd || 0),
+            whatsapp_official_messages_used: user?.whatsapp_official_messages_used || 0,
+            whatsapp_official_free_limit: 1000,
             webchat_enabled:  user?.webchat_enabled || false,
             subscription_status: user?.subscription_status || 'active',
             subscription_ends_at: user?.subscription_ends_at || null,
@@ -262,13 +265,29 @@ router.post('/buy-credits', authenticateTenant, requireTenantOwner, async (req, 
         // distinto `type`/`amount`/producto -- el webhook de cada proveedor
         // decide qué acreditar según `metadata.type`.
         const isCloserPass = credits === 'closer_pass';
-        if (!isCloserPass && credits !== 1000) return res.status(400).json({ error: 'Solo se pueden comprar paquetes de 1000 créditos, o un pase de campaña Closer' });
+        // 20 oct 2026: 'whatsapp_overage_topup' recarga
+        // whatsapp_overage_balance_usd (ver sql/65_WHATSAPP_OVERAGE_BILLING.sql)
+        // -- paquete fijo de $10 de saldo por $10 (sin margen extra acá, el
+        // margen ya está en la tarifa por mensaje de whatsappOverageRates.js).
+        // No se wirea MercadoPago para este paquete a propósito (el dueño
+        // decidió no reactivar ese proveedor, sección "MercadoPago oculto").
+        const isWhatsappOverageTopup = credits === 'whatsapp_overage_topup';
+        if (!isCloserPass && !isWhatsappOverageTopup && credits !== 1000) {
+            return res.status(400).json({ error: 'Solo se pueden comprar paquetes de 1000 créditos, un pase de campaña Closer, o una recarga de saldo de WhatsApp oficial' });
+        }
+        if (isWhatsappOverageTopup && provider === 'mercadopago') {
+            return res.status(400).json({ error: 'Provider no soportado para este paquete' });
+        }
 
         const redirectBase = FRONTEND_URL || 'https://app.alexio.online';
-        const amountUsd  = isCloserPass ? 19 : 49;
-        const productName = isCloserPass ? 'Pase de Campaña ALEX IO (Closer)' : '1,000 Créditos de Campaña ALEX IO';
-        const type = isCloserPass ? 'closer_campaign_pass' : 'campaign_credits';
-        const metadataCredits = isCloserPass ? 'closer_pass' : '1000';
+        const amountUsd  = isCloserPass ? 19 : (isWhatsappOverageTopup ? 10 : 49);
+        const productName = isCloserPass
+            ? 'Pase de Campaña ALEX IO (Closer)'
+            : isWhatsappOverageTopup
+                ? 'Recarga de saldo WhatsApp Oficial ALEX IO'
+                : '1,000 Créditos de Campaña ALEX IO';
+        const type = isCloserPass ? 'closer_campaign_pass' : (isWhatsappOverageTopup ? 'whatsapp_overage_topup' : 'campaign_credits');
+        const metadataCredits = isCloserPass ? 'closer_pass' : (isWhatsappOverageTopup ? 'whatsapp_overage_topup' : '1000');
 
         if (provider === 'stripe') {
             const stripe = getStripe();
