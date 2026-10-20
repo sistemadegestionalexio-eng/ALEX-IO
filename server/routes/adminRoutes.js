@@ -324,6 +324,24 @@ router.post('/moltbook/queue/:id/resolve', async (req, res) => {
     }
 });
 
+// 21 octubre 2026: botón manual para no esperar hasta 30 min al próximo
+// ciclo del cron -- mismo criterio que /trigger-followup. Corre el
+// heartbeat real dentro del proceso (búsqueda + redacción vía IA,
+// nunca publica nada solo -- ver moltbookAgentService.js).
+router.post('/moltbook/run-now', async (req, res) => {
+    try {
+        const moltbookAgentService = require('../services/moltbookAgentService');
+        await moltbookAgentService.runMoltbookHeartbeat();
+        res.json({
+            success: true,
+            note: 'Ciclo ejecutado. Revisá la lista de abajo -- si encontró algo relevante, debería aparecer un draft nuevo pending.'
+        });
+    } catch (err) {
+        console.error('[moltbook/run-now] falló:', err.message);
+        res.status(500).json({ success: false, error: safeError(err, 'No se pudo correr el heartbeat de Moltbook') });
+    }
+});
+
 // ==========================================
 // DIAGNÓSTICO DE TELEGRAM (bot compartido, solo SUPERADMIN)
 // ==========================================

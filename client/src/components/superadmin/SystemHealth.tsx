@@ -94,6 +94,7 @@ export default function SystemHealth() {
     const [moltbookQueue, setMoltbookQueue] = useState([]);
     const [loadingMoltbook, setLoadingMoltbook] = useState(false);
     const [resolvingMoltbookId, setResolvingMoltbookId] = useState(null);
+    const [runningMoltbookNow, setRunningMoltbookNow] = useState(false);
 
     const loadMoltbookQueue = useCallback(async () => {
         setLoadingMoltbook(true);
@@ -108,6 +109,21 @@ export default function SystemHealth() {
     }, []);
 
     useEffect(() => { loadMoltbookQueue(); }, [loadMoltbookQueue]);
+
+    // 21 octubre 2026: botón manual para no esperar hasta 30 min al
+    // próximo ciclo del cron -- corre el heartbeat real dentro del
+    // proceso (nunca publica nada solo, solo puede dejar drafts nuevos).
+    const runMoltbookNow = async () => {
+        setRunningMoltbookNow(true);
+        try {
+            await api.post('/api/admin/moltbook/run-now');
+            await loadMoltbookQueue();
+        } catch (err) {
+            alert('Error corriendo el ciclo: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setRunningMoltbookNow(false);
+        }
+    };
 
     const resolveMoltbookItem = async (id, action) => {
         setResolvingMoltbookId(id);
@@ -734,19 +750,30 @@ export default function SystemHealth() {
                         <Send size={16} className="text-orange-400" />
                         <h3 className="font-bold text-white text-sm">Agente de Moltbook</h3>
                     </div>
-                    <button
-                        onClick={loadMoltbookQueue}
-                        disabled={loadingMoltbook}
-                        className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
-                    >
-                        {loadingMoltbook ? <RefreshCw size={12} className="animate-spin" /> : <RefreshCw size={12} />}
-                        Refrescar
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={runMoltbookNow}
+                            disabled={runningMoltbookNow}
+                            className="text-xs bg-orange-800 hover:bg-orange-700 text-white px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                        >
+                            {runningMoltbookNow ? <RefreshCw size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                            Correr ahora
+                        </button>
+                        <button
+                            onClick={loadMoltbookQueue}
+                            disabled={loadingMoltbook}
+                            className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                        >
+                            {loadingMoltbook ? <RefreshCw size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                            Refrescar
+                        </button>
+                    </div>
                 </div>
                 <div className="p-4 space-y-3">
                     <p className="text-[11px] text-slate-500">
-                        El agente "alexio" busca y redacta posts/comentarios cada 30 min, pero nunca los publica solo --
-                        revisá y aprobá o rechazá cada uno acá. Los pendientes vencen a las 72hs sin resolver.
+                        El agente "alexio" busca y redacta posts/comentarios cada 30 min (o al tocar "Correr ahora"), pero
+                        nunca los publica solo -- revisá y aprobá o rechazá cada uno acá. Los pendientes vencen a las 72hs
+                        sin resolver.
                     </p>
 
                     {moltbookQueue.length === 0 && (
