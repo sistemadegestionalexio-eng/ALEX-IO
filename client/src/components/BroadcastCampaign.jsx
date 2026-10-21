@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Send, Filter, Users, Calendar, Tag, Thermometer, CheckCircle2, AlertTriangle, Loader, Zap, Plus, X, Image as ImageIcon, Video, FileText, Music, Lock, UploadCloud, Clock } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders, getPreferredApiBase } from '../api';
+import LeadSearchPanel from './LeadSearchPanel';
 
 // --- Constantes Estéticas ---
 const TEMP_COLORS = {
@@ -614,6 +615,9 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
             <span className="text-[10px] font-bold px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700 uppercase tracking-widest">Enterprise Engine</span>
         </div>
       </div>
+
+      {/* Buscador de Leads -- negocios locales (Google Maps) / perfiles profesionales (LinkedIn) */}
+      <LeadSearchPanel selectedBot={selectedBot} onImported={fetchLeads} />
 
       {/* Panel de Filtros y Leads */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">

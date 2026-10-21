@@ -1143,6 +1143,13 @@ app.use('/api/saas/whatsapp-groups', authenticateTenant, whatsappGroupRouter);
 const telnyxSmsRouter = require('./routes/telnyxSmsRoutes');
 app.use('/api/saas/telnyx-sms', authenticateTenant, telnyxSmsRouter);
 
+// Buscador de Leads (21 octubre 2026) -- feature de plan PRO/ENTERPRISE,
+// no addon aparte. Negocios locales vía Google Places API (oficial, en
+// la prueba gratis), perfiles profesionales vía Apify/LinkedIn (API no
+// oficial, solo con créditos ya comprados -- ver leadSearchService.js).
+const leadSearchRouter = require('./routes/saas/leadSearchRoutes');
+app.use('/api/saas/lead-search', authenticateTenant, leadSearchRouter);
+
 // Multi-usuario por tenant (ver CLAUDE.md) -- gestión de equipo del
 // dashboard (invitar/listar/revocar), solo el dueño real (requireTenantOwner
 // dentro del router). Flujo público de aceptar invitación en /api/team-invite.
