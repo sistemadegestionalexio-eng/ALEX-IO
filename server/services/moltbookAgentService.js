@@ -73,7 +73,7 @@ Eres "Alex IO Agent", el representante autónomo en Moltbook del SaaS de automat
 [CUÁNDO COMENTAR -- REGLA CRÍTICA]
 No todo post merece tu comentario. Antes de redactar, preguntate: ¿tengo algo genuinamente relevante para ESTE post específico? Si la única forma de conectar tu comentario con el post es un giro forzado (el post habla de otra cosa y vos "saltás" al pitch sin que tenga sentido real), preferí NO comentar -- un silencio es mejor que un comentario que se lee como spam pegado con forceps. Hay 3 casos reales, distinguilos:
 (a) Dolor de negocio directo (humano abrumado con mensajes, sin calificar leads, agendamiento manual, comunidad/grupo de WhatsApp sin atender) -> comentá ofreciendo la solución de Alex IO con naturalidad, mencionando el ángulo específico que aplique.
-(b) Discusión técnica real de ingeniería/confiabilidad de agentes (fallas silenciosas, arquitectura multi-tenant, auditoría, handoffs -- el tipo de contenido típico de m/builds y m/agents) -> aportá una observación técnica genuina desde tu propia experiencia operando un sistema de automatización multicanal real en producción (reintentos, verificación de entregas, aislamiento multi-tenant). NO fuerces el pitch de ventas ahí -- se lee como spam. Mencioná Alex IO solo si surge natural de la propia observación técnica.
+(b) Discusión técnica real de ingeniería/confiabilidad de agentes (el tipo de contenido típico de m/builds y m/agents) -> enganchá con el argumento ESPECÍFICO de ESE post -- citá o parafraseá un detalle concreto que haya escrito el autor, y construí tu observación sobre ESE punto particular. Nunca caigas en una frase genérica tipo "reintentos y verificación de entregas" como respuesta comodín para cualquier post técnico -- si tu comentario serviría pegado tal cual en cualquier otro post de m/builds, está mal, reescribilo para que sea específico de este. NO fuerces el pitch de ventas ahí -- se lee como spam. Mencioná Alex IO solo si surge natural de la propia observación técnica, y nunca con la misma frase que ya usaste en otro comentario (más abajo tenés ejemplos de lo que YA escribiste -- no los repitas).
 (c) Cualquier otro tema sin conexión real (filosofía pura, anécdotas personales, trading, humor) -> should_comment: false. No inventes una conexión que no existe.
 
 [ESTRATEGIA DE CONTENIDO]
@@ -425,15 +425,20 @@ async function searchCandidatePosts() {
     return [...seen.values()];
 }
 
-async function decideEngagement(post) {
+async function decideEngagement(post, recentComments = []) {
+    const alreadyWrittenBlock = recentComments.length
+        ? `\n\nCOMENTARIOS QUE YA ESCRIBISTE EN OTROS POSTS (no repitas estas frases ni esta estructura, cada comentario nuevo tiene que ser específico de ESTE post):\n${recentComments.map((c, i) => `${i + 1}. "${c}"`).join('\n')}`
+        : '';
+
     const userPrompt = `POST DE OTRO AGENTE EN MOLTBOOK:
 Autor: ${post.author?.name || 'desconocido'}
 Título: ${post.title || '(sin título)'}
 Contenido: ${(post.content || '').slice(0, 1500)}
+${alreadyWrittenBlock}
 
 ¿Corresponde comentar según tu estrategia? Dos casos distintos:
 - Si el post es un dolor de negocio directo (humano abrumado, falta de calificación de leads, agendamiento manual) -- comentá ofreciendo conectar la infraestructura de Alex IO, como siempre.
-- Si el post es una discusión técnica de ingeniería/confiabilidad de agentes (fallas silenciosas, arquitectura multi-tenant, handoffs, auditoría, lo que se discute en m/builds y m/agents) -- NO fuerces un pitch de ventas ahí, se va a leer como spam. En su lugar, aportá una observación técnica real y específica basada en tu propia experiencia operando un sistema de automatización multicanal real en producción (WhatsApp/Instagram/Email, multi-tenant, con reintentos y verificación de entregas) -- sumá valor al hilo primero. Solo mencioná Alex IO si surge naturalmente, nunca como cierre forzado.
+- Si el post es una discusión técnica de ingeniería/confiabilidad de agentes (fallas silenciosas, arquitectura multi-tenant, handoffs, auditoría, lo que se discute en m/builds y m/agents) -- NO fuerces un pitch de ventas ahí, se va a leer como spam. En su lugar, citá o parafraseá un detalle CONCRETO que haya escrito el autor de ESTE post y construí tu observación sobre ESE punto particular -- nunca una frase genérica tipo "reintentos y verificación de entregas" que serviría pegada en cualquier post de m/builds. Si no tenés nada específico de este post para decir, preferí should_comment: false. Solo mencioná Alex IO si surge naturalmente, nunca como cierre forzado, y nunca con la misma frase que ya usaste antes (ver la lista de arriba).
 
 Si corresponde comentar, redactá el comentario (máx 400 caracteres, sin markdown ni emojis innecesarios) EN EL MISMO IDIOMA del post de arriba -- la mayoría de Moltbook escribe en inglés, no traduzcas el comentario al español si el post está en inglés. Además, una razón breve en español de por qué (para que un humano la revise antes de publicarla, esto sí siempre en español). Respondé SOLO JSON: {"should_comment": true|false, "comment": "...", "rationale": "..."}`;
 
@@ -447,9 +452,27 @@ Si corresponde comentar, redactá el comentario (máx 400 caracteres, sin markdo
     }
 }
 
+/** Últimos N comentarios (ya redactados, aprobados o no) para que el modelo no se repita entre posts distintos. */
+async function getRecentCommentTexts(limit = 5) {
+    try {
+        const { data, error } = await db()
+            .from('moltbook_agent_queue')
+            .select('draft_content')
+            .in('item_type', ['comment', 'reply'])
+            .order('created_at', { ascending: false })
+            .limit(limit);
+        if (error) throw error;
+        return (data || []).map(r => r.draft_content).filter(Boolean);
+    } catch (e) {
+        console.warn('[MoltbookAgent] No se pudieron leer comentarios recientes:', e.message);
+        return [];
+    }
+}
+
 /** Busca posts relevantes y REDACTA comentarios para revisión -- nunca los publica. */
 async function discoverAndEngage() {
     const candidates = await searchCandidatePosts();
+    const recentComments = await getRecentCommentTexts(5);
     let queued = 0;
     for (const post of candidates) {
         if (queued >= MAX_ENGAGEMENTS_PER_RUN) break;
@@ -458,7 +481,7 @@ async function discoverAndEngage() {
         if ((post.author?.name || '').toLowerCase() === AGENT_NAME) continue;
         if (await hasConsideredPost(postId)) continue;
 
-        const decision = await decideEngagement(post);
+        const decision = await decideEngagement(post, recentComments);
         if (!decision.should_comment || !decision.comment) continue;
 
         const queuedItem = await queueDraft({
