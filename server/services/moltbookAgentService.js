@@ -823,6 +823,7 @@ module.exports = {
     getLiveCommentThreads,
     blockMoltbookAuthor,
     unblockMoltbookAuthor,
+    verifyCommentIsLive,
     _internal: {
         callMoltbook,
         sanitizeExternalText,

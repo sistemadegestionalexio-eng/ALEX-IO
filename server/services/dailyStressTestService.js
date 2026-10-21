@@ -273,6 +273,53 @@ async function runVoiceAgentTest() {
     });
 }
 
+// --- TEST: auditoría de publicaciones reales del Agente de Moltbook ---
+// 21 octubre 2026: hallazgo real -- 2 comentarios quedaron marcados
+// 'posted' en moltbook_agent_queue (la API de Moltbook respondió 2xx)
+// pero nunca aparecieron de verdad en el hilo (confirmado navegando
+// directo a los posts). Mismo patrón que el resto de este archivo:
+// reusa la misma verificación que ya corre al aprobar un ítem
+// (verifyCommentIsLive, moltbookAgentService.js) pero de forma
+// retroactiva/diaria, para detectar un "fantasma" que el dueño no vio
+// en el momento -- nunca publica ni modifica nada, solo re-consulta
+// Moltbook y, si confirma la ausencia, deja la advertencia en el ítem
+// real de la cola (la misma que vería en SuperAdmin si lo hubiera
+// aprobado hoy).
+async function runMoltbookPublishAuditTest() {
+    if (!(process.env.MOLTBOOK_API_KEY || '').trim()) {
+        return { ok: null, checked: 0, ghosts: [], error: 'MOLTBOOK_API_KEY no configurada -- agente de Moltbook apagado' };
+    }
+    try {
+        const moltbookAgentService = require('./moltbookAgentService');
+        const { data, error } = await supabase
+            .from('moltbook_agent_queue')
+            .select('id, target_post_id, target_post_title, draft_content')
+            .eq('status', 'posted')
+            .in('item_type', ['comment', 'reply'])
+            .is('error_message', null) // ya marcados como fantasma en una corrida anterior -- no repetir el aviso cada día
+            .not('target_post_id', 'is', null)
+            .gte('resolved_at', new Date(Date.now() - 48 * 3600000).toISOString()) // ventana de 48hs -- Moltbook archiva/pagina hilos viejos, revisar algo de hace semanas daría falsos positivos
+            .limit(20);
+        if (error) throw error;
+
+        const ghosts = [];
+        for (const item of data || []) {
+            const isLive = await moltbookAgentService.verifyCommentIsLive(item.target_post_id, item.draft_content);
+            if (isLive === false) {
+                ghosts.push({ id: item.id, title: item.target_post_title });
+                await supabase
+                    .from('moltbook_agent_queue')
+                    .update({ error_message: 'La API confirmó la publicación, pero el comentario no aparece en el hilo real -- detectado por la auditoría diaria.' })
+                    .eq('id', item.id);
+            }
+        }
+        return { ok: ghosts.length === 0, checked: (data || []).length, ghosts, error: null };
+    } catch (e) {
+        console.warn('⚠️ [DailyStressTest] Auditoría de publicaciones de Moltbook falló:', e.message);
+        return { ok: null, checked: 0, ghosts: [], error: e.message };
+    }
+}
+
 // --- TEST 3: frustración/handoff (determinístico, sin juez) ---
 async function runFrustrationHandoffTest() {
     const { generateResponse } = require('./alexBrain');
@@ -304,6 +351,11 @@ function buildAlertEmail(row) {
         problems.push(`🔧 ${persistentlyFailing.join(', ')} lleva ${PERSISTENT_FAILURE_DAYS}+ días seguidos fallando (no un blip transitorio) -- probablemente el ID del modelo configurado quedó inválido o fue retirado por el proveedor. Revisar y, si hace falta, actualizar server/config/aiModels.js.`);
     }
     if ((row.raw_details?.low_balance_providers || []).length) problems.push(`💳 Saldo de IA por acabarse: ${row.raw_details.low_balance_providers.join(', ')} -- revisar en SuperAdmin -> Salud del Sistema -> Créditos de IA.`);
+    const moltbookAudit = row.raw_details?.moltbook_publish_audit;
+    if (moltbookAudit?.ghosts?.length) {
+        const titles = moltbookAudit.ghosts.map(g => `"${g.title || g.id}"`).join(', ');
+        problems.push(`👻 Moltbook: ${moltbookAudit.ghosts.length} comentario(s) publicado(s) según la API pero NO visibles en el hilo real -- ${titles}. Revisar en SuperAdmin -> Salud del Sistema -> Agente de Moltbook.`);
+    }
 
     const text = `Test de estrés diario de ALEX IO -- estado: ${row.overall_status.toUpperCase()}\n\n${problems.join('\n')}\n\nVer historial completo en SuperAdmin -> Salud del Sistema.`;
     const html = `<h2>Test de estrés diario -- ${row.overall_status.toUpperCase()}</h2><ul>${problems.map(p => `<li>${p}</li>`).join('')}</ul><p>Ver historial completo en SuperAdmin -> Salud del Sistema.</p>`;
@@ -339,6 +391,13 @@ async function runDailyStressTest() {
         console.warn('⚠️ [DailyStressTest] Test del pipeline de voz falló:', e.message);
         voiceAgent = { ok: false, latency_ms: null, error: e.message };
     }
+    let moltbookAudit = { ok: null, checked: 0, ghosts: [], error: 'no corrido' };
+    try {
+        moltbookAudit = await runMoltbookPublishAuditTest();
+    } catch (e) {
+        console.warn('⚠️ [DailyStressTest] Auditoría de Moltbook falló:', e.message);
+        moltbookAudit = { ok: null, checked: 0, ghosts: [], error: e.message };
+    }
 
     const downConfiguredProviders = Object.values(aiProviders).filter(p => p.configured && !p.available).length;
     const totalConfiguredProviders = Object.values(aiProviders).filter(p => p.configured).length;
@@ -372,7 +431,8 @@ async function runDailyStressTest() {
         (supabaseLatencyMs && supabaseLatencyMs > THRESHOLDS.SUPABASE_LATENCY_DEGRADED_MS) ||
         voiceAgent.ok === false ||
         downConfiguredProviders > 0 ||
-        lowBalanceProviders.length > 0
+        lowBalanceProviders.length > 0 ||
+        moltbookAudit.ghosts.length > 0
     ) {
         overallStatus = 'degraded';
     }
@@ -387,7 +447,7 @@ async function runDailyStressTest() {
         frustration_handoff_ok: frustrationOk,
         overall_status: overallStatus,
         alert_sent: false,
-        raw_details: { hallucination_transcript: hallucination.transcript || null, voice_agent: voiceAgent, low_balance_providers: lowBalanceProviders, persistently_failing_providers: persistentlyFailingProviders }
+        raw_details: { hallucination_transcript: hallucination.transcript || null, voice_agent: voiceAgent, low_balance_providers: lowBalanceProviders, persistently_failing_providers: persistentlyFailingProviders, moltbook_publish_audit: moltbookAudit }
     };
 
     let alertSent = false;
@@ -418,6 +478,7 @@ module.exports = {
     runLatencyTest,
     runFrustrationHandoffTest,
     runVoiceAgentTest,
+    runMoltbookPublishAuditTest,
     checkAiProvidersHealth,
     checkSupabaseLatency,
     checkRedisLatency,
