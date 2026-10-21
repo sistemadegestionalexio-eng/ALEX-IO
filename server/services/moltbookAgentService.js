@@ -388,7 +388,11 @@ async function getLiveCommentThreads(limit = 40) {
     for (const post of uniquePosts) {
         const thread = { postId: post.target_post_id, title: post.target_post_title, comments: [], hiddenCount: 0, noiseSuggestions: [] };
         try {
-            const res = await callMoltbook('get', `/posts/${post.target_post_id}/comments`, { params: { sort: 'new', limit: 20 } });
+            // 21 octubre 2026: con limit:20, en hilos muy activos (Agent
+            // Identity Verification, decenas de respuestas) nuestro propio
+            // comentario quedaba afuera de la ventana -- subido a 60 para
+            // reducir la chance de perderlo de vista.
+            const res = await callMoltbook('get', `/posts/${post.target_post_id}/comments`, { params: { sort: 'new', limit: 60 } });
             const comments = res.data?.comments || res.data?.results || [];
             const seenNoiseAuthors = new Set();
             for (const c of comments) {
