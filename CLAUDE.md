@@ -16532,3 +16532,103 @@ se comiteó después en esta misma fecha (secciones 121 en adelante, más
 el agente de Moltbook de la sección 149) -- confirmar contra
 `git log --oneline` si hace falta ubicar el punto exacto de corte en el
 futuro.
+
+---
+
+## 150. BUSCADOR DE LEADS -- negocios locales (Google Places) + perfiles profesionales (Apify/LinkedIn) (21 octubre 2026)
+
+A pedido del dueño, tras una investigación real de varios repos/servicios
+de scraping de leads (Apify, Google Places API, Gemini con "grounding"
+de Maps -- descartado, no devuelve campos estructurados utilizables) --
+feature de plan **PRO/ENTERPRISE**, con 50 leads gratis de por vida por
+tenant y después descontados de `users.campaign_credits_balance` (misma
+moneda que ya usan las campañas de Growth, sin billetera nueva).
+
+### Diseño -- 2 modos, con perfiles de riesgo distintos a propósito
+- **"maps"** -- Google Places API (New), **oficial**, cero riesgo de
+  ToS. Pide `internationalPhoneNumber` explícito (con código de país) --
+  si no, el import de leads lo guarda mal. Es el único modo incluido en
+  la prueba gratis, justamente porque al ser la API oficial no hay
+  ninguna ambigüedad legal que escalar con muchos tenants a la vez.
+- **"linkedin"** -- Apify (actor de terceros, API **no oficial** de
+  LinkedIn). LinkedIn nunca expone el teléfono en búsqueda pública --
+  estos resultados vuelven sin `phone`, y el frontend deshabilita el
+  checkbox de import en esos casos (no se pueden mandar a una campaña de
+  WhatsApp, solo sirven para otro canal). Nunca entra en la prueba
+  gratis, solo con créditos ya comprados, por el riesgo legal distinto.
+
+### Archivos
+- `server/utils/leadSearchGate.js` -- gate de plan (PRO/ENTERPRISE),
+  mismo criterio de escalera que `planChannelGate.js`/`planBotLimit.js`.
+- `server/services/leadSearchService.js` -- `searchGoogleMaps()`/
+  `searchLinkedinProfiles()` (los 2 proveedores) +
+  `consumeLeadSearchQuota()` (consume primero la cuota gratis, el resto
+  contra créditos; si no alcanza, trunca a lo que se puede pagar en vez
+  de fallar) + `getLeadSearchStatus()`.
+- `server/routes/saas/leadSearchRoutes.js` -- `GET /status`,
+  `POST /search`, montado en `/api/saas/lead-search`.
+- `server/sql/70_LEAD_SEARCH_FEATURE.sql` (**pendiente de correr en
+  Supabase** -- una sola columna aditiva,
+  `business_settings.lead_search_free_leads_used`).
+- `client/src/components/LeadSearchPanel.jsx` (nuevo) -- montado dentro
+  de "Campañas de Growth" (`BroadcastCampaign.jsx`): selector de modo,
+  buscador, tabla de resultados con checkboxes, "Importar seleccionados"
+  reusa el mismo `POST /leads/bulk` que ya existía (sin duplicar
+  lógica).
+
+### Verificado (evidencia real)
+- `node -c` en los 3 archivos backend. 21 tests nuevos (offline, axios/
+  Supabase mockeados vía `require.cache`, mismo patrón de todo el
+  proyecto) -- cubren ambos proveedores, los 4 casos de cuota (todo
+  gratis / mitad gratis mitad crédito / solo lo que alcanza el crédito /
+  sin nada disponible), y el round-trip HTTP completo (gate de plan,
+  SUPERADMIN siempre permitido, truncado cuando la cuota no alcanza,
+  503 vs 500 según si es config pendiente o error real). Suite completa:
+  **153/153**.
+- `npx vite build` limpio (35s), transform-check de esbuild en ambos
+  `.jsx` tocados.
+- **No probado contra las APIs reales** (ninguna key configurada en este
+  entorno) -- queda pendiente confirmar con una búsqueda real una vez
+  cargadas las keys (ver sección 151).
+
+---
+
+## 151. LISTA CONSOLIDADA DE PENDIENTES -- ACTUALIZADA (21 octubre 2026)
+
+Repaso de la lista de la sección 138-A, con lo que ya se resolvió tachado
+y las 2 variables nuevas del Buscador de Leads (sección 150) agregadas.
+
+- ~~Correr las migraciones SQL pendientes~~ -- **✅ RESUELTO**, el dueño
+  corrió el lote completo en una sola pasada (ver sección 138 y
+  confirmaciones posteriores): `15`, `23`, `30`, `32`, `33`, `38`, `39`,
+  `41`, `43`, `46`, `47`, `48`, `49`+`50`. **Sigue pendiente**: `70`
+  (Buscador de Leads, sección 150, recién construida hoy -- no estaba en
+  el lote porque todavía no existía).
+- ~~Setear `WORKER_ID` en los 2 servicios de Render~~ -- **✅ RESUELTO**
+  esta sesión, confirmado con captura real (ver secciones 99/134/138).
+- **Regenerar `META_APP_SECRET`** -- quedó expuesto en un chat de debug
+  (sección 76). Sin resolver.
+- **Confirmar `FRONTEND_URL` cargado en Render** -- defensa extra del
+  fix de redirect de Zernio (sección 131). Sin resolver.
+- **Cargar `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID`** si se quiere reactivar
+  ese proveedor de IA (sección 106). Sin resolver.
+- **Aprobar en Meta/Telnyx el template de OTP** para el registro
+  verificado por WhatsApp + cargar `SIGNUP_OTP_TEMPLATE_NAME` (sección
+  60). Sin resolver.
+- **Grabar y subir el video de bienvenida** + cargar
+  `VITE_ONBOARDING_VIDEO_URL` (sección 60). Sin resolver.
+- **YCloud/Zernio** -- confirmar `YCLOUD_API_KEY`/
+  `YCLOUD_WEBHOOK_SECRET`/`ZERNIO_API_KEY`/`ZERNIO_WEBHOOK_SECRET`
+  cargadas en Render, y tocar "Registrar webhook" de Zernio desde
+  SuperAdmin → Salud del Sistema (idempotente -- se puede tocar aunque
+  ya esté hecho) (sección 119/138). Sin resolver.
+- **🆕 Buscador de Leads (sección 150, hoy)**:
+  - `GOOGLE_PLACES_API_KEY` -- clave propia de ALEX IO (no del tenant),
+    requiere habilitar "Places API (New)" + billing activo en Google
+    Cloud Console. Sin esto, el modo "negocios locales" responde 503.
+  - `APIFY_API_TOKEN` -- token de cuenta de apify.com. Sin esto, el modo
+    "perfiles profesionales" responde 503 (no bloqueante -- ese modo ya
+    estaba pensado como secundario, solo con créditos comprados).
+  - `APIFY_LINKEDIN_ACTOR_ID` (opcional) -- solo si se cambia del actor
+    default (`reapx/linkedin-lead-scraper`) por otro proveedor de Apify.
+  - Correr `server/sql/70_LEAD_SEARCH_FEATURE.sql` en Supabase.
