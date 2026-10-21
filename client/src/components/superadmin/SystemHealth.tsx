@@ -928,7 +928,11 @@ export default function SystemHealth() {
                             {item.draft_title && <p className="text-xs font-bold text-white">{item.draft_title}</p>}
                             <p className="text-xs text-slate-300 whitespace-pre-wrap">{item.draft_content}</p>
                             {item.rationale && <p className="text-[10px] text-slate-500 italic">Por qué: {item.rationale}</p>}
-                            {item.error_message && <p className="text-[10px] text-red-400">Error al publicar: {item.error_message}</p>}
+                            {item.error_message && (
+                                <p className="text-[10px] text-red-400">
+                                    {item.status === 'posted' ? '⚠️ ' : 'Error al publicar: '}{item.error_message}
+                                </p>
+                            )}
                             {(item.status === 'pending' || item.status === 'failed') && (
                                 <div className="flex gap-2 pt-1">
                                     <button

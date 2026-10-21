@@ -241,8 +241,14 @@ test('resolveMoltbookQueueItem(id, "reject") marca rejected y nunca llama a la A
 
 test('resolveMoltbookQueueItem(id, "approve") SÍ publica de verdad (único camino que llama a la API)', async () => {
     state.axiosHandler = (config) => {
-        if (config.url.includes('/posts/') && config.url.includes('/comments')) {
+        if (config.method === 'post' && config.url.includes('/comments')) {
             return { comment: { id: 'c_1', content: config.data.content } }; // sin verification -> publica directo
+        }
+        // Verificación post-publicación (verifyCommentIsLive): confirma que
+        // el comentario real está en el hilo -- sin esto, el ítem queda
+        // 'posted' igual pero con una advertencia (ver test dedicado abajo).
+        if (config.method === 'get' && config.url.includes('/comments')) {
+            return { comments: [{ author: { name: 'alexio' }, content: 'comentario real' }] };
         }
         return {};
     };
@@ -253,13 +259,41 @@ test('resolveMoltbookQueueItem(id, "approve") SÍ publica de verdad (único cami
     const result = await svc.resolveMoltbookQueueItem(item.id, 'approve', 'dueño@alexio.online');
 
     assert.equal(result.status, 'posted');
-    assert.equal(state.axiosCalls.length, 1, 'aprobar debe disparar exactamente 1 llamada real a /comments');
+    assert.equal(state.axiosCalls.length, 2, 'aprobar debe publicar (POST) y después verificar que quedó visible (GET)');
     assert.ok(state.axiosCalls[0].url.includes('/posts/post_3/comments'));
     assert.equal(state.axiosCalls[0].data.content, 'comentario real');
     const stored = state.queue.find((r) => r.id === item.id);
     assert.equal(stored.status, 'posted');
+    assert.equal(stored.error_message, null, 'sin advertencia -- el comentario SÍ se confirmó visible');
     assert.equal(state.activity.length, 1, 'debe quedar registrado en el log de actividad');
     assert.equal(state.activity[0].target_post_id, 'post_3');
+});
+
+test('resolveMoltbookQueueItem agrega una advertencia visible si la API confirma pero el comentario no aparece en el hilo real', async () => {
+    // Hallazgo real (21 octubre 2026): 2 comentarios quedaron 'posted' sin
+    // error, pero nunca aparecieron en el hilo real de Moltbook. Este test
+    // reproduce exactamente ese escenario -- el POST de creación responde
+    // 2xx, pero el GET de verificación no encuentra el comentario.
+    state.axiosHandler = (config) => {
+        if (config.method === 'post' && config.url.includes('/comments')) {
+            return { comment: { id: 'c_ghost', content: config.data.content } };
+        }
+        if (config.method === 'get' && config.url.includes('/comments')) {
+            return { comments: [] }; // el comentario nunca quedó visible
+        }
+        return {};
+    };
+
+    const svc = freshRequire('services/moltbookAgentService.js');
+    const item = await svc._internal.queueDraft({ itemType: 'comment', targetPostId: 'post_ghost', draftContent: 'comentario fantasma' });
+
+    const result = await svc.resolveMoltbookQueueItem(item.id, 'approve', 'dueño@alexio.online');
+
+    assert.equal(result.status, 'posted', 'la API SÍ confirmó la publicación -- no se revierte a failed');
+    assert.ok(result.warning, 'debe devolver la advertencia en el resultado');
+    const stored = state.queue.find((r) => r.id === item.id);
+    assert.equal(stored.status, 'posted');
+    assert.match(stored.error_message, /no aparece en el hilo real/);
 });
 
 test('resolveMoltbookQueueItem resuelve el verification challenge antes de dar por publicado', async () => {
@@ -282,6 +316,9 @@ test('resolveMoltbookQueueItem resuelve el verification challenge antes de dar p
             assert.equal(config.data.verification_code, 'moltbook_verify_abc');
             assert.equal(config.data.answer, '15.00');
             return { success: true };
+        }
+        if (config.method === 'get' && config.url.includes('/comments')) {
+            return { comments: [{ author: { name: 'alexio' }, content: 'x' }] };
         }
         return {};
     };

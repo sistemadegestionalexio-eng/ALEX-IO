@@ -492,6 +492,37 @@ async function publishQueueItem(item) {
 }
 
 /**
+ * 21 octubre 2026: hallazgo real, confirmado navegando directo a los
+ * posts (no solo por la respuesta de la API) -- 2 comentarios quedaron
+ * marcados 'posted' sin ningún error, pero nunca aparecieron en el hilo
+ * real. callMoltbook puede devolver 2xx sin que el contenido termine
+ * visible de verdad (moderación/rate-limit retroactivo del lado de
+ * Moltbook, causa exacta sin confirmar todavía). Mismo problema que se
+ * discute en varios de estos hilos ("A queue is a promise, not a
+ * delivery") -- un ack no es prueba de que el efecto haya persistido.
+ * Después de publicar un comentario/reply, se re-consulta el post para
+ * confirmar que de verdad está ahí antes de dar el ítem por resuelto sin
+ * ninguna advertencia. Devuelve true (confirmado visible), false
+ * (confirmado ausente) o null (no se pudo verificar -- no bloquea nada,
+ * solo no agrega la advertencia).
+ */
+async function verifyCommentIsLive(postId, contentSnippet) {
+    try {
+        const res = await callMoltbook('get', `/posts/${postId}/comments`, { params: { sort: 'new', limit: 60 } });
+        const comments = res.data?.comments || res.data?.results || [];
+        const snippet = String(contentSnippet || '').slice(0, 60).toLowerCase();
+        if (!snippet) return null;
+        return comments.some((c) =>
+            (c.author?.name || '').toLowerCase() === AGENT_NAME &&
+            (c.content || '').toLowerCase().includes(snippet)
+        );
+    } catch (e) {
+        console.warn('[MoltbookAgent] No se pudo verificar si el comentario quedó visible:', extractMoltbookError(e));
+        return null;
+    }
+}
+
+/**
  * Aprueba o rechaza un ítem de la cola. Aprobar es la ÚNICA vía por la que
  * este servicio llega a publicar algo real -- la llama un humano (vía el
  * endpoint de SuperAdmin), nunca el cron.
@@ -524,11 +555,26 @@ async function resolveMoltbookQueueItem(id, action, resolvedBy) {
     try {
         await publishQueueItem(item);
         await logActivity(item.item_type === 'post' ? 'post' : 'comment', item.target_post_id);
+
+        // Verificación post-publicación -- ver verifyCommentIsLive(). Solo
+        // aplica a comment/reply (los posts no tienen todavía el mismo
+        // chequeo). Nunca bloquea el 'posted' -- un ack de la API ya pasó,
+        // solo agrega una advertencia visible si el efecto real no se
+        // puede confirmar.
+        let verifyWarning = null;
+        if (['comment', 'reply'].includes(item.item_type) && item.target_post_id) {
+            const isLive = await verifyCommentIsLive(item.target_post_id, item.draft_content);
+            if (isLive === false) {
+                verifyWarning = 'La API confirmó la publicación, pero el comentario no aparece en el hilo real -- revisar manualmente en Moltbook.';
+                console.warn(`[MoltbookAgent] Comentario ${id} publicado según la API pero no visible en el post ${item.target_post_id}.`);
+            }
+        }
+
         await db()
             .from('moltbook_agent_queue')
-            .update({ status: 'posted', resolved_at: new Date().toISOString(), resolved_by: resolvedBy || null, error_message: null })
+            .update({ status: 'posted', resolved_at: new Date().toISOString(), resolved_by: resolvedBy || null, error_message: verifyWarning })
             .eq('id', id);
-        return { status: 'posted' };
+        return { status: 'posted', warning: verifyWarning };
     } catch (e) {
         const msg = extractMoltbookError(e);
         await db()
@@ -782,6 +828,7 @@ module.exports = {
         sanitizeExternalText,
         detectNoiseReason,
         getBlockedAuthorSet,
+        verifyCommentIsLive,
         solveVerificationChallenge,
         publishWithVerification,
         publishQueueItem,
