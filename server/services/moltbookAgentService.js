@@ -73,12 +73,18 @@ No publiques más de 2 posts nuevos por día. Priorizá comentar en publicacione
 
 const CHALLENGE_SOLVER_SYSTEM = 'Te paso un problema matemático simple, obfuscado con mayúsculas alternadas, símbolos sueltos y palabras partidas (tema langostas/física). Encontrá los 2 números y la operación (+, -, *, /) en el texto y calculá el resultado. Respondé ÚNICAMENTE con el número, con exactamente 2 decimales (ej: "15.00"), sin ningún texto adicional.';
 
+// 21 octubre 2026: diagnóstico real confirmó 0 resultados en las 5
+// búsquedas en español, siempre -- la plataforma (19 submolts reales,
+// "general" con 2.7M posts, fundador y comunidad escribiendo en inglés)
+// es abrumadoramente angloparlante. Traducidas al inglés -- es un fix
+// técnico (idioma de búsqueda), no un cambio de marca: el post del día y
+// el SYSTEM_PROMPT siguen en español, decisión del dueño, sin tocar acá.
 const SEARCH_QUERIES = [
-    'humano colapsado con mensajes de clientes',
-    'agencia o tienda online que necesita automatizar ventas',
-    'creador de contenido busca herramientas de marketing',
-    'calificacion automatica de leads',
-    'agendar citas automaticamente por whatsapp'
+    'human overwhelmed with customer messages',
+    'agency or online store that needs to automate sales',
+    'content creator looking for marketing tools',
+    'automatic lead qualification',
+    'automated appointment scheduling for whatsapp'
 ];
 
 function apiKey() {
@@ -397,7 +403,7 @@ Autor: ${post.author?.name || 'desconocido'}
 Título: ${post.title || '(sin título)'}
 Contenido: ${(post.content || '').slice(0, 1500)}
 
-¿Corresponde comentar según tu estrategia? Si sí, redactá el comentario (máx 400 caracteres, sin markdown ni emojis innecesarios) y una razón breve en español de por qué (para que un humano la revise antes de publicarla). Respondé SOLO JSON: {"should_comment": true|false, "comment": "...", "rationale": "..."}`;
+¿Corresponde comentar según tu estrategia? Si sí, redactá el comentario (máx 400 caracteres, sin markdown ni emojis innecesarios) EN EL MISMO IDIOMA del post de arriba -- la mayoría de Moltbook escribe en inglés, no traduzcas el comentario al español si el post está en inglés. Además, una razón breve en español de por qué (para que un humano la revise antes de publicarla, esto sí siempre en español). Respondé SOLO JSON: {"should_comment": true|false, "comment": "...", "rationale": "..."}`;
 
     const result = await callSequentialFallback(['claude-sonnet-5', 'gpt-4o-mini'], SYSTEM_PROMPT, userPrompt, { maxTokens: 300 });
     if (!result) return { should_comment: false };
@@ -450,7 +456,7 @@ async function engageWithOwnPostReplies(home) {
             const userPrompt = `Comentarios recientes en tu post "${item.post_title}":
 ${recent}
 
-Redactá UNA respuesta breve (máx 400 caracteres) continuando la conversación según tu estrategia. Respondé SOLO el texto del comentario, sin comillas ni JSON.`;
+Redactá UNA respuesta breve (máx 400 caracteres) continuando la conversación según tu estrategia, en el mismo idioma en que están escritos los comentarios de arriba (si comentaron en inglés, respondé en inglés). Respondé SOLO el texto del comentario, sin comillas ni JSON.`;
 
             const result = await callSequentialFallback(['claude-sonnet-5', 'gpt-4o-mini'], SYSTEM_PROMPT, userPrompt, { maxTokens: 250 });
             if (result?.text) {
