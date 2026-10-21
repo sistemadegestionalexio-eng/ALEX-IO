@@ -278,6 +278,51 @@ async function runDiagnostics() {
     return result;
 }
 
+/**
+ * 21 octubre 2026: a pedido del dueño, para revisar en contexto real --
+ * trae, por cada post donde ya publicamos un comentario, el hilo
+ * completo de comentarios (nuestros Y de otros bots) directo desde
+ * Moltbook. Solo lee, nunca publica ni modifica nada.
+ */
+async function getLiveCommentThreads(limit = 40) {
+    const { data, error } = await db()
+        .from('moltbook_agent_queue')
+        .select('target_post_id, target_post_title')
+        .eq('status', 'posted')
+        .not('target_post_id', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(limit);
+    if (error) throw error;
+
+    const seen = new Set();
+    const uniquePosts = [];
+    for (const row of data || []) {
+        if (row.target_post_id && !seen.has(row.target_post_id)) {
+            seen.add(row.target_post_id);
+            uniquePosts.push(row);
+        }
+    }
+
+    const threads = [];
+    for (const post of uniquePosts) {
+        const thread = { postId: post.target_post_id, title: post.target_post_title, comments: [] };
+        try {
+            const res = await callMoltbook('get', `/posts/${post.target_post_id}/comments`, { params: { sort: 'new', limit: 20 } });
+            const comments = res.data?.comments || res.data?.results || [];
+            thread.comments = comments.map((c) => ({
+                author: c.author?.name || '?',
+                isOurs: (c.author?.name || '').toLowerCase() === AGENT_NAME,
+                content: c.content,
+                createdAt: c.created_at || null
+            }));
+        } catch (e) {
+            thread.error = extractMoltbookError(e);
+        }
+        threads.push(thread);
+    }
+    return threads;
+}
+
 async function markPostNotificationsRead(postId) {
     try {
         await callMoltbook('post', `/notifications/read-by-post/${postId}`);
@@ -627,6 +672,7 @@ module.exports = {
     listQueue,
     resolveMoltbookQueueItem,
     runDiagnostics,
+    getLiveCommentThreads,
     _internal: {
         callMoltbook,
         solveVerificationChallenge,

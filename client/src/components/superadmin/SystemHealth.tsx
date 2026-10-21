@@ -161,6 +161,23 @@ export default function SystemHealth() {
         }
     };
 
+    // 21 octubre 2026: a pedido del dueño -- ver, post por post, el hilo
+    // completo en vivo (nuestro comentario + los de otros bots).
+    const [moltbookThreads, setMoltbookThreads] = useState(null);
+    const [loadingMoltbookThreads, setLoadingMoltbookThreads] = useState(false);
+
+    const loadMoltbookThreads = async () => {
+        setLoadingMoltbookThreads(true);
+        try {
+            const { data } = await api.get('/api/admin/moltbook/post-comments');
+            setMoltbookThreads(data.threads || []);
+        } catch (err) {
+            alert('Error leyendo los hilos: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setLoadingMoltbookThreads(false);
+        }
+    };
+
     const submitCreditLoad = async () => {
         const amountUsd = Number(loadForm.amountUsd);
         if (!amountUsd || amountUsd <= 0) return;
@@ -792,6 +809,14 @@ export default function SystemHealth() {
                             Diagnóstico
                         </button>
                         <button
+                            onClick={loadMoltbookThreads}
+                            disabled={loadingMoltbookThreads}
+                            className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
+                        >
+                            {loadingMoltbookThreads ? <RefreshCw size={12} className="animate-spin" /> : <Send size={12} />}
+                            Ver hilos
+                        </button>
+                        <button
                             onClick={loadMoltbookQueue}
                             disabled={loadingMoltbook}
                             className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg flex items-center gap-2 disabled:opacity-50"
@@ -812,6 +837,30 @@ export default function SystemHealth() {
                         <pre className="text-[10px] text-slate-400 bg-slate-950 border border-slate-700 rounded-lg p-2 overflow-x-auto whitespace-pre-wrap">
                             {JSON.stringify(moltbookDiagnostics, null, 2)}
                         </pre>
+                    )}
+
+                    {moltbookThreads && (
+                        <div className="space-y-2">
+                            <p className="text-[10px] text-slate-500 uppercase font-bold">
+                                Hilos en vivo ({moltbookThreads.length} posts)
+                            </p>
+                            {moltbookThreads.map((thread) => (
+                                <div key={thread.postId} className="p-3 rounded-lg border border-slate-700 bg-slate-950 space-y-1.5">
+                                    <p className="text-xs font-bold text-white">{thread.title || '(sin título)'}</p>
+                                    {thread.error && (
+                                        <p className="text-[10px] text-red-400">Error: {thread.error}</p>
+                                    )}
+                                    {!thread.error && thread.comments.length === 0 && (
+                                        <p className="text-[10px] text-slate-500 italic">Sin comentarios todavía.</p>
+                                    )}
+                                    {thread.comments.map((c, i) => (
+                                        <p key={i} className={`text-[11px] ${c.isOurs ? 'text-orange-300' : 'text-slate-400'}`}>
+                                            <span className="font-bold">{c.isOurs ? 'ALEX IO' : c.author}:</span> {c.content}
+                                        </p>
+                                    ))}
+                                </div>
+                            ))}
+                        </div>
                     )}
 
                     {moltbookQueue.length === 0 && (

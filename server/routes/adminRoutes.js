@@ -337,6 +337,19 @@ router.get('/moltbook/diagnostics', async (req, res) => {
     }
 });
 
+// 21 octubre 2026: a pedido del dueño -- ver, por cada post donde ya
+// publicamos, el hilo completo en vivo (nuestro comentario + los de
+// otros bots), directo desde Moltbook. Solo lectura.
+router.get('/moltbook/post-comments', async (req, res) => {
+    try {
+        const moltbookAgentService = require('../services/moltbookAgentService');
+        const threads = await moltbookAgentService.getLiveCommentThreads();
+        res.json({ success: true, threads });
+    } catch (err) {
+        res.status(500).json({ success: false, error: safeError(err, 'No se pudieron leer los hilos de comentarios') });
+    }
+});
+
 // 21 octubre 2026: botón manual para no esperar hasta 30 min al próximo
 // ciclo del cron -- mismo criterio que /trigger-followup. Corre el
 // heartbeat real dentro del proceso (búsqueda + redacción vía IA,
