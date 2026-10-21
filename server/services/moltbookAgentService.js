@@ -210,6 +210,37 @@ async function runDiagnostics() {
         const submolts = await listSubmolts();
         result.submolts = (submolts?.submolts || submolts?.data || submolts || []);
     } catch (e) { result.submoltsError = extractMoltbookError(e); }
+
+    // 21 octubre 2026: discoverAndEngage() nunca encoló ningún comentario
+    // -- este diagnóstico corre las mismas 5 búsquedas, paso a paso, para
+    // ver EXACTAMENTE dónde se queda en cero (sin la IA, sin encolar
+    // nada) -- resultados crudos de /search, cuántos sobreviven el
+    // filtro de autor propio, y cuántos ya estaban "considerados".
+    try {
+        result.searchFunnel = { perQuery: [], totalCandidates: 0, afterOwnAuthorFilter: 0, afterAlreadyConsideredFilter: 0, survivors: [] };
+        for (const q of SEARCH_QUERIES) {
+            try {
+                const res = await callMoltbook('get', '/search', { params: { q, type: 'posts', limit: 5 } });
+                result.searchFunnel.perQuery.push({ query: q, rawCount: (res.data?.results || []).length });
+            } catch (e) {
+                result.searchFunnel.perQuery.push({ query: q, error: extractMoltbookError(e) });
+            }
+        }
+        const candidates = await searchCandidatePosts();
+        result.searchFunnel.totalCandidates = candidates.length;
+        const afterAuthor = candidates.filter((p) => (p.author?.name || '').toLowerCase() !== AGENT_NAME && (p.post_id || p.id));
+        result.searchFunnel.afterOwnAuthorFilter = afterAuthor.length;
+        const survivors = [];
+        for (const p of afterAuthor) {
+            const id = p.post_id || p.id;
+            if (!(await hasConsideredPost(id))) survivors.push({ id, title: p.title, author: p.author?.name });
+        }
+        result.searchFunnel.afterAlreadyConsideredFilter = survivors.length;
+        result.searchFunnel.survivors = survivors;
+    } catch (e) {
+        result.searchFunnelError = extractMoltbookError(e);
+    }
+
     return result;
 }
 
