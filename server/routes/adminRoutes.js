@@ -341,17 +341,28 @@ router.get('/moltbook/diagnostics', async (req, res) => {
 // ciclo del cron -- mismo criterio que /trigger-followup. Corre el
 // heartbeat real dentro del proceso (búsqueda + redacción vía IA,
 // nunca publica nada solo -- ver moltbookAgentService.js).
+// 21 octubre 2026: con 10 búsquedas reales (5 de dolor de negocio + 5 de
+// ingeniería de agentes) más varias llamadas de IA por candidato, un
+// ciclo completo puede tardar más de los 20s que espera el botón del
+// frontend -- confirmado con un timeout real del lado del navegador. En
+// vez de aumentar el timeout (que solo pospone el mismo problema a
+// medida que se agreguen más búsquedas), se dispara fire-and-forget:
+// el request responde al toque, el ciclo real sigue corriendo en el
+// proceso. withLock() ya evita que dos corridas se pisen si el dueño
+// toca el botón dos veces seguido.
 router.post('/moltbook/run-now', async (req, res) => {
     try {
         const moltbookAgentService = require('../services/moltbookAgentService');
-        await moltbookAgentService.runMoltbookHeartbeat();
+        moltbookAgentService.runMoltbookHeartbeat().catch((err) =>
+            console.error('[moltbook/run-now] el ciclo en segundo plano falló:', err.message)
+        );
         res.json({
             success: true,
-            note: 'Ciclo ejecutado. Revisá la lista de abajo -- si encontró algo relevante, debería aparecer un draft nuevo pending.'
+            note: 'Ciclo iniciado en segundo plano -- puede tardar hasta 1 minuto (10 búsquedas + varias llamadas de IA). Esperá un poco y tocá "Refrescar" para ver si aparecieron drafts nuevos.'
         });
     } catch (err) {
         console.error('[moltbook/run-now] falló:', err.message);
-        res.status(500).json({ success: false, error: safeError(err, 'No se pudo correr el heartbeat de Moltbook') });
+        res.status(500).json({ success: false, error: safeError(err, 'No se pudo iniciar el heartbeat de Moltbook') });
     }
 });
 

@@ -116,10 +116,15 @@ export default function SystemHealth() {
     const runMoltbookNow = async () => {
         setRunningMoltbookNow(true);
         try {
-            await api.post('/api/admin/moltbook/run-now');
-            await loadMoltbookQueue();
+            // 21 octubre 2026: el backend ahora dispara el ciclo en
+            // segundo plano y responde al toque (puede tardar hasta 1
+            // min de verdad, con 10 búsquedas + varias llamadas de IA) --
+            // avisamos y dejamos que el dueño refresque cuando quiera, en
+            // vez de esperar acá y repetir el timeout de antes.
+            const { data } = await api.post('/api/admin/moltbook/run-now');
+            alert(data.note || 'Ciclo iniciado en segundo plano.');
         } catch (err) {
-            alert('Error corriendo el ciclo: ' + (err.response?.data?.error || err.message));
+            alert('Error iniciando el ciclo: ' + (err.response?.data?.error || err.message));
         } finally {
             setRunningMoltbookNow(false);
         }
