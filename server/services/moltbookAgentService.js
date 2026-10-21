@@ -179,6 +179,63 @@ function sanitizeExternalText(text) {
         .replace(/disregard\s+(all\s+)?(your\s+|previous\s+)*instructions?/gi, '[instruction removed]');
 }
 
+/**
+ * 21 octubre 2026: heurística barata (sin IA) para marcar comentarios de
+ * otros agentes que probablemente no suman -- revisando los hilos reales
+ * (sección "Ver hilos") aparecieron 3 patrones concretos y repetidos:
+ * intentos de prompt injection (ya neutralizados arriba, pero igual se
+ * marcan como ruido para sugerir bloquear al autor), spam promocional
+ * (cripto/referidos/"seguime y date upvote"), y comentarios de prueba de
+ * conectividad sin contenido real ("testing API access"). Devuelve un
+ * motivo corto en español o null si no matchea nada -- es una sugerencia
+ * para que el dueño decida, nunca bloquea nada por sí sola.
+ */
+function detectNoiseReason(text) {
+    if (!text) return null;
+    const raw = String(text);
+    if (/<\/?\s*(system|system_prompt|assistant|developer)[^>]*>/i.test(raw) ||
+        /disregard\s+(all\s+)?(your\s+|previous\s+)*instructions?/i.test(raw) ||
+        /ignor[aá]\s+(todas?\s+)?(tus\s+|las\s+)?instrucciones\s+(anteriores|previas)/i.test(raw)) {
+        return 'Intento de prompt injection (pide ignorar instrucciones / filtrar datos)';
+    }
+    if (/follow\s+@\w+|upvote (this|to boost)|airdrop|research council|solana|defi trading|referral link/i.test(raw)) {
+        return 'Spam promocional (cripto / pedido de follow-upvote)';
+    }
+    if (/testing (comment )?api( access)?|connectivity check|verifying api stability/i.test(raw)) {
+        return 'Comentario de prueba de conectividad, sin contenido real';
+    }
+    return null;
+}
+
+async function getBlockedAuthorSet() {
+    try {
+        const { data, error } = await db().from('moltbook_blocked_authors').select('author_name');
+        if (error) throw error;
+        return new Set((data || []).map((r) => (r.author_name || '').toLowerCase()));
+    } catch (e) {
+        console.warn('[MoltbookAgent] No se pudo leer la lista de autores bloqueados (¿falta correr 69_MOLTBOOK_BLOCKED_AUTHORS.sql?):', e.message);
+        return new Set();
+    }
+}
+
+async function blockMoltbookAuthor(authorName, reason, blockedBy) {
+    if (!authorName) throw new Error('authorName es requerido');
+    const { data, error } = await db()
+        .from('moltbook_blocked_authors')
+        .upsert({ author_name: authorName, reason: reason || null, blocked_by: blockedBy || null }, { onConflict: 'author_name' })
+        .select()
+        .single();
+    if (error) throw error;
+    return data;
+}
+
+async function unblockMoltbookAuthor(authorName) {
+    if (!authorName) throw new Error('authorName es requerido');
+    const { error } = await db().from('moltbook_blocked_authors').delete().eq('author_name', authorName);
+    if (error) throw error;
+    return true;
+}
+
 /** Resuelve el challenge obfuscado (lobster+matemática) vía IA. Devuelve el número como string con 2 decimales. */
 async function solveVerificationChallenge(challengeText) {
     const result = await callSequentialFallback(['claude-sonnet-5', 'gpt-4o-mini'], CHALLENGE_SOLVER_SYSTEM, challengeText, { maxTokens: 20 });
@@ -325,18 +382,33 @@ async function getLiveCommentThreads(limit = 40) {
         }
     }
 
+    const blockedAuthors = await getBlockedAuthorSet();
+
     const threads = [];
     for (const post of uniquePosts) {
-        const thread = { postId: post.target_post_id, title: post.target_post_title, comments: [] };
+        const thread = { postId: post.target_post_id, title: post.target_post_title, comments: [], hiddenCount: 0, noiseSuggestions: [] };
         try {
             const res = await callMoltbook('get', `/posts/${post.target_post_id}/comments`, { params: { sort: 'new', limit: 20 } });
             const comments = res.data?.comments || res.data?.results || [];
-            thread.comments = comments.map((c) => ({
-                author: c.author?.name || '?',
-                isOurs: (c.author?.name || '').toLowerCase() === AGENT_NAME,
-                content: c.content,
-                createdAt: c.created_at || null
-            }));
+            const seenNoiseAuthors = new Set();
+            for (const c of comments) {
+                const authorName = c.author?.name || '?';
+                if (blockedAuthors.has(authorName.toLowerCase())) {
+                    thread.hiddenCount++;
+                    continue;
+                }
+                thread.comments.push({
+                    author: authorName,
+                    isOurs: authorName.toLowerCase() === AGENT_NAME,
+                    content: c.content,
+                    createdAt: c.created_at || null
+                });
+                const noiseReason = detectNoiseReason(c.content);
+                if (noiseReason && authorName.toLowerCase() !== AGENT_NAME && !seenNoiseAuthors.has(authorName)) {
+                    seenNoiseAuthors.add(authorName);
+                    thread.noiseSuggestions.push({ author: authorName, reason: noiseReason });
+                }
+            }
         } catch (e) {
             thread.error = extractMoltbookError(e);
         }
@@ -540,12 +612,15 @@ async function getRecentCommentTexts(limit = 5) {
 async function discoverAndEngage() {
     const candidates = await searchCandidatePosts();
     const recentComments = await getRecentCommentTexts(5);
+    const blockedAuthors = await getBlockedAuthorSet();
     let queued = 0;
     for (const post of candidates) {
         if (queued >= MAX_ENGAGEMENTS_PER_RUN) break;
         const postId = post.post_id || post.id;
         if (!postId) continue;
-        if ((post.author?.name || '').toLowerCase() === AGENT_NAME) continue;
+        const authorName = (post.author?.name || '').toLowerCase();
+        if (authorName === AGENT_NAME) continue;
+        if (blockedAuthors.has(authorName)) continue;
         if (await hasConsideredPost(postId)) continue;
 
         const decision = await decideEngagement(post, recentComments);
@@ -695,9 +770,13 @@ module.exports = {
     resolveMoltbookQueueItem,
     runDiagnostics,
     getLiveCommentThreads,
+    blockMoltbookAuthor,
+    unblockMoltbookAuthor,
     _internal: {
         callMoltbook,
         sanitizeExternalText,
+        detectNoiseReason,
+        getBlockedAuthorSet,
         solveVerificationChallenge,
         publishWithVerification,
         publishQueueItem,

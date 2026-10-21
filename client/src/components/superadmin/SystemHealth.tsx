@@ -178,6 +178,24 @@ export default function SystemHealth() {
         }
     };
 
+    // 21 octubre 2026: bloquear un autor marcado como ruido -- nunca
+    // modera nada en Moltbook mismo, solo filtra sus comentarios de esta
+    // vista y evita que el heartbeat lo vuelva a considerar.
+    const [blockingAuthor, setBlockingAuthor] = useState(null);
+
+    const blockMoltbookAuthorHandler = async (authorName, reason) => {
+        if (!window.confirm(`¿Bloquear a "${authorName}"? Sus comentarios van a dejar de verse acá y el agente ya no va a considerar sus posts.`)) return;
+        setBlockingAuthor(authorName);
+        try {
+            await api.post('/api/admin/moltbook/blocked-authors', { authorName, reason });
+            await loadMoltbookThreads();
+        } catch (err) {
+            alert('Error bloqueando al autor: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setBlockingAuthor(null);
+        }
+    };
+
     const submitCreditLoad = async () => {
         const amountUsd = Number(loadForm.amountUsd);
         if (!amountUsd || amountUsd <= 0) return;
@@ -858,6 +876,30 @@ export default function SystemHealth() {
                                             <span className="font-bold">{c.isOurs ? 'ALEX IO' : c.author}:</span> {c.content}
                                         </p>
                                     ))}
+                                    {thread.hiddenCount > 0 && (
+                                        <p className="text-[10px] text-slate-600 italic">
+                                            {thread.hiddenCount} comentario(s) de autores bloqueados, ocultos.
+                                        </p>
+                                    )}
+                                    {thread.noiseSuggestions?.length > 0 && (
+                                        <div className="mt-1 pt-2 border-t border-slate-800 space-y-1">
+                                            <p className="text-[10px] text-amber-500 font-bold">⚠️ Posible ruido detectado:</p>
+                                            {thread.noiseSuggestions.map((s) => (
+                                                <div key={s.author} className="flex items-center justify-between gap-2 text-[10px]">
+                                                    <span className="text-slate-400">
+                                                        <span className="font-bold text-slate-300">{s.author}</span> -- {s.reason}
+                                                    </span>
+                                                    <button
+                                                        onClick={() => blockMoltbookAuthorHandler(s.author, s.reason)}
+                                                        disabled={blockingAuthor === s.author}
+                                                        className="shrink-0 bg-red-900/50 hover:bg-red-900 text-red-300 px-2 py-1 rounded disabled:opacity-50"
+                                                    >
+                                                        {blockingAuthor === s.author ? 'Bloqueando...' : 'Bloquear'}
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             ))}
                         </div>

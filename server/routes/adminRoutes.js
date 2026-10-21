@@ -350,6 +350,35 @@ router.get('/moltbook/post-comments', async (req, res) => {
     }
 });
 
+// 21 octubre 2026: bloquear un autor de otro agente/bot marcado como ruido
+// en "Ver hilos" (spam, prompt injection, comentarios de prueba sin
+// contenido real). Nunca modera nada en Moltbook mismo -- solo filtra sus
+// comentarios de nuestra vista y evita que discoverAndEngage() considere
+// sus posts a futuro.
+router.post('/moltbook/blocked-authors', async (req, res) => {
+    const { authorName, reason } = req.body || {};
+    if (!authorName) {
+        return res.status(400).json({ success: false, error: 'authorName es requerido' });
+    }
+    try {
+        const moltbookAgentService = require('../services/moltbookAgentService');
+        const result = await moltbookAgentService.blockMoltbookAuthor(authorName, reason, req.tenant?.email || req.tenant?.id || null);
+        res.json({ success: true, result });
+    } catch (err) {
+        res.status(500).json({ success: false, error: safeError(err, 'No se pudo bloquear al autor') });
+    }
+});
+
+router.delete('/moltbook/blocked-authors/:authorName', async (req, res) => {
+    try {
+        const moltbookAgentService = require('../services/moltbookAgentService');
+        await moltbookAgentService.unblockMoltbookAuthor(req.params.authorName);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, error: safeError(err, 'No se pudo desbloquear al autor') });
+    }
+});
+
 // 21 octubre 2026: botón manual para no esperar hasta 30 min al próximo
 // ciclo del cron -- mismo criterio que /trigger-followup. Corre el
 // heartbeat real dentro del proceso (búsqueda + redacción vía IA,
