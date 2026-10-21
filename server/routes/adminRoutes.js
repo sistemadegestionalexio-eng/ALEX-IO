@@ -1250,6 +1250,41 @@ router.post('/daily-stress-test-run-now', async (req, res) => {
     }
 });
 
+// 21 octubre 2026: a quién avisar si algo se rompe (test diario,
+// auditoría de Moltbook) -- editable acá, sin tocar SUPERADMIN_EMAILS
+// (ese env var sigue controlando el ROL de SuperAdmin, sensible, no
+// autoeditable desde la UI). Ver services/alertRecipientsService.js.
+router.get('/alert-recipients', async (req, res) => {
+    try {
+        const { getAlertRecipients } = require('../services/alertRecipientsService');
+        const emails = await getAlertRecipients();
+        res.json({ success: true, emails });
+    } catch (err) {
+        res.status(500).json({ error: safeError(err, 'No se pudieron leer los destinatarios') });
+    }
+});
+
+router.post('/alert-recipients', async (req, res) => {
+    const { email } = req.body || {};
+    try {
+        const { addAlertRecipient } = require('../services/alertRecipientsService');
+        const result = await addAlertRecipient(email, req.tenant?.email || req.tenant?.id || null);
+        res.json({ success: true, result });
+    } catch (err) {
+        res.status(400).json({ error: safeError(err, 'No se pudo agregar el destinatario') });
+    }
+});
+
+router.delete('/alert-recipients/:email', async (req, res) => {
+    try {
+        const { removeAlertRecipient } = require('../services/alertRecipientsService');
+        await removeAlertRecipient(req.params.email);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: safeError(err, 'No se pudo quitar el destinatario') });
+    }
+});
+
 // Mismo helper de auditoría que superadmin.js's logAdminAction() -- no
 // exportado desde ahí, así que se replica acá (3 líneas) en vez de crear
 // un módulo compartido solo para esto.

@@ -495,6 +495,47 @@ export default function SystemHealth() {
 
     useEffect(() => { loadStressTestHistory(); }, [loadStressTestHistory]);
 
+    // 21 octubre 2026: a quién avisar si algo se rompe (test diario,
+    // auditoría de Moltbook) -- editable acá, sin tocar SUPERADMIN_EMAILS
+    // en Render. Ver services/alertRecipientsService.js.
+    const [alertRecipients, setAlertRecipients] = useState([]);
+    const [newRecipientEmail, setNewRecipientEmail] = useState('');
+    const [savingRecipient, setSavingRecipient] = useState(false);
+
+    const loadAlertRecipients = useCallback(async () => {
+        try {
+            const { data } = await api.get('/api/admin/alert-recipients');
+            setAlertRecipients(data.emails || []);
+        } catch (err) {
+            // Silencioso -- no bloquea el panel si falta correr la migración 70.
+        }
+    }, []);
+
+    useEffect(() => { loadAlertRecipients(); }, [loadAlertRecipients]);
+
+    const addRecipient = async () => {
+        if (!newRecipientEmail.trim()) return;
+        setSavingRecipient(true);
+        try {
+            await api.post('/api/admin/alert-recipients', { email: newRecipientEmail.trim() });
+            setNewRecipientEmail('');
+            await loadAlertRecipients();
+        } catch (err) {
+            alert('Error agregando el destinatario: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setSavingRecipient(false);
+        }
+    };
+
+    const removeRecipient = async (email) => {
+        try {
+            await api.delete(`/api/admin/alert-recipients/${encodeURIComponent(email)}`);
+            await loadAlertRecipients();
+        } catch (err) {
+            alert('Error quitando el destinatario: ' + (err.response?.data?.error || err.message));
+        }
+    };
+
     const loadData = useCallback(async () => {
         try {
             // 20 agosto 2026: /health/ready exige ADMIN_HEALTH_TOKEN (secreto de
@@ -1443,6 +1484,44 @@ export default function SystemHealth() {
                     </button>
                 </div>
                 <div className="p-4 space-y-3">
+                    {/* 21 octubre 2026: a quién avisar -- editable acá, sin tocar
+                        SUPERADMIN_EMAILS en Render (ese sigue siendo solo el rol de acceso). */}
+                    <div className="p-3 rounded-lg border border-slate-700 bg-slate-950 space-y-2">
+                        <p className="text-[10px] uppercase font-bold text-slate-500">Avisar por email a</p>
+                        {alertRecipients.length === 0 && (
+                            <p className="text-[11px] text-slate-500 italic">
+                                Sin destinatarios propios todavía -- usando SUPERADMIN_EMAILS como respaldo.
+                            </p>
+                        )}
+                        {alertRecipients.map((email) => (
+                            <div key={email} className="flex items-center justify-between gap-2">
+                                <span className="text-xs text-slate-300">{email}</span>
+                                <button
+                                    onClick={() => removeRecipient(email)}
+                                    className="text-[10px] text-red-400 hover:text-red-300"
+                                >
+                                    Quitar
+                                </button>
+                            </div>
+                        ))}
+                        <div className="flex gap-2 pt-1">
+                            <input
+                                type="email"
+                                value={newRecipientEmail}
+                                onChange={(e) => setNewRecipientEmail(e.target.value)}
+                                placeholder="tu-mail@ejemplo.com"
+                                className="flex-1 text-xs bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-white placeholder:text-slate-600"
+                            />
+                            <button
+                                onClick={addRecipient}
+                                disabled={savingRecipient}
+                                className="text-xs bg-orange-800 hover:bg-orange-700 text-white px-3 py-1.5 rounded-lg disabled:opacity-50"
+                            >
+                                Agregar
+                            </button>
+                        </div>
+                    </div>
+
                     {!stressTestResult ? (
                         <p className="text-xs text-slate-500 italic">
                             Corre automáticamente todos los días a las 4am (alucinación/contexto de 3 mensajes cruzados,
