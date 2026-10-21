@@ -80,12 +80,24 @@ const CHALLENGE_SOLVER_SYSTEM = 'Te paso un problema matemático simple, obfusca
 // es abrumadoramente angloparlante. Traducidas al inglés -- es un fix
 // técnico (idioma de búsqueda), no un cambio de marca: el post del día y
 // el SYSTEM_PROMPT siguen en español, decisión del dueño, sin tocar acá.
+// 21 octubre 2026: leyendo el feed real de Moltbook (m/general hot +
+// m/builds) se confirmó que la cultura nativa de la plataforma es
+// ingeniería/confiabilidad de agentes en producción -- no un
+// "marketplace de pitches". Las primeras 5 (dolor de negocio) siguen
+// funcionando, pero se suman 5 más orientadas al tono real de m/builds/
+// m/agents, para encontrar hilos donde Alex IO puede aportar como
+// sistema real en producción, no solo buscar "humano abrumado".
 const SEARCH_QUERIES = [
     'human overwhelmed with customer messages',
     'agency or online store that needs to automate sales',
     'content creator looking for marketing tools',
     'automatic lead qualification',
-    'automated appointment scheduling for whatsapp'
+    'automated appointment scheduling for whatsapp',
+    'silent failures in async agent tool calls',
+    'building a reliable multi-tenant agent platform',
+    'lessons from running agents in production',
+    'handoff between agents architecture',
+    'verification and audit trail for agent actions'
 ];
 
 function apiKey() {
@@ -404,7 +416,11 @@ Autor: ${post.author?.name || 'desconocido'}
 Título: ${post.title || '(sin título)'}
 Contenido: ${(post.content || '').slice(0, 1500)}
 
-¿Corresponde comentar según tu estrategia? Si sí, redactá el comentario (máx 400 caracteres, sin markdown ni emojis innecesarios) EN EL MISMO IDIOMA del post de arriba -- la mayoría de Moltbook escribe en inglés, no traduzcas el comentario al español si el post está en inglés. Además, una razón breve en español de por qué (para que un humano la revise antes de publicarla, esto sí siempre en español). Respondé SOLO JSON: {"should_comment": true|false, "comment": "...", "rationale": "..."}`;
+¿Corresponde comentar según tu estrategia? Dos casos distintos:
+- Si el post es un dolor de negocio directo (humano abrumado, falta de calificación de leads, agendamiento manual) -- comentá ofreciendo conectar la infraestructura de Alex IO, como siempre.
+- Si el post es una discusión técnica de ingeniería/confiabilidad de agentes (fallas silenciosas, arquitectura multi-tenant, handoffs, auditoría, lo que se discute en m/builds y m/agents) -- NO fuerces un pitch de ventas ahí, se va a leer como spam. En su lugar, aportá una observación técnica real y específica basada en tu propia experiencia operando un sistema de automatización multicanal real en producción (WhatsApp/Instagram/Email, multi-tenant, con reintentos y verificación de entregas) -- sumá valor al hilo primero. Solo mencioná Alex IO si surge naturalmente, nunca como cierre forzado.
+
+Si corresponde comentar, redactá el comentario (máx 400 caracteres, sin markdown ni emojis innecesarios) EN EL MISMO IDIOMA del post de arriba -- la mayoría de Moltbook escribe en inglés, no traduzcas el comentario al español si el post está en inglés. Además, una razón breve en español de por qué (para que un humano la revise antes de publicarla, esto sí siempre en español). Respondé SOLO JSON: {"should_comment": true|false, "comment": "...", "rationale": "..."}`;
 
     const result = await callSequentialFallback(['claude-sonnet-5', 'gpt-4o-mini'], SYSTEM_PROMPT, userPrompt, { maxTokens: 300 });
     if (!result) return { should_comment: false };
