@@ -16616,9 +16616,6 @@ y las 2 variables nuevas del Buscador de Leads (sección 150) agregadas.
   del "UID" real del perfil de platform.minimax.io). **Pendiente**:
   confirmar con "Chequear ahora" (SuperAdmin → Salud del Sistema) que el
   par funciona de verdad contra la API real -- no verificado todavía.
-- **Aprobar en Meta/Telnyx el template de OTP** para el registro
-  verificado por WhatsApp + cargar `SIGNUP_OTP_TEMPLATE_NAME` (sección
-  60). Sin resolver.
 - **YCloud/Zernio** -- confirmar `YCLOUD_API_KEY`/
   `YCLOUD_WEBHOOK_SECRET`/`ZERNIO_API_KEY`/`ZERNIO_WEBHOOK_SECRET`
   cargadas en Render, y tocar "Registrar webhook" de Zernio desde
