@@ -16385,22 +16385,11 @@ que use la `anon key` pública directo contra la API de Supabase
 
 ### ✅ RESUELTO -- el dueño corrió `66_RLS_SERVICE_ROLE_SCOPE_FIX.sql` (21 octubre 2026)
 
-Confirmado por el dueño ("ya lo corrí"). **Pendiente de verificación
-real, no bloqueante:** correr la consulta de confirmación en el SQL
-Editor --
-```sql
-SELECT tablename, policyname, roles
-FROM pg_policies
-WHERE schemaname = 'public' AND policyname LIKE 'Service Role full access%'
-ORDER BY tablename;
-```
--- la columna `roles` debe mostrar `{service_role}` en cada fila, nunca
-`{public}`. No se pudo correr esta verificación desde este entorno (sin
-acceso a Supabase) -- si el dueño la corre y pega el resultado, se cierra
-con evidencia real, mismo criterio que el resto del proyecto. Tampoco se
-armó todavía la prueba empírica equivalente a la de la sección 49 (un
-INSERT/UPDATE real con la `anon key` que debería fallar ahora) --
-disponible si se quiere esa confirmación más fuerte.
+Confirmado por el dueño ("ya lo corrí"). La verificación real se corrió
+después -- **y encontró 4 políticas más, con otros nombres, que esta
+migración no pudo tocar** (2 de ellas, severidad crítica, confirmadas
+explotables). Ver el cierre completo con evidencia real en la sección
+153.
 
 ---
 
@@ -16778,3 +16767,102 @@ Ninguno técnico de los 3 críticos/2 medios -- todos corregidos y
 verificados con test real. Sigue abierta la verificación de RLS (#6, ya
 documentada en la sección 148, no nueva) y, opcionalmente, limpiar los
 3 archivos huérfanos confirmados (#7/#8) si el dueño lo pide.
+
+---
+
+## 153. 🔴🔴 CIERRE REAL DE LA VERIFICACIÓN RLS -- 4 POLÍTICAS MÁS, CON OTROS NOMBRES, QUE LA MIGRACIÓN 66 NUNCA TOCÓ (21 octubre 2026)
+
+Cierre del pendiente de la sección 148: el dueño corrió la consulta de
+verificación real pedida ahí. Resultado -- **no fue un simple "todo
+bien"**: de las 21 tablas que debía cubrir la migración 66, **16
+aparecieron correctas** (`{service_role}`), pero **5 no aparecieron en
+absoluto** en el resultado (`leads`, `whatsapp_sessions`, `app_users`,
+`prompt_versiones`, `saas_instances`) -- la migración solo busca el
+nombre EXACTO `"Service Role full access..."`, así que cualquier
+política con otro nombre queda invisible para ese filtro, sin importar
+si está mal configurada o no.
+
+Se pidió un segundo query (`qual`/`with_check` real, no solo `roles`)
+sobre esas 5 tablas antes de asumir nada -- resultado real, confirmado
+con el detalle exacto de cada condición:
+
+### 🔴 CRÍTICO, confirmado explotable, corregido
+
+1. **`leads` → "Allow All"** -- `FOR ALL`, `{public}`, sin condición.
+   Cualquiera con la key `anon` pública podía leer/escribir/borrar
+   CUALQUIER lead de CUALQUIER tenant. Es el mismo bug ya confirmado
+   explotable en producción en la sección 49 (ese cierre fue solo del
+   lado del código -- `leadProcessor.js` pasado a `supabaseAdmin` -- la
+   política de la base en sí nunca se había corregido hasta hoy).
+2. **`leads` → "allow_realtime_read_leads"** -- `SELECT`, `{public}`,
+   `qual: true` (sin condición). Redundante con `rls_leads_select`
+   (que sí tiene la condición real de tenant) -- esta de más anulaba
+   esa protección vía la combinación OR de Postgres entre políticas
+   permisivas.
+3. **`whatsapp_sessions` → "Full access for all"** -- `FOR ALL`,
+   scopeada EXPLÍCITAMENTE a `{anon,authenticated}` (ni siquiera
+   dependía del default de PUBLIC -- alguien la armó a propósito así).
+   Sobre la tabla que guarda las credenciales ENCRIPTADAS de todos los
+   canales de todos los tenants. Más grave que el de `leads`: con esto
+   cualquiera podía además BORRAR la sesión de WhatsApp de cualquier
+   cliente real -- riesgo de corte de servicio masivo, no solo fuga de
+   datos.
+4. **`whatsapp_sessions` → "Service Role bypass whatsapp_sessions"** --
+   mismo patrón exacto del hallazgo original de la migración 66 (nombre
+   dice "Service Role" pero sin `TO service_role` real), con un nombre
+   distinto que el filtro exacto de esa migración no capturó.
+
+**Las 4 corregidas en vivo por el dueño**, una por una, cada `ALTER
+POLICY` confirmado con "Success. No rows returned" en el SQL Editor.
+Documentadas después en `server/sql/71_RLS_LEAKED_POLICIES_FIX.sql`
+para que una base nueva creada desde cero también nazca sin este hueco
+(mismo criterio de siempre -- toda migración real queda en el repo,
+aunque ya se haya corrido a mano).
+
+### ✅ Confirmado LEGÍTIMO, sin tocar
+
+Las otras 7 políticas que aparecieron en el segundo query SÍ tienen una
+condición real de tenant (`tenant_id = auth.uid()::text`, o el claim
+`tenantId` del JWT) -- `Tenant isolation on leads`, `rls_leads_insert`,
+`rls_leads_select`, `rls_leads_update`, `rls_prompts_select`
+(`prompt_versiones`), `rls_sessions_select`, `rls_sessions_update`
+(`whatsapp_sessions`). Quedan como están -- son el diseño real que deja
+a un usuario autenticado leer/escribir directo su propia fila vía el
+SDK de Supabase, sin pasar por el backend, correctamente acotado por
+`tenant_id`.
+
+### `app_users`/`saas_instances` -- sin resolver, severidad desconocida
+
+El primer query tampoco las mostró, y no se investigaron en esta ronda
+(el foco quedó en `leads`/`whatsapp_sessions`, las 2 más sensibles y las
+que sí resultaron reales). Puede ser que estas tablas no existan en esta
+base (tablas legacy de un esquema anterior, nunca creadas acá) o que
+tengan el mismo problema con otro nombre -- **sin confirmar**. Si se
+quiere cerrar del todo, correr:
+```sql
+SELECT tablename, policyname, roles, cmd, qual, with_check
+FROM pg_policies
+WHERE schemaname = 'public' AND tablename IN ('app_users', 'saas_instances')
+ORDER BY tablename, policyname;
+```
+
+### Verificado (evidencia real, no solo "corrí la migración")
+
+- Las 4 políticas reescritas confirmadas una por una contra el SQL
+  Editor real (4 capturas, "Success. No rows returned" en cada una).
+- El `qual`/`with_check` real de las 7 políticas legítimas restantes
+  leído y confirmado antes de decidir no tocarlas -- no se asumió nada
+  por el nombre.
+- `server/sql/71_RLS_LEAKED_POLICIES_FIX.sql` (nuevo) documenta las 4
+  en el repo, con el mismo patrón `DO $$ ... IF EXISTS ... $$` seguro
+  de re-correr que ya usa la migración 66.
+
+### Pendiente
+
+1. **Confirmar `app_users`/`saas_instances`** con el query de arriba --
+   sin resolver, severidad desconocida.
+2. No se armó la prueba empírica (INSERT/UPDATE real con la `anon key`
+   que debería fallar ahora) para confirmar con un ataque simulado, no
+   solo leyendo la política -- mismo patrón de evidencia ya usado una
+   vez para esto en la sección 49, disponible si se quiere esa
+   confirmación más fuerte.

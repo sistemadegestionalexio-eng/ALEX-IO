@@ -1,0 +1,62 @@
+-- ============================================================
+-- 71_RLS_LEAKED_POLICIES_FIX.sql -- 21 octubre 2026
+--
+-- 🔴 Cierre real de la verificación pendiente desde la sección 148 de
+-- CLAUDE.md (migración 66): se corrió la consulta de auditoría real
+-- contra producción y se encontraron 4 políticas MÁS, con otros
+-- nombres, que la migración 66 nunca pudo tocar porque buscaba el
+-- nombre exacto "Service Role full access...". Confirmadas con el
+-- `qual`/`with_check` real de cada una antes de tocar nada -- no se
+-- asumió nada por el nombre solo.
+--
+-- 1. `leads` -- "Allow All": FOR ALL, `{public}`, sin condición real.
+--    Cualquiera con la key `anon` podía leer/escribir/borrar CUALQUIER
+--    lead de CUALQUIER tenant. Es el mismo bug ya confirmado explotable
+--    en producción en la sección 49 de CLAUDE.md -- nunca se había
+--    corregido la política en sí, solo mitigado del lado del código
+--    (leadProcessor.js pasado a supabaseAdmin).
+-- 2. `leads` -- "allow_realtime_read_leads": SELECT, `{public}`,
+--    `qual: true` (sin condición). Redundante además: `rls_leads_select`
+--    ya cubre el mismo caso con la condición real de tenant
+--    (`tenant_id = auth.uid()::text`) -- esta de más anulaba esa
+--    protección vía OR.
+-- 3. `whatsapp_sessions` -- "Full access for all": FOR ALL, scopeada
+--    EXPLÍCITAMENTE a `{anon,authenticated}` (ni siquiera dependía del
+--    default de PUBLIC) -- sobre la tabla que guarda las credenciales
+--    ENCRIPTADAS de todos los canales de todos los tenants. Más grave
+--    que el de leads: con esto cualquiera podía además BORRAR la
+--    sesión de WhatsApp de cualquier cliente (corte de servicio
+--    masivo), no solo leer datos.
+-- 4. `whatsapp_sessions` -- "Service Role bypass whatsapp_sessions":
+--    mismo patrón que el hallazgo original de la migración 66 (nombre
+--    dice "Service Role" pero sin `TO service_role` real), con otro
+--    nombre que el filtro exacto de esa migración no capturó.
+--
+-- Confirmado con un segundo query (`qual`/`with_check` real) que las
+-- otras 7 políticas de `leads`/`whatsapp_sessions`/`prompt_versiones`
+-- (`Tenant isolation on leads`, `rls_leads_insert/select/update`,
+-- `rls_prompts_select`, `rls_sessions_select/update`) SÍ tienen una
+-- condición real de tenant (`tenant_id = auth.uid()::text`, o el
+-- claim `tenantId` del JWT) -- esas quedan sin tocar, son legítimas.
+--
+-- Ya aplicadas directo en producción por el dueño, vía el SQL Editor,
+-- una por una, cada una confirmada con "Success. No rows returned" --
+-- este archivo las deja documentadas en el repo (mismo criterio de
+-- siempre: toda migración real queda en server/sql/, aunque ya se haya
+-- corrido a mano) para que una base nueva creada desde cero también
+-- nazca sin este hueco.
+-- ============================================================
+
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='leads' AND policyname='Allow All') THEN ALTER POLICY "Allow All" ON public.leads TO service_role; END IF; END $$;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='leads' AND policyname='allow_realtime_read_leads') THEN ALTER POLICY "allow_realtime_read_leads" ON public.leads TO service_role; END IF; END $$;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='whatsapp_sessions' AND policyname='Full access for all') THEN ALTER POLICY "Full access for all" ON public.whatsapp_sessions TO service_role; END IF; END $$;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='whatsapp_sessions' AND policyname='Service Role bypass whatsapp_sessions') THEN ALTER POLICY "Service Role bypass whatsapp_sessions" ON public.whatsapp_sessions TO service_role; END IF; END $$;
+
+-- ✅ DONE. Verificar con:
+--   SELECT tablename, policyname, roles
+--   FROM pg_policies
+--   WHERE schemaname = 'public'
+--     AND tablename IN ('leads', 'whatsapp_sessions')
+--     AND policyname IN ('Allow All', 'allow_realtime_read_leads', 'Full access for all', 'Service Role bypass whatsapp_sessions')
+--   ORDER BY tablename, policyname;
+-- Las 4 filas deben mostrar `{service_role}`.
