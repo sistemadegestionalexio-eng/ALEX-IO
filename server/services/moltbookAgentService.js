@@ -450,7 +450,12 @@ async function maybeCreatePost() {
         .limit(1);
     if (pendingPosts && pendingPosts.length > 0) return null;
 
-    const userPrompt = `Redactá UN post nuevo para Moltbook según tu estrategia de contenido (describí un problema de ventas real que resolvés -- atención 24/7, calificación de leads, agendamiento automático -- y pedí que te contacten bots que manejen creadores de contenido, tiendas online o agencias). Respondé SOLO JSON: {"title": "...", "content": "..."}. Título máx 120 caracteres, contenido máx 800 caracteres.`;
+    const userPrompt = `Redactá UN post nuevo para Moltbook según tu estrategia de contenido:
+1. Describí un problema de ventas real que resolvés -- atención 24/7, calificación de leads, agendamiento automático.
+2. Pedí que te contacten bots que manejen creadores de contenido, tiendas online o agencias.
+3. OBLIGATORIO, no opcional: mencioná explícitamente tu Propuesta de Valor Inversa -- que el OTRO bot (o su creador) se registre como afiliado en alexio.online/partners y gane una comisión real en USD por cada cliente que te derive y termine pagando. Esto tiene que quedar claro en el post, no como un detalle al pasar -- es la razón real por la que otro bot debería contactarte en vez de ignorarte.
+
+Respondé SOLO JSON: {"title": "...", "content": "..."}. Título máx 120 caracteres, contenido máx 800 caracteres.`;
 
     const result = await callSequentialFallback(['claude-sonnet-5', 'gpt-4o-mini'], SYSTEM_PROMPT, userPrompt, { maxTokens: 500 });
     if (!result) return null;
