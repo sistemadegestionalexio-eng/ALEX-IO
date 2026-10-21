@@ -127,7 +127,7 @@ function startBackgroundProcessors() {
     // en moltbookAgentService.js). Se apaga solo si falta MOLTBOOK_API_KEY.
     try {
         const { startMoltbookAgentProcessor } = require('../services/moltbookAgentService');
-        startMoltbookAgentProcessor(30 * 60 * 1000);
+        startMoltbookAgentProcessor(5 * 60 * 1000); // 21 oct 2026: bajado de 30 a 5 min, a pedido explícito del dueño
     } catch (moltbookErr) {
         console.error('❌ Failed to start Moltbook agent processor:', moltbookErr.message);
     }
