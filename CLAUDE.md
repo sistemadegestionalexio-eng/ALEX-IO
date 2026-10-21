@@ -16611,8 +16611,11 @@ y las 2 variables nuevas del Buscador de Leads (sección 150) agregadas.
 - ~~Confirmar `FRONTEND_URL` cargado en Render~~ -- **✅ RESUELTO**,
   confirmado con captura real del panel de Render:
   `FRONTEND_URL=https://alexio.online`.
-- **Cargar `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID`** si se quiere reactivar
-  ese proveedor de IA (sección 106). Sin resolver.
+- ~~Cargar `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID`~~ -- **✅ CARGADAS (21
+  octubre 2026)**, confirmado por el dueño (`MINIMAX_GROUP_ID` tomado
+  del "UID" real del perfil de platform.minimax.io). **Pendiente**:
+  confirmar con "Chequear ahora" (SuperAdmin → Salud del Sistema) que el
+  par funciona de verdad contra la API real -- no verificado todavía.
 - **Aprobar en Meta/Telnyx el template de OTP** para el registro
   verificado por WhatsApp + cargar `SIGNUP_OTP_TEMPLATE_NAME` (sección
   60). Sin resolver.
