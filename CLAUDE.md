@@ -16606,10 +16606,11 @@ y las 2 variables nuevas del Buscador de Leads (sección 150) agregadas.
   el lote porque todavía no existía).
 - ~~Setear `WORKER_ID` en los 2 servicios de Render~~ -- **✅ RESUELTO**
   esta sesión, confirmado con captura real (ver secciones 99/134/138).
-- **Regenerar `META_APP_SECRET`** -- quedó expuesto en un chat de debug
-  (sección 76). Sin resolver.
-- **Confirmar `FRONTEND_URL` cargado en Render** -- defensa extra del
-  fix de redirect de Zernio (sección 131). Sin resolver.
+- ~~Regenerar `META_APP_SECRET`~~ -- **✅ RESUELTO (21 octubre 2026)**,
+  confirmado por el dueño ("META CAMBIADO").
+- ~~Confirmar `FRONTEND_URL` cargado en Render~~ -- **✅ RESUELTO**,
+  confirmado con captura real del panel de Render:
+  `FRONTEND_URL=https://alexio.online`.
 - **Cargar `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID`** si se quiere reactivar
   ese proveedor de IA (sección 106). Sin resolver.
 - **Aprobar en Meta/Telnyx el template de OTP** para el registro
