@@ -15,6 +15,7 @@ const { supabase, isSupabaseEnabled } = require('./supabaseClient');
 const { redis } = require('./redisService');
 const circuitBreaker = require('./circuitBreaker');
 const { sendOwnerAlertEmail } = require('./emailChannel');
+const { getConfiguredAdminEmails } = require('../utils/adminConfig');
 
 // Bot/tenant sintético dedicado a este test -- separado del bot demo real
 // (tenant_superadmin/bot_ventas_landing) para que las filas de
@@ -451,8 +452,7 @@ async function runDailyStressTest() {
 
     let alertSent = false;
     if (overallStatus !== 'ok') {
-        const { getAlertRecipients } = require('./alertRecipientsService');
-        const emails = await getAlertRecipients();
+        const emails = getConfiguredAdminEmails();
         const { subject, html, text } = buildAlertEmail(row);
         for (const to of emails) {
             const res = await sendOwnerAlertEmail({ to, subject, html, text });
