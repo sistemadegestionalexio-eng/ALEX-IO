@@ -416,6 +416,12 @@ const whiteLabelPublicRouter = require('./routes/whiteLabelPublic');
 
 // --- SECURITY HEADERS (Hardened) ---
 const isProd = process.env.NODE_ENV === 'production';
+// 21 octubre 2026 (auditoría externa, Codex) -- varios endpoints de este
+// archivo devolvían `error.message` crudo al cliente (nombres de
+// columna/constraint de Postgres, detalle de proveedores externos).
+// Mismo patrón ya aplicado en 8 archivos de rutas (sección 115 de
+// CLAUDE.md) -- acá faltaba aplicarlo en index.js.
+const safeError = (err, fallback = 'No fue posible completar la operación.') => (isProd ? fallback : (err?.message || fallback));
 app.use(helmet({
     contentSecurityPolicy: {
         directives: {
@@ -1032,7 +1038,7 @@ app.post('/api/auth/register', sensitiveLimiter, validate(registerSchema), async
         res.json({ success: true, message: 'Usuario creado y confirmado automáticamente.', user: data.user });
     } catch (err) {
         console.error('Registration error:', err.message);
-        res.status(500).json({ error: 'Error al registrar usuario: ' + err.message });
+        res.status(500).json({ error: safeError(err, 'No se pudo registrar el usuario.') });
     }
 });
 
@@ -1332,7 +1338,7 @@ app.get('/api/saas/messages', authenticateTenant, async (req, res) => {
 
     res.json({ success: true, messages: data });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 
@@ -1354,27 +1360,35 @@ app.post('/api/saas/feedback', authenticateTenant, async (req, res) => {
     if (error) throw error;
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 
 // POST PROFILE (PROTECTED)
 app.post('/api/saas/profile', authenticateTenant, async (req, res) => {
   try {
-    const profile = req.body;
-    const { data, error } = await supabase
-      .from('profiles')
-      .upsert({
-        // SECURITY FIX (ISSUE-003): req.user is always undefined — use req.tenant.id
-        id: req.tenant?.id || req.auth?.tenantId,
-        ...profile,
-        updated_at: new Date()
-      });
-    
+    const tenantId = req.tenant?.id || req.auth?.tenantId;
+    // SECURITY FIX (21 octubre 2026, auditoría externa Codex, hallazgo
+    // crítico #1): antes expandía `...req.body` DESPUÉS de `id`, así que
+    // un cliente podía mandar `{id: "<uuid-de-otro-tenant>", ...}` y
+    // pisar el id confiable -- con supabaseAdmin (bypassa RLS) esto
+    // permitía sobreescribir el perfil/plan/créditos de otro tenant.
+    // Allowlist explícita de los únicos campos reales que manda el
+    // frontend (OnboardingWizard.jsx) -- nunca se vuelve a aceptar `id`
+    // ni ningún campo de facturación/entitlement desde el body.
+    const { role_title, role_industry, work_context, onboarding_completed } = req.body || {};
+    const updates = { id: tenantId, updated_at: new Date() };
+    if (role_title !== undefined) updates.role_title = role_title;
+    if (role_industry !== undefined) updates.role_industry = role_industry;
+    if (work_context !== undefined) updates.work_context = work_context;
+    if (onboarding_completed !== undefined) updates.onboarding_completed = !!onboarding_completed;
+
+    const { error } = await supabase.from('profiles').upsert(updates);
+
     if (error) throw error;
     res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 
@@ -1389,9 +1403,14 @@ app.get('/api/saas/subscription/usage', authenticateTenant, async (req, res) => 
       .eq('id', tenantId)
       .maybeSingle();
 
+    // SECURITY FIX (21 octubre 2026, auditoría externa Codex, hallazgo
+    // medio #4): sin `.eq('tenant_id', tenantId)` esto contaba los bots
+    // de TODA la plataforma, no los del tenant autenticado -- cualquier
+    // tenant podía inferir el tamaño total de la base de clientes.
     const { count: botCount } = await supabase
       .from('bots')
-      .select('*', { count: 'exact', head: true });
+      .select('*', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId);
 
     res.json({
       plan: profile?.plans || { name: 'Free', max_bots: 3, max_messages_monthly: 1000 },
@@ -1401,7 +1420,7 @@ app.get('/api/saas/subscription/usage', authenticateTenant, async (req, res) => 
       }
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeError(error) });
   }
 });
 
@@ -1740,7 +1759,7 @@ app.post('/api/voice/preview', authenticateTenant, async (req, res) => {
         res.json({ audioUrl: `data:audio/mpeg;base64,${base64Audio}` });
     } catch (err) {
         console.error('[Voice Preview] Error:', err.message);
-        res.status(500).json({ error: 'Voice preview failed: ' + err.message });
+        res.status(500).json({ error: safeError(err, 'No se pudo generar la vista previa de voz.') });
     }
 });
 

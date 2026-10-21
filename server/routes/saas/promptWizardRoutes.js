@@ -14,6 +14,12 @@ const {
     allowedPromptStatuses
 } = require('../../services/promptService');
 
+// 21 octubre 2026 (auditoría externa Codex) -- las 4 rutas de versiones
+// de prompt devolvían `error.message` crudo al cliente. Mismo patrón ya
+// aplicado en el resto del proyecto (CLAUDE.md sección 115).
+const isProd = process.env.NODE_ENV === 'production';
+const safeError = (err, fallback) => (isProd ? fallback : (err?.message || fallback));
+
 // --- GENERATE PROMPT VIA AI ---
 router.post('/generate-prompt', async (req, res) => {
     const {
@@ -561,7 +567,7 @@ router.post('/prompt-versions', async (req, res) => {
         return res.json({ success: true, version: saved });
     } catch (error) {
         console.error('❌ Error guardando versión de prompt:', error.message);
-        return res.status(500).json({ error: error.message || 'No se pudo guardar la versión del prompt' });
+        return res.status(500).json({ error: safeError(error, 'No se pudo guardar la versión del prompt') });
     }
 });
 
@@ -573,7 +579,7 @@ router.get('/prompt-versions/:instanceId', async (req, res) => {
         return res.json({ success: true, versions });
     } catch (error) {
         console.error('❌ Error listando versiones de prompt:', error.message);
-        return res.status(500).json({ error: error.message || 'No se pudieron listar versiones de prompt' });
+        return res.status(500).json({ error: safeError(error, 'No se pudieron listar versiones de prompt') });
     }
 });
 
@@ -586,7 +592,7 @@ router.patch('/prompt-versions/:instanceId/:versionId/promote', async (req, res)
         return res.json({ success: true, version: promoted });
     } catch (error) {
         console.error('❌ Error promoviendo versión de prompt:', error.message);
-        return res.status(500).json({ error: error.message || 'No se pudo promover la versión' });
+        return res.status(500).json({ error: safeError(error, 'No se pudo promover la versión') });
     }
 });
 
@@ -599,7 +605,7 @@ router.patch('/prompt-versions/:instanceId/:versionId/archive', async (req, res)
         return res.json({ success: true, version: archived });
     } catch (error) {
         console.error('❌ Error archivando versión de prompt:', error.message);
-        return res.status(500).json({ error: error.message || 'No se pudo archivar la versión' });
+        return res.status(500).json({ error: safeError(error, 'No se pudo archivar la versión') });
     }
 });
 

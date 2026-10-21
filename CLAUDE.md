@@ -16631,3 +16631,150 @@ y las 2 variables nuevas del Buscador de Leads (sección 150) agregadas.
   - `APIFY_LINKEDIN_ACTOR_ID` (opcional) -- solo si se cambia del actor
     default (`reapx/linkedin-lead-scraper`) por otro proveedor de Apify.
   - Correr `server/sql/70_LEAD_SEARCH_FEATURE.sql` en Supabase.
+
+---
+
+## 152. AUDITORÍA EXTERNA (CODEX) -- 3 BUGS CRÍTICOS DE AISLAMIENTO POR TENANT, CONFIRMADOS Y CORREGIDOS (21 octubre 2026)
+
+El dueño pegó una auditoría de seguridad de Codex (solo lectura, sin
+tocar el repo) con 3 hallazgos "críticos", 2 "medios" y varios de
+limpieza. Mismo criterio de siempre: cada hallazgo se confirmó leyendo
+el código real antes de tocar nada -- 9 de los 10 resultaron reales y
+vigentes (no descripciones de código viejo, como pasó una vez con un
+informe anterior, sección 12). El único que resultó **falso** se marca
+explícitamente abajo.
+
+### 🔴 Crítico #1 — `POST /api/saas/profile` (index.js) aceptaba un `id` ajeno
+
+Confirmado real: `{id: req.tenant?.id, ...profile}` -- `profile` (el
+`req.body` crudo) se expandía DESPUÉS de `id`, así que un cliente
+autenticado podía mandar `{id: "<uuid de otro tenant>", ...}` y pisar el
+id confiable. Con `supabaseAdmin` (bypassa RLS) esto permitía
+sobreescribir el perfil de otro tenant. Confirmado también que el
+endpoint SÍ está en uso real (`OnboardingWizard.jsx`, un flujo de perfil
+de carrera/CV, código de otro producto que convive en este mismo repo --
+sin relación con WhatsApp, pero igual de real).
+
+**Fix:** allowlist explícita de los 4 campos reales que manda el
+frontend (`role_title`, `role_industry`, `work_context`,
+`onboarding_completed`) -- nunca más se vuelve a leer `id` del body.
+
+### 🔴 Crítico #2 — `POST /api/crm/leads` (routes/crm.js) aceptaba un `tenant_id` ajeno
+
+Confirmado real: `{tenant_id: req.tenant.id, ...req.body}`, mismo patrón
+exacto que el #1. `crmProService.js`'s `upsertLeadPro()` usa ese
+`tenant_id` tanto para buscar el lead existente
+(`.eq('tenant_id', tenant_id)`) como para el `onConflict` del upsert
+real (`'tenant_id,remote_jid'`) -- un atacante autenticado podía
+crear/pisar un lead en el CRM de OTRO tenant con solo mandar su UUID +
+un `remote_jid`. Mismo tipo de bug ya cerrado varias veces en otras
+partes de este proyecto (secciones 2sexies/49/57), pero nunca aplicado
+acá.
+
+**Fix:** allowlist explícita (`remote_jid, instance_id, name, email,
+phone, temperature, score, summary, tags, stage`) -- `tenant_id` nunca
+se vuelve a leer del body.
+
+### 🔴 Crítico #3 — `POST /api/webhooks/webchat` (público, sin auth) dejaba elegir la instancia de cualquier otro tenant
+
+Confirmado real: `tenantId`/`instanceId` venían 100% del body/query del
+visitante, sin verificar que la instancia reclamada perteneciera al
+tenant declarado -- `instanceLoader.js`'s `loadInstanceConfig()` busca
+por `instance_id` solo, sin chequear `tenant_id`. Un atacante podía
+mandar `{tenantId:'propio', instanceId:'<bot real de otro tenant>'}` y
+ese bot ajeno respondía usando su prompt/personalidad real -- fuga de
+lógica de negocio + atribución de costo de IA al tenant equivocado.
+Confirmado además que `checkWebchatRateLimit()` usa un `Map` en memoria
+de un solo proceso -- con los 2 workers reales de Render (secciones
+55/99/134), el límite es evadible distribuyendo requests entre ambos
+(no se tocó -- es el mismo riesgo de "abuso de cuota" ya aceptado
+explícitamente en la sección 62, no un hallazgo nuevo).
+
+**Hallazgo lateral, no citado por el informe pero del mismo tipo**:
+`POST /webchat/voice` tiene `instanceId` siempre fijo
+(`'multi_web_voice'`), pero `instanceLoader.js` SÍ usa `tenantIdHint`
+para resolver personalidad en instancias con prefijo `multi_` -- un
+`tenantId` reclamado del body igual filtraba el prompt de otro tenant
+hacia el bot de voz genérico compartido.
+
+**Fix:** `verifyInstanceOwnership(instanceId, tenantId)` (mismo helper
+ya usado en el resto del proyecto) antes de confiar en el `instanceId`
+reclamado en `/webchat` -- si no coincide, cae al bucket genérico
+(`multi_web_default`) en vez de cargar el bot ajeno. En `/webchat/voice`,
+como el bucket es siempre el mismo y compartido por diseño, se ignora
+directamente cualquier `tenantId` del body (siempre `'demo-tenant'`).
+
+### 🟡 Medio #4 — conteo global de bots filtrable por cualquier tenant
+
+`GET /api/saas/subscription/usage` (index.js) contaba `bots` sin
+`.eq('tenant_id', ...)` -- cualquier tenant autenticado podía inferir el
+tamaño total de la base de clientes de la plataforma. **Fix:** agregado
+el filtro.
+
+### 🟡 Medio #5 — mensajes de error crudos devueltos al cliente
+
+Confirmado en 6 puntos reales de `index.js` (registro, mensajes, feedback,
+perfil, usage, voice-preview) + las 4 rutas de versiones de prompt en
+`promptWizardRoutes.js` (archivo que había quedado fuera del barrido de
+la sección 115, hecho antes de que este archivo se extrajera del
+refactor de `whatsappSaas.js`). **Fix:** mismo helper `safeError()`/
+`isProd` ya usado en el resto del proyecto, agregado en ambos archivos.
+**Decisión explícita, no tocado:** `stripeWebhook.js` sigue devolviendo
+`err.message` en el 400 de firma inválida -- es el patrón oficial que la
+propia documentación de Stripe recomienda (el mensaje es siempre
+genérico de verificación de firma, nunca detalle interno de Postgres, y
+Stripe lo usa para mostrar la causa del fallo de entrega en su propio
+dashboard).
+
+### ✅ Verificación obligatoria #6 (RLS) — sin cambios de código, ya documentado
+
+El informe marca correctamente que no puede confirmarse desde el repo
+que la migración `66_RLS_SERVICE_ROLE_SCOPE_FIX.sql` esté aplicada en
+producción. Esto ya está documentado en la sección 148 -- el dueño
+confirmó haberla corrido, pero la consulta de verificación real
+(`pg_policies`) nunca se volvió a correr y pegar acá. Sigue siendo el
+mismo pendiente, no uno nuevo.
+
+### 🟢 Bajo #7/#8 — código huérfano confirmado real, no borrado
+
+`middleware/dashboardAuth.js` (sin ningún uso fuera de su propio test) y
+`delete-orphans.js`/`verify-isolation.js` (scripts administrativos de
+julio, sin ningún npm script que los referencie) -- confirmados
+huérfanos de verdad. **No se borraron** -- mismo precedente ya
+establecido en la sección 141 (el modo automático de Claude Code bloquea
+el borrado de archivos como "destrucción local irreversible"). Si el
+dueño quiere limpiarlos, son borrados seguros.
+
+### ❌ Bajo #9 — `franc-min` NO es una dependencia sin uso (el informe se equivoca acá)
+
+Verificado y es **falso**: `services/alexBrain.js` sí lo usa, vía
+`await import('franc-min')` (dynamic import, porque la v6+ de ese
+paquete es ESM-only y este proyecto es CJS) -- un grep estático de
+`require('franc-min')` nunca lo iba a encontrar, que es probablemente
+cómo el análisis automatizado llegó a esa conclusión. No se tocó.
+
+### 🟢 Bajo #10 — archivos monolíticos, ya es un pendiente conocido
+
+Coincide con el refactor ya documentado y pausado (task #35, sección 71)
+-- no es un hallazgo nuevo, sin acción adicional.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 4 archivos tocados (`index.js`, `routes/crm.js`,
+  `routes/webhooks-multi.js`, `routes/saas/promptWizardRoutes.js`).
+- **2 archivos de test nuevos, 7 tests reales** (round-trip HTTP contra
+  los routers reales, sin mocks del propio código bajo prueba):
+  `crmTenantIsolation.test.js` (3 tests -- un `tenant_id` ajeno se
+  ignora, el caso normal sigue funcionando, los campos reales pasan
+  intactos) y `webchatCrossTenant.test.js` (4 tests -- instancia ajena
+  cae al bucket genérico, instancia propia se respeta, sin instancia
+  reclamada sigue funcionando, el endpoint de voz nunca filtra
+  personalidad ajena).
+- Suite completa: **160/160** (153 + 7 nuevos), sin ninguna regresión.
+
+### Pendiente
+
+Ninguno técnico de los 3 críticos/2 medios -- todos corregidos y
+verificados con test real. Sigue abierta la verificación de RLS (#6, ya
+documentada en la sección 148, no nueva) y, opcionalmente, limpiar los
+3 archivos huérfanos confirmados (#7/#8) si el dueño lo pide.

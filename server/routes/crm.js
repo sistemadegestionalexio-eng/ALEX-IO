@@ -40,9 +40,18 @@ router.get('/leads/:id', async (req, res) => {
 // POST /api/crm/leads — Create or update a lead
 router.post('/leads', async (req, res) => {
   try {
+    // SECURITY FIX (21 octubre 2026, auditoría externa Codex, hallazgo
+    // crítico #2): antes expandía `...req.body` DESPUÉS de `tenant_id`,
+    // así que un cliente autenticado podía mandar `{tenant_id: "<uuid
+    // ajeno>", remote_jid: "..."}` y escribir/pisar un lead en el CRM de
+    // OTRO tenant -- upsertLeadPro() usa tenant_id tanto para buscar el
+    // lead existente como para el onConflict del upsert. Allowlist
+    // explícita, exactamente los campos que la función acepta -- nunca
+    // se vuelve a leer `tenant_id` del body.
+    const { remote_jid, instance_id, name, email, phone, temperature, score, summary, tags, stage } = req.body || {};
     const lead = await crm.upsertLeadPro({
       tenant_id: req.tenant.id,
-      ...req.body
+      remote_jid, instance_id, name, email, phone, temperature, score, summary, tags, stage
     });
     res.json({ success: true, lead });
   } catch (e) {

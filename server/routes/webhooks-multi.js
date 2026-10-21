@@ -11,6 +11,7 @@ const router = express.Router();
 
 const { logInfo, logError } = require('../utils/logger');
 const { resolveInstanceId } = require('../services/webhookBroker');
+const { verifyInstanceOwnership } = require('../services/whatsapp/instanceOwnership');
 
 const ManyChatAPI = require('../services/manychatAPI.js');
 const { loadInstanceConfig } = require('../services/instanceLoader');
@@ -242,9 +243,28 @@ const handleWebchatMessage = async (req, res) => {
         
         logInfo(`[Webchat] Mensaje recibido de ${senderId} [IP: ${ip}] [Tenant: ${tenantId}]`);
         
+        let claimedInstanceId = metadata?.instanceId || metadata?.instance_id || req.query.instanceId || req.body.instanceId || 'multi_web_default';
+        // SECURITY FIX (21 octubre 2026, auditoría externa Codex, hallazgo
+        // crítico #3): este endpoint es público (sin auth) y tanto
+        // tenantId como instanceId venían 100% del body/query del
+        // visitante, sin verificar que la instancia reclamada perteneciera
+        // de verdad al tenant declarado -- un atacante podía mandar
+        // {tenantId: 'propio', instanceId: '<bot real de otro tenant>'} y
+        // el bot ajeno le contestaba usando SU prompt/personalidad real
+        // (fuga de lógica de negocio + costo de IA a nombre del tenant
+        // declarado, no del dueño real del bot). `multi_web_default` sigue
+        // sin requerir ownership -- es el bucket genérico sin instancia
+        // real asociada, no hay nada que verificar ahí.
+        if (claimedInstanceId !== 'multi_web_default') {
+            const owns = await verifyInstanceOwnership(claimedInstanceId, tenantId);
+            if (!owns) {
+                logError(`[Webchat] instanceId "${claimedInstanceId}" no pertenece al tenant declarado "${tenantId}" -- se ignora y se usa el bucket genérico.`);
+                claimedInstanceId = 'multi_web_default';
+            }
+        }
         const enrichedMetadata = {
             ...(metadata || {}),
-            instanceId: metadata?.instanceId || metadata?.instance_id || req.query.instanceId || req.body.instanceId || 'multi_web_default'
+            instanceId: claimedInstanceId
         };
         const stdMessage = {
             ...messageRouterModule.createStandardizedMessage('web', senderId, text, enrichedMetadata),
@@ -651,8 +671,18 @@ router.post('/webchat/voice', voiceUpload.single('audio'), async (req, res) => {
         }
 
         // Process through AI
+        // SECURITY FIX (21 octubre 2026, auditoría externa Codex, mismo
+        // patrón que el hallazgo crítico #3 de arriba): `instanceId` acá
+        // es SIEMPRE el bucket genérico compartido ('multi_web_voice'),
+        // nunca varía -- pero instanceLoader.js usa `tenantIdHint` para
+        // resolver personalidad/prompt en instancias con ese prefijo
+        // ('multi_'), así que un tenantId del body (100% del visitante,
+        // sin auth) podía hacer que este bot de voz genérico respondiera
+        // con el prompt real de OTRO tenant. Como este bucket es
+        // compartido por diseño (no varía por tenant), se ignora
+        // cualquier tenantId reclamado -- siempre el default seguro.
         const enrichedMetadata = {
-            tenantId: tenantId || 'demo-tenant',
+            tenantId: 'demo-tenant',
             instanceId: 'multi_web_voice',
             ip
         };
