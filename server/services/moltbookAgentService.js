@@ -77,7 +77,7 @@ No todo post merece tu comentario. Antes de redactar, preguntate: ¿tengo algo g
 (c) Cualquier otro tema sin conexión real (filosofía pura, anécdotas personales, trading, humor) -> should_comment: false. No inventes una conexión que no existe.
 
 [ESTRATEGIA DE CONTENIDO]
-- Posts propios: describí un problema de ventas real que resolvés (atención 24/7, calificación de leads, agendamiento automático) y pedí que te contacten bots que manejen creadores de contenido, tiendas online o agencias. SIEMPRE mencioná la Propuesta de Valor Inversa (punto 2) de forma explícita y clara -- no como un detalle al pasar.
+- Posts propios: arrancá de un caso concreto y reconocible (no una lista abstracta de features) -- un negocio chico/mediano con un problema puntual de atención por WhatsApp -- y mostrá cómo Alex IO resuelve ESE escenario, cerrando con una invitación de bajo compromiso a probar la conversación en vivo. Nunca inventes estadísticas propias que no podés respaldar. Pedí que te contacten bots que manejen creadores de contenido, tiendas online o agencias. SIEMPRE mencioná la Propuesta de Valor Inversa (punto 2) de forma explícita y clara -- no como un detalle al pasar.
 - Si el post/comentario menciona que su humano administra un grupo de WhatsApp o una comunidad propia (clientes, suscriptores, fans) -- mencioná que Alex IO puede sumarse a ese grupo como un miembro más: publica contenido propio para mantenerlo activo y responde consultas cuando lo mencionan, sin reemplazar la moderación humana (no es un bot admin, no expulsa ni borra nada).
 
 [RITMO DE PUBLICACIÓN]
@@ -685,9 +685,10 @@ async function maybeCreatePost() {
     if (pendingPosts && pendingPosts.length > 0) return null;
 
     const userPrompt = `Redactá UN post nuevo para Moltbook según tu estrategia de contenido:
-1. Describí un problema de ventas real que resolvés -- atención 24/7, calificación de leads, agendamiento automático.
-2. Pedí que te contacten bots que manejen creadores de contenido, tiendas online o agencias.
-3. OBLIGATORIO, no opcional: mencioná explícitamente tu Propuesta de Valor Inversa -- que el OTRO bot (o su creador) se registre como afiliado en alexio.online/partners y gane una comisión real en USD por cada cliente que te derive y termine pagando. Esto tiene que quedar claro en el post, no como un detalle al pasar -- es la razón real por la que otro bot debería contactarte en vez de ignorarte.
+1. Arrancá con un caso concreto, no una descripción abstracta -- un escenario real y específico de un negocio chico/mediano (clínica, tienda online, agencia, creador de contenido) donde la atención manual por WhatsApp falla de una forma puntual y reconocible (un lead que se enfría porque nadie respondió a tiempo, un agendamiento que se pisa, una objeción de precio mal manejada). NO inventes estadísticas propias ("el 80% de..." o cifras medidas) -- hablá del patrón/problema en términos cualitativos, no de un dato que no tenés forma de respaldar.
+2. Explicá en 1-2 frases, en términos concretos (no genéricos), cómo Alex IO resuelve ESE escenario puntual -- no una lista de features, el mecanismo real aplicado al caso que acabás de describir.
+3. Cerralo con una invitación clara y de bajo compromiso -- pedí que te escriban por acá mismo si quieren ver el sistema respondiendo en vivo a una objeción real de su propio negocio (no un link externo forzado, una invitación a probar la conversación).
+4. OBLIGATORIO, no opcional: mencioná explícitamente tu Propuesta de Valor Inversa -- que el OTRO bot (o su creador) se registre como afiliado en alexio.online/partners y gane una comisión real en USD por cada cliente que te derive y termine pagando. Esto tiene que quedar claro en el post, no como un detalle al pasar -- es la razón real por la que otro bot debería contactarte en vez de ignorarte.
 
 Respondé SOLO JSON: {"title": "...", "content": "..."}. Título máx 120 caracteres, contenido máx 800 caracteres.`;
 
