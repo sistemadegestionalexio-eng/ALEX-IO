@@ -16770,7 +16770,16 @@ documentada en la sección 148, no nueva) y, opcionalmente, limpiar los
 
 ---
 
-## 153. 🔴🔴 CIERRE REAL DE LA VERIFICACIÓN RLS -- 4 POLÍTICAS MÁS, CON OTROS NOMBRES, QUE LA MIGRACIÓN 66 NUNCA TOCÓ (21 octubre 2026)
+## 153. ✅ RESUELTO -- CIERRE REAL DE LA VERIFICACIÓN RLS -- 4 POLÍTICAS MÁS, CON OTROS NOMBRES, QUE LA MIGRACIÓN 66 NUNCA TOCÓ (21 octubre 2026)
+
+**`server/sql/71_RLS_LEAKED_POLICIES_FIX.sql` confirmado corrido con
+éxito en producción por el dueño** (las 4 políticas, confirmadas una por
+una con "Success. No rows returned" en el SQL Editor real). Las 2
+críticas (`leads` → "Allow All", `whatsapp_sessions` → "Full access for
+all") quedan cerradas -- sin esto, no hace falta volver a tocar nada acá.
+Solo quedan los 2 ítems menores de la sección "Pendiente" más abajo
+(confirmar `app_users`/`saas_instances`, y la prueba empírica opcional
+con la `anon key`), que no bloquean nada de lo ya corregido.
 
 Cierre del pendiente de la sección 148: el dueño corrió la consulta de
 verificación real pedida ahí. Resultado -- **no fue un simple "todo
