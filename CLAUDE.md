@@ -16998,3 +16998,89 @@ de configuración. Sin acción pendiente de este lado.
    intento inmediato lo permitió sin problema. Si vuelve a pasar de
    forma persistente (no solo una vez), vale la pena que el dueño lo
    sepa antes de asumir que es siempre transitorio.
+
+---
+
+## 155. TOPE DIARIO REAL DE DESTINATARIOS ÚNICOS PARA CANALES OFICIALES -- ANTES DE CARGAR CREDENCIALES REALES DE META/YCLOUD (22 octubre 2026)
+
+Mientras se investigaba cómo conectar YCloud de verdad (sección 154),
+surgió una duda legítima del dueño: cuántos mensajes diarios de campaña
+se pueden mandar por una línea oficial sin arriesgar que Meta bloquee
+el número. Investigado contra `developers.facebook.com` (no asumido):
+toda cuenta nueva de WhatsApp Business Platform arranca en **250
+clientes ÚNICOS por ventana móvil de 24hs**, compartido a nivel de
+portfolio de negocio, escala a 2.000/10.000/100.000 con verificación +
+buen comportamiento. Lo que de verdad puede bloquear el número no es
+superar ese número puntual -- es la **quality rating** (reputación
+basada en bloqueos/denuncias/no-respuestas de los últimos 7 días), que
+si cae a rojo baja el tier y en casos serios restringe el envío.
+
+El dueño pidió explícitamente tenerlo **parametrizado en el código
+ANTES de terminar de cargar las credenciales reales** en Meta Developer
+y YCloud -- para que ningún cliente pueda quemar el número desde el
+primer día, sin depender de acordarse de configurarlo después.
+
+### Lo construido (plan confirmado con el dueño antes de ejecutar)
+
+- **`sql/72_OFFICIAL_CHANNEL_DAILY_CAP.sql`** (**pendiente de correr en
+  Supabase**): `business_settings.official_channel_daily_cap INTEGER
+  DEFAULT 200` -- margen de seguridad bajo el límite real de 250,
+  configurable por tenant, subible a medida que confirmen en su propio
+  WhatsApp Manager que escalaron de tier.
+- **`campaignQueueService.js`**: `getOfficialChannelDailyCap()` +
+  `checkOfficialChannelDailyCap({tenantId, instanceId, recipientPhone})`
+  -- cuenta destinatarios ÚNICOS reales en la ventana móvil real de
+  24hs (no "hoy calendario") consultando `campaign_jobs`, que ya
+  audita TODO envío tipo campaña (broadcast normal, Closer Mode
+  -- sección 128, Agente de Seguimiento -- sección 22/95), porque Meta
+  cuenta los 3 contra el mismo tier, no solo lo de esta cola puntual.
+  Un destinatario ya contactado en las últimas 24hs se permite de
+  nuevo (no suma como único nuevo). Si la verificación en sí falla (no
+  el caso "migración sin correr", que ya cae al default 200): **fail
+  CLOSED en producción** -- mismo criterio ya usado en `redisLock.js`,
+  porque el objetivo explícito acá es no quemar el número, mejor frenar
+  un envío de más que mandar a ciegas.
+- Enganchado en el procesador real de la cola (`campaignQueue.process`),
+  como paso 3.5, **solo para proveedores que no sean Baileys** (Baileys
+  sigue con su propio anti-ban de ritmo, sección 122, sin relación con
+  este guardrail de volumen). Al tope: el job queda `skipped` con el
+  motivo exacto, y se manda **una sola notificación por campaña** (no
+  una por cada mensaje saltado -- chequea si ya existe otro job de esa
+  misma campaña con el mismo motivo antes de notificar de nuevo).
+- **`routes/saas/campaignRoutes.js`**: `GET/POST
+  /campaigns/official-channel-cap`, mismo patrón que `delay-config` ya
+  existente.
+- **`BroadcastCampaign.jsx`**: panel nuevo, visible **solo para
+  canales oficiales** (condición inversa al panel anti-ban de Baileys
+  que ya existía) -- muestra el tope configurado + uso real de las
+  últimas 24hs, con el input para subirlo.
+
+### Verificado (evidencia real)
+
+- `node -c` en los 2 archivos backend. `npm test` 176/176. Build de
+  `client` limpio.
+- Boot real del servidor local + `curl` real confirmando `401` sin
+  token en ambas rutas nuevas (montadas y gateadas igual que el resto
+  de `/api/saas/*`).
+- **Script descartable contra Supabase real -- 3/5 checks** (los 2 que
+  no pasaron son el comportamiento ESPERADO sin la migración corrida
+  todavía, mismo patrón que toda feature de esta sesión que depende de
+  una columna nueva): confirmado el fail-safe al default 200 sin la
+  columna, que un destinatario ya contactado hoy se permite de nuevo, y
+  que otro tenant/instancia sin datos previos no queda bloqueado por
+  los datos de otro (aislamiento real). Lo que falta confirmar una vez
+  corrida la migración: que el tope REAL configurado (no el default) se
+  lea y se respete de verdad.
+
+### Pendiente
+
+1. **El dueño tiene que correr `sql/72_OFFICIAL_CHANNEL_DAILY_CAP.sql`**
+   en el SQL Editor de Supabase -- hasta entonces, el guardrail sigue
+   activo (nunca deja de proteger) pero con el default fijo de 200 para
+   todos los tenants, sin poder subirlo por tenant individual.
+2. No probado contra una campaña real de un canal oficial todavía
+   (depende de que YCloud/Meta terminen de configurarse, sección 154)
+   -- el día que haya una línea oficial real conectada, mandar una
+   campaña de prueba con más destinatarios que el tope configurado y
+   confirmar que corta en el número justo, con la notificación real
+   llegando una sola vez.
