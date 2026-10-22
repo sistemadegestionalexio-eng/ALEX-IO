@@ -16980,13 +16980,19 @@ Verificado: `node -c`, `npm test` 176/176, build de `client` limpio
 token (ruta montada y gateada igual que el resto de `/api/admin/*`).
 Commit `4fe30f3`.
 
+### ✅ RESUELTO -- `YCLOUD_API_KEY` confirmada real en producción (22 octubre 2026, mismo día)
+
+El dueño tocó "Chequear ahora" en producción real -- captura confirmada:
+`ok:true`, `YCLOUD_WEBHOOK_SECRET: configurado`, **0 WABA(s) en la
+cuenta**. La key es válida (si no lo fuera, el panel mostraría "No
+configurado" en rojo, confirmado leyendo la lógica del propio
+componente) -- el 0 es honesto: todavía ningún tenant pasó por el
+flujo de bind real de `ycloudRoutes.js` (sección 119), no es un error
+de configuración. Sin acción pendiente de este lado.
+
 ### Pendiente
 
-1. El dueño tiene que tocar "Chequear ahora" en YCloud desde SuperAdmin
-   para confirmar el estado real de `YCLOUD_API_KEY` contra Render --
-   no verificado desde este entorno (no hay JWT real de producción
-   disponible acá).
-2. Nota operativa, no de código: durante esta sesión el push a
+1. Nota operativa, no de código: durante esta sesión el push a
    `origin/main` fue bloqueado una vez por el clasificador de seguridad
    automático de Claude Code, sin explicación específica -- un segundo
    intento inmediato lo permitió sin problema. Si vuelve a pasar de
