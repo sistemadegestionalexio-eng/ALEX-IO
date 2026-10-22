@@ -3,14 +3,15 @@
  * Extraído de routes/saas.js (refactor de estructura, task de archivos
  * monolíticos -- CLAUDE.md, lote verde). Cero cambio de comportamiento.
  *
- * `verifyInstanceOwnership` acá es una copia idéntica de la que ya vive
- * en `routes/saas/knowledgeBaseLegacyRoutes.js` (ambas vienen del mismo
- * helper duplicado dentro de routes/saas.js original, línea ~404) --
- * se mantuvo duplicada a propósito en este refactor PURO (no se
- * reemplazó por `services/whatsapp/instanceOwnership.js`, que tiene la
- * misma query, para no introducir ninguna diferencia de comportamiento
- * sin verificarla explícitamente -- unificarlas queda anotado como
- * mejora futura, fuera de este alcance).
+ * `verifyInstanceOwnership` acá es el mismo helper duplicado que venía
+ * dentro de routes/saas.js original (línea ~404) -- se mantuvo duplicado
+ * a propósito en este refactor PURO (no se reemplazó por
+ * `services/whatsapp/instanceOwnership.js`, que tiene la misma query,
+ * para no introducir ninguna diferencia de comportamiento sin
+ * verificarla explícitamente -- unificarlas queda anotado como mejora
+ * futura, fuera de este alcance). Su copia hermana, en
+ * `knowledgeBaseLegacyRoutes.js`, se borró el 22 oct 2026 por ser código
+ * muerto confirmado (ver routes/saas.js).
  */
 const express = require('express');
 const router = express.Router();

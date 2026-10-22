@@ -13,11 +13,10 @@
  * how it's mounted in index.js. Do not add one here without checking that
  * mount.
  *
- * NOTE: routes/saas/knowledgeBaseLegacyRoutes.js (/knowledge/*) is
- * currently dead/unreachable code — shadowed by routes/saas/knowledgeRoutes.js,
- * mounted earlier in index.js via whatsappRouter. Preserved as-is per the
- * "pure refactor, no behavior change" directive; flagged here for whoever
- * reviews this for future cleanup.
+ * NOTE: routes/saas/knowledgeBaseLegacyRoutes.js (/knowledge/*) was dead/
+ * unreachable code — shadowed by routes/saas/knowledgeRoutes.js, mounted
+ * earlier in index.js via whatsappRouter. Confirmed unreachable (no test
+ * depended on it) and removed on 22 Oct 2026.
  */
 const express = require('express');
 const router = express.Router();
@@ -25,7 +24,6 @@ const router = express.Router();
 router.use(require('./saas/conversationsMemoriesRoutes'));
 router.use(require('./saas/channelCredentialsRoutes'));
 router.use(require('./saas/learningNotificationsRoutes'));
-router.use(require('./saas/knowledgeBaseLegacyRoutes'));
 router.use(require('./saas/predictiveAnalyticsRoutes'));
 router.use(require('./saas/channelOverviewRoutes'));
 router.use(require('./saas/supportAskRoutes'));
