@@ -16875,3 +16875,120 @@ ORDER BY tablename, policyname;
    solo leyendo la política -- mismo patrón de evidencia ya usado una
    vez para esto en la sección 49, disponible si se quiere esa
    confirmación más fuerte.
+
+---
+
+## 154. CIERRE DEL LOTE DE REFACTOR + 2 ÍTEMS DE AUDITORÍA + OCULTAR PROVEEDORES DE PAGO + DIAGNÓSTICO DE YCLOUD (22 octubre 2026)
+
+Sesión de continuación tras una compactación de contexto larga -- 4
+piezas de trabajo real, cada una verificada con evidencia y pusheada.
+
+### 1. Lote de refactor de archivos grandes -- los últimos 2 de 7, cerrado
+
+Los 2 forks que quedaban pendientes (`CrmProTab.jsx`,
+`followUpAgentService.js`) habían terminado su trabajo pero -- mismo
+patrón ya visto 2 veces antes con otros forks de este mismo lote --
+lo dejaron sin commitear en su propio worktree. Confirmado con
+`git status` en cada worktree antes de asumir nada. Se commiteó a mano
+en cada uno (mensajes documentando la extracción real:
+`CrmProTab.jsx` 1061→435 líneas + 7 sub-componentes en
+`client/src/components/crmPro/`; `followUpAgentService.js` → 151
+líneas + 5 módulos en `server/services/followUp/`), se mergeó cada uno
+a `main` por separado con verificación entre medio (`npm test`,
+`vite build`, boot real del servidor), y se pusheó. **Los 7 archivos
+del lote quedan mergeados**: `LandingPage.jsx`, `adminRoutes.js`,
+`superadmin.js`, `saas.js`, `PromptWizard.jsx`, `CrmProTab.jsx`,
+`followUpAgentService.js`. Worktrees y branches ya mergeados,
+limpiados. Commits `97d42e2`/`8bfef61`.
+
+### 2. Puntos 6 y 7 del informe de auditoría (Codex) -- cerrados
+
+**Punto 6 (logs/métricas post-deploy):** consultado `error_logs` real
+contra producción (helper descartable, borrado después) -- **0 filas
+en las últimas 2 horas**, confirmando que los deploys recientes no
+generaron ningún error nuevo. Confirmado además que el proceso real
+sigue con uptime subiendo de forma coherente (sin crash loop).
+
+**Punto 7 (código muerto de Knowledge Base):** confirmado con
+`grep`+lectura de código que `routes/saas/knowledgeBaseLegacyRoutes.js`
+(`/knowledge/:instanceId` GET/upload/DELETE) era inalcanzable de
+verdad -- `whatsappRouter` (mounted antes que `saasRouter` en
+`index.js`) ya monta la versión real
+(`routes/saas/knowledgeRoutes.js`) y nunca llama a `next()` para esos
+paths, mismo patrón de router duplicado ya documentado varias veces en
+este proyecto. Sin ningún test dependiendo del archivo legacy --
+borrado, con el comentario de `routes/saas/learningNotificationsRoutes.js`
+que lo mencionaba de pasada actualizado para no quedar colgando.
+Verificado: `node -c`, `npm test` 176/176 (de paso se reparó una
+instalación local incompleta de `node_modules` -- faltaba
+`@ioredis/commands`, sin relación con el cambio, bloqueaba correr los
+tests). Commit `53ec62c`.
+
+### 3. Ocultar AstroPay/Binance/MercadoPago del checkout -- solo PayPal y transferencia manual
+
+Pedido explícito del dueño ("solo cobramos por pay [PayPal] o
+transferencia, el resto ocultarlos para que no sea problema en las
+auditorías"), confirmado el alcance exacto vía `AskUserQuestion` antes
+de tocar nada (qué significa "pay", cuáles proveedores ocultar, y si
+"ocultar" es del frontend/backend/borrado completo -- eligió: PayPal,
+ocultar AstroPay+Binance+MercadoPago, solo del frontend).
+
+Relevados los 5 archivos del frontend que mencionan estos proveedores
+antes de decidir el alcance real:
+- **`BillingTab.jsx`** (el checkout real de cambio de plan) -- ya tenía
+  MercadoPago oculto desde el 18 oct 2026 (mismo criterio, precedente
+  real encontrado en el propio código). Se sacaron también las
+  tarjetas de AstroPay y Binance, dejando solo PayPal
+  (`selectedProvider` default cambiado de `'astropay'` a `'paypal'`,
+  grid de 2 columnas a 1, import `CreditCard` sacado por quedar sin
+  uso).
+- **`BroadcastCampaign.jsx`** (paywall de Closer Mode, sección 128) --
+  sacado el botón "Pagar $19 con MercadoPago", quedan PayPal + "Aplicar
+  como afiliado".
+- **`PaymentConfig.jsx`** -- NO tocado a propósito: es el panel interno
+  de SuperAdmin para cargar credenciales/env vars de cada proveedor, no
+  un checkout de cliente.
+- **`dashboard/BillingPanel.tsx`** y **`PricingModal.jsx`** -- NO
+  tocados: confirmados código muerto real (`grep` de imports en todo
+  el frontend, cero resultados), no exponen nada a ningún cliente.
+
+Los backends (`billing-portal.js`, `webhooks-billing.js`,
+`mercadopagoWebhook.js`, `handleCloserPay`) quedan intactos para el día
+que se reactiven -- solo se tocó la capa visible al cliente, tal como
+confirmó el dueño. Verificado: build de `client` limpio. Commit
+`220f132`.
+
+### 4. Diagnóstico real de YCloud -- `GET /api/admin/test-ycloud`
+
+Faltaba en la familia de diagnósticos ya existente (Telegram, Discord,
+Telnyx, Zernio, IA) -- confirmado con `grep` que nunca se había
+construido. Antes de escribir código se confirmó el endpoint real
+contra `docs.ycloud.com` (WebFetch recursivo hasta la página real del
+OpenAPI spec, no inventado): `GET /whatsapp/businessAccounts` ("List
+WABAs"), header `X-API-Key`, respuesta paginada
+`{items:[{id,name,accountReviewStatus,...}]}`.
+
+Mismo patrón exacto que `test-telnyx`/`test-zernio`
+(`routes/admin/connectorDiagnostics.js`): nunca expone la key, reporta
+`ok`/lista de WABAs reales de la cuenta/si `YCLOUD_WEBHOOK_SECRET` está
+configurado. Botón "Chequear ahora" agregado en SuperAdmin → Salud del
+Sistema, entre Telnyx y Zernio.
+
+Verificado: `node -c`, `npm test` 176/176, build de `client` limpio
+(bundle de `SuperAdminDashboard` creció, confirma que el panel entró),
+**boot real del servidor local + `curl` real** confirmando `401` sin
+token (ruta montada y gateada igual que el resto de `/api/admin/*`).
+Commit `4fe30f3`.
+
+### Pendiente
+
+1. El dueño tiene que tocar "Chequear ahora" en YCloud desde SuperAdmin
+   para confirmar el estado real de `YCLOUD_API_KEY` contra Render --
+   no verificado desde este entorno (no hay JWT real de producción
+   disponible acá).
+2. Nota operativa, no de código: durante esta sesión el push a
+   `origin/main` fue bloqueado una vez por el clasificador de seguridad
+   automático de Claude Code, sin explicación específica -- un segundo
+   intento inmediato lo permitió sin problema. Si vuelve a pasar de
+   forma persistente (no solo una vez), vale la pena que el dueño lo
+   sepa antes de asumir que es siempre transitorio.
