@@ -193,6 +193,67 @@ router.post('/campaigns/delay-config', async (req, res) => {
     }
 });
 
+// --- TOPE DIARIO DE DESTINATARIOS ÚNICOS (CANALES OFICIALES) ---
+// (22 oct 2026, pedido explícito del dueño: tenerlo parametrizado ANTES
+// de terminar de cargar credenciales reales de Meta/YCloud, para no
+// quemar el número desde el primer día -- ver
+// campaignQueueService.js's DEFAULT_OFFICIAL_CHANNEL_DAILY_CAP para el
+// detalle real del límite de Meta que esto protege.)
+router.get('/campaigns/official-channel-cap', async (req, res) => {
+    try {
+        const tenantId = req.tenant?.id;
+        if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
+
+        const campaignQueueService = require('../../services/campaignQueueService');
+        const cap = await campaignQueueService.getOfficialChannelDailyCap(tenantId);
+
+        let uniqueRecipientsLast24h = null;
+        const { instanceId } = req.query;
+        if (instanceId && isSupabaseEnabled) {
+            const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+            const { data } = await supabase
+                .from('campaign_jobs')
+                .select('user_phone')
+                .eq('instance_id', instanceId)
+                .eq('status', 'sent')
+                .gte('sent_at', since);
+            uniqueRecipientsLast24h = new Set((data || []).map(r => r.user_phone)).size;
+        }
+
+        res.json({ success: true, cap, uniqueRecipientsLast24h });
+    } catch (err) {
+        console.error('❌ Error leyendo official-channel-cap:', err.message);
+        res.status(500).json({ error: 'Error interno leyendo la configuración' });
+    }
+});
+
+router.post('/campaigns/official-channel-cap', async (req, res) => {
+    try {
+        const tenantId = req.tenant?.id;
+        if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
+        if (!isSupabaseEnabled) return res.status(500).json({ error: 'Supabase no está configurado' });
+
+        const { cap } = req.body;
+        if (!Number.isFinite(cap) || cap <= 0) {
+            return res.status(400).json({ error: 'cap debe ser un número mayor a 0' });
+        }
+
+        const { error } = await supabase
+            .from('business_settings')
+            .upsert({ tenant_id: tenantId, official_channel_daily_cap: Math.floor(cap) }, { onConflict: 'tenant_id' });
+
+        if (error) {
+            console.error('❌ Error guardando official-channel-cap:', error.message);
+            return res.status(500).json({ error: 'No se pudo guardar la configuración' });
+        }
+
+        res.json({ success: true, cap: Math.floor(cap) });
+    } catch (err) {
+        console.error('❌ Error guardando official-channel-cap:', err.message);
+        res.status(500).json({ error: 'Error interno guardando la configuración' });
+    }
+});
+
 // --- BROADCAST JOBS (in-memory tracking) ---
 const broadcastJobs = new Map(); // key: campaignId, value: { instanceId, tenantId, total, sent, failed, status, startedAt, finishedAt, errors[] }
 

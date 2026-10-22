@@ -141,6 +141,92 @@ async function computeAntiBanDelay({ tenantId, instanceId }) {
     return withJitter(stage.delaySeconds) * 1000;
 }
 
+// --- Tope diario de destinatarios únicos para canales OFICIALES (YCloud/
+// Meta/360dialog/Telnyx WhatsApp -- todo lo que no sea Baileys), 22 oct
+// 2026, pedido explícito del dueño ANTES de terminar de cargar
+// credenciales reales ---
+//
+// Meta's WhatsApp Business Platform arranca en 250 clientes ÚNICOS por
+// ventana móvil de 24hs (confirmado contra developers.facebook.com, no
+// una suposición) -- compartido por todo el portfolio de negocio del
+// tenant, sube a 2.000/10.000/100.000 con verificación + buen
+// comportamiento. Pasarse de ese límite de verdad arriesga la quality
+// rating del número -- este guardrail evita que una campaña grande
+// queme el número desde el primer día, mucho antes de que el dueño
+// termine de cargar las credenciales reales en Meta/YCloud.
+//
+// A diferencia del anti-ban de Baileys (que pacea el RITMO de envío),
+// esto es un tope de VOLUMEN -- cuenta destinatarios únicos reales de
+// las últimas 24hs reales (no "hoy calendario"), vía campaign_jobs
+// (que ya audita TODO envío de tipo campaña -- broadcast normal,
+// Closer Mode, y el Agente de Seguimiento, sección 22/95 -- Meta cuenta
+// los 3 contra el mismo tier, así que el guardrail tiene que verlos
+// juntos, no solo los de esta cola).
+const DEFAULT_OFFICIAL_CHANNEL_DAILY_CAP = 200;
+
+async function getOfficialChannelDailyCap(tenantId) {
+    const client = supabaseAdmin || supabase;
+    try {
+        const { data, error } = await client
+            .from('business_settings')
+            .select('official_channel_daily_cap')
+            .eq('tenant_id', tenantId)
+            .maybeSingle();
+        if (error) throw error;
+        const cap = data?.official_channel_daily_cap;
+        return Number.isFinite(cap) && cap > 0 ? cap : DEFAULT_OFFICIAL_CHANNEL_DAILY_CAP;
+    } catch (e) {
+        // Migración 72 puede no haber corrido todavía -- fail-safe al
+        // default conservador en vez de bloquear el envío por completo.
+        console.warn('[CampaignQueue] No se pudo leer official_channel_daily_cap, usando default:', e.message);
+        return DEFAULT_OFFICIAL_CHANNEL_DAILY_CAP;
+    }
+}
+
+/**
+ * Confirma si se puede mandar un mensaje de campaña más por un canal
+ * OFICIAL sin pasarse del tope diario real de Meta. No bloquea si el
+ * destinatario YA fue contactado en las últimas 24hs (no suma como
+ * cliente único nuevo contra el tier).
+ * @returns {Promise<{allowed: boolean, uniqueRecipientsLast24h: number, cap: number}>}
+ */
+async function checkOfficialChannelDailyCap({ tenantId, instanceId, recipientPhone }) {
+    const cap = await getOfficialChannelDailyCap(tenantId);
+    const client = supabaseAdmin || supabase;
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+    try {
+        const { data, error } = await client
+            .from('campaign_jobs')
+            .select('user_phone')
+            .eq('instance_id', instanceId)
+            .eq('status', 'sent')
+            .gte('sent_at', since);
+        if (error) throw error;
+
+        const uniquePhones = new Set((data || []).map(r => r.user_phone));
+        const alreadyContacted = uniquePhones.has(String(recipientPhone).replace(/\D/g, ''));
+
+        if (alreadyContacted || uniquePhones.size < cap) {
+            return { allowed: true, uniqueRecipientsLast24h: uniquePhones.size, cap };
+        }
+        return { allowed: false, uniqueRecipientsLast24h: uniquePhones.size, cap };
+    } catch (e) {
+        // Esto NO es el caso "migración 72 sin correr" (eso ya cae al
+        // default más arriba, en getOfficialChannelDailyCap) -- acá la
+        // propia consulta de conteo falló de verdad. Dado que el objetivo
+        // explícito de este guardrail es "no quemar el número", fail
+        // CLOSED en producción (mismo criterio ya usado en redisLock.js
+        // para locks de producción) -- más vale frenar un envío de más
+        // que mandar a ciegas sin saber cuántos únicos ya se contactaron.
+        // En dev, fail-open para no trabar pruebas locales por un .env
+        // incompleto.
+        const isProd = process.env.NODE_ENV === 'production';
+        console.warn(`[CampaignQueue] No se pudo verificar el tope diario de Meta (fail-${isProd ? 'closed' : 'open'} en ${isProd ? 'producción' : 'dev'}):`, e.message);
+        return { allowed: !isProd, uniqueRecipientsLast24h: 0, cap };
+    }
+}
+
 // Create the Bull Queue for campaigns
 const REDIS_URL = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
 const campaignQueue = new Queue('campaigns', REDIS_URL, {
@@ -236,6 +322,47 @@ campaignQueue.process(5, async (job) => {
         if (!acquired) {
             console.log(`⚠️ [CampaignQueue] Lock acquisition timeout for instance ${instanceId}. Delaying job.`);
             throw new Error('CONECTOR_OCUPADO: No se pudo obtener el bloqueo de envío.');
+        }
+    } else {
+        // 3.5. Tope diario de destinatarios únicos (canales oficiales
+        // Meta/YCloud/360dialog/Telnyx -- Baileys no pasa por acá, no
+        // tiene este tipo de límite). Ver DEFAULT_OFFICIAL_CHANNEL_DAILY_CAP
+        // más arriba para el porqué del número.
+        const rawRecipientPhone = String(recipient.phone).replace(/\D/g, '');
+        const capCheck = await checkOfficialChannelDailyCap({ tenantId, instanceId, recipientPhone: rawRecipientPhone });
+        if (!capCheck.allowed) {
+            console.warn(`🛑 [CampaignQueue] Tope diario de Meta alcanzado para ${instanceId} (${capCheck.uniqueRecipientsLast24h}/${capCheck.cap} destinatarios únicos en 24hs). Saltando job ${jobId}.`);
+            await client.from('campaign_jobs').update({
+                status: 'skipped',
+                error_message: `Tope diario de Meta alcanzado (${capCheck.uniqueRecipientsLast24h}/${capCheck.cap} destinatarios únicos en 24hs). Se reintenta cuando la ventana rote.`
+            }).eq('id', jobId);
+
+            // Avisar una sola vez por campaña, no un mail por cada job
+            // saltado (podrían ser decenas) -- se chequea si ya existe
+            // otro job de esta misma campaña con el mismo motivo antes de
+            // notificar de nuevo.
+            try {
+                const { count } = await client
+                    .from('campaign_jobs')
+                    .select('id', { count: 'exact', head: true })
+                    .eq('campaign_id', campaignId)
+                    .eq('status', 'skipped')
+                    .ilike('error_message', 'Tope diario de Meta alcanzado%');
+                if ((count || 0) <= 1) {
+                    createNotification({
+                        tenantId,
+                        type: 'official_channel_cap_reached',
+                        title: '🛑 Tope diario de WhatsApp alcanzado',
+                        message: `Tu línea oficial llegó a ${capCheck.cap} destinatarios únicos en las últimas 24hs -- Meta limita las cuentas nuevas a 250/día para proteger la reputación del número. El resto de la campaña se reintenta automáticamente cuando la ventana de 24hs rote.`,
+                        link: 'campaigns'
+                    });
+                }
+            } catch (notifyErr) {
+                console.warn('[CampaignQueue] No se pudo chequear/mandar la notificación de tope diario:', notifyErr.message);
+            }
+
+            await updateCampaignProgress(campaignId, tenantId);
+            return { status: 'skipped', reason: 'official_channel_daily_cap' };
         }
     }
 
@@ -418,5 +545,8 @@ module.exports = {
     DEFAULT_DELAY_CONFIG,
     mergeDelayConfig,
     getDelayConfig,
-    computeAntiBanDelay
+    computeAntiBanDelay,
+    DEFAULT_OFFICIAL_CHANNEL_DAILY_CAP,
+    getOfficialChannelDailyCap,
+    checkOfficialChannelDailyCap
 };

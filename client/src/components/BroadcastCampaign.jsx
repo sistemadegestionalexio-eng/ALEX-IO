@@ -231,6 +231,52 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
     });
   };
 
+  // --- Tope diario de destinatarios únicos (canales oficiales: YCloud/
+  // Meta/360dialog/Telnyx) -- 22 oct 2026, pedido explícito del dueño.
+  // Mismo criterio inverso al panel anti-ban de arriba: solo se muestra
+  // cuando el bot seleccionado NO es Baileys.
+  const showOfficialCapPanel = currentBotProvider && currentBotProvider !== "baileys";
+  const [officialCap, setOfficialCap] = useState(200);
+  const [officialCapUsage, setOfficialCapUsage] = useState(null);
+  const [officialCapSaving, setOfficialCapSaving] = useState(false);
+
+  useEffect(() => {
+    if (!showOfficialCapPanel) return;
+    const loadOfficialCap = async () => {
+      try {
+        const instanceParam = selectedBot !== "all" ? `?instanceId=${encodeURIComponent(selectedBot)}` : "";
+        const { data } = await fetchJsonWithApiFallback(`/api/saas/campaigns/official-channel-cap${instanceParam}`, {
+          headers: getAuthHeaders()
+        });
+        setOfficialCap(data.cap ?? 200);
+        setOfficialCapUsage(data.uniqueRecipientsLast24h ?? null);
+      } catch (e) {
+        console.error("Error loading official channel cap", e);
+      }
+    };
+    loadOfficialCap();
+  }, [selectedBot, showOfficialCapPanel]);
+
+  const saveOfficialCap = async () => {
+    setOfficialCapSaving(true);
+    try {
+      const { response, data } = await fetchJsonWithApiFallback("/api/saas/campaigns/official-channel-cap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+        body: JSON.stringify({ cap: officialCap }),
+      });
+      if (response.ok && data.success) {
+        setOfficialCap(data.cap);
+      } else {
+        alert(data.error || "No se pudo guardar el tope diario.");
+      }
+    } catch (e) {
+      alert("Falló la conexión al guardar el tope diario.");
+    } finally {
+      setOfficialCapSaving(false);
+    }
+  };
+
   // --- Buscar leads con filtros ---
   const fetchLeads = useCallback(async () => {
     setLoading(true);
@@ -867,6 +913,37 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
                         <p className="text-[10px] text-amber-200/70">Cargando tiempos de envío...</p>
                     </div>
                 ) : null}
+
+                {showOfficialCapPanel && (
+                    <div className="bg-sky-900/20 border border-sky-600/30 rounded-xl p-4 space-y-3">
+                        <p className="text-[11px] font-bold text-sky-300 uppercase tracking-wide">
+                            Tope diario de WhatsApp (línea oficial)
+                        </p>
+                        <p className="text-[10px] text-sky-200/70">
+                            Meta limita las cuentas nuevas a 250 destinatarios únicos por día para
+                            proteger la reputación del número. Dejamos el tope en {officialCap} por
+                            seguridad -- subilo acá cuando confirmes en tu WhatsApp Manager que ya
+                            escalaste de tier (2.000 / 10.000 / 100.000).
+                        </p>
+                        {officialCapUsage !== null && selectedBot !== "all" && (
+                            <p className="text-[10px] text-sky-300/80">
+                                Usados en las últimas 24hs: <strong>{officialCapUsage} / {officialCap}</strong>
+                            </p>
+                        )}
+                        <div className="flex items-center gap-2 text-[11px] text-slate-300">
+                            <span>Tope:</span>
+                            <input
+                                type="number" min={1} value={officialCap}
+                                onChange={e => setOfficialCap(Number(e.target.value))}
+                                className="w-20 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-center text-slate-200"
+                            />
+                            <span>destinatarios únicos / día</span>
+                        </div>
+                        <button onClick={saveOfficialCap} disabled={officialCapSaving} className="w-full py-2 rounded-lg text-[11px] font-bold bg-sky-600/20 border border-sky-500/40 text-sky-400 hover:bg-sky-600/30 transition-all disabled:opacity-60">
+                            {officialCapSaving ? "Guardando..." : "Guardar tope"}
+                        </button>
+                    </div>
+                )}
 
                 {preflight && (
                     <div className={`p-3 rounded-xl border text-xs font-bold flex items-center gap-2 ${preflight === 'ok' ? 'bg-green-900/20 border-green-500/30 text-green-400' : 'bg-red-900/20 border-red-500/30 text-red-400'}`}>
