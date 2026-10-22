@@ -1,8 +1,7 @@
 import { safeNumber, safeCurrency } from '../utils/format';
 import React, { useState, useEffect } from 'react';
-import { 
-  CreditCard, 
-  Check, 
+import {
+  Check,
   Zap, 
   Shield, 
   Globe, 
@@ -25,7 +24,7 @@ const BillingTab = () => {
 
   // Checkout State
   const [selectedPlan, setSelectedPlan] = useState('pro');
-  const [selectedProvider, setSelectedProvider] = useState('astropay');
+  const [selectedProvider, setSelectedProvider] = useState('paypal');
   const [currency, setCurrency] = useState('usd');
   const [couponCode, setCouponCode] = useState('');
   const [validatingCoupon, setValidatingCoupon] = useState(false);
@@ -422,16 +421,19 @@ const BillingTab = () => {
                 <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2.5">
                   Método de Pago
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3">
                   {[
-                    { id: 'astropay', name: 'AstroPay / Tarjeta', icon: CreditCard },
+                    // 22 oct 2026: AstroPay y Binance ocultos del checkout a
+                    // pedido explícito del dueño -- "solo cobramos por pay o
+                    // transferencia, el resto ocultarlos" -- mismo criterio
+                    // ya aplicado a MercadoPago el 18 oct 2026 (ver abajo).
+                    // El backend sigue intacto para el día que se reactiven.
                     // 18 oct 2026: MercadoPago oculto del checkout a pedido
                     // explícito del dueño -- "no quiero que lo actives, solo
                     // PayPal". El backend (billing-portal.js) ya quedó
                     // arreglado (ver commit d50dc0e) para el día que se
                     // reactive, pero por ahora no se ofrece al cliente.
                     { id: 'paypal', name: 'PayPal (USD)', icon: Globe },
-                    { id: 'binance', name: 'Binance Pay (Crypto)', icon: Zap },
                   ].map((p) => {
                     const isSelected = selectedProvider === p.id;
                     const IconComponent = p.icon;

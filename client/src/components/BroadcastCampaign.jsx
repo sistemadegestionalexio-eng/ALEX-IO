@@ -564,13 +564,10 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
               const btnDisabled = contactMissing || !!closerActionLoading;
               return (
                 <div className="space-y-2">
-                  <button
-                    onClick={() => handleCloserPay("mercadopago")}
-                    disabled={btnDisabled}
-                    className="w-full py-2.5 rounded-xl text-sm font-bold bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-all"
-                  >
-                    {closerActionLoading === "mercadopago" ? "Redirigiendo..." : "Pagar $19 con MercadoPago"}
-                  </button>
+                  {/* 22 oct 2026: MercadoPago oculto a pedido explícito del
+                      dueño -- "solo cobramos por pay o transferencia, el
+                      resto ocultarlos". handleCloserPay("mercadopago") sigue
+                      intacto en el backend para el día que se reactive. */}
                   <button
                     onClick={() => handleCloserPay("paypal")}
                     disabled={btnDisabled}
