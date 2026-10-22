@@ -36,7 +36,7 @@ router.use((req, res, next) => {
 // /trigger-followup, /prompt-pipeline-runs, /daily-stress-test-*
 router.use('/', require('./admin/healthDiagnostics'));
 
-// /test-telegram, /test-discord, /test-telnyx, /test-zernio,
+// /test-telegram, /test-discord, /test-telnyx, /test-ycloud, /test-zernio,
 // /zernio-webhook-register, /meta-webhook-fix, /test-channel-token,
 // /test-crm-sync
 router.use('/', require('./admin/connectorDiagnostics'));

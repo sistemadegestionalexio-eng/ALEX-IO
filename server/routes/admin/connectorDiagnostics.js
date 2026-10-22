@@ -157,6 +157,53 @@ router.get('/test-telnyx', async (req, res) => {
 });
 
 // ==========================================
+// DIAGNÓSTICO DE YCLOUD (solo SUPERADMIN)
+// ==========================================
+// 22 octubre 2026: mismo patrón que test-telnyx/test-discord/test-telegram
+// -- sin esto, no hay forma de saber desde afuera si YCLOUD_API_KEY está
+// cargada/es válida en Render, sin exponerla nunca. Endpoint confirmado
+// contra docs.ycloud.com (no inventado): GET /whatsapp/businessAccounts
+// ("List WABAs"), header `X-API-Key`, respuesta paginada
+// `{items: [{id, name, accountReviewStatus, ...}]}`.
+router.get('/test-ycloud', async (req, res) => {
+    const apiKey = (process.env.YCLOUD_API_KEY || '').replace(/['"]/g, '').trim();
+    const webhookSecretConfigured = !!(process.env.YCLOUD_WEBHOOK_SECRET || '').trim();
+
+    if (!apiKey) {
+        return res.json({
+            success: true,
+            result: { ok: false, error: 'YCLOUD_API_KEY no configurada', webhookSecretConfigured }
+        });
+    }
+
+    try {
+        const wabasRes = await axios.get('https://api.ycloud.com/v2/whatsapp/businessAccounts', {
+            headers: { 'X-API-Key': apiKey },
+            timeout: 8000
+        });
+        const wabas = (wabasRes.data?.items || []).map(w => ({
+            id: w.id,
+            name: w.name,
+            accountReviewStatus: w.accountReviewStatus
+        }));
+        return res.json({
+            success: true,
+            result: { ok: true, wabasOnAccount: wabas, webhookSecretConfigured }
+        });
+    } catch (err) {
+        console.error('[test-ycloud] falló:', err?.response?.status, err?.response?.data || err.message);
+        return res.json({
+            success: true,
+            result: {
+                ok: false,
+                error: err?.response?.data?.message || err?.response?.data?.error || err.message,
+                webhookSecretConfigured
+            }
+        });
+    }
+});
+
+// ==========================================
 // DIAGNÓSTICO DE ZERNIO (solo SUPERADMIN)
 // ==========================================
 // 10 septiembre 2026: el dueño reportó un 500 real en
