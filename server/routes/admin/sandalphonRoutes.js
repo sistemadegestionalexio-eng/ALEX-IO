@@ -19,6 +19,7 @@
  *     comercial), NO leads contactables.
  */
 const express = require('express');
+const crypto = require('crypto');
 const dns = require('dns').promises;
 const net = require('net');
 const router = express.Router();
@@ -116,17 +117,66 @@ function errorResponse(res, err, fallback) {
 // que esto queda igual de simple que /crawl -- sin ningún job store
 // propio en este archivo, el navegador pollea el job REAL de Sandalphon
 // con GET /sandalphon/jobs/:id, como los otros 2 flujos.
-router.post('/sandalphon/search', async (req, res) => {
-    try {
-        const { queries, maxPagesPerQuery, countryCode, languageCode, googleDomain } = req.body || {};
-        if (!Array.isArray(queries) || queries.length === 0) {
-            return res.status(400).json({ error: 'queries (array de texto) es requerido' });
-        }
-        const data = await sandalphonService.searchGoogle({ queries, maxPagesPerQuery, countryCode, languageCode, googleDomain });
-        res.json({ success: true, data });
-    } catch (err) {
-        errorResponse(res, err, 'Error buscando en Google');
+// 23 oct 2026, segunda vuelta: la simplificación anterior (commit
+// 28450b4) seguía rota -- aunque Sandalphon responda rápido con
+// async:true, este handler todavía hacía `await` sobre ESA llamada
+// antes de contestarle al navegador. Si Sandalphon tardó en "despertar"
+// (Render gratuito, mismo problema de siempre), el round-trip entero
+// (nuestro backend -> Sandalphon -> nuestro backend) podía seguir
+// superando los 20-45s del timeout del navegador -- mismo síntoma
+// reportado de nuevo ("timeout 20000ms"), sin importar que Sandalphon
+// en sí ya no bloqueara.
+//
+// Fix real: el navegador NUNCA espera ninguna llamada de red a
+// Sandalphon, ni siquiera la primera. Este handler responde al
+// instante con un id propio; en el fondo, pide el job real a
+// Sandalphon (tarde lo que tarde) y lo guarda en `handoffs`. El
+// frontend pollea GET /search-status/:id hasta recibir el id REAL de
+// Sandalphon, y ahí se cambia a pollear GET /jobs/:id (el mismo
+// endpoint compartido que ya usan rastreo/Instagram) -- la vida de
+// `handoffs` es corta (solo hasta que Sandalphon confirma el job), no
+// todo el ciclo de la búsqueda.
+const handoffs = new Map();
+const HANDOFF_TTL_MS = 5 * 60 * 1000;
+
+function pruneHandoffs() {
+    const cutoff = Date.now() - HANDOFF_TTL_MS;
+    for (const [id, h] of handoffs) {
+        if (h.createdAt < cutoff) handoffs.delete(id);
     }
+}
+
+router.post('/sandalphon/search', (req, res) => {
+    const { queries, maxPagesPerQuery, countryCode, languageCode, googleDomain } = req.body || {};
+    if (!Array.isArray(queries) || queries.length === 0) {
+        return res.status(400).json({ error: 'queries (array de texto) es requerido' });
+    }
+    pruneHandoffs();
+    const handoffId = crypto.randomUUID();
+    handoffs.set(handoffId, { status: 'pending', createdAt: Date.now() });
+    res.json({ success: true, data: { handoffId, status: 'pending' } });
+
+    sandalphonService.searchGoogle({ queries, maxPagesPerQuery, countryCode, languageCode, googleDomain })
+        .then((data) => {
+            handoffs.set(handoffId, { status: 'delegated', createdAt: Date.now(), sandalphonJobId: data?.id });
+        })
+        .catch((err) => {
+            const status = err?.response?.status;
+            const bodyDetail = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'sin detalle';
+            console.error('[sandalphon search handoff]', status, bodyDetail);
+            const error = err?.code === 'SANDALPHON_NOT_CONFIGURED'
+                ? 'Sandalphon no está configurado en el servidor (falta SANDALPHON_API_KEY).'
+                : `Error buscando en Google${status ? ` (HTTP ${status})` : ''}: ${bodyDetail}`;
+            handoffs.set(handoffId, { status: 'failed', createdAt: Date.now(), error });
+        });
+});
+
+router.get('/sandalphon/search-status/:handoffId', (req, res) => {
+    const h = handoffs.get(req.params.handoffId);
+    if (!h) {
+        return res.status(404).json({ error: 'Búsqueda no encontrada (puede haber expirado)' });
+    }
+    res.json({ success: true, data: h });
 });
 
 // ── Prospección: rastrear sitios y extraer contactos reales (email/teléfono) ──

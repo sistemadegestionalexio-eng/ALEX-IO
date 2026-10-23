@@ -99,6 +99,34 @@ export default function SandalphonPanel() {
     // Sandalphon) -- mismo patrón que /crawl: el POST responde al
     // instante con un id real de Sandalphon, pollJob (ya existente acá
     // abajo) lo consulta igual que para rastreo/Instagram.
+    // 23 oct 2026, segunda vuelta: ahora son DOS fases -- (1) pollear
+    // /search-status/:handoffId hasta que nuestro backend confirme que
+    // Sandalphon aceptó el job y nos dé SU id real (esta llamada inicial
+    // a Sandalphon corre en el fondo, nunca bloquea al navegador, tarde
+    // lo que tarde); (2) recién ahí arrancar el pollJob() de siempre
+    // contra el job real de Sandalphon, igual que rastreo/Instagram.
+    const pollHandoff = useCallback((handoffId: string, onDelegated: (jobId: string) => void, onFailed: (msg: string) => void) => {
+        stopPoll(googlePollRef);
+        googlePollRef.current = setInterval(async () => {
+            try {
+                const { data } = await api.get(`/api/admin/sandalphon/search-status/${handoffId}`);
+                const h = data.data;
+                if (h?.status === 'delegated' && h?.sandalphonJobId) {
+                    stopPoll(googlePollRef);
+                    onDelegated(h.sandalphonJobId);
+                } else if (h?.status === 'failed') {
+                    stopPoll(googlePollRef);
+                    onFailed(h.error || 'Error buscando en Google');
+                }
+                // 'pending' -> Sandalphon todavía no contestó, seguimos esperando.
+            } catch (e: any) {
+                stopPoll(googlePollRef);
+                console.error('[Sandalphon handoff poll]', e);
+                onFailed(describeError(e, 'Error consultando el estado de la búsqueda'));
+            }
+        }, 3000);
+    }, []);
+
     const handleGoogleSearch = async () => {
         setGoogleLoading(true);
         setGoogleError('');
@@ -108,31 +136,40 @@ export default function SandalphonPanel() {
             const { data } = await api.post('/api/admin/sandalphon/search', {
                 queries: queryList, maxPagesPerQuery: 1, countryCode: countryCode || undefined
             });
-            const id = data.data?.id;
-            if (!id) {
+            const handoffId = data.data?.handoffId;
+            if (!handoffId) {
                 setGoogleLoading(false);
                 setGoogleError('El servidor no devolvió un id de búsqueda.');
                 return;
             }
-            let lastJobStatus: any = null;
-            pollJob(id, googlePollRef, (status) => { lastJobStatus = status; }, async () => {
-                if (lastJobStatus?.status === 'failed') {
-                    setGoogleError(lastJobStatus.error || 'Error buscando en Google');
+            pollHandoff(
+                handoffId,
+                (realJobId) => {
+                    let lastJobStatus: any = null;
+                    pollJob(realJobId, googlePollRef, (status) => { lastJobStatus = status; }, async () => {
+                        if (lastJobStatus?.status === 'failed') {
+                            setGoogleError(lastJobStatus.error || 'Error buscando en Google');
+                            setGoogleLoading(false);
+                            return;
+                        }
+                        try {
+                            const res = await api.get(`/api/admin/sandalphon/jobs/${realJobId}/results`, { params: { format: 'json' } });
+                            const items = res.data.data?.items || [];
+                            const organic = items.flatMap((it: any) => it.organicResults || []);
+                            setGoogleResults(organic);
+                        } catch (e: any) {
+                            console.error('[Sandalphon google results]', e);
+                            setGoogleError(describeError(e, 'Error obteniendo los resultados'));
+                        } finally {
+                            setGoogleLoading(false);
+                        }
+                    });
+                },
+                (msg) => {
+                    setGoogleError(msg);
                     setGoogleLoading(false);
-                    return;
                 }
-                try {
-                    const res = await api.get(`/api/admin/sandalphon/jobs/${id}/results`, { params: { format: 'json' } });
-                    const items = res.data.data?.items || [];
-                    const organic = items.flatMap((it: any) => it.organicResults || []);
-                    setGoogleResults(organic);
-                } catch (e: any) {
-                    console.error('[Sandalphon google results]', e);
-                    setGoogleError(describeError(e, 'Error obteniendo los resultados'));
-                } finally {
-                    setGoogleLoading(false);
-                }
-            });
+            );
         } catch (e: any) {
             console.error('[Sandalphon google]', e);
             setGoogleError(describeError(e, 'Error buscando en Google'));
