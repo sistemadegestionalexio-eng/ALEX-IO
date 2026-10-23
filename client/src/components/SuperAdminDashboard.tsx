@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Shield, Users, Server, Activity, DollarSign, Megaphone, Loader2, Settings } from 'lucide-react';
+import { Shield, Users, Server, Activity, DollarSign, Megaphone, Loader2, Settings, Search } from 'lucide-react';
 import { ThemeToggle } from './ui/ThemeToggle';
 import { LanguageSelector } from './ui/LanguageSelector';
 import { NavItem } from './ui/EnterpriseUI';
@@ -91,6 +91,7 @@ import PartnerManager from './superadmin/PartnerManager';
 import ConnectorManager from './superadmin/ConnectorManager';
 import GlobalConnectorConfig from './superadmin/GlobalConnectorConfig';
 import WhiteLabelManager from './superadmin/WhiteLabelManager';
+import SandalphonPanel from './superadmin/SandalphonPanel';
 
 export default function SuperAdminDashboard() {
   const [activeTab, setActiveTab] = useState('metrics');
@@ -187,6 +188,7 @@ export default function SuperAdminDashboard() {
     { id: 'meta',           label: 'Enterprise / Meta',  icon: Shield },
     { id: 'connectors',     label: '🔌 Conectores Tenants', icon: Activity },
     { id: 'global_connectors', label: '🛡️ Conectores Globales', icon: Shield },
+    { id: 'sandalphon',     label: '🔎 Prospección (Sandalphon)', icon: Search },
     { id: 'health',         label: 'Errores / Salud',    icon: Activity }
   ];
 
@@ -280,6 +282,7 @@ export default function SuperAdminDashboard() {
             {activeTab === 'meta'           && <EnterpriseMeta tenants={tenants} />}
             {activeTab === 'connectors'     && <ConnectorManager />}
             {activeTab === 'global_connectors' && <GlobalConnectorConfig />}
+            {activeTab === 'sandalphon'      && <SandalphonPanel />}
             {activeTab === 'health'         && <SystemHealth />}
           </div>
         </main>

@@ -1,0 +1,103 @@
+/**
+ * server/services/sandalphonService.js
+ *
+ * Cliente delgado hacia Sandalphon (sandalphon.onrender.com) -- scraper
+ * propio del dueño (Google SERP + crawler web + análisis de competencia
+ * en Instagram, con un endpoint /ask que deja que una IA decida qué
+ * scrapear). Es una herramienta EXTERNA, separada del producto ALEX IO --
+ * se usa para la PROSPECCIÓN PROPIA del dueño (encontrar clínicas/negocios
+ * a quién venderle Alexio), no una feature que los tenants vean o usen --
+ * por eso vive detrás de SuperAdmin, sin plan-gating ni créditos (ver
+ * routes/admin/sandalphonRoutes.js).
+ *
+ * API real confirmada contra el código fuente real de Sandalphon (zip
+ * provisto por el dueño, 22 oct 2026, src/server.ts) -- no inventada:
+ *   - Auth: header `x-api-key: <SANDALPHON_API_KEY>`
+ *   - POST /google   -- {queries, maxPagesPerQuery, countryCode, languageCode, googleDomain}
+ *   - POST /crawl    -- {startUrls, maxPages, maxDepth, useSitemaps, extractContacts} -- SIEMPRE async
+ *   - POST /instagram -- {usernames, discoverQuery, discoverMaxProfiles, maxPostsPerProfile, daysBack, timeZone, brief, async}
+ *   - GET /jobs/:id  -- estado + stats del job
+ *   - GET /jobs/:id/results?format=json|csv&view=profiles -- resultados
+ *
+ * El backend de Alexio actúa como proxy autenticado -- la API key de
+ * Sandalphon nunca se expone al frontend, mismo criterio que el resto de
+ * las integraciones externas de este proyecto (YCloud/Zernio/Telnyx).
+ */
+
+const axios = require('axios');
+
+function getConfig() {
+    const baseUrl = (process.env.SANDALPHON_API_URL || 'https://sandalphon.onrender.com').replace(/\/+$/, '');
+    const apiKey = (process.env.SANDALPHON_API_KEY || '').trim();
+    return { baseUrl, apiKey };
+}
+
+function isConfigured() {
+    return !!getConfig().apiKey;
+}
+
+function client() {
+    const { baseUrl, apiKey } = getConfig();
+    if (!apiKey) {
+        const err = new Error('SANDALPHON_API_KEY no configurada en el servidor');
+        err.code = 'SANDALPHON_NOT_CONFIGURED';
+        throw err;
+    }
+    return axios.create({
+        baseURL: baseUrl,
+        headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
+        timeout: 20000
+    });
+}
+
+/** GET /health -- usado por el diagnóstico de SuperAdmin, no requiere key. */
+async function checkHealth() {
+    const { baseUrl } = getConfig();
+    const res = await axios.get(`${baseUrl}/health`, { timeout: 8000 });
+    return res.data;
+}
+
+async function searchGoogle({ queries, maxPagesPerQuery = 1, countryCode, languageCode, googleDomain, async: isAsync = true }) {
+    const res = await client().post('/google', {
+        queries, maxPagesPerQuery, countryCode, languageCode, googleDomain, async: isAsync
+    });
+    return res.data;
+}
+
+async function crawlSite({ startUrls, maxPages = 50, maxDepth = 2, useSitemaps = true, extractContacts = true, webhookUrl }) {
+    // /crawl es SIEMPRE async del lado de Sandalphon (nunca devuelve
+    // resultados sincrónicos) -- confirmado en su propio README.
+    const res = await client().post('/crawl', {
+        startUrls, maxPages, maxDepth, useSitemaps, extractContacts, webhookUrl
+    });
+    return res.data;
+}
+
+async function analyzeInstagram({ usernames, discoverQuery, discoverMaxProfiles = 10, maxPostsPerProfile = 36, daysBack = 90, timeZone, brief, async: isAsync = true }) {
+    const res = await client().post('/instagram', {
+        usernames, discoverQuery, discoverMaxProfiles, maxPostsPerProfile, daysBack, timeZone, brief, async: isAsync
+    });
+    return res.data;
+}
+
+async function getJobStatus(jobId) {
+    const res = await client().get(`/jobs/${encodeURIComponent(jobId)}`);
+    return res.data;
+}
+
+async function getJobResults(jobId, { format = 'json', view } = {}) {
+    const params = { format };
+    if (view) params.view = view;
+    const res = await client().get(`/jobs/${encodeURIComponent(jobId)}/results`, { params });
+    return res.data;
+}
+
+module.exports = {
+    isConfigured,
+    checkHealth,
+    searchGoogle,
+    crawlSite,
+    analyzeInstagram,
+    getJobStatus,
+    getJobResults
+};

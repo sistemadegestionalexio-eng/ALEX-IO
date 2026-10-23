@@ -165,6 +165,31 @@ router.get('/test-telnyx', async (req, res) => {
 // contra docs.ycloud.com (no inventado): GET /whatsapp/businessAccounts
 // ("List WABAs"), header `X-API-Key`, respuesta paginada
 // `{items: [{id, name, accountReviewStatus, ...}]}`.
+router.get('/test-sandalphon', async (req, res) => {
+    const sandalphonService = require('../../services/sandalphonService');
+    try {
+        const health = await sandalphonService.checkHealth();
+        res.json({
+            success: true,
+            result: {
+                ok: true,
+                healthStatus: health?.status || health,
+                apiKeyConfigured: sandalphonService.isConfigured()
+            }
+        });
+    } catch (err) {
+        console.error('[test-sandalphon] falló:', err?.response?.status, err?.response?.data || err.message);
+        res.json({
+            success: true,
+            result: {
+                ok: false,
+                error: err?.response?.data?.error || err.message,
+                apiKeyConfigured: sandalphonService.isConfigured()
+            }
+        });
+    }
+});
+
 router.get('/test-ycloud', async (req, res) => {
     const apiKey = (process.env.YCLOUD_API_KEY || '').replace(/['"]/g, '').trim();
     const webhookSecretConfigured = !!(process.env.YCLOUD_WEBHOOK_SECRET || '').trim();

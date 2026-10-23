@@ -1,0 +1,319 @@
+import React, { useState, useRef, useCallback } from 'react';
+import { Search, Globe, Instagram, RefreshCw, Download, CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import api from '../../api';
+
+// 22 octubre 2026: panel interno de prospección propia del dueño
+// (Sandalphon, herramienta externa de scraping -- ver
+// server/services/sandalphonService.js). SOLO SuperAdmin, sin
+// plan-gating ni créditos -- no es el Buscador de Leads de tenants.
+// Dos capacidades a propósito separadas (pedido explícito del dueño):
+// "Prospección" (leads reales con contacto) e "Inteligencia de
+// contenido" (análisis de Instagram, no da leads contactables).
+
+type TabKey = 'prospeccion' | 'contenido';
+
+function downloadCsv(filename: string, rows: Record<string, any>[]) {
+    if (!rows || rows.length === 0) return;
+    const headers = Object.keys(rows[0]);
+    const escape = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = [headers.join(','), ...rows.map(r => headers.map(h => escape(r[h])).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+export default function SandalphonPanel() {
+    const [tab, setTab] = useState<TabKey>('prospeccion');
+
+    // ── Prospección: Google ──
+    const [queries, setQueries] = useState('');
+    const [countryCode, setCountryCode] = useState('');
+    const [googleResults, setGoogleResults] = useState<any[] | null>(null);
+    const [googleError, setGoogleError] = useState('');
+    const [googleLoading, setGoogleLoading] = useState(false);
+
+    // ── Prospección: Crawl con extracción de contactos ──
+    const [crawlUrls, setCrawlUrls] = useState('');
+    const [crawlJobId, setCrawlJobId] = useState<string | null>(null);
+    const [crawlStatus, setCrawlStatus] = useState<any>(null);
+    const [crawlResults, setCrawlResults] = useState<any[] | null>(null);
+    const [crawlError, setCrawlError] = useState('');
+    const [crawlStarting, setCrawlStarting] = useState(false);
+    const crawlPollRef = useRef<any>(null);
+
+    // ── Inteligencia de contenido: Instagram ──
+    const [igDiscoverQuery, setIgDiscoverQuery] = useState('');
+    const [igUsernames, setIgUsernames] = useState('');
+    const [igBrief, setIgBrief] = useState('');
+    const [igJobId, setIgJobId] = useState<string | null>(null);
+    const [igStatus, setIgStatus] = useState<any>(null);
+    const [igResults, setIgResults] = useState<any | null>(null);
+    const [igError, setIgError] = useState('');
+    const [igStarting, setIgStarting] = useState(false);
+    const igPollRef = useRef<any>(null);
+
+    const stopPoll = (ref: React.MutableRefObject<any>) => {
+        if (ref.current) { clearInterval(ref.current); ref.current = null; }
+    };
+
+    const pollJob = useCallback((jobId: string, ref: React.MutableRefObject<any>, onUpdate: (s: any) => void, onDone: () => void) => {
+        stopPoll(ref);
+        ref.current = setInterval(async () => {
+            try {
+                const { data } = await api.get(`/api/admin/sandalphon/jobs/${jobId}`);
+                const status = data.data;
+                onUpdate(status);
+                if (status?.status === 'succeeded' || status?.status === 'failed' || status?.status === 'completed') {
+                    stopPoll(ref);
+                    onDone();
+                }
+            } catch (e) {
+                stopPoll(ref);
+            }
+        }, 4000);
+    }, []);
+
+    const handleGoogleSearch = async () => {
+        setGoogleLoading(true);
+        setGoogleError('');
+        setGoogleResults(null);
+        try {
+            const queryList = queries.split('\n').map(q => q.trim()).filter(Boolean);
+            const { data } = await api.post('/api/admin/sandalphon/google', {
+                queries: queryList, maxPagesPerQuery: 1, countryCode: countryCode || undefined
+            });
+            const organic = (data.data?.organicResults) || (data.data?.[0]?.organicResults) || [];
+            setGoogleResults(organic);
+        } catch (e: any) {
+            setGoogleError(e.response?.data?.error || 'Error buscando en Google');
+        } finally {
+            setGoogleLoading(false);
+        }
+    };
+
+    const handleCrawlStart = async () => {
+        setCrawlStarting(true);
+        setCrawlError('');
+        setCrawlResults(null);
+        setCrawlStatus(null);
+        try {
+            const urls = crawlUrls.split('\n').map(u => u.trim()).filter(Boolean);
+            const { data } = await api.post('/api/admin/sandalphon/crawl', { startUrls: urls, maxPages: 30, maxDepth: 2, extractContacts: true });
+            const id = data.data?.id;
+            setCrawlJobId(id);
+            if (id) {
+                pollJob(id, crawlPollRef, setCrawlStatus, async () => {
+                    try {
+                        const res = await api.get(`/api/admin/sandalphon/jobs/${id}/results`, { params: { format: 'json' } });
+                        setCrawlResults(res.data.data || []);
+                    } catch (e) { /* resultados quedan sin cargar, el status igual se ve */ }
+                });
+            }
+        } catch (e: any) {
+            setCrawlError(e.response?.data?.error || 'Error iniciando el rastreo');
+        } finally {
+            setCrawlStarting(false);
+        }
+    };
+
+    const handleInstagramStart = async () => {
+        setIgStarting(true);
+        setIgError('');
+        setIgResults(null);
+        setIgStatus(null);
+        try {
+            const usernames = igUsernames.split('\n').map(u => u.trim()).filter(Boolean);
+            const { data } = await api.post('/api/admin/sandalphon/instagram', {
+                usernames: usernames.length ? usernames : undefined,
+                discoverQuery: igDiscoverQuery || undefined,
+                discoverMaxProfiles: 10,
+                brief: igBrief || undefined
+            });
+            const id = data.data?.id;
+            setIgJobId(id);
+            if (id) {
+                pollJob(id, igPollRef, setIgStatus, async () => {
+                    try {
+                        const res = await api.get(`/api/admin/sandalphon/jobs/${id}/results`, { params: { format: 'json' } });
+                        setIgResults(res.data.data);
+                    } catch (e) { /* resultados quedan sin cargar */ }
+                });
+            }
+        } catch (e: any) {
+            setIgError(e.response?.data?.error || 'Error iniciando el análisis de Instagram');
+        } finally {
+            setIgStarting(false);
+        }
+    };
+
+    return (
+        <div className="space-y-6">
+            <div className="bg-amber-900/10 border border-amber-700/30 rounded-xl p-4">
+                <p className="text-xs text-amber-200/80">
+                    🔎 Herramienta interna de prospección propia (Sandalphon) -- para encontrar negocios a
+                    quién venderles Alexio, no es una feature que los tenants vean o usen. Google e
+                    Instagram prohíben el scraping automatizado en sus términos -- usar con volumen bajo
+                    (sin proxies residenciales configurados del lado de Sandalphon).
+                </p>
+            </div>
+
+            <div className="flex gap-2 border-b border-slate-800">
+                <button onClick={() => setTab('prospeccion')} className={`px-4 py-2 text-xs font-bold flex items-center gap-2 border-b-2 transition-colors ${tab === 'prospeccion' ? 'border-amber-500 text-amber-400' : 'border-transparent text-slate-500 hover:text-slate-300'}`}>
+                    <Search size={14} /> Prospección
+                </button>
+                <button onClick={() => setTab('contenido')} className={`px-4 py-2 text-xs font-bold flex items-center gap-2 border-b-2 transition-colors ${tab === 'contenido' ? 'border-amber-500 text-amber-400' : 'border-transparent text-slate-500 hover:text-slate-300'}`}>
+                    <Instagram size={14} /> Inteligencia de contenido
+                </button>
+            </div>
+
+            {tab === 'prospeccion' && (
+                <div className="space-y-6">
+                    {/* Google */}
+                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+                        <div className="flex items-center gap-2">
+                            <Search size={16} className="text-sky-400" />
+                            <h3 className="font-bold text-white text-sm">Buscar negocios en Google</h3>
+                        </div>
+                        <textarea
+                            value={queries} onChange={e => setQueries(e.target.value)}
+                            placeholder={'Una búsqueda por línea, ej:\nclínica estética Ciudad de México\ncentro de spa Buenos Aires'}
+                            rows={3}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:border-sky-500 outline-none"
+                        />
+                        <div className="flex items-center gap-2">
+                            <input
+                                value={countryCode} onChange={e => setCountryCode(e.target.value)}
+                                placeholder="Código de país (ej: mx, ar) -- opcional"
+                                className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:border-sky-500 outline-none"
+                            />
+                            <button onClick={handleGoogleSearch} disabled={googleLoading || !queries.trim()} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-sky-600/20 border border-sky-500/40 text-sky-400 hover:bg-sky-600/30 transition-all disabled:opacity-50 flex items-center gap-2">
+                                {googleLoading ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
+                                Buscar
+                            </button>
+                        </div>
+                        {googleError && <p className="text-[11px] text-red-400">{googleError}</p>}
+                        {googleResults && (
+                            <div className="space-y-1 max-h-72 overflow-y-auto">
+                                {googleResults.length === 0 ? (
+                                    <p className="text-[11px] text-slate-500">Sin resultados.</p>
+                                ) : googleResults.map((r: any, i: number) => (
+                                    <div key={i} className="p-2 bg-slate-950/60 rounded-lg border border-slate-800">
+                                        <a href={r.url} target="_blank" rel="noreferrer" className="text-xs text-sky-400 font-semibold hover:underline">{r.title}</a>
+                                        <p className="text-[10px] text-slate-500 break-all">{r.displayedUrl || r.url}</p>
+                                        {r.description && <p className="text-[10px] text-slate-400 mt-1">{r.description}</p>}
+                                    </div>
+                                ))}
+                                {googleResults.length > 0 && (
+                                    <button onClick={() => downloadCsv('prospectos-google.csv', googleResults)} className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-white">
+                                        <Download size={12} /> Exportar CSV
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Crawl con contactos */}
+                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+                        <div className="flex items-center gap-2">
+                            <Globe size={16} className="text-emerald-400" />
+                            <h3 className="font-bold text-white text-sm">Extraer contactos de sitios web</h3>
+                        </div>
+                        <textarea
+                            value={crawlUrls} onChange={e => setCrawlUrls(e.target.value)}
+                            placeholder={'Una URL por línea (los sitios reales de los negocios encontrados arriba)'}
+                            rows={3}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:border-emerald-500 outline-none"
+                        />
+                        <button onClick={handleCrawlStart} disabled={crawlStarting || !crawlUrls.trim()} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 hover:bg-emerald-600/30 transition-all disabled:opacity-50 flex items-center gap-2">
+                            {crawlStarting ? <Loader2 size={12} className="animate-spin" /> : <Globe size={12} />}
+                            Rastrear y extraer contactos
+                        </button>
+                        {crawlError && <p className="text-[11px] text-red-400">{crawlError}</p>}
+                        {crawlJobId && crawlStatus && !crawlResults && (
+                            <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                                <RefreshCw size={12} className="animate-spin" />
+                                Rastreando... ({crawlStatus.status || 'en curso'}{crawlStatus.stats?.pagesScraped ? `, ${crawlStatus.stats.pagesScraped} páginas` : ''})
+                            </div>
+                        )}
+                        {crawlResults && (
+                            <div className="space-y-1 max-h-72 overflow-y-auto">
+                                <p className="text-[11px] text-emerald-400 flex items-center gap-1"><CheckCircle size={12} /> {crawlResults.length} páginas rastreadas</p>
+                                {crawlResults.filter((r: any) => r.contacts && (r.contacts.emails?.length || r.contacts.phones?.length)).map((r: any, i: number) => (
+                                    <div key={i} className="p-2 bg-slate-950/60 rounded-lg border border-slate-800">
+                                        <a href={r.url} target="_blank" rel="noreferrer" className="text-xs text-emerald-400 hover:underline break-all">{r.url}</a>
+                                        {r.contacts?.emails?.length > 0 && <p className="text-[10px] text-slate-300">📧 {r.contacts.emails.join(', ')}</p>}
+                                        {r.contacts?.phones?.length > 0 && <p className="text-[10px] text-slate-300">📞 {r.contacts.phones.join(', ')}</p>}
+                                    </div>
+                                ))}
+                                <button onClick={() => downloadCsv('contactos.csv', crawlResults)} className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-white">
+                                    <Download size={12} /> Exportar CSV
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {tab === 'contenido' && (
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center gap-2">
+                        <Instagram size={16} className="text-pink-400" />
+                        <h3 className="font-bold text-white text-sm">Análisis de competencia en Instagram</h3>
+                    </div>
+                    <p className="text-[10px] text-slate-500">Esto NO da leads contactables -- da señales de qué contenido/horarios funcionan en tu nicho, para decidir qué publicar.</p>
+                    <input
+                        value={igDiscoverQuery} onChange={e => setIgDiscoverQuery(e.target.value)}
+                        placeholder="Nicho para descubrir competidores (ej: clínica estética cdmx) -- o dejá vacío y poné usernames abajo"
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:border-pink-500 outline-none"
+                    />
+                    <textarea
+                        value={igUsernames} onChange={e => setIgUsernames(e.target.value)}
+                        placeholder={'O usernames concretos, uno por línea'}
+                        rows={2}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:border-pink-500 outline-none"
+                    />
+                    <input
+                        value={igBrief} onChange={e => setIgBrief(e.target.value)}
+                        placeholder="Pregunta para la IA (opcional), ej: ¿qué formato funciona mejor?"
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:border-pink-500 outline-none"
+                    />
+                    <button onClick={handleInstagramStart} disabled={igStarting || (!igDiscoverQuery.trim() && !igUsernames.trim())} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-pink-600/20 border border-pink-500/40 text-pink-400 hover:bg-pink-600/30 transition-all disabled:opacity-50 flex items-center gap-2">
+                        {igStarting ? <Loader2 size={12} className="animate-spin" /> : <Instagram size={12} />}
+                        Analizar
+                    </button>
+                    {igError && <p className="text-[11px] text-red-400">{igError}</p>}
+                    {igJobId && igStatus && !igResults && (
+                        <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                            <RefreshCw size={12} className="animate-spin" />
+                            Analizando... ({igStatus.status || 'en curso'})
+                        </div>
+                    )}
+                    {igResults && (
+                        <div className="space-y-2 max-h-96 overflow-y-auto">
+                            {Array.isArray(igResults) ? igResults.map((r: any, i: number) => (
+                                <div key={i} className="p-3 bg-slate-950/60 rounded-lg border border-slate-800">
+                                    {r.type === 'nicheReport' ? (
+                                        <>
+                                            <p className="text-xs font-bold text-pink-400">📊 Reporte del nicho</p>
+                                            {r.insights && <p className="text-[11px] text-slate-300 mt-1 whitespace-pre-wrap">{r.insights}</p>}
+                                        </>
+                                    ) : (
+                                        <>
+                                            <p className="text-xs font-bold text-slate-200">@{r.profile?.username || '?'}</p>
+                                            {r.analysis?.engagementRate != null && <p className="text-[10px] text-slate-400">Engagement: {r.analysis.engagementRate}%</p>}
+                                        </>
+                                    )}
+                                </div>
+                            )) : (
+                                <pre className="text-[10px] text-slate-400 whitespace-pre-wrap">{JSON.stringify(igResults, null, 2)}</pre>
+                            )}
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}

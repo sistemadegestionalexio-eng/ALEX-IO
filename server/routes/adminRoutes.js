@@ -36,10 +36,15 @@ router.use((req, res, next) => {
 // /trigger-followup, /prompt-pipeline-runs, /daily-stress-test-*
 router.use('/', require('./admin/healthDiagnostics'));
 
-// /test-telegram, /test-discord, /test-telnyx, /test-ycloud, /test-zernio,
-// /zernio-webhook-register, /meta-webhook-fix, /test-channel-token,
-// /test-crm-sync
+// /test-telegram, /test-discord, /test-telnyx, /test-ycloud, /test-sandalphon,
+// /test-zernio, /zernio-webhook-register, /meta-webhook-fix,
+// /test-channel-token, /test-crm-sync
 router.use('/', require('./admin/connectorDiagnostics'));
+
+// /sandalphon/google, /sandalphon/crawl, /sandalphon/instagram,
+// /sandalphon/jobs/:id, /sandalphon/jobs/:id/results -- herramienta
+// interna de prospección del dueño (22 oct 2026, ver cabecera del archivo)
+router.use('/', require('./admin/sandalphonRoutes'));
 
 // /tenants, /tenants/:tenantId, /sessions, /reconnect/:instanceId
 router.use('/', require('./admin/tenantsSessionsRoutes'));
