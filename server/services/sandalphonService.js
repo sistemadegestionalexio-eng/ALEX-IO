@@ -63,14 +63,20 @@ async function checkHealth() {
     return res.data;
 }
 
-async function searchGoogle({ queries, maxPagesPerQuery = 1, countryCode, languageCode, googleDomain }) {
-    // 22 oct 2026: el esquema real de POST /google (confirmado contra el
-    // código fuente de Sandalphon, ver cabecera del archivo) NO incluye
-    // "async" -- a diferencia de /crawl (siempre async) e /instagram (sí
-    // lo acepta). Mandarlo igual causaba un fallo inmediato (bug real
-    // reportado por el dueño: "ni busca", sin ningún delay de por medio).
+async function searchGoogle({ queries, maxPagesPerQuery = 1, countryCode, languageCode, googleDomain, async: isAsync = true }) {
+    // 23 oct 2026: corrección sobre un comentario anterior de este mismo
+    // archivo (22 oct) que decía que /google NO acepta "async" -- eso era
+    // incorrecto, confirmado ahora SÍ contra el código fuente real
+    // (src/server.ts de Sandalphon, provisto por el dueño): "/google,
+    // /scrape and /instagram wait for the result... unless `async: true`"
+    // -- con async:true responde 202 al instante con el mismo shape que
+    // /crawl ({id, status, ...}), pollable con GET /jobs/:id igual que
+    // los otros 2 flujos. El fallo real reportado por el dueño ("ni
+    // busca") nunca fue este campo -- fue el timeout fijo del lado del
+    // navegador (VITE_API_TIMEOUT_MS), resuelto en sandalphonRoutes.js
+    // envolviendo esto en el mismo patrón async/polling.
     const res = await client().post('/google', {
-        queries, maxPagesPerQuery, countryCode, languageCode, googleDomain
+        queries, maxPagesPerQuery, countryCode, languageCode, googleDomain, async: isAsync
     });
     return res.data;
 }

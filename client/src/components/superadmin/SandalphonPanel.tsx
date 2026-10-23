@@ -94,36 +94,11 @@ export default function SandalphonPanel() {
     // 23 oct 2026: antes esto esperaba UNA sola conexión HTTP abierta
     // hasta que Sandalphon terminara -- el navegador la corta sola a los
     // 20-45s (VITE_API_TIMEOUT_MS), pero Sandalphon (arranque en frío +
-    // varias búsquedas reales) puede tardar más que eso. Ahora el POST
-    // solo arranca el trabajo en el servidor y responde al instante con
-    // un id; el resultado se consulta con polling, mismo patrón ya
-    // usado acá abajo para "Rastrear sitios" e Instagram.
-    const pollGoogleSearchJob = useCallback((jobId: string) => {
-        stopPoll(googlePollRef);
-        googlePollRef.current = setInterval(async () => {
-            try {
-                const { data } = await api.get(`/api/admin/sandalphon/search-status/${jobId}`);
-                const job = data.data;
-                if (job?.status === 'succeeded') {
-                    stopPoll(googlePollRef);
-                    const organic = (job.data?.organicResults) || (job.data?.[0]?.organicResults) || [];
-                    setGoogleResults(organic);
-                    setGoogleLoading(false);
-                } else if (job?.status === 'failed') {
-                    stopPoll(googlePollRef);
-                    setGoogleError(job.error || 'Error buscando en Google');
-                    setGoogleLoading(false);
-                }
-                // 'running' -> seguimos esperando, sin tocar el estado.
-            } catch (e: any) {
-                stopPoll(googlePollRef);
-                console.error('[Sandalphon google poll]', e);
-                setGoogleError(describeError(e, 'Error consultando el estado de la búsqueda'));
-                setGoogleLoading(false);
-            }
-        }, 4000);
-    }, []);
-
+    // varias búsquedas reales) puede tardar más que eso. /google SÍ
+    // acepta "async" (confirmado contra el código fuente real de
+    // Sandalphon) -- mismo patrón que /crawl: el POST responde al
+    // instante con un id real de Sandalphon, pollJob (ya existente acá
+    // abajo) lo consulta igual que para rastreo/Instagram.
     const handleGoogleSearch = async () => {
         setGoogleLoading(true);
         setGoogleError('');
@@ -139,7 +114,25 @@ export default function SandalphonPanel() {
                 setGoogleError('El servidor no devolvió un id de búsqueda.');
                 return;
             }
-            pollGoogleSearchJob(id);
+            let lastJobStatus: any = null;
+            pollJob(id, googlePollRef, (status) => { lastJobStatus = status; }, async () => {
+                if (lastJobStatus?.status === 'failed') {
+                    setGoogleError(lastJobStatus.error || 'Error buscando en Google');
+                    setGoogleLoading(false);
+                    return;
+                }
+                try {
+                    const res = await api.get(`/api/admin/sandalphon/jobs/${id}/results`, { params: { format: 'json' } });
+                    const items = res.data.data?.items || [];
+                    const organic = items.flatMap((it: any) => it.organicResults || []);
+                    setGoogleResults(organic);
+                } catch (e: any) {
+                    console.error('[Sandalphon google results]', e);
+                    setGoogleError(describeError(e, 'Error obteniendo los resultados'));
+                } finally {
+                    setGoogleLoading(false);
+                }
+            });
         } catch (e: any) {
             console.error('[Sandalphon google]', e);
             setGoogleError(describeError(e, 'Error buscando en Google'));
