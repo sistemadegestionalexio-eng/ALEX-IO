@@ -16,6 +16,21 @@ type TabKey = 'prospeccion' | 'contenido';
 // convierte el error real (venga del backend o de una falla de red/CORS
 // que nunca llega a nuestro backend) en un diagnóstico visible en el
 // panel mismo, en vez de un texto genérico que no dice nada.
+// 23 oct 2026 -- análisis automático del HTML real guardado en modo
+// diagnóstico. En vez de pedirle al dueño que abra una pestaña blob:
+// aparte y busque a mano con Ctrl+F (el blob: URL solo existe en SU
+// navegador, nadie más puede abrirlo -- ni este asistente desde otro
+// proceso), esto corre los mismos 3 chequeos del lado del cliente y
+// muestra el resultado como texto plano, copiable/mandable directo.
+function analyzeHtmlSample(html: string, queryHint?: string): { blockSignal: boolean; emptySignal: boolean; topicHits: number; topicWord: string } {
+    const lower = html.toLowerCase();
+    const blockSignal = /unusual traffic|captcha|detected unusual traffic|\/sorry\/|are you a robot|verify you are human/i.test(lower);
+    const emptySignal = /did not match any documents|no results found for|no se han encontrado resultados/i.test(lower);
+    const topicWord = (queryHint || '').split(/\s+/).find(w => w.length > 3) || '';
+    const topicHits = topicWord ? (lower.match(new RegExp(topicWord.toLowerCase(), 'g')) || []).length : 0;
+    return { blockSignal, emptySignal, topicHits, topicWord };
+}
+
 function describeError(e: any, fallback: string): string {
     const parts = [
         e?.response?.status ? `HTTP ${e.response.status}` : null,
@@ -319,10 +334,25 @@ export default function SandalphonPanel() {
                         {googleRawItems && (
                             <div className="mt-3 p-3 bg-amber-950/20 border border-amber-800/40 rounded-lg space-y-2">
                                 <p className="text-[11px] font-bold text-amber-400">🔎 Diagnóstico -- HTML real por página consultada</p>
-                                {googleRawItems.map((it: any, i: number) => (
+                                {googleRawItems.map((it: any, i: number) => {
+                                    const analysis = it.html ? analyzeHtmlSample(it.html, it.searchQuery?.term) : null;
+                                    return (
                                     <div key={i} className="flex items-center justify-between gap-2 text-[10px] text-slate-400 bg-slate-950/60 rounded px-2 py-1.5">
                                         <span className="truncate">
                                             "{it.searchQuery?.term}" -- renderizado con <b className="text-slate-300">{it.renderedWith}</b> -- {(it.organicResults || []).length} resultados -- {it.html?.length || 0} chars de HTML
+                                            {analysis && (
+                                                <>
+                                                    {' -- '}
+                                                    {analysis.blockSignal
+                                                        ? <b className="text-red-400">⚠️ señal de bloqueo/captcha detectada</b>
+                                                        : analysis.emptySignal
+                                                            ? <b className="text-amber-400">Google dice "sin resultados" de verdad</b>
+                                                            : <b className="text-emerald-400">sin señal de bloqueo</b>}
+                                                    {analysis.topicWord && (
+                                                        <> -- "{analysis.topicWord}" aparece <b className="text-slate-200">{analysis.topicHits}</b> veces</>
+                                                    )}
+                                                </>
+                                            )}
                                         </span>
                                         {it.html && (
                                             <button
@@ -337,7 +367,8 @@ export default function SandalphonPanel() {
                                             </button>
                                         )}
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </div>
