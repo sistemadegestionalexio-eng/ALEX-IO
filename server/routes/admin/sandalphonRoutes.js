@@ -12,7 +12,7 @@
  * El backend actúa como proxy autenticado -- SANDALPHON_API_KEY nunca
  * se expone al frontend. Separa 2 capacidades distintas (pedido
  * explícito del dueño, no mezclarlas en el mismo flujo):
- *   - Prospección: /sandalphon/google, /sandalphon/crawl -- leads reales
+ *   - Prospección: /sandalphon/search, /sandalphon/crawl -- leads reales
  *     con contacto, para el CRM/outreach propio.
  *   - Inteligencia de contenido: /sandalphon/instagram -- análisis de
  *     competencia, para decidir qué publicar (sección 7 de la estrategia
@@ -44,7 +44,13 @@ function errorResponse(res, err, fallback) {
 }
 
 // ── Prospección: búsqueda en Google (clínicas/negocios por rubro+ubicación) ──
-router.post('/sandalphon/google', async (req, res) => {
+// Ruta renombrada de /sandalphon/google a /sandalphon/search (22 oct 2026):
+// un path con "google" en el medio dispara el filtro de muchos
+// bloqueadores de anuncios/privacidad (uBlock, Brave Shields) que lo
+// tratan como tracking y lo cancelan del lado del navegador ANTES de
+// que la request salga -- explica el fallo instantáneo reportado por
+// el dueño, sin ningún error real llegando nunca al backend.
+router.post('/sandalphon/search', async (req, res) => {
     try {
         const { queries, maxPagesPerQuery, countryCode, languageCode, googleDomain } = req.body || {};
         if (!Array.isArray(queries) || queries.length === 0) {

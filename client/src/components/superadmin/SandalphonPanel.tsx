@@ -12,6 +12,20 @@ import api from '../../api';
 
 type TabKey = 'prospeccion' | 'contenido';
 
+// 22 oct 2026: sin acceso a los logs de Render desde acá -- este helper
+// convierte el error real (venga del backend o de una falla de red/CORS
+// que nunca llega a nuestro backend) en un diagnóstico visible en el
+// panel mismo, en vez de un texto genérico que no dice nada.
+function describeError(e: any, fallback: string): string {
+    const parts = [
+        e?.response?.status ? `HTTP ${e.response.status}` : null,
+        e?.response?.data?.error,
+        !e?.response && e?.code ? e.code : null,
+        !e?.response ? e?.message : null,
+    ].filter(Boolean);
+    return parts.length > 0 ? parts.join(' -- ') : `${fallback} (sin respuesta del servidor -- revisar consola del navegador)`;
+}
+
 function downloadCsv(filename: string, rows: Record<string, any>[]) {
     if (!rows || rows.length === 0) return;
     const headers = Object.keys(rows[0]);
@@ -82,13 +96,14 @@ export default function SandalphonPanel() {
         setGoogleResults(null);
         try {
             const queryList = queries.split('\n').map(q => q.trim()).filter(Boolean);
-            const { data } = await api.post('/api/admin/sandalphon/google', {
+            const { data } = await api.post('/api/admin/sandalphon/search', {
                 queries: queryList, maxPagesPerQuery: 1, countryCode: countryCode || undefined
             });
             const organic = (data.data?.organicResults) || (data.data?.[0]?.organicResults) || [];
             setGoogleResults(organic);
         } catch (e: any) {
-            setGoogleError(e.response?.data?.error || 'Error buscando en Google');
+            console.error('[Sandalphon google]', e);
+            setGoogleError(describeError(e, 'Error buscando en Google'));
         } finally {
             setGoogleLoading(false);
         }
@@ -113,7 +128,8 @@ export default function SandalphonPanel() {
                 });
             }
         } catch (e: any) {
-            setCrawlError(e.response?.data?.error || 'Error iniciando el rastreo');
+            console.error('[Sandalphon crawl]', e);
+            setCrawlError(describeError(e, 'Error iniciando el rastreo'));
         } finally {
             setCrawlStarting(false);
         }
@@ -143,7 +159,8 @@ export default function SandalphonPanel() {
                 });
             }
         } catch (e: any) {
-            setIgError(e.response?.data?.error || 'Error iniciando el análisis de Instagram');
+            console.error('[Sandalphon instagram]', e);
+            setIgError(describeError(e, 'Error iniciando el análisis de Instagram'));
         } finally {
             setIgStarting(false);
         }
