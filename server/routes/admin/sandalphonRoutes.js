@@ -19,8 +19,30 @@
  *     comercial), NO leads contactables.
  */
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const sandalphonService = require('../../services/sandalphonService');
+
+// 23 oct 2026: POST /google (Sandalphon) es síncrono de su lado -- no
+// acepta "async" como /crawl -- y puede tardar más que el timeout fijo
+// del navegador (confirmado real: VITE_API_TIMEOUT_MS=20000 en
+// producción cortaba la espera antes de que Sandalphon terminara,
+// arranque en frío incluido). Se envuelve en el mismo patrón
+// async/polling que ya usan /crawl e /instagram, pero con un job store
+// propio (acá, no en Sandalphon) porque Sandalphon no expone un id para
+// este endpoint. En memoria, un solo proceso sirve esta ruta hoy -- si
+// en el futuro se escala a varias instancias detrás de un balanceador
+// real, esto necesitaría Redis (mismo criterio que el resto de los
+// stores en memoria de este proyecto, ej. el rate limiter de /webchat).
+const searchJobs = new Map();
+const SEARCH_JOB_TTL_MS = 10 * 60 * 1000;
+
+function pruneSearchJobs() {
+    const cutoff = Date.now() - SEARCH_JOB_TTL_MS;
+    for (const [id, job] of searchJobs) {
+        if (job.createdAt < cutoff) searchJobs.delete(id);
+    }
+}
 
 function errorResponse(res, err, fallback) {
     const status = err?.response?.status;
@@ -50,17 +72,39 @@ function errorResponse(res, err, fallback) {
 // tratan como tracking y lo cancelan del lado del navegador ANTES de
 // que la request salga -- explica el fallo instantáneo reportado por
 // el dueño, sin ningún error real llegando nunca al backend.
-router.post('/sandalphon/search', async (req, res) => {
-    try {
-        const { queries, maxPagesPerQuery, countryCode, languageCode, googleDomain } = req.body || {};
-        if (!Array.isArray(queries) || queries.length === 0) {
-            return res.status(400).json({ error: 'queries (array de texto) es requerido' });
-        }
-        const data = await sandalphonService.searchGoogle({ queries, maxPagesPerQuery, countryCode, languageCode, googleDomain });
-        res.json({ success: true, data });
-    } catch (err) {
-        errorResponse(res, err, 'Error buscando en Google');
+router.post('/sandalphon/search', (req, res) => {
+    const { queries, maxPagesPerQuery, countryCode, languageCode, googleDomain } = req.body || {};
+    if (!Array.isArray(queries) || queries.length === 0) {
+        return res.status(400).json({ error: 'queries (array de texto) es requerido' });
     }
+    pruneSearchJobs();
+    const id = crypto.randomUUID();
+    searchJobs.set(id, { status: 'running', createdAt: Date.now() });
+    // Responde al instante -- el trabajo real sigue corriendo en el
+    // servidor, no atado a esta conexión HTTP.
+    res.json({ success: true, data: { id, status: 'running' } });
+
+    sandalphonService.searchGoogle({ queries, maxPagesPerQuery, countryCode, languageCode, googleDomain })
+        .then((data) => {
+            searchJobs.set(id, { status: 'succeeded', createdAt: Date.now(), data });
+        })
+        .catch((err) => {
+            const status = err?.response?.status;
+            const bodyDetail = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'sin detalle';
+            console.error('[sandalphon search job]', status, bodyDetail);
+            const error = err?.code === 'SANDALPHON_NOT_CONFIGURED'
+                ? 'Sandalphon no está configurado en el servidor (falta SANDALPHON_API_KEY).'
+                : `Error buscando en Google${status ? ` (HTTP ${status})` : ''}: ${bodyDetail}`;
+            searchJobs.set(id, { status: 'failed', createdAt: Date.now(), error });
+        });
+});
+
+router.get('/sandalphon/search-status/:id', (req, res) => {
+    const job = searchJobs.get(req.params.id);
+    if (!job) {
+        return res.status(404).json({ error: 'Búsqueda no encontrada (puede haber expirado, 10 min de TTL)' });
+    }
+    res.json({ success: true, data: job });
 });
 
 // ── Prospección: rastrear sitios y extraer contactos reales (email/teléfono) ──

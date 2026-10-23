@@ -48,6 +48,7 @@ export default function SandalphonPanel() {
     const [googleResults, setGoogleResults] = useState<any[] | null>(null);
     const [googleError, setGoogleError] = useState('');
     const [googleLoading, setGoogleLoading] = useState(false);
+    const googlePollRef = useRef<any>(null);
 
     // ── Prospección: Crawl con extracción de contactos ──
     const [crawlUrls, setCrawlUrls] = useState('');
@@ -90,6 +91,39 @@ export default function SandalphonPanel() {
         }, 4000);
     }, []);
 
+    // 23 oct 2026: antes esto esperaba UNA sola conexión HTTP abierta
+    // hasta que Sandalphon terminara -- el navegador la corta sola a los
+    // 20-45s (VITE_API_TIMEOUT_MS), pero Sandalphon (arranque en frío +
+    // varias búsquedas reales) puede tardar más que eso. Ahora el POST
+    // solo arranca el trabajo en el servidor y responde al instante con
+    // un id; el resultado se consulta con polling, mismo patrón ya
+    // usado acá abajo para "Rastrear sitios" e Instagram.
+    const pollGoogleSearchJob = useCallback((jobId: string) => {
+        stopPoll(googlePollRef);
+        googlePollRef.current = setInterval(async () => {
+            try {
+                const { data } = await api.get(`/api/admin/sandalphon/search-status/${jobId}`);
+                const job = data.data;
+                if (job?.status === 'succeeded') {
+                    stopPoll(googlePollRef);
+                    const organic = (job.data?.organicResults) || (job.data?.[0]?.organicResults) || [];
+                    setGoogleResults(organic);
+                    setGoogleLoading(false);
+                } else if (job?.status === 'failed') {
+                    stopPoll(googlePollRef);
+                    setGoogleError(job.error || 'Error buscando en Google');
+                    setGoogleLoading(false);
+                }
+                // 'running' -> seguimos esperando, sin tocar el estado.
+            } catch (e: any) {
+                stopPoll(googlePollRef);
+                console.error('[Sandalphon google poll]', e);
+                setGoogleError(describeError(e, 'Error consultando el estado de la búsqueda'));
+                setGoogleLoading(false);
+            }
+        }, 4000);
+    }, []);
+
     const handleGoogleSearch = async () => {
         setGoogleLoading(true);
         setGoogleError('');
@@ -99,12 +133,16 @@ export default function SandalphonPanel() {
             const { data } = await api.post('/api/admin/sandalphon/search', {
                 queries: queryList, maxPagesPerQuery: 1, countryCode: countryCode || undefined
             });
-            const organic = (data.data?.organicResults) || (data.data?.[0]?.organicResults) || [];
-            setGoogleResults(organic);
+            const id = data.data?.id;
+            if (!id) {
+                setGoogleLoading(false);
+                setGoogleError('El servidor no devolvió un id de búsqueda.');
+                return;
+            }
+            pollGoogleSearchJob(id);
         } catch (e: any) {
             console.error('[Sandalphon google]', e);
             setGoogleError(describeError(e, 'Error buscando en Google'));
-        } finally {
             setGoogleLoading(false);
         }
     };
