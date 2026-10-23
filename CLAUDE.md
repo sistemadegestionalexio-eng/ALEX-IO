@@ -17144,3 +17144,49 @@ expone el valor) -- no se pudo probar contra la API real de Sandalphon
 desde este entorno. El dueño tiene que cargar la key real en Render
 para que el panel sirva para algo en producción.
    llegando una sola vez.
+
+---
+
+## 157. PENDIENTE -- mismo patrón de "se pierde el progreso al refrescar/cerrar" en varias páginas de ALEX IO (23 octubre 2026)
+
+El dueño reportó, al cerrar el fix de persistencia del panel de
+Sandalphon (sección 156, commit `3d82823`): **el mismo problema le pasa
+en otras partes del sistema -- mencionó explícitamente el wizard de
+creación de un bot nuevo, y dijo que lo ve "en varias páginas de
+ALEX IO".**
+
+### Lo que se sabe (de la sesión de hoy, no inventado)
+
+El bug real que se encontró y arregló en Sandalphon era: estado de un
+proceso en curso (polling de un job async) viviendo **solo en memoria
+de React**, sin ninguna persistencia -- un hard refresh (necesario
+varias veces hoy para que el navegador deje de servir JS cacheado) o
+cerrar la pestaña perdía la referencia visual al trabajo, aunque el
+trabajo en el servidor siguiera corriendo. El fix fue guardar el
+progreso en `localStorage` y retomar el polling al montar el
+componente de nuevo.
+
+### Lo que falta investigar (no se tocó nada todavía)
+
+1. **Confirmar con el dueño cuáles páginas exactas** -- "varias páginas"
+   no alcanza para arreglar nada sin saber cuáles. El wizard de creación
+   de bot (`EnterpriseWizard.jsx`/`PromptWizard.jsx`, ya con historial de
+   bugs reales en este mismo flujo -- ver secciones 31/52) es el primer
+   candidato mencionado explícitamente.
+2. **Confirmar si es el mismo patrón exacto** (estado de un proceso
+   async en curso, solo en memoria) o un síntoma distinto con la misma
+   pinta (ej. formularios largos que pierden lo tipeado al refrescar,
+   que es un problema de UX distinto -- persistencia de un *draft*, no
+   de un *job en curso*).
+3. Una vez identificadas las páginas reales, decidir si conviene un
+   mecanismo genérico y reusable (un hook tipo `usePersistedJobPoll` que
+   encapsule el patrón `localStorage` + retomar al montar, en vez de
+   repetir la lógica ad-hoc que se escribió para Sandalphon) o si cada
+   caso necesita su propio tratamiento según qué tan largo es el
+   proceso y qué tan grave es perderlo.
+
+### Estado
+
+Sin código tocado -- queda anotado explícitamente como pendiente, a la
+espera de que el dueño confirme las páginas concretas antes de
+investigar o arreglar nada.
