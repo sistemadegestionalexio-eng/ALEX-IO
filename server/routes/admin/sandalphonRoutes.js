@@ -19,8 +19,67 @@
  *     comercial), NO leads contactables.
  */
 const express = require('express');
+const dns = require('dns').promises;
+const net = require('net');
 const router = express.Router();
 const sandalphonService = require('../../services/sandalphonService');
+
+// 23 oct 2026: Sandalphon (src/input.ts, confirmado contra el código
+// fuente real) solo valida que startUrls empiece con http(s)://, sin
+// chequear el host -- la propia guía de deploy de Sandalphon marca esto
+// como pendiente de revisión (SSRF) antes de exponerlo a terceros. Acá
+// no hay terceros (solo SuperAdmin), pero igual conviene una barrera
+// defensiva de este lado antes de reenviar nada: bloquea loopback,
+// rangos privados (RFC1918), link-local (incluye 169.254.169.254, el
+// endpoint de metadata de la nube -- blanco clásico de SSRF). No
+// protege contra DNS rebinding (un hostname público que resuelve a una
+// IP privada en el momento exacto del fetch de Sandalphon, después de
+// este chequeo) -- mitigación razonable para un panel interno, no una
+// garantía completa.
+function isPrivateOrLoopbackIp(ip) {
+    if (net.isIPv6(ip)) {
+        const low = ip.toLowerCase();
+        return low === '::1' || low.startsWith('fe80:') || low.startsWith('fc') || low.startsWith('fd') || low.startsWith('::ffff:127.');
+    }
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true; // formato raro -> rechazar por las dudas
+    const [a, b] = parts;
+    if (a === 127) return true; // loopback
+    if (a === 10) return true; // RFC1918
+    if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
+    if (a === 192 && b === 168) return true; // RFC1918
+    if (a === 169 && b === 254) return true; // link-local, incluye metadata de nube
+    if (a === 0) return true;
+    return false;
+}
+
+async function assertPublicUrls(urls) {
+    for (const raw of urls) {
+        let hostname;
+        try {
+            hostname = new URL(raw).hostname;
+        } catch {
+            throw new Error(`URL inválida: ${raw}`);
+        }
+        const lowerHost = hostname.toLowerCase();
+        if (lowerHost === 'localhost' || lowerHost.endsWith('.local') || lowerHost.endsWith('.internal')) {
+            throw new Error(`Host no permitido (interno): ${hostname}`);
+        }
+        if (net.isIP(hostname)) {
+            if (isPrivateOrLoopbackIp(hostname)) throw new Error(`IP no permitida (privada/interna): ${hostname}`);
+            continue;
+        }
+        let addresses;
+        try {
+            addresses = await dns.lookup(hostname, { all: true, verbatim: true });
+        } catch {
+            throw new Error(`No se pudo resolver el host: ${hostname}`);
+        }
+        if (addresses.some((a) => isPrivateOrLoopbackIp(a.address))) {
+            throw new Error(`El host resuelve a una IP privada/interna: ${hostname}`);
+        }
+    }
+}
 
 function errorResponse(res, err, fallback) {
     const status = err?.response?.status;
@@ -76,6 +135,11 @@ router.post('/sandalphon/crawl', async (req, res) => {
         const { startUrls, maxPages, maxDepth, useSitemaps, extractContacts } = req.body || {};
         if (!Array.isArray(startUrls) || startUrls.length === 0) {
             return res.status(400).json({ error: 'startUrls (array de URLs) es requerido' });
+        }
+        try {
+            await assertPublicUrls(startUrls);
+        } catch (guardErr) {
+            return res.status(400).json({ error: guardErr.message });
         }
         const data = await sandalphonService.crawlSite({ startUrls, maxPages, maxDepth, useSitemaps, extractContacts: extractContacts !== false });
         res.json({ success: true, data });
