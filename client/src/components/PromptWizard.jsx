@@ -41,6 +41,16 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
     const [draftRestored, setDraftRestored] = useState(!!initialDraft);
 
     const [step, setStep] = useState(() => initialDraft?.step ?? 0);
+    // 23 octubre 2026: el borrador guardaba step+answers (fix del 22 de
+    // agosto) pero NUNCA el resultado ya generado -- si alguien
+    // refrescaba justo después de esperar los 15-30s de la llamada a IA
+    // (o mientras esperaba), volvía a la pantalla de Revisión en blanco y
+    // tenía que generar todo de nuevo, aunque las respuestas sí se
+    // conservaban. Se agrega el prompt generado al mismo borrador.
+    const [generatedPrompt, setGeneratedPrompt] = useState(() => initialDraft?.generatedPrompt || '');
+    const [generatedPromptMeta, setGeneratedPromptMeta] = useState(() => initialDraft?.generatedPromptMeta || null);
+    const [hardValidation, setHardValidation] = useState(() => initialDraft?.hardValidation || null);
+    const [needsHumanReview, setNeedsHumanReview] = useState(() => !!initialDraft?.needsHumanReview);
     const [answers, setAnswers] = useState(() => ({
         businessType: initialBusinessType || '',
         objective: '',
@@ -81,19 +91,17 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
         ...(initialDraft?.answers || {})
     }));
     const [generating, setGenerating] = useState(false);
-    const [generatedPrompt, setGeneratedPrompt] = useState('');
-    const [generatedPromptMeta, setGeneratedPromptMeta] = useState(null);
+    // generatedPrompt/generatedPromptMeta/hardValidation/needsHumanReview
+    // ya se declaran arriba (restaurados desde el borrador si existía).
     // Etapa 2 del pipeline aprobado (hardValidator.js) -- por ahora solo un
     // aviso visual, no bloquea "Usar este Prompt" (el gate real de bloqueo
     // es la Etapa 4, needs_human_review).
-    const [hardValidation, setHardValidation] = useState(null);
     // Etapa 4 del pipeline aprobado -- a diferencia del aviso de la Etapa 2
     // (que nunca bloqueaba nada), esto SÍ bloquea "Usar este Prompt": el
     // dueño confirmó explícitamente que si el prompt sigue violando una
     // regla dura después del reintento automático del backend, no se
     // entrega para uso directo -- se muestra igual para que se pueda
     // revisar/corregir a mano, pero no se activa con un click.
-    const [needsHumanReview, setNeedsHumanReview] = useState(false);
     const [copied, setCopied] = useState(false);
     const [customInput, setCustomInput] = useState('');
     const [qaResult, setQaResult] = useState(null);
@@ -112,11 +120,14 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
     // accidental) recupera exactamente donde quedó, no desde cero.
     useEffect(() => {
         try {
-            localStorage.setItem(draftKey, JSON.stringify({ step, answers, savedAt: Date.now() }));
+            localStorage.setItem(draftKey, JSON.stringify({
+                step, answers, generatedPrompt, generatedPromptMeta, hardValidation, needsHumanReview,
+                savedAt: Date.now()
+            }));
         } catch {
             // localStorage lleno/deshabilitado -- no bloquea el uso del wizard.
         }
-    }, [draftKey, step, answers]);
+    }, [draftKey, step, answers, generatedPrompt, generatedPromptMeta, hardValidation, needsHumanReview]);
 
     const clearDraft = () => {
         try { localStorage.removeItem(draftKey); } catch {}
@@ -125,6 +136,10 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
     const handleDiscardDraft = () => {
         clearDraft();
         setStep(0);
+        setGeneratedPrompt('');
+        setGeneratedPromptMeta(null);
+        setHardValidation(null);
+        setNeedsHumanReview(false);
         setAnswers(prev => ({
             ...prev,
             businessType: initialBusinessType || '',
