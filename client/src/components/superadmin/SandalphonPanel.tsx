@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { Search, Globe, Instagram, RefreshCw, Download, CheckCircle, XCircle, Loader2, AlertTriangle } from 'lucide-react';
 import api from '../../api';
 
@@ -11,6 +11,25 @@ import api from '../../api';
 // contenido" (análisis de Instagram, no da leads contactables).
 
 type TabKey = 'prospeccion' | 'contenido';
+
+// 23 oct 2026 -- persistencia de la búsqueda en curso: sin esto, un
+// hard refresh (Ctrl+Shift+R, necesario varias veces en esta misma
+// sesión para ver código nuevo) o simplemente cerrar la pestaña
+// "perdía" la búsqueda -- el trabajo seguía corriendo en el servidor
+// (eso ya lo arreglamos, no depende del navegador), pero el panel ya
+// no sabía a qué job estaba mirando. Con esto, al volver a abrir el
+// panel retoma el polling solo si había algo en curso.
+const GOOGLE_SEARCH_STORAGE_KEY = 'sandalphon_active_google_search';
+const GOOGLE_SEARCH_MAX_AGE_MS = 55 * 60 * 1000; // Sandalphon guarda resultados ~60 min
+
+type GoogleSearchProgress = { stage: 'handoff' | 'job'; id: string; saveHtml: boolean; startedAt: number };
+
+function saveGoogleProgress(p: GoogleSearchProgress | null) {
+    try {
+        if (p) localStorage.setItem(GOOGLE_SEARCH_STORAGE_KEY, JSON.stringify(p));
+        else localStorage.removeItem(GOOGLE_SEARCH_STORAGE_KEY);
+    } catch { /* localStorage puede fallar (modo privado, etc.) -- no es crítico acá */ }
+}
 
 // 22 oct 2026: sin acceso a los logs de Render desde acá -- este helper
 // convierte el error real (venga del backend o de una falla de red/CORS
@@ -147,6 +166,62 @@ export default function SandalphonPanel() {
         }, 3000);
     }, []);
 
+    const pollRealJob = useCallback((realJobId: string, saveHtmlFlag: boolean) => {
+        let lastJobStatus: any = null;
+        pollJob(realJobId, googlePollRef, (status) => { lastJobStatus = status; }, async () => {
+            if (lastJobStatus?.status === 'failed') {
+                setGoogleError(lastJobStatus.error || 'Error buscando en Google');
+                setGoogleLoading(false);
+                saveGoogleProgress(null);
+                return;
+            }
+            try {
+                const res = await api.get(`/api/admin/sandalphon/jobs/${realJobId}/results`, { params: { format: 'json' } });
+                const items = res.data.data?.items || [];
+                const organic = items.flatMap((it: any) => it.organicResults || []);
+                setGoogleResults(organic);
+                if (saveHtmlFlag) setGoogleRawItems(items);
+            } catch (e: any) {
+                console.error('[Sandalphon google results]', e);
+                setGoogleError(describeError(e, 'Error obteniendo los resultados'));
+            } finally {
+                setGoogleLoading(false);
+                saveGoogleProgress(null);
+            }
+        });
+    }, [pollJob]);
+
+    // Al montar el panel (incluido después de un Ctrl+Shift+R o reabrir la
+    // pestaña), si había una búsqueda en curso la retoma sola -- el
+    // trabajo real nunca dependió del navegador, solo faltaba que el
+    // panel supiera a qué job volver a mirar.
+    useEffect(() => {
+        try {
+            const raw = localStorage.getItem(GOOGLE_SEARCH_STORAGE_KEY);
+            if (!raw) return;
+            const progress: GoogleSearchProgress = JSON.parse(raw);
+            if (!progress?.id || Date.now() - progress.startedAt > GOOGLE_SEARCH_MAX_AGE_MS) {
+                saveGoogleProgress(null);
+                return;
+            }
+            setGoogleLoading(true);
+            setGoogleSaveHtml(progress.saveHtml);
+            if (progress.stage === 'handoff') {
+                pollHandoff(
+                    progress.id,
+                    (realJobId) => {
+                        saveGoogleProgress({ stage: 'job', id: realJobId, saveHtml: progress.saveHtml, startedAt: progress.startedAt });
+                        pollRealJob(realJobId, progress.saveHtml);
+                    },
+                    (msg) => { setGoogleError(msg); setGoogleLoading(false); saveGoogleProgress(null); }
+                );
+            } else {
+                pollRealJob(progress.id, progress.saveHtml);
+            }
+        } catch { /* localStorage con datos corruptos -- se ignora, no bloquea el panel */ }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
     const handleGoogleSearch = async () => {
         setGoogleLoading(true);
         setGoogleError('');
@@ -164,39 +239,24 @@ export default function SandalphonPanel() {
                 setGoogleError('El servidor no devolvió un id de búsqueda.');
                 return;
             }
+            saveGoogleProgress({ stage: 'handoff', id: handoffId, saveHtml: googleSaveHtml, startedAt: Date.now() });
             pollHandoff(
                 handoffId,
                 (realJobId) => {
-                    let lastJobStatus: any = null;
-                    pollJob(realJobId, googlePollRef, (status) => { lastJobStatus = status; }, async () => {
-                        if (lastJobStatus?.status === 'failed') {
-                            setGoogleError(lastJobStatus.error || 'Error buscando en Google');
-                            setGoogleLoading(false);
-                            return;
-                        }
-                        try {
-                            const res = await api.get(`/api/admin/sandalphon/jobs/${realJobId}/results`, { params: { format: 'json' } });
-                            const items = res.data.data?.items || [];
-                            const organic = items.flatMap((it: any) => it.organicResults || []);
-                            setGoogleResults(organic);
-                            if (googleSaveHtml) setGoogleRawItems(items);
-                        } catch (e: any) {
-                            console.error('[Sandalphon google results]', e);
-                            setGoogleError(describeError(e, 'Error obteniendo los resultados'));
-                        } finally {
-                            setGoogleLoading(false);
-                        }
-                    });
+                    saveGoogleProgress({ stage: 'job', id: realJobId, saveHtml: googleSaveHtml, startedAt: Date.now() });
+                    pollRealJob(realJobId, googleSaveHtml);
                 },
                 (msg) => {
                     setGoogleError(msg);
                     setGoogleLoading(false);
+                    saveGoogleProgress(null);
                 }
             );
         } catch (e: any) {
             console.error('[Sandalphon google]', e);
             setGoogleError(describeError(e, 'Error buscando en Google'));
             setGoogleLoading(false);
+            saveGoogleProgress(null);
         }
     };
 
@@ -309,7 +369,7 @@ export default function SandalphonPanel() {
                         </label>
                         {googleLoading && (
                             <p className="text-[10px] text-slate-500">
-                                Puede tardar hasta 2 minutos si Sandalphon estaba inactivo (arranque en frío) -- no cierres esta pestaña.
+                                Puede tardar varios minutos. Podés cerrar esta pestaña o recargarla tranquilo -- la búsqueda sigue en el servidor y el panel la retoma solo al volver a abrirlo.
                             </p>
                         )}
                         {googleError && <p className="text-[11px] text-red-400">{googleError}</p>}
