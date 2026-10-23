@@ -41,13 +41,37 @@ function saveGoogleProgress(p: GoogleSearchProgress | null) {
 // navegador, nadie más puede abrirlo -- ni este asistente desde otro
 // proceso), esto corre los mismos 3 chequeos del lado del cliente y
 // muestra el resultado como texto plano, copiable/mandable directo.
-function analyzeHtmlSample(html: string, queryHint?: string): { blockSignal: boolean; emptySignal: boolean; topicHits: number; topicWord: string } {
+// 23 oct 2026, segunda vuelta: el primer chequeo (blockSignal booleano)
+// dio un falso positivo real -- matcheaba la palabra suelta "captcha",
+// que puede aparecer en un script normal de Google (reCAPTCHA invisible
+// de prevención de abuso, presente en muchas páginas de Google sin que
+// signifique que ESTA request fue bloqueada) sin que la página sea
+// realmente un bloqueo. Se separa en señales "fuertes" (frases
+// completas que solo aparecen en una página de bloqueo real, mismo
+// criterio que detectBlock() del propio Sandalphon) de una señal
+// "débil" (mención suelta de captcha, informativa, no concluyente). Se
+// suma además un chequeo estructural: si aparecen los contenedores
+// reales de resultados de Google (id="search"/id="rso") o el patrón
+// clásico de link /url?q=, es evidencia de que SÍ llegó una SERP real
+// -- si además organicResults sigue en 0, apunta al parser desactualizado
+// más que a un bloqueo (hipótesis de Manus/ChatGPT en la interconsulta).
+function analyzeHtmlSample(html: string, queryHint?: string) {
     const lower = html.toLowerCase();
-    const blockSignal = /unusual traffic|captcha|detected unusual traffic|\/sorry\/|are you a robot|verify you are human/i.test(lower);
+    const strongPatterns: [RegExp, string][] = [
+        [/unusual traffic from your computer network/i, 'frase de tráfico inusual'],
+        [/\/sorry\/(index|sorry)?/i, 'redirección a google.com/sorry'],
+        [/are you a robot/i, '"are you a robot"'],
+        [/verify (that )?you are (a )?human/i, '"verify you are human"'],
+        [/id=["']captcha-form["']/i, 'formulario de captcha de Google'],
+    ];
+    const strongMatch = strongPatterns.find(([re]) => re.test(lower))?.[1] || null;
+    const weakCaptchaMention = !strongMatch && /captcha/i.test(lower);
     const emptySignal = /did not match any documents|no results found for|no se han encontrado resultados/i.test(lower);
+    const hasSearchContainer = /id=["'](search|rso)["']/i.test(html);
+    const urlQLinkCount = (html.match(/\/url\?q=/gi) || []).length;
     const topicWord = (queryHint || '').split(/\s+/).find(w => w.length > 3) || '';
     const topicHits = topicWord ? (lower.match(new RegExp(topicWord.toLowerCase(), 'g')) || []).length : 0;
-    return { blockSignal, emptySignal, topicHits, topicWord };
+    return { strongMatch, weakCaptchaMention, emptySignal, hasSearchContainer, urlQLinkCount, topicHits, topicWord };
 }
 
 function describeError(e: any, fallback: string): string {
@@ -397,23 +421,29 @@ export default function SandalphonPanel() {
                                 {googleRawItems.map((it: any, i: number) => {
                                     const analysis = it.html ? analyzeHtmlSample(it.html, it.searchQuery?.term) : null;
                                     return (
-                                    <div key={i} className="flex items-center justify-between gap-2 text-[10px] text-slate-400 bg-slate-950/60 rounded px-2 py-1.5">
-                                        <span className="truncate">
-                                            "{it.searchQuery?.term}" -- renderizado con <b className="text-slate-300">{it.renderedWith}</b> -- {(it.organicResults || []).length} resultados -- {it.html?.length || 0} chars de HTML
+                                    <div key={i} className="flex items-start justify-between gap-2 text-[10px] text-slate-400 bg-slate-950/60 rounded px-2 py-1.5">
+                                        <div className="space-y-1">
+                                            <p>"{it.searchQuery?.term}" -- renderizado con <b className="text-slate-300">{it.renderedWith}</b> -- {(it.organicResults || []).length} resultados -- {it.html?.length || 0} chars de HTML</p>
                                             {analysis && (
-                                                <>
-                                                    {' -- '}
-                                                    {analysis.blockSignal
-                                                        ? <b className="text-red-400">⚠️ señal de bloqueo/captcha detectada</b>
+                                                <p>
+                                                    {analysis.strongMatch
+                                                        ? <b className="text-red-400">⚠️ bloqueo confirmado: {analysis.strongMatch}</b>
                                                         : analysis.emptySignal
                                                             ? <b className="text-amber-400">Google dice "sin resultados" de verdad</b>
-                                                            : <b className="text-emerald-400">sin señal de bloqueo</b>}
+                                                            : <b className="text-emerald-400">sin frase de bloqueo real</b>}
+                                                    {analysis.weakCaptchaMention && <span className="text-slate-500"> (ojo: menciona "captcha" suelto en algún script, no concluyente por sí solo)</span>}
+                                                    {' -- '}
+                                                    {analysis.hasSearchContainer
+                                                        ? <b className="text-emerald-400">SÍ tiene el contenedor real de resultados de Google</b>
+                                                        : <b className="text-slate-400">no tiene id="search"/"rso" (no es el layout clásico)</b>}
+                                                    {' -- '}
+                                                    links /url?q= reales: <b className="text-slate-200">{analysis.urlQLinkCount}</b>
                                                     {analysis.topicWord && (
                                                         <> -- "{analysis.topicWord}" aparece <b className="text-slate-200">{analysis.topicHits}</b> veces</>
                                                     )}
-                                                </>
+                                                </p>
                                             )}
-                                        </span>
+                                        </div>
                                         {it.html && (
                                             <button
                                                 onClick={() => {
