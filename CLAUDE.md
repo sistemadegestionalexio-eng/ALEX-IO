@@ -17084,3 +17084,63 @@ primer día, sin depender de acordarse de configurarlo después.
    campaña de prueba con más destinatarios que el tope configurado y
    confirmar que corta en el número justo, con la notificación real
    llegando una sola vez.
+
+---
+
+## 156. PANEL DE SUPERADMIN PARA SANDALPHON (PROSPECCIÓN PROPIA DEL DUEÑO) -- CERRADO (22 octubre 2026)
+
+El backend de Sandalphon (`sandalphonService.js`, `sandalphonRoutes.js`,
+el diagnóstico `GET /test-sandalphon`, montado en `adminRoutes.js`) ya
+estaba construido y verificado -- lo que faltaba era la mitad de
+frontend: el panel propiamente dicho dentro de SuperAdmin, con las 2
+secciones ya acordadas con el dueño ("Prospección": Google + rastreo
+con extracción de contactos reales; "Inteligencia de contenido":
+análisis de competencia en Instagram, sin leads contactables), más el
+wiring en el dashboard.
+
+### Lo hecho
+
+- **`client/src/components/superadmin/SandalphonPanel.tsx`** (nuevo) --
+  2 pestañas internas. "Prospección": form de búsqueda real en Google
+  (`POST /sandalphon/google`) con resultados listados + exportación a
+  CSV, y form de rastreo de sitios con extracción de contactos
+  (`POST /sandalphon/crawl`, siempre async del lado de Sandalphon) con
+  polling real contra `GET /sandalphon/jobs/:id` cada 4s hasta
+  `succeeded`/`failed`/`completed`, y lectura de
+  `GET /sandalphon/jobs/:id/results` al terminar. "Inteligencia de
+  contenido": mismo patrón de polling para el análisis de Instagram
+  (`POST /sandalphon/instagram`, por username o por descubrimiento de
+  nicho). Aviso fijo arriba de ambas pestañas aclarando que Google e
+  Instagram prohíben el scraping automatizado en sus términos -- usar
+  con volumen bajo.
+- **`client/src/components/SuperAdminDashboard.tsx`**: nuevo ícono
+  `Search` (lucide-react), import de `SandalphonPanel`, nuevo
+  `navItems` ("🔎 Prospección (Sandalphon)") y su línea de render --
+  mismo patrón exacto que el resto de las pestañas de este archivo.
+- **`server/.env.example`**: documentadas `SANDALPHON_API_URL`
+  (default `https://sandalphon.onrender.com`, opcional) y
+  `SANDALPHON_API_KEY` (obligatoria para que el panel/diagnóstico
+  dejen de estar inertes).
+
+### Verificado (evidencia real)
+
+- `node -c` en los 4 archivos backend (`sandalphonService.js`,
+  `sandalphonRoutes.js`, `connectorDiagnostics.js`, `adminRoutes.js`).
+- Test suite completo del backend: **176/176**, sin regresión.
+- `npx vite build` limpio -- el bundle de `SuperAdminDashboard` creció
+  (hasta 189.91 kB), confirmando que el panel nuevo entró al build.
+- **Boot real del servidor local** (`PROCESS_ROLE=backup`, sin tocar
+  sesiones reales de WhatsApp) + `curl` real confirmando `401` sin
+  token en las 5 rutas nuevas de `/sandalphon/*` y en
+  `/test-sandalphon` -- montadas y gateadas igual que el resto de
+  `/api/admin/*`.
+- Commit `ca48470`, pusheado a `origin/main`.
+
+### Pendiente
+
+Sin `SANDALPHON_API_KEY` real cargada en Render, el panel y el
+diagnóstico responden `503`/"no configurado" de forma segura (nunca
+expone el valor) -- no se pudo probar contra la API real de Sandalphon
+desde este entorno. El dueño tiene que cargar la key real en Render
+para que el panel sirva para algo en producción.
+   llegando una sola vez.
