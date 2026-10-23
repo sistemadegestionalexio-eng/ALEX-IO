@@ -23,11 +23,24 @@ const router = express.Router();
 const sandalphonService = require('../../services/sandalphonService');
 
 function errorResponse(res, err, fallback) {
-    console.error('[sandalphon]', err?.response?.status, err?.response?.data || err.message);
+    const status = err?.response?.status;
+    const bodyDetail = err?.response?.data?.error || err?.response?.data?.message ||
+        (typeof err?.response?.data === 'string' ? err.response.data.slice(0, 200) : null);
+    console.error('[sandalphon]', status, bodyDetail || err?.message);
     if (err?.code === 'SANDALPHON_NOT_CONFIGURED') {
         return res.status(503).json({ error: 'Sandalphon no está configurado en el servidor (falta SANDALPHON_API_KEY).' });
     }
-    return res.status(502).json({ error: err?.response?.data?.error || fallback || 'Error consultando Sandalphon' });
+    if (err?.code === 'ECONNABORTED') {
+        return res.status(504).json({ error: 'Timeout esperando a Sandalphon -- puede estar arrancando en frío, reintentá en 1-2 min.' });
+    }
+    // 22 oct 2026: antes esto devolvía solo el texto genérico -- sin
+    // ningún detalle real, cada error quedaba sin poder diagnosticarse
+    // sin acceso a los logs del servidor. Ahora se propaga el status
+    // HTTP real + el mensaje de error que haya dado Sandalphon (o el
+    // de la excepción, si no hubo respuesta -- ej. DNS/red).
+    const detail = bodyDetail || err?.message || 'sin detalle';
+    const statusPart = status ? ` (HTTP ${status})` : '';
+    return res.status(502).json({ error: `${fallback || 'Error consultando Sandalphon'}${statusPart}: ${detail}` });
 }
 
 // ── Prospección: búsqueda en Google (clínicas/negocios por rubro+ubicación) ──
@@ -37,7 +50,7 @@ router.post('/sandalphon/google', async (req, res) => {
         if (!Array.isArray(queries) || queries.length === 0) {
             return res.status(400).json({ error: 'queries (array de texto) es requerido' });
         }
-        const data = await sandalphonService.searchGoogle({ queries, maxPagesPerQuery, countryCode, languageCode, googleDomain, async: true });
+        const data = await sandalphonService.searchGoogle({ queries, maxPagesPerQuery, countryCode, languageCode, googleDomain });
         res.json({ success: true, data });
     } catch (err) {
         errorResponse(res, err, 'Error buscando en Google');

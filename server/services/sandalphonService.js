@@ -63,9 +63,14 @@ async function checkHealth() {
     return res.data;
 }
 
-async function searchGoogle({ queries, maxPagesPerQuery = 1, countryCode, languageCode, googleDomain, async: isAsync = true }) {
+async function searchGoogle({ queries, maxPagesPerQuery = 1, countryCode, languageCode, googleDomain }) {
+    // 22 oct 2026: el esquema real de POST /google (confirmado contra el
+    // código fuente de Sandalphon, ver cabecera del archivo) NO incluye
+    // "async" -- a diferencia de /crawl (siempre async) e /instagram (sí
+    // lo acepta). Mandarlo igual causaba un fallo inmediato (bug real
+    // reportado por el dueño: "ni busca", sin ningún delay de por medio).
     const res = await client().post('/google', {
-        queries, maxPagesPerQuery, countryCode, languageCode, googleDomain, async: isAsync
+        queries, maxPagesPerQuery, countryCode, languageCode, googleDomain
     });
     return res.data;
 }
