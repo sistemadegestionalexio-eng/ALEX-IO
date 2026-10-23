@@ -192,9 +192,14 @@ export default function SandalphonPanel() {
                             />
                             <button onClick={handleGoogleSearch} disabled={googleLoading || !queries.trim()} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-sky-600/20 border border-sky-500/40 text-sky-400 hover:bg-sky-600/30 transition-all disabled:opacity-50 flex items-center gap-2">
                                 {googleLoading ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
-                                Buscar
+                                {googleLoading ? 'Buscando...' : 'Buscar'}
                             </button>
                         </div>
+                        {googleLoading && (
+                            <p className="text-[10px] text-slate-500">
+                                Puede tardar hasta 2 minutos si Sandalphon estaba inactivo (arranque en frío) -- no cierres esta pestaña.
+                            </p>
+                        )}
                         {googleError && <p className="text-[11px] text-red-400">{googleError}</p>}
                         {googleResults && (
                             <div className="space-y-1 max-h-72 overflow-y-auto">

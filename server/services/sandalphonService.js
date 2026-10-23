@@ -46,7 +46,13 @@ function client() {
     return axios.create({
         baseURL: baseUrl,
         headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
-        timeout: 20000
+        // 22 oct 2026: Sandalphon también corre en Render -- si estuvo
+        // inactivo, el arranque en frío solo puede tardar 30-60s+, y a eso
+        // se le suma el tiempo real de varias búsquedas de Google. 20s
+        // (el valor original) cortaba la llamada antes de que Sandalphon
+        // ni siquiera terminara de despertar -- confirmado con el error
+        // real reportado por el dueño ("tardó unos minutos y dio error").
+        timeout: 120000
     });
 }
 
