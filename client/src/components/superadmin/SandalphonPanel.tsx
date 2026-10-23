@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback } from 'react';
-import { Search, Globe, Instagram, RefreshCw, Download, CheckCircle, XCircle, Loader2 } from 'lucide-react';
+import { Search, Globe, Instagram, RefreshCw, Download, CheckCircle, XCircle, Loader2, AlertTriangle } from 'lucide-react';
 import api from '../../api';
 
 // 22 octubre 2026: panel interno de prospección propia del dueño
@@ -151,9 +151,10 @@ export default function SandalphonPanel() {
 
     return (
         <div className="space-y-6">
-            <div className="bg-amber-900/10 border border-amber-700/30 rounded-xl p-4">
-                <p className="text-xs text-amber-200/80">
-                    🔎 Herramienta interna de prospección propia (Sandalphon) -- para encontrar negocios a
+            <div className="flex items-start gap-3 bg-slate-900 border border-amber-900/50 rounded-xl p-4">
+                <AlertTriangle className="text-amber-400 flex-shrink-0 mt-0.5" size={18} />
+                <p className="text-xs text-slate-300">
+                    Herramienta interna de prospección propia (Sandalphon) -- para encontrar negocios a
                     quién venderles Alexio, no es una feature que los tenants vean o usen. Google e
                     Instagram prohíben el scraping automatizado en sus términos -- usar con volumen bajo
                     (sin proxies residenciales configurados del lado de Sandalphon).
