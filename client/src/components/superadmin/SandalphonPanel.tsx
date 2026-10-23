@@ -48,6 +48,11 @@ export default function SandalphonPanel() {
     const [googleResults, setGoogleResults] = useState<any[] | null>(null);
     const [googleError, setGoogleError] = useState('');
     const [googleLoading, setGoogleLoading] = useState(false);
+    // 23 oct 2026 -- modo diagnóstico (interconsulta): guarda el HTML real
+    // que devolvió Google por cada página, para distinguir bloqueo no
+    // detectado / parser desactualizado / resultado genuinamente vacío.
+    const [googleSaveHtml, setGoogleSaveHtml] = useState(false);
+    const [googleRawItems, setGoogleRawItems] = useState<any[] | null>(null);
     const googlePollRef = useRef<any>(null);
 
     // ── Prospección: Crawl con extracción de contactos ──
@@ -131,10 +136,12 @@ export default function SandalphonPanel() {
         setGoogleLoading(true);
         setGoogleError('');
         setGoogleResults(null);
+        setGoogleRawItems(null);
         try {
             const queryList = queries.split('\n').map(q => q.trim()).filter(Boolean);
             const { data } = await api.post('/api/admin/sandalphon/search', {
-                queries: queryList, maxPagesPerQuery: 1, countryCode: countryCode || undefined
+                queries: queryList, maxPagesPerQuery: 1, countryCode: countryCode || undefined,
+                saveHtml: googleSaveHtml
             });
             const handoffId = data.data?.handoffId;
             if (!handoffId) {
@@ -157,6 +164,7 @@ export default function SandalphonPanel() {
                             const items = res.data.data?.items || [];
                             const organic = items.flatMap((it: any) => it.organicResults || []);
                             setGoogleResults(organic);
+                            if (googleSaveHtml) setGoogleRawItems(items);
                         } catch (e: any) {
                             console.error('[Sandalphon google results]', e);
                             setGoogleError(describeError(e, 'Error obteniendo los resultados'));
@@ -280,6 +288,10 @@ export default function SandalphonPanel() {
                                 {googleLoading ? 'Buscando...' : 'Buscar'}
                             </button>
                         </div>
+                        <label className="flex items-center gap-2 text-[10px] text-slate-500 cursor-pointer">
+                            <input type="checkbox" checked={googleSaveHtml} onChange={e => setGoogleSaveHtml(e.target.checked)} className="accent-sky-500" />
+                            Modo diagnóstico: guardar el HTML real que devolvió Google (para ver si hay bloqueo no detectado o resultados reales)
+                        </label>
                         {googleLoading && (
                             <p className="text-[10px] text-slate-500">
                                 Puede tardar hasta 2 minutos si Sandalphon estaba inactivo (arranque en frío) -- no cierres esta pestaña.
@@ -302,6 +314,30 @@ export default function SandalphonPanel() {
                                         <Download size={12} /> Exportar CSV
                                     </button>
                                 )}
+                            </div>
+                        )}
+                        {googleRawItems && (
+                            <div className="mt-3 p-3 bg-amber-950/20 border border-amber-800/40 rounded-lg space-y-2">
+                                <p className="text-[11px] font-bold text-amber-400">🔎 Diagnóstico -- HTML real por página consultada</p>
+                                {googleRawItems.map((it: any, i: number) => (
+                                    <div key={i} className="flex items-center justify-between gap-2 text-[10px] text-slate-400 bg-slate-950/60 rounded px-2 py-1.5">
+                                        <span className="truncate">
+                                            "{it.searchQuery?.term}" -- renderizado con <b className="text-slate-300">{it.renderedWith}</b> -- {(it.organicResults || []).length} resultados -- {it.html?.length || 0} chars de HTML
+                                        </span>
+                                        {it.html && (
+                                            <button
+                                                onClick={() => {
+                                                    const blob = new Blob([it.html], { type: 'text/html' });
+                                                    const url = URL.createObjectURL(blob);
+                                                    window.open(url, '_blank');
+                                                }}
+                                                className="flex-shrink-0 px-2 py-1 bg-amber-600/20 border border-amber-500/40 text-amber-400 rounded hover:bg-amber-600/30"
+                                            >
+                                                Ver HTML
+                                            </button>
+                                        )}
+                                    </div>
+                                ))}
                             </div>
                         )}
                     </div>

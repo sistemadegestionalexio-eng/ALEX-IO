@@ -147,7 +147,7 @@ function pruneHandoffs() {
 }
 
 router.post('/sandalphon/search', (req, res) => {
-    const { queries, maxPagesPerQuery, countryCode, languageCode, googleDomain } = req.body || {};
+    const { queries, maxPagesPerQuery, countryCode, languageCode, googleDomain, saveHtml } = req.body || {};
     if (!Array.isArray(queries) || queries.length === 0) {
         return res.status(400).json({ error: 'queries (array de texto) es requerido' });
     }
@@ -156,7 +156,7 @@ router.post('/sandalphon/search', (req, res) => {
     handoffs.set(handoffId, { status: 'pending', createdAt: Date.now() });
     res.json({ success: true, data: { handoffId, status: 'pending' } });
 
-    sandalphonService.searchGoogle({ queries, maxPagesPerQuery, countryCode, languageCode, googleDomain })
+    sandalphonService.searchGoogle({ queries, maxPagesPerQuery, countryCode, languageCode, googleDomain, saveHtml: saveHtml === true })
         .then((data) => {
             handoffs.set(handoffId, { status: 'delegated', createdAt: Date.now(), sandalphonJobId: data?.id });
         })

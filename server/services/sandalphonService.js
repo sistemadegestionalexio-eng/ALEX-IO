@@ -63,7 +63,7 @@ async function checkHealth() {
     return res.data;
 }
 
-async function searchGoogle({ queries, maxPagesPerQuery = 1, countryCode, languageCode, googleDomain, async: isAsync = true }) {
+async function searchGoogle({ queries, maxPagesPerQuery = 1, countryCode, languageCode, googleDomain, async: isAsync = true, saveHtml = false }) {
     // 23 oct 2026: corrección sobre un comentario anterior de este mismo
     // archivo (22 oct) que decía que /google NO acepta "async" -- eso era
     // incorrecto, confirmado ahora SÍ contra el código fuente real
@@ -75,8 +75,17 @@ async function searchGoogle({ queries, maxPagesPerQuery = 1, countryCode, langua
     // busca") nunca fue este campo -- fue el timeout fijo del lado del
     // navegador (VITE_API_TIMEOUT_MS), resuelto en sandalphonRoutes.js
     // envolviendo esto en el mismo patrón async/polling.
+    // 23 oct 2026: saveHtml -- campo real confirmado soportado
+    // (GoogleInput.saveHtml, src/input.ts de Sandalphon) -- si viene en
+    // true, cada item de GET /jobs/:id/results trae el HTML crudo real
+    // que devolvió Google para esa página. Solo para diagnóstico puntual
+    // (interconsulta de hoy: el job termina `succeeded` con
+    // organicResults:[] sin ningún error, y las 4 LLMs consultadas
+    // coinciden en que hay que ver el HTML real antes de tocar
+    // detectBlock/parseSerp/proxy a ciegas) -- default false, no cambia
+    // el comportamiento normal del panel.
     const res = await client().post('/google', {
-        queries, maxPagesPerQuery, countryCode, languageCode, googleDomain, async: isAsync
+        queries, maxPagesPerQuery, countryCode, languageCode, googleDomain, async: isAsync, saveHtml
     });
     return res.data;
 }
