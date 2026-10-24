@@ -17190,3 +17190,101 @@ componente de nuevo.
 Sin código tocado -- queda anotado explícitamente como pendiente, a la
 espera de que el dueño confirme las páginas concretas antes de
 investigar o arreglar nada.
+
+### ✅ RESUELTO -- primer caso real confirmado y corregido (23 octubre 2026, mismo día)
+
+El dueño confirmó la página: **el wizard de creación de bot nuevo**
+(`PromptWizard.jsx`). Investigado antes de tocar nada: el fix de la
+sección 60 (22 agosto 2026, autoguardado de `step`+`answers` en
+`localStorage`) ya estaba aplicado y funcionando -- pero tenía un gap
+real: **el prompt ya generado por la IA (15-30s de llamada) nunca se
+guardaba en el borrador**, solo las respuestas del cuestionario. Un
+refresh justo después de esperar la generación (o mientras esperaba)
+volvía a la pantalla de Revisión en blanco, obligando a regenerar desde
+cero -- mismo síntoma reportado por el dueño, mismo patrón de fondo que
+Sandalphon (resultado de un proceso async vivo solo en memoria de
+React).
+
+**Fix:** `generatedPrompt`/`generatedPromptMeta`/`hardValidation`/
+`needsHumanReview` se agregan al mismo objeto de `localStorage` que ya
+persistía `step`/`answers`, restaurados al montar el componente igual
+que el resto. `handleDiscardDraft` ("Empezar de cero") también los
+limpia ahora -- sin eso, el resultado viejo seguía apareciendo aunque
+se resetearan las respuestas. `node -c`/build con esbuild limpio, test
+suite del backend 176/176 sin cambios (fix 100% frontend). Commit
+`bc83c16`, pusheado a `origin/main`.
+
+**Pendiente:** el `EnterpriseWizard.jsx` (el wizard "padre", con
+identidad/estrategia/conectores/voz/despliegue) no se auditó con el
+mismo detalle -- tiene el mismo autoguardado base (sección 60) pero no
+se confirmó si tiene algún resultado async equivalente sin persistir.
+Si el dueño reporta el mismo síntoma ahí, revisar con el mismo criterio.
+
+---
+
+## 158. SANDALPHON -- PROXIES GRATUITOS DESCARTADOS CON EVIDENCIA REAL; PATH ELEGIDO: GOOGLE PLACES API (23-24 octubre 2026)
+
+Continuación de la sección 156/157. El dueño pidió probar si algún
+proxy gratuito público le servía a Sandalphon para dejar de ser
+bloqueado por Google (`redirección a google.com/sorry`, confirmado en
+el propio panel de diagnóstico) antes de pagar por uno.
+
+### Lo probado (evidencia real, no teoría)
+
+- **proxyscraper.com** (lista pública gratuita de SOCKS5/HTTP) --
+  investigado: el propio sitio advierte que la mayoría "mueren en
+  horas", con uptime de 1.4%-6.3% en 24hs.
+- **40 proxies reales** de esa lista (pegados por el dueño), probados
+  uno por uno **de verdad** (no simulado) contra una búsqueda real de
+  Google desde este entorno: **18 muertos, 17 bloqueados directo
+  (`/sorry`), 5 "no bloqueados" pero inútiles igual** (Google les
+  devuelve una página que exige JavaScript, sin resultados reales).
+  **0 de 40 funcionaron.**
+- Conclusión confirmada con datos reales: los proxies públicos
+  gratuitos no sirven para esto -- Google ya los tiene identificados
+  a todos. Coincide con el diagnóstico de hace meses (interconsulta a 4
+  IAs) sobre el bloqueo de proxies datacenter.
+- Se evaluaron 2 proveedores de pago (Bright Data ISP/Web Unlocker,
+  Geonode residencial ~$0.88/GB con prueba de $5/3 días) y la opción de
+  armar un proxy propio (VPS = mismo problema de datacenter; casero/
+  celular 4G = viable pero mucho trabajo de armado físico) -- ninguno
+  se llegó a implementar, quedan como alternativas si Google Places no
+  alcanza.
+
+### Decisión del dueño: usar Google Places API (New) en vez de pelear con proxies
+
+Investigado el precio real y actual (cambió en marzo 2025, ya no existe
+el crédito plano de $200/mes): para nombre+dirección+**teléfono**
+(`internationalPhoneNumber`, obligatorio para esta herramienta) el
+campo cae en el tier **Enterprise**, no en el Pro más barato -- **1.000
+búsquedas gratis por mes, después $35 cada 1.000** ($0.035/búsqueda).
+Esto ya está construido del lado de ALEX IO (sección 150, "Buscador de
+Leads") -- no hace falta código nuevo, solo activar la API y cargar la
+key.
+
+**Pasos pendientes, 100% del lado del dueño (sin acceso mío a su cuenta
+de Google Cloud):**
+1. Crear/activar un proyecto en Google Cloud Console + facturación
+   (puede traer ~$300 de crédito gratis por 90 días si es cuenta
+   nueva).
+2. Habilitar **"Places API (New)"** (no la vieja "Places API" a secas).
+3. Crear una API key, restringida a esa API.
+4. Cargarla en Render como `GOOGLE_PLACES_API_KEY`.
+
+El dueño quedó en el paso 1-3 al cierre de esta sesión -- no confirmó
+todavía tener la key generada.
+
+### Pendiente de negocio, anotado por el dueño para más adelante (sin empezar, solo registrado)
+
+El dueño planteó una idea a futuro, explícitamente **no para ahora**:
+con el tiempo, probablemente le van a pedir que cada tenant tenga su
+propio asistente personal tipo "Jarvis" ("Jarbi") -- un agente
+autónomo de uso general para el dueño del negocio (no el bot de cara al
+cliente que ya existe). Confirmó que **no quiere usar OpenClaw** para
+esto (coincide con las salvedades ya documentadas en la sección 16 de
+este mismo archivo: OpenClaw es single-user por diseño, no multi-tenant,
+y automatizar WeChat/QQ personal con él tiene riesgo real de ban --
+mismo veredicto de hace meses, ahora reafirmado para este caso nuevo).
+**Pendiente real: investigar y elegir qué framework/plataforma de
+"agente autónomo" usar en su lugar** antes de diseñar o construir nada
+-- sin investigación todavía, ninguna alternativa evaluada.
