@@ -297,7 +297,16 @@ async function runMoltbookPublishAuditTest() {
             .eq('status', 'posted')
             .in('item_type', ['comment', 'reply'])
             .not('target_post_id', 'is', null)
-            .gte('resolved_at', new Date(Date.now() - 48 * 3600000).toISOString()) // ventana de 48hs -- Moltbook archiva/pagina hilos viejos, revisar algo de hace semanas daría falsos positivos
+            // 28 octubre 2026: ventana ampliada de 48hs a 14 días -- la de 48hs
+            // causaba que items publicados hace >48hs dejaran de re-chequearse
+            // PARA SIEMPRE, incluso si el comentario desaparecía del hilo real
+            // días después (confirmado con 5 items reales: `error_message`
+            // seguía en null después de 3 corridas de auditoría manual sin
+            // aparecer en el hilo, porque esta query ya no los traía). 14 días
+            // sigue evitando revisar hilos realmente viejos/archivados (motivo
+            // original de la ventana corta), pero le da margen real a una
+            // remoción tardía del lado de Moltbook para ser detectada.
+            .gte('resolved_at', new Date(Date.now() - 14 * 24 * 3600000).toISOString())
             .limit(20);
         if (error) throw error;
 
