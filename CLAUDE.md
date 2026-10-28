@@ -17274,6 +17274,33 @@ de Google Cloud):**
 El dueño quedó en el paso 1-3 al cierre de esta sesión -- no confirmó
 todavía tener la key generada.
 
+### Aclaración -- este buscador (Google Places) NO necesita proxy y NO vive en otro Render (28 octubre 2026)
+
+El dueño preguntó si el "Buscador de Leads" (`LeadSearchPanel.jsx`, modo
+"Negocios locales") tiene el mismo problema de proxy que Sandalphon, y si
+vive en un Render separado. Confirmado con el código real, no son el
+mismo sistema:
+
+- **Sandalphon** es un scraper aparte (Crawlee), **deployado en su propio
+  servicio de Render**, separado del backend principal -- por eso
+  necesita proxy residencial para no ser bloqueado por Google (scraping
+  real, sin permiso de Google).
+- **El Buscador de Leads / modo "Negocios locales"** llama a la **API
+  oficial de Google Places** (`places.googleapis.com`, con
+  `GOOGLE_PLACES_API_KEY`) -- confirmado en
+  `server/routes/saas/leadSearchRoutes.js:1156-1157`, montado directo en
+  `server/index.js` bajo `/api/saas/lead-search`, **mismo backend
+  principal que todo lo demás** (`whatsapp-fullstack`, el único Render
+  real de producción hoy). No es un proceso aparte.
+- Por ser API oficial (no scraping), **no necesita ningún proxy** -- ese
+  era justo el punto de elegir este camino en vez de seguir peleando con
+  proxies para Sandalphon (ver el resto de esta sección).
+
+**Pendiente: nada de infraestructura nueva** -- solo falta que el dueño
+termine los pasos 1-4 de arriba (generar la `GOOGLE_PLACES_API_KEY` y
+cargarla en el mismo Render donde ya corre todo). Sandalphon sigue siendo
+un pendiente aparte, sin resolver, en su propio servicio.
+
 ### Pendiente de negocio, anotado por el dueño para más adelante (sin empezar, solo registrado)
 
 El dueño planteó una idea a futuro, explícitamente **no para ahora**:
