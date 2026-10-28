@@ -468,13 +468,37 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
     reader.onload = async (event) => {
       const text = event.target.result;
       const lines = text.split('\n').filter(l => l.trim());
-      const importedLeads = lines.slice(1).map(line => {
-        const [phone, name, tag] = line.split(',').map(s => s?.trim());
-        return { phone, name, tags: tag ? [tag] : ['Importado_CSV'] };
-      }).filter(l => l.phone);
+      // 27 octubre 2026: antes asumía SIEMPRE "telefono,nombre,etiqueta" en ese
+      // orden exacto y descartaba la primera línea dando por hecho que era un
+      // encabezado -- un CSV real sin encabezado (ej. exportado de Google
+      // Sheets/Contactos con "nombre,telefono") perdía su primer lead y el
+      // resto se importaba con el teléfono y el nombre invertidos, lo que el
+      // backend terminaba filtrando por completo (teléfono con 0 dígitos
+      // reales) sin dar ningún error visible -- "no me dejó" era literal: 0
+      // leads importados pese al diálogo de confirmación. Ahora detecta cuál
+      // columna es el teléfono por contenido (7+ dígitos), sin importar el
+      // orden -- y de paso una fila sin ningún campo que parezca teléfono
+      // (el caso real de una fila de encabezado) se descarta sola, sin
+      // necesitar asumir que la primera línea siempre lo es.
+      const looksLikePhone = (s) => (s || '').replace(/\D/g, '').length >= 7;
+      const importedLeads = lines.map(line => {
+        const [c0, c1, c2] = line.split(',').map(s => s?.trim());
+        let phone, name;
+        if (looksLikePhone(c0) && !looksLikePhone(c1)) {
+          phone = c0; name = c1;
+        } else if (looksLikePhone(c1) && !looksLikePhone(c0)) {
+          phone = c1; name = c0;
+        } else if (looksLikePhone(c0)) {
+          // ambos parecen teléfono (caso raro) -- conserva el orden esperado de siempre
+          phone = c0; name = c1;
+        } else {
+          return null; // ni c0 ni c1 parecen teléfono -- probablemente el encabezado
+        }
+        return { phone, name, tags: c2 ? [c2] : ['Importado_CSV'] };
+      }).filter(Boolean).filter(l => l.phone);
 
       if (importedLeads.length === 0) {
-        alert("No se encontraron datos válidos. El formato debe ser: telefono,nombre,etiqueta");
+        alert("No se encontraron datos válidos. Cada línea necesita al menos un teléfono real (7+ dígitos) -- con o sin nombre, en cualquier orden de columnas.");
         return;
       }
 
