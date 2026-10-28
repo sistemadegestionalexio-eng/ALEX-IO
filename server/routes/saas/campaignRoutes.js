@@ -52,8 +52,16 @@ router.post('/broadcast/preflight', async (req, res) => {
         }
 
         // 2. Validar estado conectivo / permisos
+        // FIX (28 octubre 2026): chequeaba `global.whatsappSessions`, una
+        // variable global que nunca se setea en ningún otro lugar del código
+        // -- el mapa real de sesiones vivas es `activeSessions` (ya importado
+        // arriba, poblado en whatsappSaas.js al conectar). El preflight daba
+        // "Conector Baileys desconectado" SIEMPRE, incluso con la línea
+        // conectada y online (confirmado: el dueño vio el QR en verde/ONLINE
+        // en "Conectar Canales" mientras el preflight de la campaña decía
+        // desconectado para la misma instancia).
         if (config.provider === 'baileys') {
-            const sock = global.whatsappSessions?.get(instanceId);
+            const sock = activeSessions.get(instanceId);
             if (!sock) return res.status(400).json({ valid: false, error: 'Conector Baileys desconectado.' });
         } else if (config.provider === 'meta') {
             if (!config.metaAccessToken || !config.metaPhoneNumberId) {
