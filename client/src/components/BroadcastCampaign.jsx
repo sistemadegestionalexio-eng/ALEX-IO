@@ -317,6 +317,33 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
     }
   };
 
+  // 28 octubre 2026: borrar los leads ya contactados para poder cargar
+  // otro listado sin que se mezclen con los viejos.
+  const [deleting, setDeleting] = useState(false);
+  const handleDeleteSelected = async () => {
+    if (checked.size === 0) return;
+    if (!window.confirm(`¿Borrar ${checked.size} lead(s) de la base? Esto no se puede deshacer.`)) return;
+
+    const ids = leads.filter(l => checked.has(l.phone)).map(l => l.id);
+    setDeleting(true);
+    try {
+      const { response, data } = await fetchJsonWithApiFallback('/api/saas/leads/bulk', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ ids })
+      });
+      if (response.ok) {
+        fetchLeads();
+      } else {
+        alert(`Error al borrar: ${data?.error || 'desconocido'}`);
+      }
+    } catch (err) {
+      alert('Fallo de conexión al borrar.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   // --- Insertar variable en la variante activa ---
   const insertVar = (variable) => {
     const idx = activeVariantIndex;
@@ -783,9 +810,19 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
                 </div>
             </div>
 
-            <button onClick={toggleAll} className="w-full py-2.5 rounded-xl text-xs font-bold bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-400 hover:bg-fuchsia-500/20 transition-all">
-                {checked.size === leads.length ? 'Deseleccionar todos' : `Seleccionar los ${leads.length} leads filtrados`}
-            </button>
+            <div className="flex gap-2">
+                <button onClick={toggleAll} className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-400 hover:bg-fuchsia-500/20 transition-all">
+                    {checked.size === leads.length ? 'Deseleccionar todos' : `Seleccionar los ${leads.length} leads filtrados`}
+                </button>
+                <button
+                    onClick={handleDeleteSelected}
+                    disabled={checked.size === 0 || deleting}
+                    title="Borrá los leads ya contactados para cargar otro listado sin que se mezclen"
+                    className="px-4 py-2.5 rounded-xl text-xs font-bold bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                >
+                    {deleting ? 'Borrando...' : `Borrar seleccionados (${checked.size})`}
+                </button>
+            </div>
         </div>
       </div>
 

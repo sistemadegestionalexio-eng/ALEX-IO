@@ -916,4 +916,33 @@ router.post('/leads/bulk', async (req, res) => {
     }
 });
 
+// --- DELETE /api/saas/leads/bulk (Borrar leads ya contactados, para cargar otro listado) ---
+// 28 octubre 2026, pedido del dueño: Campañas de Growth no tenía forma de
+// sacar leads de la base una vez contactados -- se iban acumulando con los
+// de la próxima lista importada. Reusa el mismo patrón de aislamiento por
+// tenant que el resto del archivo (siempre .eq('tenant_id', tenantId),
+// nunca confiar en el id solo).
+router.delete('/leads/bulk', async (req, res) => {
+    try {
+        const tenantId = req.tenant.id;
+        const { ids } = req.body || {};
+
+        if (!Array.isArray(ids) || ids.length === 0) {
+            return res.status(400).json({ error: 'ids es requerido (array de leads a borrar)' });
+        }
+
+        const { error, count } = await supabase
+            .from('leads')
+            .delete({ count: 'exact' })
+            .eq('tenant_id', tenantId)
+            .in('id', ids);
+
+        if (error) throw error;
+
+        res.json({ success: true, count: count ?? ids.length });
+    } catch (err) {
+        res.status(500).json({ error: safeError(err) });
+    }
+});
+
 module.exports = router;
