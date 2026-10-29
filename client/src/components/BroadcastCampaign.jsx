@@ -13,6 +13,25 @@ const TEMP_COLORS = {
 const MEDIA_ACCEPT = { image: 'image/*', video: 'video/*', audio: 'audio/*', document: '.pdf,.doc,.docx' };
 const MAX_VARIANTS = 5;
 
+// 28 octubre 2026: mismo patrón ya resuelto en SandalphonPanel.tsx
+// (CLAUDE.md sección 157) -- el progreso de la campaña vivía solo en
+// memoria de React (pollRef/campaignIdRef), así que cambiar de pestaña o
+// cerrar el navegador perdía la referencia visual, aunque el envío real
+// (encolado en Bull/Redis vía campaignQueueService, server/routes/
+// leadsAndBroadcast.js) siguiera corriendo en el servidor sin depender
+// para nada de que el navegador siga abierto. 48hs de margen -- una
+// campaña grande con ritmo de calentamiento lento puede tardar horas en
+// terminar de verdad.
+const CAMPAIGN_PROGRESS_STORAGE_KEY = 'alexio_active_campaign';
+const CAMPAIGN_PROGRESS_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
+function saveCampaignProgress(p) {
+  try {
+    if (p) localStorage.setItem(CAMPAIGN_PROGRESS_STORAGE_KEY, JSON.stringify(p));
+    else localStorage.removeItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
+  } catch { /* localStorage puede fallar (modo privado, etc.) -- no es crítico acá */ }
+}
+
 // --- Sub-componentes ---
 function TempBadge({ temp }) {
   const c = TEMP_COLORS[temp] || TEMP_COLORS.COLD;
@@ -472,6 +491,7 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
       
       if (response.ok && data.success) {
         campaignIdRef.current = data.campaignId;
+        saveCampaignProgress({ id: data.campaignId, startedAt: Date.now() });
         pollStatus();
       } else if (data.code === "CLOSER_PAYWALL") {
         setCloserPaywall(data);
@@ -574,12 +594,33 @@ export default function BroadcastCampaign({ instanceId, instanceName }) {
         if (data.status === "finished") {
           clearInterval(pollRef.current);
           setSending(false);
+          saveCampaignProgress(null);
         }
       } catch (e) {
         console.warn("Poll error", e);
       }
     }, 5000);
   };
+
+  // Retoma el polling de una campaña que ya estaba corriendo si el
+  // componente se vuelve a montar (cambio de pestaña, refresh, volver a
+  // entrar) -- igual que ya hace SandalphonPanel.tsx para sus jobs async.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved?.id || Date.now() - saved.startedAt > CAMPAIGN_PROGRESS_MAX_AGE_MS) {
+        saveCampaignProgress(null);
+        return;
+      }
+      campaignIdRef.current = saved.id;
+      setSending(true);
+      setProgress({ sent: 0, total: 0, failed: 0 });
+      pollStatus();
+    } catch { /* localStorage con datos corruptos -- se ignora, no bloquea la pantalla */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => () => { if (pollRef.current) clearInterval(pollRef.current); }, []);
 
