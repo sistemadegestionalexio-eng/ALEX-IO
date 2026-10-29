@@ -228,6 +228,18 @@ router.post('/sandalphon/facebook', async (req, res) => {
     }
 });
 
+// ── Diagnóstico: ¿los proxies configurados conectan de verdad? (29 oct 2026) ──
+// Confirma si están fallando (credenciales vencidas/sin crédito/etc) sin
+// tener que lanzar y esperar una campaña real para descubrirlo.
+router.get('/sandalphon/proxy-health', async (req, res) => {
+    try {
+        const data = await sandalphonService.checkProxyHealth();
+        res.json({ success: true, data });
+    } catch (err) {
+        errorResponse(res, err, 'Error chequeando los proxies');
+    }
+});
+
 // ── Estado + resultados de un job async ──
 router.get('/sandalphon/jobs/:id', async (req, res) => {
     try {

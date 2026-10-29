@@ -84,6 +84,20 @@ async function checkHealth() {
     return res.data;
 }
 
+/**
+ * GET /proxy-health -- prueba real de conectividad de cada tier de proxy
+ * configurado (PROXY_URLS/PROXY_URLS_TIER2), abriendo un browser real por
+ * tier (29 oct 2026, ver nota completa en src/shared/proxyHealth.ts del
+ * repo de Sandalphon). Puede tardar 10-25s -- timeout largo a propósito,
+ * es un diagnóstico puntual, no algo que se llame seguido.
+ */
+async function checkProxyHealth() {
+    // Sin override de timeout -- usa el default de client() (120s): hay que
+    // dejar margen para el cold start de Render SUMADO a 10-20s por tier.
+    const res = await client().get('/proxy-health');
+    return res.data;
+}
+
 async function searchGoogle({ queries, maxPagesPerQuery = 1, countryCode, languageCode, googleDomain, async: isAsync = true, saveHtml = false }) {
     // 23 oct 2026: corrección sobre un comentario anterior de este mismo
     // archivo (22 oct) que decía que /google NO acepta "async" -- eso era
@@ -148,6 +162,7 @@ async function getJobResults(jobId, { format = 'json', view } = {}) {
 module.exports = {
     isConfigured,
     checkHealth,
+    checkProxyHealth,
     searchGoogle,
     crawlSite,
     analyzeInstagram,
