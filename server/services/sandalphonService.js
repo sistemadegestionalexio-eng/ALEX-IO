@@ -10,14 +10,35 @@
  * por eso vive detrás de SuperAdmin, sin plan-gating ni créditos (ver
  * routes/admin/sandalphonRoutes.js).
  *
- * API real confirmada contra el código fuente real de Sandalphon (zip
- * provisto por el dueño, 22 oct 2026, src/server.ts) -- no inventada:
+ * API real confirmada contra el código fuente real de Sandalphon (repo
+ * público github.com/vibecloudonline-gif/Sandalphon, clonado y leído
+ * directo 29 oct 2026) -- no inventada:
  *   - Auth: header `x-api-key: <SANDALPHON_API_KEY>`
  *   - POST /google   -- {queries, maxPagesPerQuery, countryCode, languageCode, googleDomain}
  *   - POST /crawl    -- {startUrls, maxPages, maxDepth, useSitemaps, extractContacts} -- SIEMPRE async
  *   - POST /instagram -- {usernames, discoverQuery, discoverMaxProfiles, maxPostsPerProfile, daysBack, timeZone, brief, async}
+ *   - POST /facebook  -- {pages, renderingMode, brief, async} -- agregado 29 oct 2026 (ver nota abajo)
  *   - GET /jobs/:id  -- estado + stats del job
  *   - GET /jobs/:id/results?format=json|csv&view=profiles -- resultados
+ *
+ * 29 oct 2026 -- 2 cambios reales hechos en el propio código fuente de
+ * Sandalphon esta sesión (clonado, no un zip aparte):
+ *   1. Cascada de 2 proveedores de proxy residencial (`PROXY_URLS` +
+ *      `PROXY_URLS_TIER2` en Render, vía `tieredProxyUrls` de Crawlee) --
+ *      arregla el bug real confirmado hoy: el proxy único configurado
+ *      (Webshare) daba `ERR_PROXY_CONNECTION_FAILED` en el 100% de los
+ *      intentos, no un bloqueo de Google.
+ *   2. Modo `facebook` nuevo (`POST /facebook`) -- Páginas públicas de
+ *      Facebook (negocio/creador), reusando el motor `web` genérico de
+ *      Sandalphon (OpenGraph + JSON-LD + selectores adaptativos) en vez
+ *      de un parser propio sin probar. LinkedIn NO se agregó -- ya existe
+ *      un camino funcionando vía Apify en `leadSearchService.js`
+ *      (`searchLinkedinProfiles`), duplicarlo con proxies propios
+ *      hubiera sido repetir la parte más cara/riesgosa sin necesidad.
+ *   Pendiente del lado del dueño: pushear estos cambios al repo real de
+ *   Sandalphon (no se pudo desde acá -- cuenta de GitHub distinta a la
+ *   de ALEX IO) y cargar `PROXY_URLS_TIER2` en Render una vez tenga un
+ *   2do proveedor de proxy residencial.
  *
  * El backend de Alexio actúa como proxy autenticado -- la API key de
  * Sandalphon nunca se expone al frontend, mismo criterio que el resto de
@@ -106,6 +127,12 @@ async function analyzeInstagram({ usernames, discoverQuery, discoverMaxProfiles 
     return res.data;
 }
 
+/** Páginas públicas de Facebook (negocio/creador) -- ver nota del header de este archivo (29 oct 2026). */
+async function scrapeFacebook({ pages, renderingMode = 'auto', brief, async: isAsync = true }) {
+    const res = await client().post('/facebook', { pages, renderingMode, brief, async: isAsync });
+    return res.data;
+}
+
 async function getJobStatus(jobId) {
     const res = await client().get(`/jobs/${encodeURIComponent(jobId)}`);
     return res.data;
@@ -124,6 +151,7 @@ module.exports = {
     searchGoogle,
     crawlSite,
     analyzeInstagram,
+    scrapeFacebook,
     getJobStatus,
     getJobResults
 };

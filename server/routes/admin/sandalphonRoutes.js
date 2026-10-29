@@ -14,9 +14,9 @@
  * explícito del dueño, no mezclarlas en el mismo flujo):
  *   - Prospección: /sandalphon/search, /sandalphon/crawl -- leads reales
  *     con contacto, para el CRM/outreach propio.
- *   - Inteligencia de contenido: /sandalphon/instagram -- análisis de
- *     competencia, para decidir qué publicar (sección 7 de la estrategia
- *     comercial), NO leads contactables.
+ *   - Inteligencia de contenido: /sandalphon/instagram, /sandalphon/facebook
+ *     (agregado 29 oct 2026) -- análisis de competencia, para decidir qué
+ *     publicar (sección 7 de la estrategia comercial), NO leads contactables.
  */
 const express = require('express');
 const crypto = require('crypto');
@@ -211,6 +211,20 @@ router.post('/sandalphon/instagram', async (req, res) => {
         res.json({ success: true, data });
     } catch (err) {
         errorResponse(res, err, 'Error analizando Instagram');
+    }
+});
+
+// ── Inteligencia de contenido: Páginas públicas de Facebook (NO leads) -- 29 oct 2026 ──
+router.post('/sandalphon/facebook', async (req, res) => {
+    try {
+        const { pages, renderingMode, brief } = req.body || {};
+        if (!Array.isArray(pages) || pages.length === 0) {
+            return res.status(400).json({ error: 'pages (array de usernames, @handles o URLs de facebook.com) es requerido' });
+        }
+        const data = await sandalphonService.scrapeFacebook({ pages, renderingMode, brief, async: true });
+        res.json({ success: true, data });
+    } catch (err) {
+        errorResponse(res, err, 'Error analizando Facebook');
     }
 });
 
