@@ -18,6 +18,7 @@
  *   - POST /crawl    -- {startUrls, maxPages, maxDepth, useSitemaps, extractContacts} -- SIEMPRE async
  *   - POST /instagram -- {usernames, discoverQuery, discoverMaxProfiles, maxPostsPerProfile, daysBack, timeZone, brief, async}
  *   - POST /facebook  -- {pages, renderingMode, brief, async} -- agregado 29 oct 2026 (ver nota abajo)
+ *   - POST /osm       -- {term, location, radiusKm, maxResults, async} -- agregado 30 oct 2026 (Fase 1 Harvey, ver nota abajo)
  *   - GET /jobs/:id  -- estado + stats del job
  *   - GET /jobs/:id/results?format=json|csv&view=profiles -- resultados
  *
@@ -35,10 +36,23 @@
  *      un camino funcionando vía Apify en `leadSearchService.js`
  *      (`searchLinkedinProfiles`), duplicarlo con proxies propios
  *      hubiera sido repetir la parte más cara/riesgosa sin necesidad.
- *   Pendiente del lado del dueño: pushear estos cambios al repo real de
- *   Sandalphon (no se pudo desde acá -- cuenta de GitHub distinta a la
- *   de ALEX IO) y cargar `PROXY_URLS_TIER2` en Render una vez tenga un
- *   2do proveedor de proxy residencial.
+ *
+ * 30 oct 2026 -- Fase 1 del plan de integración de Harvey
+ * (github.com/ethanplusai/harvey, MIT): modo `osm` nuevo, descubrimiento de
+ * negocios vía OpenStreetMap (Nominatim + Overpass), gratis, sin proxy, sin
+ * API key. Puerto del patrón real de `harvey/collectors/discover.py`'s
+ * `OpenStreetMap` provider. Cobertura real confirmada MUY desigual por rubro
+ * (contra taginfo.openstreetmap.org, no supuesta): dentistas ~162.000 usos
+ * mundiales (funciona bien, probado en vivo: 26 dentistas reales con
+ * teléfono en LA), nutricionistas solo 290 (`healthcare=nutrition_counselling`)
+ * -- esperá pocos o cero resultados para ese rubro puntual, es la cobertura
+ * real de OSM, no un bug. Ver `SUPPORTED_TERMS` en el propio código de
+ * Sandalphon para la lista de rubros con tag real.
+ *
+ * Pendiente del lado del dueño: pushear estos cambios al repo real de
+ * Sandalphon (no se pudo desde acá -- cuenta de GitHub distinta a la
+ * de ALEX IO) y cargar `PROXY_URLS_TIER2` en Render una vez tenga un
+ * 2do proveedor de proxy residencial.
  *
  * El backend de Alexio actúa como proxy autenticado -- la API key de
  * Sandalphon nunca se expone al frontend, mismo criterio que el resto de
@@ -147,6 +161,12 @@ async function scrapeFacebook({ pages, renderingMode = 'auto', brief, async: isA
     return res.data;
 }
 
+/** Negocios vía OpenStreetMap -- gratis, sin proxy. Ver nota del header (30 oct 2026, Fase 1 Harvey). */
+async function searchOsm({ term, location, radiusKm = 25, maxResults = 50, async: isAsync = true }) {
+    const res = await client().post('/osm', { term, location, radiusKm, maxResults, async: isAsync });
+    return res.data;
+}
+
 async function getJobStatus(jobId) {
     const res = await client().get(`/jobs/${encodeURIComponent(jobId)}`);
     return res.data;
@@ -167,6 +187,7 @@ module.exports = {
     crawlSite,
     analyzeInstagram,
     scrapeFacebook,
+    searchOsm,
     getJobStatus,
     getJobResults
 };

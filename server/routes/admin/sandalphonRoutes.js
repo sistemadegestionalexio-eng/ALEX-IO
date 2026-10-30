@@ -198,6 +198,21 @@ router.post('/sandalphon/crawl', async (req, res) => {
     }
 });
 
+// ── Prospección: negocios vía OpenStreetMap (gratis, sin proxy) -- 30 oct 2026, Fase 1 Harvey ──
+// Cobertura real desigual por rubro -- ver nota completa en sandalphonService.js.
+router.post('/sandalphon/osm', async (req, res) => {
+    try {
+        const { term, location, radiusKm, maxResults } = req.body || {};
+        if (!term || !location) {
+            return res.status(400).json({ error: 'term y location son requeridos' });
+        }
+        const data = await sandalphonService.searchOsm({ term, location, radiusKm, maxResults, async: true });
+        res.json({ success: true, data });
+    } catch (err) {
+        errorResponse(res, err, 'Error buscando en OpenStreetMap');
+    }
+});
+
 // ── Inteligencia de contenido: análisis de competencia en Instagram (NO leads) ──
 router.post('/sandalphon/instagram', async (req, res) => {
     try {
