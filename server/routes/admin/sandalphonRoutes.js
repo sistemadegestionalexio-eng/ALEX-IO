@@ -24,6 +24,9 @@ const dns = require('dns').promises;
 const net = require('net');
 const router = express.Router();
 const sandalphonService = require('../../services/sandalphonService');
+const { enqueueOutreachBatch } = require('../../services/prospectingOutreachService');
+const { supabase, supabaseAdmin } = require('../../services/supabaseClient');
+const dbClient = () => supabaseAdmin || supabase;
 
 // 23 oct 2026: Sandalphon (src/input.ts, confirmado contra el código
 // fuente real) solo valida que startUrls empiece con http(s)://, sin
@@ -272,6 +275,46 @@ router.get('/sandalphon/jobs/:id/results', async (req, res) => {
         res.json({ success: true, data });
     } catch (err) {
         errorResponse(res, err, 'Error obteniendo resultados del job');
+    }
+});
+
+// ── Prospección: Fase 4 del plan de Harvey -- primer contacto por email ──
+// Redacta, pasa por el gate (outreachGate.js) y encola para aprobación
+// humana vía email -- nunca manda nada directo. Ver
+// prospectingOutreachService.js para el detalle completo.
+router.post('/sandalphon/prospecting/queue', async (req, res) => {
+    try {
+        const { leads } = req.body || {};
+        if (!Array.isArray(leads) || leads.length === 0) {
+            return res.status(400).json({ error: 'leads (array de {source, business_name, email, phone?, website?, city?, category?}) es requerido' });
+        }
+        const invalid = leads.find((l) => !l.business_name || !l.email || !['google', 'osm', 'manual'].includes(l.source));
+        if (invalid) {
+            return res.status(400).json({ error: 'Cada lead necesita business_name, email y source válido (google|osm|manual)' });
+        }
+        const results = await enqueueOutreachBatch(leads);
+        const summary = {
+            total: results.length,
+            queued: results.filter((r) => r.result.queued).length,
+            skipped: results.filter((r) => !r.result.queued).map((r) => ({ business_name: r.lead.business_name, reason: r.result.reason })),
+        };
+        res.json({ success: true, data: summary });
+    } catch (err) {
+        errorResponse(res, err, 'Error encolando la tanda de prospección');
+    }
+});
+
+router.get('/sandalphon/prospecting/queue', async (req, res) => {
+    try {
+        const { data, error } = await dbClient()
+            .from('prospecting_outreach_queue')
+            .select('id, source, business_name, email, phone, city, category, draft_subject, status, created_at, resolved_at, error_message')
+            .order('created_at', { ascending: false })
+            .limit(100);
+        if (error) throw error;
+        res.json({ success: true, data: data || [] });
+    } catch (err) {
+        errorResponse(res, err, 'Error listando la cola de prospección');
     }
 });
 

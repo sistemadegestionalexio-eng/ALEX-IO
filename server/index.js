@@ -1115,6 +1115,13 @@ app.use('/api/saas/followup', authenticateTenant, followupDashboardRouter);
 const promptRefinementApprovalRouter = require('./routes/promptRefinementApproval');
 app.use('/api/prompt-refinement-approval', promptRefinementApprovalRouter);
 
+// 30 oct 2026, Fase 4 del plan de integración de Harvey: links de
+// aprobar/rechazar el primer email de prospección propia del dueño
+// (público, sin JWT -- seguridad vía token HMAC, mismo mecanismo que
+// followup-approval/prompt-refinement-approval).
+const prospectingApprovalRouter = require('./routes/prospectingApproval');
+app.use('/api/prospecting-approval', prospectingApprovalRouter);
+
 // Panel de Fase B dentro de ConfigTab.jsx (autenticado, JWT) -- per-bot,
 // sin hasAddon (es una feature del core, no un addon pago).
 const promptRefinementDashboardRouter = require('./routes/promptRefinementDashboard');

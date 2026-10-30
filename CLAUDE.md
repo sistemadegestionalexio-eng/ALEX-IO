@@ -1146,6 +1146,54 @@ explícitamente "¿qué considerás un lead caliente en tu negocio?", y
 guardarlo de forma estructurada (no disuelto en el texto libre del
 prompt) para que `scoringService.js` pueda leerlo y evaluarlo por tenant.
 
+### ⚠️ CORRECCIÓN -- el hallazgo de arriba quedó desactualizado, sin que nadie lo marcara (30 octubre 2026)
+
+Mientras se evaluaba si portar la idea de "skills en Markdown" del
+proyecto Harvey (github.com/ethanplusai/harvey) al prompt de ALEX IO, se
+releyó el código REAL de `server/routes/saas/promptWizardRoutes.js` (hoy,
+no el 6 de julio) para confirmar si el problema de arriba ("todo se
+consolida en un bloque de texto libre") seguía existiendo. **No existe
+más -- y, por lo que indican los comentarios del propio archivo con
+fechas 1 y 21 de septiembre/octubre, dejó de existir hace tiempo, sin que
+se actualizara esta sección.**
+
+El endpoint `POST /generate-prompt` hoy:
+1. Arma `wizardInput`, un objeto YA estructurado (`industria`, `tono`,
+   `objetivo`, `objeciones_frecuentes`, `pricing: {type, confirmed}`,
+   `promo: {active, confirmed}`, `hardRestrictions`, `catalogLink`, etc.)
+   -- no texto libre.
+2. Genera la salida en **6 bloques nombrados y separados**
+   (`role_personality`, `mission`, `conversation_flow`,
+   `objection_handling`, `format_rules`, `restrictions`), vía un pipeline
+   real: borrador → crítica en paralelo de hasta 3 proveedores
+   (`promptCritiqueService.js`) → **validación determinística sin IA**
+   contra `wizardInput` (`hardValidator.js` -- ej. rechaza un precio
+   mencionado que no esté marcado como `confirmed`) → síntesis → un
+   reintento automático si la validación post-síntesis falla → registro
+   completo de auditoría de cada corrida (`promptPipelineAuditService.js`).
+   Con 2 capas de degradación si la IA falla (consenso de 2 proveedores,
+   y plantilla fija sin IA como último recurso) -- nunca peor que antes.
+3. El texto final (`super_prompt_text`) es simple concatenación de esos 6
+   bloques -- no una IA "fusionando todo en un párrafo", son secciones
+   reales con nombre, ya separadas en el JSON que se guarda
+   (`super_prompt_json.blocks`).
+
+Esto es, en los hechos, una versión más rigurosa de lo que Harvey
+resuelve con archivos Markdown editados a mano (esto valida cada bloque
+contra reglas duras antes de entregarlo; Harvey no). **No se construyó
+nada nuevo para esto el 30 de octubre -- se encontró ya hecho.** No se
+pudo confirmar en qué commit/fecha exacta se reemplazó el diseño viejo
+(no se investigó el historial de git para esto), pero por las fechas en
+los propios comentarios del archivo fue en algún punto de agosto-octubre.
+
+**Lección de proceso, para no repetir esto:** esta sección quedó 4 meses
+desactualizada y casi lleva a planificar/construir de cero algo que ya
+existía (mejor, incluso). Antes de diseñar sobre un hallazgo de
+"relevamiento de código" de una sesión vieja, releer el archivo real
+primero si hay cualquier señal de que pudo haber cambiado (fechas de
+comentarios posteriores a la del relevamiento, nombres de servicios
+mencionados en otras secciones más nuevas, etc.).
+
 ### Estado de implementación — REPORTADO, CON SALVEDADES SERIAS (7 julio 2026)
 
 Antigravity reportó haber implementado todo el ciclo (wizard → guardado →
