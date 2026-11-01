@@ -55,23 +55,47 @@ router.post('/', async (req, res) => {
 
         if (!fromNumber || !toNumber) return;
 
-        logInfo(`[Telnyx] Recibido SMS de ${fromNumber} hacia ${toNumber}`);
+        // 1 nov 2026: BUG REAL encontrado y corregido -- esta ruta nunca
+        // procesó un mensaje real en producción. Dos problemas de fondo:
+        // (1) la query de abajo filtraba por `bots.provider`/`config`, dos
+        // columnas que NO existen en la tabla `bots` (confirmado con
+        // `information_schema`), así que SIEMPRE tiraba error y cortaba acá
+        // -- ningún SMS/WhatsApp entrante llegó jamás a `messageRouter`. (2)
+        // el payload armado para `messageRouter.processIncomingMessage` no
+        // tenía la forma que esa función realmente lee (`platform`,
+        // `senderId`, `text`, `metadata.instanceId` -- planos, no anidados
+        // en `sender`/`context`), así que aunque el bot se hubiera
+        // encontrado, `instanceId` habría llegado `undefined`.
+        //
+        // Telnyx manda SMS y WhatsApp por el MISMO webhook unificado de
+        // mensajería -- no hay un endpoint separado por canal. No se
+        // encontró un campo documentado oficial que distinga ambos en este
+        // evento (`payload.type` sí está documentado para SMS/MMS como
+        // 'SMS'/'MMS'); todo lo que NO sea 'SMS'/'MMS' en una cuenta que
+        // solo tiene estos dos canales configurados en este número tiene
+        // que ser WhatsApp -- heurística razonable pero no 100% confirmada
+        // contra un payload real todavía (pendiente: revisar
+        // `messages.metadata.raw_type` en la tabla `messages` tras el
+        // primer WhatsApp entrante real para confirmar o ajustar esto).
+        const rawType = String(payload.type || '').toUpperCase();
+        const isWhatsApp = rawType !== 'SMS' && rawType !== 'MMS';
 
-        // Buscar el bot por número de destino (toNumber)
-        const { data: botData, error } = await supabase
-            .from('bots')
-            .select('tenant_id, id, config')
-            .eq('provider', 'telnyx')
-            .eq('telnyx_phone_number', toNumber)
-            .single();
+        // Dos bots/sesiones separados para el mismo número físico
+        // (+13072068090) -- uno por canal, porque cada uno necesita un
+        // adapter de SALIDA distinto (`telnyx` vs `telnyx_whatsapp`,
+        // resuelto por `whatsapp_sessions.provider` vía `instanceId`) y
+        // `loadInstanceConfig()` usa el mismo `instanceId` para resolver
+        // tanto el prompt (`bots.id`) como el provider
+        // (`whatsapp_sessions.instance_id`) -- no puede ser un solo valor
+        // para los dos canales a la vez. IDs fijos porque este webhook es
+        // específico de este único número, no genérico multi-tenant.
+        const tenantId = '3c7c45b2-337c-4bb9-9048-6ded5d969238';
+        const instanceId = isWhatsApp
+            ? '86c4c41f-9f71-44ad-877b-b251f7f5a552'  // telnyx_whatsapp
+            : '7fb9aeba-1f3a-4fdd-afaa-81d27aedb7f9'; // telnyx (SMS)
+        const platform = isWhatsApp ? 'telnyx_whatsapp' : 'telnyx';
 
-        if (error || !botData) {
-            logError(`[Telnyx] Bot no encontrado para el número: ${toNumber}`);
-            return;
-        }
-
-        const tenantId = botData.tenant_id;
-        const instanceId = botData.id;
+        logInfo(`[Telnyx] Recibido ${platform} de ${fromNumber} hacia ${toNumber} (payload.type=${payload.type || 'n/d'})`);
 
         // Verificar límites
         const limitCheck = await checkMessageLimit(tenantId);
@@ -80,22 +104,21 @@ router.post('/', async (req, res) => {
             return;
         }
 
-        // Construir payload para MessageRouter
+        // Construir payload para MessageRouter -- forma plana real que
+        // `handleIncomingMessage`/`processMessageWithAI` leen
+        // (platform/senderId/text/metadata.instanceId), no la forma vieja
+        // anidada (sender/context) que nunca coincidió con lo que se lee.
         const normalizedPayload = {
-            id: data.id,
-            timestamp: new Date(data.occurred_at).getTime() || Date.now(),
-            text: text,
-            sender: {
-                id: fromNumber,
-                name: fromNumber, // En SMS no solemos tener el nombre
-                phone: fromNumber,
-                isGroup: false
+            platform,
+            senderId: fromNumber,
+            text,
+            metadata: {
+                tenantId,
+                instanceId,
+                messageId: data.id,
+                raw_type: payload.type || null
             },
-            context: {
-                tenantId: tenantId,
-                instanceId: instanceId,
-                platform: 'telnyx'
-            }
+            timestamp: new Date(data.occurred_at).getTime() || Date.now()
         };
 
         // Procesar mensaje con el cerebro IA
@@ -107,8 +130,8 @@ router.post('/', async (req, res) => {
             session_id: fromNumber,
             content: text,
             role: 'user',
-            platform: 'telnyx',
-            metadata: { message_id: data.id, to_number: toNumber }
+            platform,
+            metadata: { message_id: data.id, to_number: toNumber, raw_type: payload.type || null }
         });
 
     } catch (e) {
