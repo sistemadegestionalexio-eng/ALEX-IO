@@ -102,7 +102,19 @@ async function initiateOutboundCall({ tenantId, toPhone, campaignId, scriptType,
             From: fromNumber,
             Url: answerUrl
         }, { headers: authHeaders(), timeout: 15000 });
-        callControlId = response.data?.call_control_id || response.data?.sid || null;
+        // 1 nov 2026: la llamada real a Lenis demostró el bug -- la
+        // respuesta REAL de Telnyx a POST /texml/calls/{connection_id} trae
+        // `call_sid` (confirmado con una llamada real, ver CLAUDE.md), no
+        // `call_control_id` ni `sid`. Antes esto siempre guardaba `null`,
+        // así que dialerConversationRelayService.js nunca podía encontrar
+        // la fila por `call_control_id` cuando llegaba el frame `setup` --
+        // la llamada se atendía y se hablaba con la IA de verdad, pero el
+        // status en `dialer_call_log` se quedaba en 'initiated' para
+        // siempre. El valor que se guarda en la columna `call_control_id`
+        // es por ahora el `call_sid` (es el único ID que tenemos al
+        // originar) -- dialerConversationRelayService.js lo actualiza al
+        // call_control_id real una vez que llega el frame `setup`.
+        callControlId = response.data?.call_sid || response.data?.call_control_id || null;
     } catch (err) {
         const detail = err.response?.data?.errors?.[0]?.detail || err.message;
         await logCallAttempt({ tenantId, campaignId, scriptType, toPhone, leadId, collectionsAccountId, status: 'failed', callControlId: null });

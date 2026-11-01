@@ -31,12 +31,16 @@ const { verifyRelayToken } = require('./telnyxRelayToken');
 const db = () => supabaseAdmin || supabase;
 const DIALER_RELAY_WS_PATH = '/api/telnyx/dialer/stream';
 
-async function findCallLogRow(callControlId) {
-    if (!callControlId) return null;
+// 1 nov 2026: se busca por `callSid` (el ID que outboundDialerService.js
+// SÍ pudo guardar al originar la llamada, en la columna `call_control_id`
+// -- ver comentario ahí) y no por `callControlId` -- ese ID real de Telnyx
+// recién se conoce con este mismo frame `setup`, nunca antes.
+async function findCallLogRow(callSid) {
+    if (!callSid) return null;
     const { data } = await db()
         .from('dialer_call_log')
         .select('id, tenant_id, script_type, lead_id, collections_account_id')
-        .eq('call_control_id', callControlId)
+        .eq('call_control_id', callSid)
         .maybeSingle();
     return data || null;
 }
@@ -182,7 +186,7 @@ function attachDialerRelayServer(httpServer) {
             switch (frame.type) {
                 case 'setup': {
                     callMeta = { callControlId: frame.callControlId, from: frame.from, to: frame.to };
-                    findCallLogRow(frame.callControlId).then((row) => {
+                    findCallLogRow(frame.callSid).then((row) => {
                         if (!row) return;
                         // Defensa en profundidad (13 sep 2026, audit externo #2,
                         // hallazgo #4): row.tenant_id es el dato REAL persistido
@@ -198,9 +202,15 @@ function attachDialerRelayServer(httpServer) {
                             return;
                         }
                         callLogId = row.id;
-                        db().from('dialer_call_log').update({ status: 'answered', updated_at: new Date().toISOString() }).eq('id', row.id).then(() => {});
+                        // Reemplaza el call_sid guardado al originar por el
+                        // call_control_id real -- recién se conoce acá.
+                        db().from('dialer_call_log').update({
+                            status: 'answered',
+                            call_control_id: frame.callControlId || null,
+                            updated_at: new Date().toISOString()
+                        }).eq('id', row.id).then(() => {});
                     }).catch(() => {});
-                    console.log(`📞 [DialerRelay] (${sessionId}) setup -- to=${frame.to} callControlId=${frame.callControlId}`);
+                    console.log(`📞 [DialerRelay] (${sessionId}) setup -- to=${frame.to} callSid=${frame.callSid} callControlId=${frame.callControlId}`);
                     break;
                 }
                 case 'prompt': {
