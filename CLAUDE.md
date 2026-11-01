@@ -17363,3 +17363,105 @@ mismo veredicto de hace meses, ahora reafirmado para este caso nuevo).
 **Pendiente real: investigar y elegir qué framework/plataforma de
 "agente autónomo" usar en su lugar** antes de diseñar o construir nada
 -- sin investigación todavía, ninguna alternativa evaluada.
+
+---
+
+## 159. ✅ DIALER SALIENTE DE IA -- PRIMERA LLAMADA REAL CONFIRMADA, 3 BUGS ENCONTRADOS Y CORREGIDOS (1 nov 2026)
+
+Hasta hoy el Dialer Saliente de IA (`outboundDialerService.js` +
+`dialerConversationRelayService.js` + `dialerAgentService.js`, ver
+secciones anteriores sobre "Fase A-G del dialer") estaba construido pero
+**nunca probado contra una llamada real** -- los propios comentarios del
+código lo marcaban explícitamente como no confirmado. Hoy se activó de
+punta a punta para el tenant del dueño y se confirmó funcionando con una
+llamada real: **el dueño habló con ALEX IO por teléfono y entendió la
+conversación perfectamente, en español.**
+
+### Qué se aprovisionó (queda activo a propósito, ver "Para demos" abajo)
+
+- Número de voz real comprado vía API de Telnyx: **+1 (567) 999-9426**
+  (`whatsapp_sessions`, `provider='telnyx_voice'`, tenant
+  `3c7c45b2-337c-4bb9-9048-6ded5d969238` -- el dueño, cuenta "ALEX IO
+  (Dueño - WhatsApp real)"). Número DISTINTO al +13072068090 (ese es para
+  WhatsApp/SMS).
+- Addons `voice_agent_purchased` y `outbound_dialer_purchased` prendidos
+  para ese tenant en `business_settings`.
+- TeXML Application dedicada creada (`ALEX IO Voice Agent Dialer`,
+  outbound voice profile "Default" asignado).
+
+### Los 3 bugs reales encontrados en el camino (los 3 corregidos)
+
+1. **`ensureTexmlConnection()` (telnyxVoiceProvisioning.js) reutilizaba
+   una conexión equivocada.** El filtro `filter[friendly_name]` de la API
+   de Telnyx para listar `texml_applications` no filtra como el código
+   asumía -- devuelve TODAS las aplicaciones sin importar el filtro. El
+   código tomaba `list.data[0]` a ciegas, y terminó reusando una conexión
+   vieja de IA de Telyx (`ai-assistant-...`, inactiva, de otra función)
+   en vez de crear una nueva propia. Fix aplicado manualmente en esta
+   sesión (crear la conexión real "ALEX IO Voice Agent Dialer" y
+   reasignar el número) -- **pendiente: corregir `ensureTexmlConnection()`
+   en el código fuente para que no dependa de ese filtro roto** (ej.
+   filtrar la lista del lado del cliente por `friendly_name` exacto, o
+   cachear el ID directo vía `TELNYX_VOICE_TEXML_CONNECTION_ID` en Render
+   apenas se cree una vez).
+2. **La conexión nueva no tenía Outbound Voice Profile asignado**
+   (`error D38`) -- hace falta asignar explícitamente
+   `outbound.outbound_voice_profile_id` al crear la TeXML Application, el
+   código original no lo hacía.
+3. **El perfil "Default" de la cuenta de Telnyx solo permitía llamar a US
+   y Canadá** (`whitelisted_destinations`) -- se agregó "AR" para poder
+   probar contra el celular real del dueño. **Dato importante para
+   escalar a leads reales de EE.UU. (Fase 4): ya está permitido, no hace
+   falta tocarlo para eso** -- este cambio fue solo para poder probar
+   desde Argentina.
+4. **La voz por default (`Telnyx.Natural.abbie`) hablaba en inglés pese a
+   `language="es"`.** Confirmado con la primera llamada real (se
+   escuchó una voz en inglés). Cambiada a `Telnyx.NaturalHD.albion` --
+   la voz que la propia documentación de Telnyx empareja con `code="es"`
+   en su ejemplo oficial. **Corregido en los 2 archivos que arman el
+   TeXML de ConversationRelay** (`routes/telnyxDialerRelay.js` para el
+   dialer saliente, y `routes/telnyxVoiceRelay.js` para el Agente de Voz
+   ENTRANTE -- mismo default, mismo bug, nunca se había probado tampoco
+   con una llamada real).
+5. **Faltaba `welcomeGreeting`** -- sin eso el relay se queda mudo
+   esperando que el llamado hable primero; en la práctica se leyó como
+   "no me escuchó". Agregado en `telnyxDialerRelay.js` (el Agente de Voz
+   entrante ya lo tenía). Commits: `6e4a7fa`, `b77b920` (pusheados a
+   `origin/main`, deploy confirmado en vivo vía `/health` con reset de
+   `uptime`).
+
+### Gotcha de formato de número para Argentina
+
+Para probar contra un celular argentino hace falta el "9" después del
+código de país en formato E.164 para llamadas internacionales:
+**`+549` + código de área sin 0 + número**, ej. `+5491151043050`, NO
+`+541151043050` (ese formato sin el 9 se aceptó por Telnyx como "queued"
+pero nunca sonó -- el error fue silencioso, sin mensaje claro).
+
+### Para demos -- configuración dejada activa a propósito
+
+A pedido del dueño, **no se desarma nada de esto** -- queda listo para
+hacer una demo en vivo:
+- Número +15679999426 activo y funcionando.
+- `business_settings.dialer_sales_prompt` tiene puesto un **prompt de
+  DEMO** ("Sos ALEX IO... llamando a una PRUEBA técnica interna..."), NO
+  un guion de ventas real. **Antes de lanzar una campaña real a leads
+  (Fase 4), hay que reemplazar este prompt por el guion de ventas real**
+  vía `POST /api/saas/dialer/settings` -- si se deja el de demo, el bot
+  se va a presentar como una prueba técnica en una llamada real a un
+  lead.
+
+### Pendiente sin resolver (no se tocó hoy)
+
+- El consentimiento real (`consentSource`) para llamar a los ~2900 leads
+  de Fase 4 sigue siendo la misma zona gris TCPA ya documentada en la
+  sección de Telnyx Voice API más arriba -- la llamada de hoy fue al
+  propio celular del dueño, no a un tercero, así que no aplica ese
+  problema a esta prueba puntual.
+- La transferencia real a un humano (`transfer_to_human` →
+  `POST /v2/calls/{call_control_id}/actions/transfer`) sigue sin probarse
+  contra una llamada real (mismo comentario de honestidad que ya tenía el
+  código).
+- Corregir `ensureTexmlConnection()` en el código fuente (punto 1 de
+  arriba) para que el próximo tenant que active el Agente de Voz no
+  tropiece con el mismo bug.
