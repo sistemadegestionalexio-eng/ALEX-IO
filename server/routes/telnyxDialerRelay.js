@@ -12,6 +12,9 @@ const router = express.Router();
 const { DIALER_RELAY_WS_PATH } = require('../services/dialerConversationRelayService');
 const { verifyTelnyxSignature } = require('../utils/telnyxSignature');
 const { signRelayToken } = require('../services/telnyxRelayToken');
+const { supabase, supabaseAdmin } = require('../services/supabaseClient');
+
+const db = () => supabaseAdmin || supabase;
 
 function xmlEscape(value) {
     return String(value || '')
@@ -79,6 +82,27 @@ router.post('/answered', async (req, res) => {
 
     const relayWsUrl = getRelayWsUrl(req);
     console.log(`📞 [TelnyxDialerRelay] Llamada saliente atendida -- to=${req.body?.To} -- conectando a ${relayWsUrl}`);
+
+    // 1 nov 2026: este webhook es la señal más confiable de que la llamada
+    // SE ATENDIÓ -- Telnyx solo lo llama cuando el destinatario contesta
+    // (confirmado con una llamada real: la IA conversó de verdad, pero
+    // dialer_call_log.status se había quedado en 'initiated' porque el
+    // intento anterior de marcarlo dependía de hacer matching con el frame
+    // 'setup' del WebSocket más abajo en la cadena -- más frágil que
+    // marcarlo acá mismo, con el campaignId que nosotros mismos pusimos en
+    // la query string y que Telnyx nos devuelve intacto). Best-effort, no
+    // bloquea la respuesta TeXML si falla.
+    if (req.query.campaignId && req.query.tenantId) {
+        db().from('dialer_call_log')
+            .update({ status: 'answered', updated_at: new Date().toISOString() })
+            .eq('campaign_id', req.query.campaignId)
+            .eq('tenant_id', req.query.tenantId)
+            .eq('status', 'initiated')
+            .then(({ error }) => {
+                if (error) console.warn('[TelnyxDialerRelay] No se pudo marcar answered:', error.message);
+            })
+            .catch((err) => console.warn('[TelnyxDialerRelay] Error marcando answered:', err.message));
+    }
 
     // 1 nov 2026: la llamada de prueba real mostró que 'Telnyx.Natural.abbie'
     // (el default viejo) habla en inglés sin importar `language="es"` -- la
