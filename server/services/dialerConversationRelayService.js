@@ -146,6 +146,8 @@ function attachDialerRelayServer(httpServer) {
 
         let callMeta = null;
         let callLogId = null;
+        let callStartedAt = null;
+        let setupLookupPromise = null;
         let transferPhoneNumber = null;
         const turnHistory = [];
         let systemPrompt = null;
@@ -209,7 +211,8 @@ function attachDialerRelayServer(httpServer) {
             switch (frame.type) {
                 case 'setup': {
                     callMeta = { callControlId: frame.callControlId, from: frame.from, to: frame.to };
-                    findCallLogRow(frame.callSid).then((row) => {
+                    callStartedAt = Date.now();
+                    setupLookupPromise = findCallLogRow(frame.callSid).then((row) => {
                         if (!row) return;
                         // Defensa en profundidad (13 sep 2026, audit externo #2,
                         // hallazgo #4): row.tenant_id es el dato REAL persistido
@@ -264,10 +267,27 @@ function attachDialerRelayServer(httpServer) {
             }
         });
 
-        socket.on('close', () => {
+        socket.on('close', async () => {
             console.log(`📴 [DialerRelay] (${sessionId}) conexión cerrada`);
+            // 1 nov 2026: antes esto se perdía cuando el WS cerraba ANTES de
+            // que resolviera la promesa de findCallLogRow() lanzada en
+            // 'setup' -- callLogId todavía era null en ese instante, y el
+            // status se quedaba en 'answered' para siempre (confirmado con
+            // 2 llamadas reales: Gabriel y Lorena, 1 nov 2026). Ahora se
+            // espera esa misma promesa (ya en vuelo, no se relanza) antes de
+            // decidir si hay o no un callLogId real.
+            if (!callLogId && setupLookupPromise) {
+                try { await setupLookupPromise; } catch (_) { /* ya logueado en el .catch original */ }
+            }
             if (callLogId) {
-                db().from('dialer_call_log').update({ status: 'completed', updated_at: new Date().toISOString() }).eq('id', callLogId).then(() => {}).catch(() => {});
+                const durationSeconds = callStartedAt ? Math.round((Date.now() - callStartedAt) / 1000) : null;
+                db().from('dialer_call_log').update({
+                    status: 'completed',
+                    duration_seconds: durationSeconds,
+                    updated_at: new Date().toISOString()
+                }).eq('id', callLogId).then(() => {}).catch(() => {});
+            } else {
+                console.warn(`⚠️ [DialerRelay] (${sessionId}) cierre sin callLogId resuelto -- no se pudo marcar 'completed' ni guardar duración.`);
             }
         });
 
