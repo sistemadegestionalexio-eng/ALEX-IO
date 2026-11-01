@@ -1189,6 +1189,12 @@ app.use('/api/telnyx/voice-relay', telnyxVoiceRelayRouter);
 const telnyxDialerRelayRouter = require('./routes/telnyxDialerRelay');
 app.use('/api/telnyx/dialer', telnyxDialerRelayRouter);
 
+// 1 nov 2026: captura temporal (grabar+transcribir, sin IA) del código de
+// verificación por voz de Meta sobre +13072068090 -- ver CLAUDE.md sección
+// 159 y routes/telnyxMetaVerifyRelay.js para el detalle completo.
+const telnyxMetaVerifyRelayRouter = require('./routes/telnyxMetaVerifyRelay');
+app.use('/api/telnyx/meta-verify', telnyxMetaVerifyRelayRouter);
+
 // 23 julio 2026: se quitó el express.raw() que estaba acá — nunca corrió
 // (el express.json() global de arriba ya consumía el body; body-parser
 // saltea parsers posteriores). El router usa req.rawBody del verify
