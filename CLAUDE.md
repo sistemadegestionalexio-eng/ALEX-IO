@@ -17612,12 +17612,19 @@ resiliente confirmado, no solo que el código compila.
 **Pendiente para que esto sea más que una prueba local:**
 - `ANTHROPIC_API_KEY` cargada en `.env` local, **falta cargarla en
   Render** para que corra en producción.
-- Los 3 proveedores de la cascada fallaron en la prueba, pero por bugs
-  YA conocidos, no nuevos: Gemini (`gemini-3.5-flash` -- nombre de
-  modelo ya sospechado de inválido, error 400 real confirmado hoy),
-  ChatGPT (429, probablemente por las pruebas del dialer de hoy),
-  MiniMax (sin `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID` en el `.env` local
-  -- puede que sí estén en Render).
+- ✅ **Gemini -- RESUELTO (1 nov 2026):** no era el nombre de modelo
+  (`gemini-3.5-flash` es real y válido, confirmado contra la lista real
+  de modelos de Google) -- era la `GEMINI_API_KEY` vieja, directamente
+  inválida (confirmado con error real de Google "API key not valid").
+  El dueño generó una clave nueva en Google AI Studio, cargada en
+  `.env` local y **verificada funcionando** -- la cascada ahora responde
+  desde Gemini en el primer intento, sin necesitar fallback. **Falta
+  actualizar `GEMINI_API_KEY` en Render** con el mismo valor nuevo.
+- ChatGPT dio 429 en la prueba anterior (probablemente por las pruebas
+  del dialer de hoy, no investigado más a fondo) y MiniMax sigue sin
+  `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID` en el `.env` local (puede que sí
+  estén en Render) -- ninguno de los dos bloquea más (Gemini ya cubre el
+  primer intento de la cascada).
 - Jarvis todavía no está conectado a ningún endpoint/ruta real del
   proyecto (SuperAdmin, WhatsApp, etc.) -- es una función exportada
   (`runJarvis(task)`) lista para usar, sin UI ni endpoint propio
