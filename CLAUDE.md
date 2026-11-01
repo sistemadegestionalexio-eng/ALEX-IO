@@ -17465,3 +17465,62 @@ hacer una demo en vivo:
 - Corregir `ensureTexmlConnection()` en el código fuente (punto 1 de
   arriba) para que el próximo tenant que active el Agente de Voz no
   tropiece con el mismo bug.
+
+---
+
+## 160. ✅ WHATSAPP BUSINESS API VÍA TELNYX -- VERIFICACIÓN DEL NÚMERO COMPLETADA (1 nov 2026)
+
+Cerrado el pendiente de WhatsApp Business API para **+13072068090** vía
+Telnyx como BSP (ver también sección 159 para el dialer de voz, trabajo
+relacionado de la misma sesión).
+
+### Cómo se resolvió la verificación del número
+
+El forwarding de la llamada de verificación de Meta a un celular real
+venía fallando por dos motivos reales encontrados en esta sesión: (1)
+formato de número argentino sin el "9" obligatorio para marcado
+internacional (mismo bug que afectó al dialer, sección 159), y (2) la
+complejidad de depender de que alguien atienda en vivo. **Solución
+aplicada:** en vez de forwarding, se construyó
+`routes/telnyxMetaVerifyRelay.js` -- un webhook TeXML que contesta,
+graba y transcribe automáticamente (sin IA conversacional, Meta solo lee
+un código una vez) y guarda la transcripción en `support_call_log`. La
+llamada de Meta quedó capturada y el código (428967) se leyó directo de
+la base de datos, sin depender de que nadie atienda el teléfono. Conexión
+Telnyx del número +13072068090 cambiada de "Forward Only" a esta TeXML
+Application dedicada.
+
+### Estado del Embedded Signup -- completado
+
+- Portfolio comercial correcto usado: **"ALEX IO"** (no el personal del
+  dueño que aparecía tildado por default).
+- WABA creado: **"ALEX IO"** (cuenta de WhatsApp) + **"ALEX IO -
+  Telnyx"** (cuenta de mensajes).
+- Negocio: Argentina, zona horaria Buenos Aires, sitio web
+  `alexio.online`.
+- Tareas completadas del wizard: cuenta conectada a Telnyx, número de
+  teléfono conectado, cuenta activa (3 de 7). Pendientes: código QR
+  (opcional), primer mensaje de prueba, plantillas, **verificación de
+  negocio** (sección siguiente -- importante, no opcional para escalar).
+
+### ✅ DECISIÓN DE NEGOCIO -- límite de números por WABA (1 nov 2026)
+
+Investigado el límite real de Meta: **2 números por WABA sin verificar
+el negocio, hasta 20 una vez verificado** (más de 20 requiere pedirlo
+directo a Meta, no garantizado). Esto es directamente relevante al
+modelo de negocio ya decidido (sección 5: 1 número por cliente, $9/mes
+cobrado, ~$2/mes de costo real, $7/mes de margen).
+
+**Decisión tomada:** arrancar con **todos los clientes bajo este mismo
+WABA "ALEX IO"** (simple, sin fricción de onboarding extra) hasta
+acercarse a ~15-18 clientes activos de WhatsApp oficial. Recién ahí
+evaluar: (a) pedirle a Meta que suba el límite de este WABA, o (b)
+migrar a un modelo de "un WABA por cliente" (cada cliente con su propio
+Business Manager/WABA, sin techo compartido, pero con más trabajo de
+onboarding). No vale la pena resolver esto antes de tener el problema
+real -- hoy son 0 clientes de WhatsApp oficial.
+
+**Pendiente crítico antes de vender el canal de WhatsApp oficial a
+clientes reales:** completar la tarea 7 del wizard ("Verifica tu
+negocio") -- sin eso, el límite sigue en 2, insuficiente para cualquier
+plan de reventa.
