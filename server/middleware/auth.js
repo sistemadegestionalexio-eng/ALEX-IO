@@ -3,6 +3,7 @@ const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../services/supa
 const { isConfiguredAdminEmail } = require('../utils/adminConfig');
 const { resolveTenantPlan } = require('../utils/planResolver');
 const { resolveEffectiveTenantId } = require('../utils/teamResolver');
+const { TENANT_API_KEY_PREFIX, hashApiKey: hashTenantApiKey } = require('../utils/tenantApiKeyHelper');
 
 const getJwtSecret = () => {
     const secret = process.env.JWT_SECRET;
@@ -188,6 +189,45 @@ const authenticateTenant = async (req, res, next) => {
             closerMode: req.auth.closerMode
         };
     };
+
+    // API key de cuenta completa (ver utils/tenantApiKeyHelper.js /
+    // sql/74_TENANT_API_KEYS.sql) -- mismo alcance que la sesión normal
+    // del dueño del tenant. Autogestionada por el propio tenant (ver
+    // routes/saas/apiKeysRoutes.js) para dársela a un agente externo
+    // (ej. su Claude) en vez de compartir su sesión. Chequeo por prefijo
+    // ANTES de intentar decodificar como JWT -- nunca comparte forma con
+    // un JWT real, así que esto no puede confundirse con los otros 3
+    // caminos de abajo.
+    if (token.startsWith(TENANT_API_KEY_PREFIX)) {
+        try {
+            const keyHash = hashTenantApiKey(token);
+            const db = supabaseAdmin || supabase;
+            const { data: keyRow, error: keyErr } = await db
+                .from('tenant_api_keys')
+                .select('id, tenant_id, active')
+                .eq('key_hash', keyHash)
+                .maybeSingle();
+
+            if (keyErr || !keyRow || !keyRow.active) {
+                console.warn('🔓 [Auth] API key de tenant inválida o revocada.');
+                return res.status(401).json({ error: 'API key inválida o revocada.', code: 'INVALID_API_KEY' });
+            }
+
+            const realPlan = await resolveTenantPlan(db, keyRow.tenant_id, false);
+            const { data: userRow } = await db.from('users').select('email').eq('id', keyRow.tenant_id).maybeSingle();
+            await setAuthContext({ id: keyRow.tenant_id, plan: realPlan, email: userRow?.email || null, role: 'OWNER', isTeamMember: false });
+            req.auth.viaApiKey = true;
+            req.tenant.viaApiKey = true;
+
+            // Fire-and-forget -- no bloquea el request por esto.
+            db.from('tenant_api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', keyRow.id).then(() => {}).catch(() => {});
+
+            return next();
+        } catch (err) {
+            console.error('[Auth] Error verificando tenant API key:', err.message);
+            return res.status(500).json({ error: 'Error interno de autenticación.', code: 'INTERNAL_ERROR' });
+        }
+    }
 
     try {
         const unverified = jwt.decode(token);
