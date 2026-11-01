@@ -80,14 +80,28 @@ router.post('/answered', async (req, res) => {
     const relayWsUrl = getRelayWsUrl(req);
     console.log(`📞 [TelnyxDialerRelay] Llamada saliente atendida -- to=${req.body?.To} -- conectando a ${relayWsUrl}`);
 
+    // 1 nov 2026: la llamada de prueba real mostró que 'Telnyx.Natural.abbie'
+    // (el default viejo) habla en inglés sin importar `language="es"` -- la
+    // propia documentación de Telnyx empareja `code="es"` con la voz
+    // 'Telnyx.NaturalHD.albion' en su ejemplo oficial. Además faltaba
+    // `welcomeGreeting` -- sin eso el relay se queda mudo esperando que el
+    // llamado hable primero, y si el STT no lo capta la llamada queda en
+    // silencio total (lo que se reportó como "no me escuchó").
+    const scriptType = req.body?.scriptType || new URL(req.url, 'http://localhost').searchParams.get('scriptType') || 'sales';
+    const welcomeGreeting = scriptType === 'collections'
+        ? 'Hola, te contacto de parte de ALEX IO. ¿Tenés un minuto para hablar?'
+        : 'Hola, te contacto de parte de ALEX IO. ¿Cómo estás?';
+
     const texml = `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Connect>
     <ConversationRelay
       url="${xmlEscape(relayWsUrl)}"
-      voice="${xmlEscape(process.env.TELNYX_VOICE_RELAY_VOICE || 'Telnyx.Natural.abbie')}"
+      voice="${xmlEscape(process.env.TELNYX_VOICE_RELAY_VOICE || 'Telnyx.NaturalHD.albion')}"
       language="${xmlEscape(process.env.TELNYX_VOICE_RELAY_LANGUAGE || 'es')}"
       transcriptionProvider="${xmlEscape(process.env.TELNYX_VOICE_RELAY_STT_PROVIDER || 'telnyx')}"
+      welcomeGreeting="${xmlEscape(welcomeGreeting)}"
+      welcomeGreetingInterruptible="any"
     />
   </Connect>
 </Response>`;

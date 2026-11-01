@@ -126,7 +126,12 @@ router.post('/incoming', async (req, res) => {
     }
     const language = sessionValue.language || process.env.TELNYX_VOICE_RELAY_LANGUAGE || 'es';
     const transcriptionProvider = process.env.TELNYX_VOICE_RELAY_STT_PROVIDER || 'telnyx';
-    const voice = sessionValue.voice || process.env.TELNYX_VOICE_RELAY_VOICE || 'Telnyx.Natural.abbie';
+    // 1 nov 2026: 'Telnyx.Natural.abbie' habla en inglés pese a
+    // `language="es"` -- confirmado con una llamada real de prueba del
+    // dialer saliente (mismo default, mismo bug). 'Telnyx.NaturalHD.albion'
+    // es la voz que la propia documentación de Telnyx empareja con
+    // `code="es"` en su ejemplo oficial.
+    const voice = sessionValue.voice || process.env.TELNYX_VOICE_RELAY_VOICE || 'Telnyx.NaturalHD.albion';
     // Con tenant real resuelto, el saludo usa el nombre del negocio en vez
     // del genérico de prueba -- la personalización real del prompt
     // conversacional queda para la Fase 3, esto es solo el saludo inicial
