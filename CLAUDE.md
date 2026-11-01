@@ -17524,3 +17524,83 @@ real -- hoy son 0 clientes de WhatsApp oficial.
 clientes reales:** completar la tarea 7 del wizard ("Verifica tu
 negocio") -- sin eso, el límite sigue en 2, insuficiente para cualquier
 plan de reventa.
+
+---
+
+## 161. RESUMEN DE PENDIENTES -- CIERRE DE SESIÓN (1 nov 2026)
+
+Lista consolidada de todo lo que quedó abierto en la sesión del 1 de
+noviembre (Fase 4 batch, dialer de voz, WhatsApp vía Telnyx, YCloud).
+Usar esto como punto de partida de la próxima sesión en vez de
+re-auditar todo desde cero.
+
+### Bloqueados por el dueño o por terceros (nada que hacer del lado técnico por ahora)
+1. **Verificación de negocio de Meta (WhatsApp vía Telnyx, +13072068090)**
+   -- requiere subir documentación legal real de la empresa. Sin esto, el
+   WABA sigue `INACTIVE` y no puede mandar/recibir mensajes reales (tareas
+   5-7 del wizard de Telnyx quedan bloqueadas por esto, no son un problema
+   aparte).
+2. **YCloud -- `YCLOUD_SOLUTION_ID`** -- el dueño ya escribió a soporte de
+   YCloud preguntando por "Partner Direct Link (TP Lite)" como alternativa
+   gratis al programa completo de Technical Development Partner (que
+   parece requerir el plan pago "Tech Partner Service", ~$300/mes). Esperar
+   respuesta antes de decidir pagar o no. `META_LOGIN_CONFIG_ID_YCLOUD` SÍ
+   se resolvió hoy (`941641042160395`, creado desde la plantilla oficial en
+   el Meta Developer Dashboard de la app "ALEXIO SYSTEMS") -- falta
+   cargarlo en Render junto con el Solution ID cuando llegue.
+3. **Fase 4 -- 202 leads sin notificar** por el límite diario de Resend
+   (bloqueo de ayer 31 oct, ver sección anterior) -- probablemente ya se
+   reseteó (pasaron >24hs), pendiente correr
+   `scripts/resend_pending_notifications.js` de nuevo para confirmar.
+
+### Código real pendiente de arreglar (no bloqueado por terceros)
+4. **`ensureTexmlConnection()` (`telnyxVoiceProvisioning.js`)** -- el
+   filtro `filter[friendly_name]` de la API de Telnyx no funciona como el
+   código asume (devuelve todas las `texml_applications`, no solo la que
+   coincide). Hoy se parchó a mano vía API para el número del dialer, pero
+   el código fuente sigue roto -- el próximo tenant que active el Agente de
+   Voz va a pisar/reusar la conexión equivocada otra vez. Ver sección 159.
+5. **`dialer_sales_prompt` tiene cargado un prompt de DEMO**, no un guion
+   de ventas real -- reemplazar antes de lanzar cualquier campaña real del
+   dialer a leads de verdad (sección 159).
+6. **Consentimiento TCPA para llamar a los ~2900 leads de Fase 4 con el
+   dialer de voz** -- sigue sin resolver, mismo tema ya marcado para
+   SMS/WhatsApp de prospección.
+7. **`transfer_to_human` del dialer** (`POST /v2/calls/{id}/actions/transfer`)
+   nunca se probó contra una llamada real.
+8. **WhatsApp/SMS entrante a +13072068090 -- bug real encontrado y
+   corregido hoy** (`telnyxWebhook.js`: columnas inexistentes en la query +
+   forma de payload que no coincidía con lo que `messageRouter` lee -- ver
+   sección 160), **pero sigue sin confirmarse con un mensaje real** porque
+   el WABA está `INACTIVE` (bloqueado por el punto 1). La heurística de
+   diferenciación SMS/WhatsApp (`payload.type !== 'SMS'/'MMS'` => WhatsApp)
+   tampoco está confirmada contra un payload real todavía -- revisar la
+   columna `messages.metadata.raw_type` del primer mensaje real que llegue.
+9. **Discrepancia sin resolver: el dashboard de uso de OpenAI mostraba
+   "9 fichas / 1 solicitud" en 24hs** pese a varias llamadas reales del
+   dialer que sí deberían haber generado consumo real -- se sospechó
+   demora de reporte del dashboard (lag conocido de OpenAI) pero no se
+   confirmó refrescando la página en esta sesión. Revisar la próxima vez
+   que se use el dialer.
+
+### Decisiones de negocio tomadas hoy (no pendientes, solo para contexto)
+- WABA único de ALEX IO hasta ~15-18 clientes de WhatsApp oficial, después
+  evaluar pedir aumento de límite a Meta o migrar a "un WABA por cliente"
+  (sección 160).
+- No usar múltiples cuentas de Meta propias para esquivar el límite de 20
+  números por WABA -- riesgo real de ban por patrón de evasión detectado
+  por Meta.
+- Jarvis como orquestador de Claude + cascada Gemini/ChatGPT/MiniMax para
+  voz -- planteado por el dueño, pendiente de diseño en una sesión
+  dedicada (conecta con el "SMART ROUTER" ya existente en `alexBrain.js`).
+
+### Construido y confirmado funcionando hoy (no son pendientes)
+- Dialer de IA saliente: primera llamada real exitosa, voz en español,
+  conversación real con el dueño (sección 159).
+- Verificación por voz de WhatsApp de Meta: código capturado vía
+  grabación+transcripción automática, sin depender de forwarding
+  (sección 160).
+- `META_LOGIN_CONFIG_ID_YCLOUD` resuelto (punto 2 de arriba).
+- Pricing real de Telnyx (voz + números por país) documentado para
+  futuros cálculos de proyectos (memoria del asistente,
+  `project_alexio_telnyx_voice_pricing.md`).
