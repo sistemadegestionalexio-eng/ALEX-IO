@@ -43,14 +43,20 @@ async function getTenantVoiceNumber(tenantId) {
     return data.external_mapping_key;
 }
 
-function buildAnswerWebhookUrl({ tenantId, campaignId, scriptType, leadId, collectionsAccountId }) {
+function buildAnswerWebhookUrl({ tenantId, campaignId, scriptType, leadId, collectionsAccountId, record }) {
     const base = getPublicBaseUrl().replace(/\/+$/, '');
     const query = new URLSearchParams({
         tenantId,
         scriptType,
         campaignId: campaignId || '',
         leadId: leadId || '',
-        collectionsAccountId: collectionsAccountId || ''
+        collectionsAccountId: collectionsAccountId || '',
+        // 1 nov 2026: SOLO se activa cuando el caller pasa `record: true`
+        // explícitamente -- caso puntual de Gabriel (dueño de la cuenta Y
+        // del número de destino) dando consentimiento real para probar la
+        // grabación sobre su propio teléfono. No usar para llamadas a
+        // terceros sin su consentimiento real.
+        record: record ? '1' : ''
     });
     return `${base}/api/telnyx/dialer/answered?${query.toString()}`;
 }
@@ -59,8 +65,10 @@ function buildAnswerWebhookUrl({ tenantId, campaignId, scriptType, leadId, colle
  * Origina la llamada real. `scriptType` es 'sales' | 'collections'.
  * `leadId`/`collectionsAccountId` son opcionales, uno u otro según el
  * caso de uso -- se usan para linkear dialer_call_log al registro real.
+ * `record` (opcional, default false) inicia grabación real vía Telnyx
+ * Call Control API -- solo usar con consentimiento real del destinatario.
  */
-async function initiateOutboundCall({ tenantId, toPhone, campaignId, scriptType, leadId, collectionsAccountId }) {
+async function initiateOutboundCall({ tenantId, toPhone, campaignId, scriptType, leadId, collectionsAccountId, record }) {
     if (!tenantId || !toPhone || !scriptType) {
         return { initiated: false, reason: 'missing_required_params' };
     }
@@ -93,7 +101,7 @@ async function initiateOutboundCall({ tenantId, toPhone, campaignId, scriptType,
         return { initiated: false, reason: `connection_error: ${err.message}` };
     }
 
-    const answerUrl = buildAnswerWebhookUrl({ tenantId, campaignId, scriptType, leadId, collectionsAccountId });
+    const answerUrl = buildAnswerWebhookUrl({ tenantId, campaignId, scriptType, leadId, collectionsAccountId, record });
 
     let callControlId = null;
     try {

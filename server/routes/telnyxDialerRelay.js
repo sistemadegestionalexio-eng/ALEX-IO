@@ -54,7 +54,10 @@ function getRelayWsUrl(req) {
         scriptType: req.query.scriptType || '',
         campaignId: req.query.campaignId || '',
         leadId: req.query.leadId || '',
-        collectionsAccountId: req.query.collectionsAccountId || ''
+        collectionsAccountId: req.query.collectionsAccountId || '',
+        // 1 nov 2026: ver nota en outboundDialerService.js buildAnswerWebhookUrl --
+        // solo true cuando el caller lo pidió explícitamente con consentimiento real.
+        record: req.query.record === '1'
     });
     const query = new URLSearchParams({ token });
     return `${wsBase}?${query.toString()}`;

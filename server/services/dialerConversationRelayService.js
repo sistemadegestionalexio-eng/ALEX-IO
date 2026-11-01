@@ -56,6 +56,28 @@ async function loadTenantScript(tenantId, scriptType) {
 }
 
 /**
+ * ⚠️ NO CONFIRMADO contra Telnyx real -- Call Control API:
+ * `POST /v2/calls/{call_control_id}/actions/record_start`. Se dispara
+ * SOLO cuando `dialerContext.record === true` (ver nota en
+ * outboundDialerService.js/telnyxDialerRelay.js) -- caso puntual con
+ * consentimiento real del dueño de la cuenta, que es también el
+ * destinatario de la llamada. No usar para llamadas a terceros.
+ */
+async function startRecording(callControlId) {
+    if (!callControlId) return { started: false, reason: 'missing_call_control_id' };
+    try {
+        await axios.post(`${TELNYX_API_BASE}/calls/${callControlId}/actions/record_start`, {
+            format: 'mp3',
+            channels: 'dual'
+        }, { headers: authHeaders(), timeout: 15000 });
+        return { started: true };
+    } catch (err) {
+        console.error('[DialerRelay] Error iniciando grabación:', err.response?.data || err.message);
+        return { started: false, reason: err.response?.data?.errors?.[0]?.detail || err.message };
+    }
+}
+
+/**
  * ⚠️ NO CONFIRMADO contra Telnyx real -- el Call Control API de Telnyx
  * expone `POST /v2/calls/{call_control_id}/actions/transfer`, pero nunca
  * se probó en este proyecto. Se implementa el llamado real (no un stub)
@@ -107,7 +129,8 @@ function attachDialerRelayServer(httpServer) {
                         scriptType: decoded.scriptType,
                         campaignId: decoded.campaignId || null,
                         leadId: decoded.leadId || null,
-                        collectionsAccountId: decoded.collectionsAccountId || null
+                        collectionsAccountId: decoded.collectionsAccountId || null,
+                        record: decoded.record === true
                     };
                 } else {
                     console.warn(`⚠️ [DialerRelay] (${sessionId}) token de conexión inválido o vencido -- se cierra el socket.`);
@@ -211,6 +234,11 @@ function attachDialerRelayServer(httpServer) {
                         }).eq('id', row.id).then(() => {});
                     }).catch(() => {});
                     console.log(`📞 [DialerRelay] (${sessionId}) setup -- to=${frame.to} callSid=${frame.callSid} callControlId=${frame.callControlId}`);
+                    if (dialerContext?.record && frame.callControlId) {
+                        startRecording(frame.callControlId).then((result) => {
+                            console.log(`🔴 [DialerRelay] (${sessionId}) grabación:`, result.started ? 'iniciada OK' : `FALLÓ (${result.reason})`);
+                        });
+                    }
                     break;
                 }
                 case 'prompt': {
