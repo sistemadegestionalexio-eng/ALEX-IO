@@ -17594,6 +17594,39 @@ re-auditar todo desde cero.
   voz -- planteado por el dueño, pendiente de diseño en una sesión
   dedicada (conecta con el "SMART ROUTER" ya existente en `alexBrain.js`).
 
+### Jarvis -- orquestador de IA, versión básica construida y probada (1 nov 2026)
+
+A pedido del dueño: "Jarvis" como orquestador usando Claude (vía
+`@anthropic-ai/sdk`, modelo `claude-sonnet-5-5`) que decide cuándo
+delegar generación de texto a una cascada (Gemini → ChatGPT → MiniMax,
+mismos endpoints ya confirmados en `alexBrain.js`) vs. responder
+directamente. `server/services/jarvisOrchestrator.js` -- loop manual de
+tool-use (sin Tool Runner/Zod, para no sumar dependencia nueva solo para
+esto). **Probado con 2 llamadas reales:** delegó correctamente una tarea
+de generación a la cascada, respondió directo una pregunta simple sin
+gastar de más, y **cuando los 3 proveedores de la cascada fallaron,
+Jarvis se dio cuenta, explicó qué falló de cada uno, y generó la
+respuesta él mismo como respaldo** -- comportamiento de orquestador
+resiliente confirmado, no solo que el código compila.
+
+**Pendiente para que esto sea más que una prueba local:**
+- `ANTHROPIC_API_KEY` cargada en `.env` local, **falta cargarla en
+  Render** para que corra en producción.
+- Los 3 proveedores de la cascada fallaron en la prueba, pero por bugs
+  YA conocidos, no nuevos: Gemini (`gemini-3.5-flash` -- nombre de
+  modelo ya sospechado de inválido, error 400 real confirmado hoy),
+  ChatGPT (429, probablemente por las pruebas del dialer de hoy),
+  MiniMax (sin `MINIMAX_API_KEY`/`MINIMAX_GROUP_ID` en el `.env` local
+  -- puede que sí estén en Render).
+- Jarvis todavía no está conectado a ningún endpoint/ruta real del
+  proyecto (SuperAdmin, WhatsApp, etc.) -- es una función exportada
+  (`runJarvis(task)`) lista para usar, sin UI ni endpoint propio
+  todavía.
+- Diseño de "muchos agentes para muchas tareas" (programas, video,
+  Manus) sigue siendo una visión más amplia que esta versión básica no
+  cubre -- esto es el primer bloque (orquestación + cascada de texto),
+  no el sistema completo.
+
 ### Construido y confirmado funcionando hoy (no son pendientes)
 - Dialer de IA saliente: primera llamada real exitosa, voz en español,
   conversación real con el dueño (sección 159).
