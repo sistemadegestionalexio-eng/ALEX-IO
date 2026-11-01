@@ -52,5 +52,6 @@ router.use('/', require('./superadmin/partnersRoutes'));
 router.use('/', require('./superadmin/connectorsRoutes'));
 router.use('/', require('./superadmin/supportTicketsRoutes'));
 router.use('/', require('./superadmin/engineApiKeysRoutes'));
+router.use('/', require('./superadmin/jarvisRoutes'));
 
 module.exports = router;
