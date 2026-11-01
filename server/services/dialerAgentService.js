@@ -16,6 +16,8 @@ const OpenAI = require('openai');
 const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { processLeadAsync } = require('./leadProcessor');
 const { MODELS } = require('../config/aiModels');
+const { scoreLead } = require('./scoringService');
+const { pickAvailableHumanAgent } = require('./dialerCallCenterService');
 
 const db = () => supabaseAdmin || supabase;
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
@@ -125,10 +127,29 @@ async function executeDialerTool(name, args, context) {
     }
 
     if (name === 'transfer_to_human') {
+        // 1 nov 2026: doble filtro acordado con el dueño del proyecto -- no
+        // alcanza con que el agente de IA lo pida, el lead también tiene
+        // que calificar por score (mismo umbral >=60 que "lead caliente",
+        // ver scoringService.js) ANTES de ejecutar una transferencia real.
+        // Reusa las señales de texto de scoreLead() sin el paso de
+        // clasificación HOT/WARM/COLD (requeriría otra llamada a IA, no
+        // justificable en mitad de una llamada en curso) -- base 'COLD' a
+        // propósito, conservador: solo suma por señales REALES detectadas
+        // en lo que la persona dijo.
+        const scoreResult = scoreLead(context.history || [], 'COLD');
+        if (scoreResult.score < 60) {
+            return { transfer_requested: false, qualifies: false, score: scoreResult.score, reason: 'lead_not_qualified_yet' };
+        }
+
+        const agent = await pickAvailableHumanAgent(tenantId);
+        if (!agent) {
+            return { transfer_requested: false, qualifies: true, reason: 'no_human_agent_available' };
+        }
+
         if (callLogId) {
             await db().from('dialer_call_log').update({ transferred_to_human: true, updated_at: new Date().toISOString() }).eq('id', callLogId);
         }
-        return { transfer_requested: true, reason: args.reason || 'sin especificar' };
+        return { transfer_requested: true, agentPhone: agent.phone_number, agentName: agent.name, reason: args.reason || 'sin especificar' };
     }
 
     return { error: `unknown_tool_${name}` };
@@ -156,6 +177,7 @@ async function runDialerAgentLoop({ systemPrompt, history, userMsg, tenantId, sc
 
     let transferRequested = false;
     let transferReason = null;
+    let transferAgentPhone = null;
 
     for (let i = 0; i < 4; i++) {
         const completion = await openai.chat.completions.create({
@@ -168,23 +190,36 @@ async function runDialerAgentLoop({ systemPrompt, history, userMsg, tenantId, sc
         messages.push(assistantMsg);
 
         if (!assistantMsg.tool_calls || assistantMsg.tool_calls.length === 0) {
-            return { text: assistantMsg.content || '', transferRequested, transferReason };
+            return { text: assistantMsg.content || '', transferRequested, transferReason, transferAgentPhone };
         }
 
         for (const toolCall of assistantMsg.tool_calls) {
             let args = {};
             try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch (_) { /* args vacíos */ }
 
-            const result = await executeDialerTool(toolCall.function.name, args, { tenantId, callLogId, leadId, collectionsAccountId, scriptType });
+            // `history` (más el mensaje actual del usuario) viaja en el
+            // contexto SOLO para que transfer_to_human pueda puntuar al
+            // lead antes de decidir -- ver comentario en executeDialerTool.
+            const result = await executeDialerTool(toolCall.function.name, args, {
+                tenantId, callLogId, leadId, collectionsAccountId, scriptType,
+                history: [...(history || []), { role: 'user', content: userMsg }]
+            });
             if (result?.transfer_requested) {
                 transferRequested = true;
                 transferReason = result.reason;
+                transferAgentPhone = result.agentPhone || null;
             }
+            // El resultado estructurado (incluye si realmente califica y si
+            // hubo agente disponible) vuelve a la IA como mensaje 'tool' --
+            // así la respuesta hablada que arma a continuación refleja lo
+            // que de verdad va a pasar, en vez de prometer una
+            // transferencia que el sistema no puede cumplir (bug real
+            // confirmado el 1 nov 2026 contra una llamada real a Gabriel).
             messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
         }
     }
 
-    return { text: 'Dejame confirmar eso y ya te sigo comentando.', transferRequested, transferReason };
+    return { text: 'Dejame confirmar eso y ya te sigo comentando.', transferRequested, transferReason, transferAgentPhone };
 }
 
 module.exports = { getDialerToolDefinitions, executeDialerTool, runDialerAgentLoop };

@@ -29,5 +29,6 @@ router.use(require('./saas/channelOverviewRoutes'));
 router.use(require('./saas/supportAskRoutes'));
 router.use(require('./saas/partnerAiCostsRoutes'));
 router.use(require('./saas/apiKeysRoutes'));
+router.use(require('./saas/callCenterRoutes'));
 
 module.exports = router;

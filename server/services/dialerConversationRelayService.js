@@ -148,19 +148,20 @@ function attachDialerRelayServer(httpServer) {
         let callLogId = null;
         let callStartedAt = null;
         let setupLookupPromise = null;
-        let transferPhoneNumber = null;
         const turnHistory = [];
         let systemPrompt = null;
 
         async function ensureSystemPrompt() {
             if (systemPrompt) return systemPrompt;
+            // 1 nov 2026: el número único de transferencia
+            // (business_settings.dialer_transfer_phone_number, confirmado
+            // SIN configurar y sin uso real en ninguna llamada de esta
+            // sesión) se reemplazó por el call center de agentes humanos
+            // (dialerCallCenterService.js/dialer_human_agents) -- el
+            // teléfono real a transferir ya viene resuelto en
+            // `result.transferAgentPhone` (ver respond() más abajo), no
+            // hace falta leer nada acá.
             systemPrompt = await loadTenantScript(dialerContext.tenantId, dialerContext.scriptType);
-            const { data: settings } = await db()
-                .from('business_settings')
-                .select('dialer_transfer_phone_number')
-                .eq('tenant_id', dialerContext.tenantId)
-                .maybeSingle();
-            transferPhoneNumber = settings?.dialer_transfer_phone_number || null;
             return systemPrompt;
         }
 
@@ -193,9 +194,9 @@ function attachDialerRelayServer(httpServer) {
             socket.send(JSON.stringify({ type: 'text', token: result.text, last: true }));
             console.log(`⏱️ [DialerRelay] (${sessionId}) latencia de respuesta: ${Date.now() - receivedAt}ms`);
 
-            if (result.transferRequested && callMeta?.callControlId) {
-                console.log(`↪️ [DialerRelay] (${sessionId}) transferencia solicitada -- motivo: ${result.transferReason || 'sin especificar'}`);
-                handleTransferRequest(callMeta.callControlId, transferPhoneNumber).catch(() => {});
+            if (result.transferRequested && callMeta?.callControlId && result.transferAgentPhone) {
+                console.log(`↪️ [DialerRelay] (${sessionId}) transferencia real a agente humano -- motivo: ${result.transferReason || 'sin especificar'} -- destino: ${result.transferAgentPhone}`);
+                handleTransferRequest(callMeta.callControlId, result.transferAgentPhone).catch(() => {});
             }
         }
 
