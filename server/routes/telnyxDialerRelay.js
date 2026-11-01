@@ -87,7 +87,7 @@ router.post('/answered', async (req, res) => {
     // `welcomeGreeting` -- sin eso el relay se queda mudo esperando que el
     // llamado hable primero, y si el STT no lo capta la llamada queda en
     // silencio total (lo que se reportó como "no me escuchó").
-    const scriptType = req.body?.scriptType || new URL(req.url, 'http://localhost').searchParams.get('scriptType') || 'sales';
+    const scriptType = req.query.scriptType || 'sales';
     const welcomeGreeting = scriptType === 'collections'
         ? 'Hola, te contacto de parte de ALEX IO. ¿Tenés un minuto para hablar?'
         : 'Hola, te contacto de parte de ALEX IO. ¿Cómo estás?';
