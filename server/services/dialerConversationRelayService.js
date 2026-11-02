@@ -282,9 +282,14 @@ function attachDialerRelayServer(httpServer) {
             }
             if (callLogId) {
                 const durationSeconds = callStartedAt ? Math.round((Date.now() - callStartedAt) / 1000) : null;
+                // 1 nov 2026: antes el transcript solo vivía en turnHistory
+                // (memoria del proceso) y se perdía al cerrar -- sin esto,
+                // dialerPromptRefinementService.js no tiene nada real que
+                // analizar para mejorar el guion de ventas/cobranza.
                 db().from('dialer_call_log').update({
                     status: 'completed',
                     duration_seconds: durationSeconds,
+                    transcript: turnHistory.length > 0 ? turnHistory : null,
                     updated_at: new Date().toISOString()
                 }).eq('id', callLogId).then(() => {}).catch(() => {});
             } else {

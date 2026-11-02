@@ -87,6 +87,17 @@ function startBackgroundProcessors() {
         console.error('❌ Failed to start prompt refinement processor:', refinementErr.message);
     }
 
+    // 1 nov 2026: mismo motor que el refinamiento de prompt de WhatsApp
+    // (arriba), extendido al guion del dialer de voz (ventas/cobranza) --
+    // ver services/dialerPromptRefinementService.js. Opt-in por tenant vía
+    // business_settings.dialer_{sales,collections}_refinement_enabled.
+    try {
+        const { startDialerPromptRefinementProcessor } = require('../services/dialerPromptRefinementService');
+        startDialerPromptRefinementProcessor(24 * 60 * 60 * 1000); // cada 24 horas
+    } catch (dialerRefinementErr) {
+        console.error('❌ Failed to start dialer refinement processor:', dialerRefinementErr.message);
+    }
+
     // "ALEX IO aprende de las respuestas de los clientes" -- core,
     // siempre activo, sin toggle de apagado (a pedido explícito del
     // dueño). Sintetiza patrones cada 6hs, solo para bots con

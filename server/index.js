@@ -1115,6 +1115,11 @@ app.use('/api/saas/followup', authenticateTenant, followupDashboardRouter);
 const promptRefinementApprovalRouter = require('./routes/promptRefinementApproval');
 app.use('/api/prompt-refinement-approval', promptRefinementApprovalRouter);
 
+// 1 nov 2026: mismo patrón, extendido al guion del dialer de voz
+// (ventas/cobranza) -- ver services/dialerPromptRefinementService.js.
+const dialerRefinementApprovalRouter = require('./routes/dialerRefinementApproval');
+app.use('/api/dialer-refinement-approval', dialerRefinementApprovalRouter);
+
 // 30 oct 2026, Fase 4 del plan de integración de Harvey: links de
 // aprobar/rechazar el primer email de prospección propia del dueño
 // (público, sin JWT -- seguridad vía token HMAC, mismo mecanismo que

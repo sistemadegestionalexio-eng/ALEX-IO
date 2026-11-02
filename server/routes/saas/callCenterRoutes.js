@@ -132,4 +132,60 @@ router.put('/call-center/hours', async (req, res) => {
     }
 });
 
+// --------------------------------------------------------------------
+// Refinamiento automático del guion de ventas/cobranza (ver
+// services/dialerPromptRefinementService.js) -- opt-in por tenant y por
+// scriptType, apagado por default. Las sugerencias en sí se aprueban por
+// el link firmado del email (nunca desde acá), esto solo prende/apaga el
+// análisis y lista lo que hay.
+// --------------------------------------------------------------------
+router.get('/call-center/refinement-settings', async (req, res) => {
+    try {
+        const { data, error } = await supabase
+            .from('business_settings')
+            .select('dialer_sales_refinement_enabled, dialer_collections_refinement_enabled')
+            .eq('tenant_id', req.tenant.id)
+            .maybeSingle();
+        if (error) throw error;
+        res.json({
+            salesEnabled: !!data?.dialer_sales_refinement_enabled,
+            collectionsEnabled: !!data?.dialer_collections_refinement_enabled
+        });
+    } catch (err) {
+        console.error('[CallCenter] Error leyendo config de refinamiento:', err.message);
+        res.status(500).json({ error: 'No se pudo leer la configuración.' });
+    }
+});
+
+router.put('/call-center/refinement-settings', async (req, res) => {
+    try {
+        const { salesEnabled, collectionsEnabled } = req.body || {};
+        const update = {};
+        if (salesEnabled !== undefined) update.dialer_sales_refinement_enabled = !!salesEnabled;
+        if (collectionsEnabled !== undefined) update.dialer_collections_refinement_enabled = !!collectionsEnabled;
+        const { error } = await supabase.from('business_settings').update(update).eq('tenant_id', req.tenant.id);
+        if (error) throw error;
+        res.json({ updated: true });
+    } catch (err) {
+        console.error('[CallCenter] Error guardando config de refinamiento:', err.message);
+        res.status(500).json({ error: 'No se pudo guardar la configuración.' });
+    }
+});
+
+router.get('/call-center/refinement-suggestions', async (req, res) => {
+    try {
+        const { data, error } = await supabase
+            .from('dialer_prompt_refinement_queue')
+            .select('id, script_type, rationale, confidence, sample_size, status, created_at, resolved_at, expires_at')
+            .eq('tenant_id', req.tenant.id)
+            .order('created_at', { ascending: false })
+            .limit(20);
+        if (error) throw error;
+        res.json({ suggestions: data || [] });
+    } catch (err) {
+        console.error('[CallCenter] Error listando sugerencias:', err.message);
+        res.status(500).json({ error: 'No se pudieron listar las sugerencias.' });
+    }
+});
+
 module.exports = router;
