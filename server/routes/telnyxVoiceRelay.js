@@ -151,6 +151,8 @@ router.post('/incoming', async (req, res) => {
       language="${xmlEscape(language)}"
       transcriptionProvider="${xmlEscape(transcriptionProvider)}"
       welcomeGreeting="${xmlEscape(welcomeGreeting)}"
+      welcomeGreetingInterruptible="any"
+      interruptible="any"
     />
   </Connect>
 </Response>`;

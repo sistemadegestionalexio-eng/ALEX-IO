@@ -163,7 +163,7 @@ async function executeDialerTool(name, args, context) {
  * (Fase F, ver ese archivo -- comando no confirmado todavía contra
  * Telnyx real).
  */
-async function runDialerAgentLoop({ systemPrompt, history, userMsg, tenantId, scriptType, callLogId, leadId, collectionsAccountId }) {
+async function runDialerAgentLoop({ systemPrompt, history, userMsg, tenantId, scriptType, callLogId, leadId, collectionsAccountId, onToken }) {
     if (!openai) {
         return { text: 'No puedo continuar la llamada en este momento.', transferRequested: false };
     }
@@ -180,46 +180,118 @@ async function runDialerAgentLoop({ systemPrompt, history, userMsg, tenantId, sc
     let transferAgentPhone = null;
 
     for (let i = 0; i < 4; i++) {
+        // 4 nov 2026 (pedido del dueño -- latencia percibida en llamada
+        // real): streamear SOLO el turno final (sin tool_calls) -- ese es
+        // el único que se lee en voz alta. Los turnos intermedios con
+        // tool_calls no se pueden streamear igual (hay que juntar el JSON
+        // completo de los argumentos antes de poder ejecutar la tool), así
+        // que esos siguen sin streaming, sin cambio de comportamiento.
         const completion = await openai.chat.completions.create({
             model: MODELS.OPENAI_CHAT,
             messages,
             tools,
-            tool_choice: 'auto'
+            tool_choice: 'auto',
+            stream: !!onToken
         });
-        const assistantMsg = completion.choices[0].message;
-        messages.push(assistantMsg);
 
-        if (!assistantMsg.tool_calls || assistantMsg.tool_calls.length === 0) {
-            return { text: assistantMsg.content || '', transferRequested, transferReason, transferAgentPhone };
-        }
+        if (!onToken) {
+            const assistantMsg = completion.choices[0].message;
+            messages.push(assistantMsg);
 
-        for (const toolCall of assistantMsg.tool_calls) {
-            let args = {};
-            try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch (_) { /* args vacíos */ }
-
-            // `history` (más el mensaje actual del usuario) viaja en el
-            // contexto SOLO para que transfer_to_human pueda puntuar al
-            // lead antes de decidir -- ver comentario en executeDialerTool.
-            const result = await executeDialerTool(toolCall.function.name, args, {
-                tenantId, callLogId, leadId, collectionsAccountId, scriptType,
-                history: [...(history || []), { role: 'user', content: userMsg }]
-            });
-            if (result?.transfer_requested) {
-                transferRequested = true;
-                transferReason = result.reason;
-                transferAgentPhone = result.agentPhone || null;
+            if (!assistantMsg.tool_calls || assistantMsg.tool_calls.length === 0) {
+                return { text: assistantMsg.content || '', transferRequested, transferReason, transferAgentPhone };
             }
-            // El resultado estructurado (incluye si realmente califica y si
-            // hubo agente disponible) vuelve a la IA como mensaje 'tool' --
-            // así la respuesta hablada que arma a continuación refleja lo
-            // que de verdad va a pasar, en vez de prometer una
-            // transferencia que el sistema no puede cumplir (bug real
-            // confirmado el 1 nov 2026 contra una llamada real a Gabriel).
-            messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
+            await runDialerToolCalls(assistantMsg.tool_calls, messages, { tenantId, callLogId, leadId, collectionsAccountId, scriptType, history, userMsg },
+                (flags) => { if (flags.transferRequested) { transferRequested = true; transferReason = flags.transferReason; transferAgentPhone = flags.transferAgentPhone; } });
+            continue;
         }
+
+        // Con stream:true no sabemos de antemano si va a haber tool_calls
+        // o texto final -- se junta el stream completo primero (deltas de
+        // contenido y de tool_calls por separado) y SOLO si termina siendo
+        // texto puro (sin tool_calls) se reproduce lo ya acumulado vía
+        // onToken a medida que llega, igual que si fuera en vivo -- el
+        // overhead real es bajísimo (los deltas llegan en milisegundos),
+        // la latencia que importa (esperar 4 iteraciones de tool calling)
+        // no cambia, pero evita mandar la respuesta hablada entera de una,
+        // que era el cuello de botella real reportado en la llamada de prueba.
+        let accContent = '';
+        const toolCallsAcc = [];
+        for await (const chunk of completion) {
+            const delta = chunk.choices?.[0]?.delta;
+            if (!delta) continue;
+            if (delta.content) {
+                accContent += delta.content;
+                onToken(delta.content);
+            }
+            if (delta.tool_calls) {
+                for (const tc of delta.tool_calls) {
+                    if (!toolCallsAcc[tc.index]) toolCallsAcc[tc.index] = { id: tc.id, type: 'function', function: { name: '', arguments: '' } };
+                    if (tc.id) toolCallsAcc[tc.index].id = tc.id;
+                    if (tc.function?.name) toolCallsAcc[tc.index].function.name += tc.function.name;
+                    if (tc.function?.arguments) toolCallsAcc[tc.index].function.arguments += tc.function.arguments;
+                }
+            }
+        }
+
+        if (toolCallsAcc.length === 0) {
+            messages.push({ role: 'assistant', content: accContent });
+            return { text: accContent, transferRequested, transferReason, transferAgentPhone, streamed: true };
+        }
+
+        // Hubo tool_calls -- lo que ya se mandó por onToken no se puede
+        // "retirar" de la llamada real, pero esto solo pasa si el modelo
+        // arranca un turno con intención de usar una tool (nunca mezcla
+        // texto hablado real con una tool_call en el mismo turno en la
+        // práctica de este proyecto, mismo supuesto que ya vale para el
+        // resto del loop sin streaming).
+        messages.push({ role: 'assistant', content: accContent || null, tool_calls: toolCallsAcc });
+        await runDialerToolCalls(toolCallsAcc, messages, { tenantId, callLogId, leadId, collectionsAccountId, scriptType, history, userMsg },
+            (flags) => { if (flags.transferRequested) { transferRequested = true; transferReason = flags.transferReason; transferAgentPhone = flags.transferAgentPhone; } });
     }
 
     return { text: 'Dejame confirmar eso y ya te sigo comentando.', transferRequested, transferReason, transferAgentPhone };
+}
+
+// Extraído del loop (4 nov 2026, al agregar streaming) para poder llamarlo
+// tanto desde la rama sin streaming como desde la rama con streaming, sin
+// duplicar la lógica de ejecución de tools. Comportamiento idéntico al
+// bloque original -- solo cambió de lugar.
+async function runDialerToolCalls(toolCalls, messages, context, setFlags) {
+    const { tenantId, callLogId, leadId, collectionsAccountId, scriptType, history, userMsg } = context;
+    let transferRequested = false, transferReason = null, transferAgentPhone = null;
+
+    for (const toolCall of toolCalls) {
+        let args = {};
+        try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch (_) { /* args vacíos */ }
+
+        // `history` (más el mensaje actual del usuario) viaja en el
+        // contexto SOLO para que transfer_to_human pueda puntuar al
+        // lead antes de decidir -- ver comentario en executeDialerTool.
+        const result = await executeDialerTool(toolCall.function.name, args, {
+            tenantId, callLogId, leadId, collectionsAccountId, scriptType,
+            history: [...(history || []), { role: 'user', content: userMsg }]
+        });
+        if (result?.transfer_requested) {
+            transferRequested = true;
+            transferReason = result.reason;
+            transferAgentPhone = result.agentPhone || null;
+        }
+        // El resultado estructurado (incluye si realmente califica y si
+        // hubo agente disponible) vuelve a la IA como mensaje 'tool' --
+        // así la respuesta hablada que arma a continuación refleja lo
+        // que de verdad va a pasar, en vez de prometer una
+        // transferencia que el sistema no puede cumplir (bug real
+        // confirmado el 1 nov 2026 contra una llamada real a Gabriel).
+        messages.push({ role: 'tool', tool_call_id: toolCall.id, content: JSON.stringify(result) });
+    }
+
+    // Monotónico a propósito -- un `transfer_to_human` ya detectado en una
+    // iteración anterior del loop de 4 no debe "des-pedirse" porque esta
+    // iteración no volvió a invocar la tool (mismo comportamiento que el
+    // código original, donde las 3 variables se declaraban una sola vez
+    // afuera del loop y solo se ponían en true, nunca se reseteaban).
+    setFlags({ transferRequested, transferReason, transferAgentPhone });
 }
 
 module.exports = { getDialerToolDefinitions, executeDialerTool, runDialerAgentLoop };

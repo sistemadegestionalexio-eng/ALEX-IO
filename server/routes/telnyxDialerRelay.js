@@ -129,6 +129,7 @@ router.post('/answered', async (req, res) => {
       transcriptionProvider="${xmlEscape(process.env.TELNYX_VOICE_RELAY_STT_PROVIDER || 'telnyx')}"
       welcomeGreeting="${xmlEscape(welcomeGreeting)}"
       welcomeGreetingInterruptible="any"
+      interruptible="any"
     />
   </Connect>
 </Response>`;

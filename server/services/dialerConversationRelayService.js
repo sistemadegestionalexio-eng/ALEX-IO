@@ -150,6 +150,14 @@ function attachDialerRelayServer(httpServer) {
         let setupLookupPromise = null;
         const turnHistory = [];
         let systemPrompt = null;
+        // 4 nov 2026 (pedido del dueño -- llamada de prueba real mostró que
+        // si se le habla al bot mientras todavía está generando/hablando,
+        // "se tilda"): contador de generación. Cada 'prompt' nuevo o
+        // 'interrupt' lo incrementa; un respond() en vuelo chequea esto
+        // antes de mandar audio o commitear al historial -- si ya no es la
+        // generación activa, se descarta en silencio en vez de competir
+        // por hablar con la respuesta nueva.
+        let currentGeneration = 0;
 
         async function ensureSystemPrompt() {
             if (systemPrompt) return systemPrompt;
@@ -165,9 +173,10 @@ function attachDialerRelayServer(httpServer) {
             return systemPrompt;
         }
 
-        async function respond(voicePrompt, receivedAt) {
+        async function respond(voicePrompt, receivedAt, myGeneration) {
             const prompt = await ensureSystemPrompt();
             if (!prompt) {
+                if (myGeneration !== currentGeneration) return;
                 socket.send(JSON.stringify({ type: 'text', token: 'Disculpá, tengo un problema técnico en este momento.', last: true }));
                 return;
             }
@@ -177,6 +186,13 @@ function attachDialerRelayServer(httpServer) {
                 effectivePrompt = `${voicePrompt}\n\n${ACCESSIBILITY_INSTRUCTION}`;
             }
 
+            // 4 nov 2026: streamear por chunks en vez de esperar el texto
+            // completo -- es lo que más baja la latencia percibida (Telnyx
+            // empieza a hablar la primera frase mientras el LLM todavía
+            // genera el resto, en vez de esperar la respuesta entera).
+            // onToken descarta en silencio si esta generación quedó vieja
+            // (ver comentario del contador más arriba).
+            let sentAnything = false;
             const result = await runDialerAgentLoop({
                 systemPrompt: prompt,
                 history: turnHistory,
@@ -185,13 +201,35 @@ function attachDialerRelayServer(httpServer) {
                 scriptType: dialerContext.scriptType,
                 callLogId,
                 leadId: dialerContext.leadId,
-                collectionsAccountId: dialerContext.collectionsAccountId
+                collectionsAccountId: dialerContext.collectionsAccountId,
+                onToken: (chunk) => {
+                    if (myGeneration !== currentGeneration) return;
+                    sentAnything = true;
+                    socket.send(JSON.stringify({ type: 'text', token: chunk, last: false }));
+                }
             });
+
+            if (myGeneration !== currentGeneration) {
+                // Se invalidó mientras se generaba (llegó un 'interrupt' real
+                // o un 'prompt' nuevo que la pisó) -- no commitear al
+                // historial ni cerrar el frame. Esto es lo que evita el bug
+                // real confirmado (dos respuestas superpuestas compitiendo
+                // por hablar, reportado como "se tilda" en la llamada de
+                // prueba del 4 nov 2026).
+                console.log(`🚫 [DialerRelay] (${sessionId}) respuesta descartada -- ya no es la generación activa`);
+                return;
+            }
 
             turnHistory.push({ role: 'user', content: voicePrompt });
             turnHistory.push({ role: 'assistant', content: result.text });
 
-            socket.send(JSON.stringify({ type: 'text', token: result.text, last: true }));
+            // Si ya se mandó por streaming, solo falta cerrar el turno
+            // (token vacío, last:true). Si por algún motivo no se mandó
+            // nada vía onToken (ej. el loop se agotó sin generar texto
+            // final, cae al mensaje genérico de las 4 iteraciones), recién
+            // ahí se manda el texto completo de una sola vez -- mismo
+            // comportamiento de antes para ese caso borde.
+            socket.send(JSON.stringify({ type: 'text', token: sentAnything ? '' : result.text, last: true }));
             console.log(`⏱️ [DialerRelay] (${sessionId}) latencia de respuesta: ${Date.now() - receivedAt}ms`);
 
             if (result.transferRequested && callMeta?.callControlId && result.transferAgentPhone) {
@@ -248,15 +286,41 @@ function attachDialerRelayServer(httpServer) {
                 case 'prompt': {
                     if (!frame.last || !dialerContext) break;
                     const receivedAt = Date.now();
-                    respond(frame.voicePrompt, receivedAt).catch((err) => {
+                    // Bump de generación ANTES de llamar a respond(): si
+                    // todavía había una respuesta anterior en vuelo (el
+                    // usuario volvió a hablar sin que llegara un frame
+                    // 'interrupt' explícito), queda invalidada igual --
+                    // defensa en profundidad además del manejo de
+                    // 'interrupt' de abajo.
+                    const myGeneration = ++currentGeneration;
+                    respond(frame.voicePrompt, receivedAt, myGeneration).catch((err) => {
                         console.error(`❌ [DialerRelay] (${sessionId}) error generando respuesta:`, err.message);
+                        if (myGeneration !== currentGeneration) return;
                         try {
                             socket.send(JSON.stringify({ type: 'text', token: 'Disculpá, ¿podés repetir eso?', last: true }));
                         } catch (_) { /* socket ya cerrado */ }
                     });
                     break;
                 }
-                case 'interrupt':
+                case 'interrupt': {
+                    // 4 nov 2026 (pedido del dueño, llamada de prueba real):
+                    // antes esto solo se logueaba. Ahora invalida cualquier
+                    // respond() en vuelo (deja de mandar audio/commitear al
+                    // historial, ver respond() arriba) y trunca el último
+                    // turno del asistente a lo que de verdad se llegó a
+                    // escuchar -- si no, la IA cree en el próximo turno que
+                    // dijo una frase completa que en realidad se cortó a la
+                    // mitad.
+                    console.log(`✋ [DialerRelay] (${sessionId}) interrumpido a los ${frame.durationUntilInterruptMs}ms -- dijo hasta ahí: "${frame.utteranceUntilInterrupt || ''}"`);
+                    currentGeneration++;
+                    if (typeof frame.utteranceUntilInterrupt === 'string' && frame.utteranceUntilInterrupt.trim()) {
+                        const lastTurn = turnHistory[turnHistory.length - 1];
+                        if (lastTurn && lastTurn.role === 'assistant') {
+                            lastTurn.content = frame.utteranceUntilInterrupt;
+                        }
+                    }
+                    break;
+                }
                 case 'dtmf':
                 case 'error': {
                     console.log(`ℹ️ [DialerRelay] (${sessionId}) frame ${frame.type}`);
