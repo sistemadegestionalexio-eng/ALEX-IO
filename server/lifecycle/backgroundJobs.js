@@ -68,6 +68,16 @@ function startBackgroundProcessors() {
         console.error('❌ Failed to start payment reminder processor:', payRemErr.message);
     }
 
+    // Recordatorios de vencimiento de curso/capacitación (pedido del
+    // dueño, 3 nov 2026 -- ver sql/77_COURSE_EXPIRY_REMINDERS.sql) --
+    // mismo intervalo que el de pagos.
+    try {
+        const { startCourseReminderProcessor } = require('../services/courseReminderService');
+        startCourseReminderProcessor(60000);
+    } catch (courseRemErr) {
+        console.error('❌ Failed to start course reminder processor:', courseRemErr.message);
+    }
+
     // Start follow-up agent processor (Fase 1, upsell pago -- solo
     // corre para tenants con business_settings.followup_agent_enabled)
     try {

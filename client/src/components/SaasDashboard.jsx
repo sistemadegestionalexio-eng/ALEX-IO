@@ -28,7 +28,8 @@ import {
   Bell,
   ShieldAlert,
   Calendar,
-  PhoneCall
+  PhoneCall,
+  GraduationCap
 } from 'lucide-react';
 import EnterpriseAnalytics from './EnterpriseAnalytics';
 import BillingTab from './BillingTab';
@@ -49,6 +50,7 @@ import ManychatConnect from './ManychatConnect';
 import ChannelHub from './ChannelHub';
 import CustomerSupport from './CustomerSupport';
 import AppointmentsTab from './AppointmentsTab';
+import CoursesTab from './CoursesTab';
 import WelcomeSlidesModal from './WelcomeSlidesModal';
 
 const getAuthHeaders = () => {
@@ -267,6 +269,7 @@ const SaasDashboard = ({ isTeamMember = false, isCloserMode = false }) => {
     { id: 'campaigns', label: t('nav.campaigns'), icon: Send },
     { id: 'dialer', label: 'Dialer (Ventas/Cobranzas)', icon: PhoneCall },
     { id: 'appointments', label: '4. Agenda de Citas', icon: Calendar },
+    { id: 'courses', label: 'Cursos y Capacitaciones', icon: GraduationCap },
     { id: 'intelligence', label: t('nav.analytics'), icon: BarChart3 },
     ...(isTeamMember ? [] : [
       { id: 'team', label: 'Equipo', icon: Users },
@@ -348,6 +351,8 @@ const SaasDashboard = ({ isTeamMember = false, isCloserMode = false }) => {
         return <SettingsTab />;
       case 'appointments':
         return <AppointmentsTab instanceId={selectedBotId} />;
+      case 'courses':
+        return <CoursesTab instanceId={selectedBotId} />;
       case 'channels':
         if (!selectedBotId || selectedBotId === 'null') return <NoBotSelected onAction={() => setShowWizard(true)} />;
         const botForChannel = bots.find(b => (b.instance_id || b.id) === selectedBotId);

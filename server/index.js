@@ -1285,8 +1285,10 @@ const saasRouter = require('./routes/saas');
 const enterpriseRouter = require('./routes/leadsAndBroadcast');
 const { router: whatsappRouter, restoreSessions } = require('./services/whatsappSaas');
 const appointmentsRouter = require('./routes/appointments');
+const coursesRouter = require('./routes/courses');
 
 app.use('/api/saas/appointments', authenticateTenant, tenantLimiter, appointmentsRouter); // Appointments Scheduling Module
+app.use('/api/saas/courses', authenticateTenant, tenantLimiter, coursesRouter); // Course expiry reminders (FeBa)
 app.use('/api/saas', authenticateTenant, tenantLimiter, enterpriseRouter); // Prioritize Leads and Broadcast (NEW v5 system)
 app.use('/api/saas', authenticateTenant, tenantLimiter, whatsappRouter);   // Prioritize WhatsApp SaaS
 app.use('/api/saas', authenticateTenant, tenantLimiter, saasRouter);       // Fallback for other saas routes
