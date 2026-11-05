@@ -9,15 +9,16 @@ const { getTenantDb } = require('../utils/tenantHelper');
  * @returns {Promise<Object>} Newly created appointment
  */
 async function createAppointment(tenantId, data) {
-    const { 
-        service_id, 
-        provider_id, 
-        start_time, 
-        customer_name, 
-        customer_phone, 
-        customer_email, 
-        instance_id, 
-        notes 
+    const {
+        service_id,
+        provider_id,
+        start_time,
+        customer_name,
+        customer_phone,
+        customer_email,
+        instance_id,
+        notes,
+        idempotency_key
     } = data;
 
     if (!tenantId || !service_id || !provider_id || !start_time || !customer_name || !customer_phone || !instance_id) {
@@ -25,6 +26,19 @@ async function createAppointment(tenantId, data) {
     }
 
     const db = getTenantDb(tenantId);
+
+    // 5 nov 2026 (plan Jarvis, Fase 1): si un caller (Jarvis u otro)
+    // reintenta la misma solicitud por timeout, devolver el turno ya
+    // creado en vez de duplicarlo -- mismo criterio de idempotencia que
+    // las 4 IAs consultadas marcaron como no negociable.
+    if (idempotency_key) {
+        const { data: existing } = await db
+            .from('appointments')
+            .select('*, services(name), providers(name)')
+            .eq('idempotency_key', idempotency_key)
+            .maybeSingle();
+        if (existing) return existing;
+    }
 
     // 1. Fetch service to get duration
     const { data: service, error: svcError } = await db.from('services').select('*').eq('id', service_id).single();
@@ -112,13 +126,39 @@ async function createAppointment(tenantId, data) {
             customer_name,
             customer_phone,
             customer_email: customer_email || null,
-            notes: notes || null
+            notes: notes || null,
+            idempotency_key: idempotency_key || null
         })
         .select('*, services(name), providers(name)')
         .single();
 
-    if (insertError || !appointment) {
-        throw new Error(`Failed to insert appointment: ${insertError?.message || 'unknown database insert error'}`);
+    if (insertError) {
+        // 5 nov 2026: red de seguridad real contra el race condition del
+        // SELECT de conflicto de arriba -- dos requests simultaneas para
+        // el mismo horario pueden pasar las dos ese SELECT antes de que
+        // cualquiera haga el INSERT. El EXCLUDE constraint de
+        // 78_APPOINTMENT_OVERLAP_CONSTRAINT.sql rechaza el segundo INSERT
+        // a nivel de base de datos (23P01) -- sin el constraint, esto
+        // nunca se dispara y el bug sigue vivo.
+        if (insertError.code === '23P01') {
+            throw new Error('The selected slot is already booked. Please choose another time.');
+        }
+        // Dos reintentos con la misma idempotency_key llegaron en paralelo
+        // -- el chequeo de arriba no alcanzó a verlo todavía. El índice
+        // único (tenant_id, idempotency_key) lo bloquea acá; devolver el
+        // turno real en vez de un error.
+        if (insertError.code === '23505' && idempotency_key) {
+            const { data: existing } = await db
+                .from('appointments')
+                .select('*, services(name), providers(name)')
+                .eq('idempotency_key', idempotency_key)
+                .maybeSingle();
+            if (existing) return existing;
+        }
+        throw new Error(`Failed to insert appointment: ${insertError.message}`);
+    }
+    if (!appointment) {
+        throw new Error('Failed to insert appointment: unknown database insert error');
     }
 
     // 5. CRM Note Logging

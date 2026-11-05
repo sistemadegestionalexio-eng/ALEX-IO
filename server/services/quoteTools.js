@@ -61,9 +61,26 @@ function getQuoteToolDefinitions() {
     ];
 }
 
-async function findPricedServiceByName(db, name) {
-    const { data } = await db.from('services').select('id, name, price').ilike('name', `%${name}%`).gt('price', 0).limit(1).maybeSingle();
-    return data || null;
+// 5 nov 2026 (roadmap Enterprise de citas, mismo hallazgo que
+// bookingTools.js): `.limit(1).maybeSingle()` tomaba el primer servicio
+// parecido en silencio con 2+ coincidencias. Ahora desambigua en vez de
+// adivinar -- mismo criterio ya aplicado en bookingTools.js, duplicado
+// acá a propósito (función de una línea, no vale acoplar los 2 módulos
+// solo para esto).
+async function findPricedServicesByName(db, name) {
+    const { data } = await db.from('services').select('id, name, price').ilike('name', `%${name}%`).gt('price', 0).limit(5);
+    return data || [];
+}
+
+function resolveUniquePricedService(matches, searchedName) {
+    if (matches.length === 0) {
+        return { error: `No existe un servicio con precio configurado llamado "${searchedName}". Usá list_priced_services para ver los reales.` };
+    }
+    if (matches.length > 1) {
+        const names = matches.map(m => m.name).join(', ');
+        return { error: `Hay más de un servicio con precio configurado que coincide con "${searchedName}": ${names}. Preguntale al cliente cuál de estos quiere, exactamente.` };
+    }
+    return { match: matches[0] };
 }
 
 async function getTenantCurrency(db) {
@@ -102,10 +119,9 @@ async function executeQuoteTool(toolName, args, context) {
 
             const resolvedItems = [];
             for (const it of rawItems) {
-                const svc = await findPricedServiceByName(db, it.service_name);
-                if (!svc) {
-                    return { error: `No existe un servicio con precio configurado llamado "${it.service_name}". Usá list_priced_services para ver los reales.` };
-                }
+                const resolved = resolveUniquePricedService(await findPricedServicesByName(db, it.service_name), it.service_name);
+                if (resolved.error) return resolved;
+                const svc = resolved.match;
                 const quantity = Number(it.quantity) > 0 ? Number(it.quantity) : 1;
                 const unitPrice = Number(svc.price);
                 // Cálculo determinístico en JS -- nunca dejar que el LLM haga esta cuenta.

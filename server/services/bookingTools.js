@@ -93,14 +93,37 @@ function getBookingToolDefinitions() {
     ];
 }
 
-async function findServiceByName(db, name) {
-    const { data } = await db.from('services').select('id, name, duration_minutes').ilike('name', `%${name}%`).limit(1).maybeSingle();
-    return data || null;
+// 5 nov 2026 (roadmap Enterprise de citas, Fase 1 -- hallazgo confirmado
+// de la auditoría con las 4 IAs): antes esto hacía `.limit(1).maybeSingle()`
+// -- con 2 servicios/profesionales de nombre parecido ("Consulta General"
+// y "Consulta Pediátrica"), un pedido ambiguo ("agendame una consulta")
+// tomaba el primero por orden de la base, en silencio, sin desambiguar.
+// Ahora trae hasta 5 coincidencias; el caller decide si hay 0/1/>1.
+async function findServicesByName(db, name) {
+    const { data } = await db.from('services').select('id, name, duration_minutes').ilike('name', `%${name}%`).limit(5);
+    return data || [];
 }
 
-async function findProviderByName(db, name) {
-    const { data } = await db.from('providers').select('id, name, working_hours').ilike('name', `%${name}%`).limit(1).maybeSingle();
-    return data || null;
+async function findProvidersByName(db, name) {
+    const { data } = await db.from('providers').select('id, name, working_hours').ilike('name', `%${name}%`).limit(5);
+    return data || [];
+}
+
+/**
+ * Convierte una lista de coincidencias en: la única fila real (si hay
+ * exactamente 1), o un `{ error }` listo para devolver a la IA -- "no
+ * existe" si hay 0, "aclará cuál" (con los nombres reales) si hay más
+ * de 1. Nunca deja que el caller elija a ciegas entre varias.
+ */
+function resolveUniqueMatch(matches, label, searchedName) {
+    if (matches.length === 0) {
+        return { error: `No existe ${label} llamado "${searchedName}". Usá list_services_and_providers para ver los reales.` };
+    }
+    if (matches.length > 1) {
+        const names = matches.map(m => m.name).join(', ');
+        return { error: `Hay más de un ${label} que coincide con "${searchedName}": ${names}. Preguntale al cliente cuál de estos quiere, exactamente.` };
+    }
+    return { match: matches[0] };
 }
 
 /**
@@ -123,10 +146,12 @@ async function executeBookingTool(toolName, args, context) {
         }
 
         case 'check_availability': {
-            const service = await findServiceByName(db, args.service_name);
-            const provider = await findProviderByName(db, args.provider_name);
-            if (!service) return { error: `No existe el servicio "${args.service_name}". Usá list_services_and_providers para ver los reales.` };
-            if (!provider) return { error: `No existe el profesional "${args.provider_name}". Usá list_services_and_providers para ver los reales.` };
+            const serviceResolved = resolveUniqueMatch(await findServicesByName(db, args.service_name), 'servicio', args.service_name);
+            if (serviceResolved.error) return serviceResolved;
+            const providerResolved = resolveUniqueMatch(await findProvidersByName(db, args.provider_name), 'profesional', args.provider_name);
+            if (providerResolved.error) return providerResolved;
+            const service = serviceResolved.match;
+            const provider = providerResolved.match;
 
             // Parsear como fecha LOCAL, no UTC -- `new Date('2026-07-20')`
             // interpreta el string como medianoche UTC, que en cualquier
@@ -145,10 +170,12 @@ async function executeBookingTool(toolName, args, context) {
         }
 
         case 'create_appointment': {
-            const service = await findServiceByName(db, args.service_name);
-            const provider = await findProviderByName(db, args.provider_name);
-            if (!service) return { error: `No existe el servicio "${args.service_name}".` };
-            if (!provider) return { error: `No existe el profesional "${args.provider_name}".` };
+            const serviceResolved = resolveUniqueMatch(await findServicesByName(db, args.service_name), 'servicio', args.service_name);
+            if (serviceResolved.error) return serviceResolved;
+            const providerResolved = resolveUniqueMatch(await findProvidersByName(db, args.provider_name), 'profesional', args.provider_name);
+            if (providerResolved.error) return providerResolved;
+            const service = serviceResolved.match;
+            const provider = providerResolved.match;
 
             const start = new Date(args.datetime);
             if (isNaN(start.getTime())) return { error: 'datetime inválido, formato esperado ISO 8601.' };

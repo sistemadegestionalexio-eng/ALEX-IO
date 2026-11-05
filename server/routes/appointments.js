@@ -55,9 +55,15 @@ router.get('/availability', authenticateTenant, async (req, res) => {
     }
 });
 
+// 5 nov 2026 (plan Jarvis, Fase 1): soporta el header estándar
+// Idempotency-Key -- un caller externo (Jarvis u otro agente con API
+// key de tenant) que reintenta esta misma llamada por timeout recibe
+// el turno ya creado en vez de duplicarlo. Ver createAppointment() y
+// 78_APPOINTMENT_OVERLAP_CONSTRAINT.sql.
 router.post('/', authenticateTenant, async (req, res) => {
     try {
-        const appointment = await createAppointment(req.tenant.id, req.body);
+        const idempotencyKey = req.get('Idempotency-Key') || req.body?.idempotency_key || null;
+        const appointment = await createAppointment(req.tenant.id, { ...req.body, idempotency_key: idempotencyKey });
         res.json({ success: true, appointment });
     } catch (err) {
         res.status(400).json({ error: err.message });

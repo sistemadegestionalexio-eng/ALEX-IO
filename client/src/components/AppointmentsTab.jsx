@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Calendar, Clock, BookOpen, Settings, Code, CheckCircle, XCircle, Search, RefreshCw, Users } from 'lucide-react';
+import { Calendar, Clock, BookOpen, Settings, Code, CheckCircle, XCircle, Search, RefreshCw, Users, LayoutList, CalendarDays } from 'lucide-react';
 import apiClient from '../api/apiClient';
 import ServicesTab from './ServicesTab';
 import ProvidersTab from './ProvidersTab';
 import BookingWidget from './BookingWidget';
+import CalendarWeekView from './CalendarWeekView';
 
 const STATUS_FILTERS = [
     { id: 'all', label: 'Todas' },
@@ -18,6 +19,7 @@ export default function AppointmentsTab({ instanceId }) {
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
+    const [viewMode, setViewMode] = useState('calendar'); // 'calendar' | 'list'
     const [settingsForm, setSettingsForm] = useState({ timezone: 'America/Mexico_City', reminder_minutes_before: '1440, 60', cancellation_policy: '', default_currency: 'USD' });
     const [settingsSaved, setSettingsSaved] = useState(false);
 
@@ -171,6 +173,20 @@ export default function AppointmentsTab({ instanceId }) {
                                         className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#F97316]"
                                     />
                                 </div>
+                                <div className="flex bg-slate-50 border border-slate-200 rounded-xl p-1 shrink-0 self-start sm:self-auto">
+                                    <button
+                                        onClick={() => setViewMode('calendar')}
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${viewMode === 'calendar' ? 'bg-white text-[#0F172A] shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                                    >
+                                        <CalendarDays size={14} /> Calendario
+                                    </button>
+                                    <button
+                                        onClick={() => setViewMode('list')}
+                                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all ${viewMode === 'list' ? 'bg-white text-[#0F172A] shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                                    >
+                                        <LayoutList size={14} /> Lista
+                                    </button>
+                                </div>
                                 <button
                                     onClick={fetchAppointments}
                                     className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-500 hover:text-[#0F172A] hover:border-slate-300 flex items-center gap-2 text-xs font-semibold transition-all shrink-0 self-start sm:self-auto"
@@ -195,10 +211,13 @@ export default function AppointmentsTab({ instanceId }) {
                             </div>
                         </div>
 
+                        {loading ? (
+                            <div className="text-center py-16 text-slate-400 animate-pulse bg-white border border-slate-200 rounded-3xl shadow-sm">Cargando agenda de citas...</div>
+                        ) : viewMode === 'calendar' ? (
+                            <CalendarWeekView appointments={filteredAppointments} onConfirm={handleConfirm} onCancel={handleCancel} />
+                        ) : (
                         <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-sm">
-                            {loading ? (
-                                <div className="text-center py-16 text-slate-400 animate-pulse">Cargando agenda de citas...</div>
-                            ) : (
+                            {(
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-xs text-slate-600">
                                         <thead className="bg-slate-50 text-[10px] uppercase font-semibold text-slate-500 tracking-wider">
@@ -276,6 +295,7 @@ export default function AppointmentsTab({ instanceId }) {
                                 </div>
                             )}
                         </div>
+                        )}
                     </div>
                 )}
 
