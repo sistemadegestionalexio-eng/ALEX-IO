@@ -125,7 +125,13 @@ async function analyzeConversation(remoteJid, tenantId, instanceId = null) {
     let usedModel = 'gemini-3.5-flash';
 
     try {
-        if (geminiKey && geminiKey !== 'AIzaSyBmMz50s-MqC9UhEHnwXILWAAFR5tG0Cq4') { // Evitar key inválida conocida si es posible
+        // 5 nov 2026 (auditoría Codex, hallazgo medio confirmado): antes
+        // comparaba contra un string hardcodeado con formato real de API
+        // key de Google ("evitar key inválida conocida") -- quedaba
+        // versionado en el repo como si fuera una credencial real. El
+        // fallback a OpenAI en el catch de abajo ya cubre el caso de una
+        // key inválida o ausente, sin necesitar la comparación explícita.
+        if (geminiKey) {
             try {
                 console.log('[Analysis] Attempting to analyze with Gemini...');
                 const response = await axios.post(

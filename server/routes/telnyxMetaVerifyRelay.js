@@ -92,29 +92,44 @@ router.post('/incoming', async (req, res) => {
 
 // POST /api/telnyx/meta-verify/transcription -- Telnyx manda acá el texto
 // transcripto una vez que termina la grabación.
+// 5 nov 2026 (auditoría Codex, hallazgo alto confirmado): este callback
+// público NO verificaba firma y actualizaba "la fila más reciente" por
+// instance_id fijo, sin confirmar que perteneciera a ESTA llamada --
+// cualquiera podía POSTear acá e inyectar una transcripción falsa en el
+// log. Mismo chequeo que ya usa /incoming, más matching exacto por
+// call_control_id en vez de "la última fila disponible".
 router.post('/transcription', async (req, res) => {
+    if (!verifySignature(req, res, 'MetaVerifyRelay')) return;
     res.sendStatus(200);
     try {
         const transcriptionText = req.body?.TranscriptionText || req.body?.transcription_text || JSON.stringify(req.body);
         const callControlId = req.body?.CallSid || req.body?.CallControlId || null;
         logInfo(`📝 [MetaVerifyRelay] Transcripción recibida: ${transcriptionText}`);
 
+        if (!callControlId) {
+            logError('[MetaVerifyRelay] Callback de transcripción sin call_control_id -- ignorado, no se actualiza ninguna fila.');
+            return;
+        }
+
         const { data: existing } = await db()
             .from('support_call_log')
             .select('id')
             .eq('instance_id', 'meta_verify_13072068090')
+            .eq('call_control_id', callControlId)
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle();
 
-        if (existing?.id) {
-            await db().from('support_call_log').update({
-                outcome: { transcript: transcriptionText, raw: req.body },
-                status: 'completed',
-                call_control_id: callControlId || undefined,
-                updated_at: new Date().toISOString()
-            }).eq('id', existing.id);
+        if (!existing?.id) {
+            logError(`[MetaVerifyRelay] No se encontró una llamada pendiente para call_control_id=${callControlId} -- transcripción descartada.`);
+            return;
         }
+
+        await db().from('support_call_log').update({
+            outcome: { transcript: transcriptionText, raw: req.body },
+            status: 'completed',
+            updated_at: new Date().toISOString()
+        }).eq('id', existing.id);
     } catch (e) {
         logError(`[MetaVerifyRelay] Error guardando transcripción: ${e.message}`);
     }
@@ -122,26 +137,38 @@ router.post('/transcription', async (req, res) => {
 
 // POST /api/telnyx/meta-verify/recording -- Telnyx manda acá la URL de la
 // grabación (válida 10 min) -- se guarda por si la transcripción falla.
+// Mismo hallazgo y mismo fix que /transcription (ver comentario arriba).
 router.post('/recording', async (req, res) => {
+    if (!verifySignature(req, res, 'MetaVerifyRelay')) return;
     res.sendStatus(200);
     try {
         const recordingUrl = req.body?.RecordingUrl || req.body?.recording_url || null;
+        const callControlId = req.body?.CallSid || req.body?.CallControlId || null;
         logInfo(`🎙️ [MetaVerifyRelay] Grabación lista: ${recordingUrl}`);
+
+        if (!callControlId) {
+            logError('[MetaVerifyRelay] Callback de grabación sin call_control_id -- ignorado, no se actualiza ninguna fila.');
+            return;
+        }
 
         const { data: existing } = await db()
             .from('support_call_log')
             .select('id, outcome')
             .eq('instance_id', 'meta_verify_13072068090')
+            .eq('call_control_id', callControlId)
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle();
 
-        if (existing?.id) {
-            await db().from('support_call_log').update({
-                outcome: { ...(existing.outcome || {}), recording_url: recordingUrl },
-                updated_at: new Date().toISOString()
-            }).eq('id', existing.id);
+        if (!existing?.id) {
+            logError(`[MetaVerifyRelay] No se encontró una llamada pendiente para call_control_id=${callControlId} -- grabación descartada.`);
+            return;
         }
+
+        await db().from('support_call_log').update({
+            outcome: { ...(existing.outcome || {}), recording_url: recordingUrl },
+            updated_at: new Date().toISOString()
+        }).eq('id', existing.id);
     } catch (e) {
         logError(`[MetaVerifyRelay] Error guardando grabación: ${e.message}`);
     }

@@ -21,7 +21,24 @@ const { generateApiKey } = require('../../utils/tenantApiKeyHelper');
 
 const MAX_ACTIVE_KEYS = 5;
 
-router.get('/api-keys', requireTenantOwner, async (req, res) => {
+// 5 nov 2026 (auditoría Codex, hallazgo alto confirmado): requireTenantOwner
+// solo bloquea miembros de equipo (isTeamMember), nunca viaApiKey -- una API
+// key de cuenta completa (mismo alcance que la sesión del dueño) podía
+// llamar estas 3 rutas y crear/listar/revocar OTRAS API keys, violando el
+// contrato explícito de arriba ("una API key no puede generar más API
+// keys"). Esto permitía persistencia: revocar la key filtrada original no
+// revocaba las que esa misma key ya había creado.
+function blockApiKeyAccess(req, res, next) {
+    if (req.tenant?.viaApiKey) {
+        return res.status(403).json({
+            error: 'Una API key no puede administrar otras API keys. Iniciá sesión con tu cuenta para esto.',
+            code: 'API_KEY_MANAGEMENT_FORBIDDEN'
+        });
+    }
+    next();
+}
+
+router.get('/api-keys', requireTenantOwner, blockApiKeyAccess, async (req, res) => {
     try {
         const { data, error } = await supabase
             .from('tenant_api_keys')
@@ -36,7 +53,7 @@ router.get('/api-keys', requireTenantOwner, async (req, res) => {
     }
 });
 
-router.post('/api-keys', requireTenantOwner, async (req, res) => {
+router.post('/api-keys', requireTenantOwner, blockApiKeyAccess, async (req, res) => {
     try {
         const label = typeof req.body?.label === 'string' ? req.body.label.slice(0, 100) : null;
 
@@ -68,7 +85,7 @@ router.post('/api-keys', requireTenantOwner, async (req, res) => {
     }
 });
 
-router.delete('/api-keys/:id', requireTenantOwner, async (req, res) => {
+router.delete('/api-keys/:id', requireTenantOwner, blockApiKeyAccess, async (req, res) => {
     try {
         const { data, error } = await supabase
             .from('tenant_api_keys')
