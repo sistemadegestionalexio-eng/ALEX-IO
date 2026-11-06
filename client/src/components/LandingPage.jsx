@@ -121,13 +121,24 @@ const LandingPage = () => {
 
   // 5 nov 2026: a pedido del dueño -- un partner White Label (ej. FEBA)
   // con `custom_domain` configurado ve SU logo/nombre/color acá, no los
-  // de ALEX IO. El endpoint ya existía y ya resuelve por hostname solo
-  // (routes/whiteLabelPublic.js, GET /api/saas/white-label-config sin
-  // `agency` -- usa req.hostname) -- acá solo faltaba que la landing lo
-  // llamara. Nunca bloquea el render: si falla o tarda, se ve la landing
-  // normal de ALEX IO mientras tanto.
+  // de ALEX IO.
+  //
+  // 6 nov 2026 -- fix: el primer intento llamaba sin `?agency=`, asumiendo
+  // que el backend podía resolver por `req.hostname`. Eso solo funciona si
+  // el dominio del partner apunta DIRECTO al backend. Esta landing es un
+  // sitio estático separado (feba.onrender.com) que llama al backend
+  // compartido por su URL fija (whatsapp-fullstack-ylsx.onrender.com) --
+  // el `Host` que ve el servidor es siempre el del backend, nunca
+  // feba.onrender.com, así que `req.hostname` jamás podía matchear.
+  // Confirmado con el endpoint real: sin `agency` devolvía
+  // `{isWhiteLabel:false}`; con `?agency=feba.onrender.com` devuelve el
+  // branding real de FEBA. Fix: pasar el hostname del navegador explícito.
+  // Nunca bloquea el render: si falla o tarda, se ve la landing normal de
+  // ALEX IO mientras tanto.
   useEffect(() => {
-    fetchJsonWithApiFallback('/api/saas/white-label-config')
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+    if (!hostname) return;
+    fetchJsonWithApiFallback(`/api/saas/white-label-config?agency=${encodeURIComponent(hostname)}`)
       .then(({ data }) => { if (data?.isWhiteLabel) setBranding(data); })
       .catch(() => {});
   }, []);
