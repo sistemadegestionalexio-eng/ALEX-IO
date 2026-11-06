@@ -40,9 +40,25 @@ async function getTenantTimezone(db) {
     return data?.timezone || 'America/Mexico_City';
 }
 
+// 6 nov 2026: formato de fecha YYYY-MM-DD sin componente de huso --
+// coincide 1 a 1 con cómo se guarda cada entrada de schedule_exceptions
+// (ver 79_APPOINTMENT_EXCEPTIONS_AND_BUFFER.sql).
+function toDateKey(year, month, day) {
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+// ¿El profesional tiene este día completo marcado como feriado/vacaciones?
+// Modelo simple: día entero libre, sin franjas horarias parciales (no se
+// pidió esa granularidad).
+function isScheduleException(provider, dateKey) {
+    const exceptions = Array.isArray(provider.schedule_exceptions) ? provider.schedule_exceptions : [];
+    return exceptions.some(ex => ex && ex.date === dateKey);
+}
+
 /**
  * Calculates available scheduling slots for a service and provider on a given date.
- * Cruxes working hours and existing active appointments.
+ * Cruxes working hours, excepciones de calendario, buffer de limpieza del
+ * servicio, y turnos activos existentes.
  *
  * @param {string} tenantId - Tenant identifier
  * @param {string} serviceId - Service UUID
@@ -75,11 +91,18 @@ async function getAvailability(tenantId, serviceId, providerId, date) {
     }
 
     const duration = service.duration_minutes || 30;
+    const bufferMs = (service.buffer_minutes || 0) * 60 * 1000;
     const workingHours = provider.working_hours || {};
 
     const year = date.getFullYear();
     const month = date.getMonth() + 1;
     const day = date.getDate();
+
+    // Feriado/vacaciones puntual del profesional -- corta antes de generar
+    // nada, sin importar lo que diga el patrón semanal fijo.
+    if (isScheduleException(provider, toDateKey(year, month, day))) {
+        return [];
+    }
 
     // Día de la semana según el CALENDARIO pedido (puro y/m/d), sin
     // ninguna conversión de huso de por medio -- el día es el día, sin
@@ -106,13 +129,17 @@ async function getAvailability(tenantId, serviceId, providerId, date) {
         throw new Error(`Failed to fetch appointments: ${aptError.message}`);
     }
 
-    // Helper to check if a generated slot overlaps with any active appointment
+    // Helper to check if a generated slot overlaps with any active
+    // appointment -- el turno existente "ocupa" hasta su fin MÁS el
+    // buffer de limpieza del servicio que se está consultando (6 nov
+    // 2026: antes no había buffer, dos turnos podían quedar pegados sin
+    // margen de limpieza/traslado entre uno y el siguiente).
     const hasOverlap = (slotStart, slotEnd) => {
         return (existingAppointments || []).some(apt => {
             const aptStart = new Date(apt.start_time);
-            const aptEnd = new Date(apt.end_time);
-            // Overlap: slot starts before apt ends AND slot ends after apt starts
-            return slotStart < aptEnd && slotEnd > aptStart;
+            const aptEnd = new Date(apt.end_time).getTime() + bufferMs;
+            // Overlap: slot starts before apt (+ buffer) ends AND slot ends after apt starts
+            return slotStart.getTime() < aptEnd && slotEnd > aptStart;
         });
     };
 
@@ -122,7 +149,7 @@ async function getAvailability(tenantId, serviceId, providerId, date) {
     // 3. Generate slots based on working hours ranges (e.g. "09:00-13:00", "14:00-18:00")
     for (const range of todayRanges) {
         if (!range || typeof range !== 'string' || !range.includes('-')) continue;
-        
+
         const [startStr, endStr] = range.split('-');
         const [startHour, startMin] = startStr.split(':').map(Number);
         const [endHour, endMin] = endStr.split(':').map(Number);
@@ -153,4 +180,38 @@ async function getAvailability(tenantId, serviceId, providerId, date) {
     return slots;
 }
 
-module.exports = { getAvailability };
+/**
+ * Igual que getAvailability(), pero sin profesional fijo -- recorre TODOS
+ * los profesionales del tenant y devuelve los horarios libres de cada uno,
+ * para servicios marcados `any_available_provider` (6 nov 2026, gap #4 del
+ * informe enterprise de citas: "cualquier profesional disponible").
+ *
+ * @returns {Promise<Array<{start: Date, end: Date, providerId: string, providerName: string}>>}
+ * Ordenado por horario de inicio -- el primero de la lista es "el primer
+ * horario libre con cualquier profesional", exactamente lo que la mayoría
+ * de SaaS de turnos enterprise ofrecen como default.
+ */
+async function getAvailabilityAnyProvider(tenantId, serviceId, date) {
+    if (!tenantId || !serviceId || !date) {
+        throw new Error('Missing parameters: tenantId, serviceId, and date are required.');
+    }
+    const db = getTenantDb(tenantId);
+    const { data: providers, error } = await db.from('providers').select('id, name');
+    if (error) throw new Error(`Failed to fetch providers: ${error.message}`);
+    if (!providers || providers.length === 0) return [];
+
+    const perProvider = await Promise.all(
+        providers.map(async p => {
+            try {
+                const slots = await getAvailability(tenantId, serviceId, p.id, date);
+                return slots.map(s => ({ ...s, providerId: p.id, providerName: p.name }));
+            } catch {
+                return [];
+            }
+        })
+    );
+
+    return perProvider.flat().sort((a, b) => a.start.getTime() - b.start.getTime());
+}
+
+module.exports = { getAvailability, getAvailabilityAnyProvider };

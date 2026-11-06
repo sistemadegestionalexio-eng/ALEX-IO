@@ -1,27 +1,36 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, Edit, Save, X, Users, Clock } from 'lucide-react';
+import { Plus, Trash2, Edit, Save, X, Users, Clock, CalendarOff } from 'lucide-react';
 import apiClient from '../api/apiClient';
+
+const DEFAULT_WORKING_HOURS = {
+    monday: ['09:00-18:00'],
+    tuesday: ['09:00-18:00'],
+    wednesday: ['09:00-18:00'],
+    thursday: ['09:00-18:00'],
+    friday: ['09:00-18:00'],
+    saturday: [],
+    sunday: []
+};
+
+const todayKey = () => new Date().toISOString().slice(0, 10);
 
 export default function ProvidersTab() {
     const [providers, setProviders] = useState([]);
     const [loading, setLoading] = useState(true);
     const [editingId, setEditingId] = useState(null);
-    const [editForm, setEditForm] = useState({ name: '', email: '', phone: '', working_hours: {} });
+    const [editForm, setEditForm] = useState({ name: '', email: '', phone: '', working_hours: {}, schedule_exceptions: [] });
     const [showNewForm, setShowNewForm] = useState(false);
     const [newForm, setNewForm] = useState({
         name: '',
         email: '',
         phone: '',
-        working_hours: {
-            monday: ['09:00-18:00'],
-            tuesday: ['09:00-18:00'],
-            wednesday: ['09:00-18:00'],
-            thursday: ['09:00-18:00'],
-            friday: ['09:00-18:00'],
-            saturday: [],
-            sunday: []
-        }
+        working_hours: DEFAULT_WORKING_HOURS,
+        schedule_exceptions: []
     });
+    // 6 nov 2026 (gap #3 roadmap enterprise de citas): buffer de "agregar
+    // día libre" -- 1 fecha + motivo opcional, se van listando como chips.
+    const [newExceptionDraft, setNewExceptionDraft] = useState({ date: '', reason: '' });
+    const [editExceptionDraft, setEditExceptionDraft] = useState({ date: '', reason: '' });
 
     useEffect(() => {
         fetchProviders();
@@ -47,21 +56,38 @@ export default function ProvidersTab() {
                 name: '',
                 email: '',
                 phone: '',
-                working_hours: {
-                    monday: ['09:00-18:00'],
-                    tuesday: ['09:00-18:00'],
-                    wednesday: ['09:00-18:00'],
-                    thursday: ['09:00-18:00'],
-                    friday: ['09:00-18:00'],
-                    saturday: [],
-                    sunday: []
-                }
+                working_hours: DEFAULT_WORKING_HOURS,
+                schedule_exceptions: []
             });
+            setNewExceptionDraft({ date: '', reason: '' });
             setShowNewForm(false);
             fetchProviders();
         } catch (err) {
             alert('Error al crear especialista: ' + err.message);
         }
+    };
+
+    // Agrega/quita un día libre puntual a la lista en memoria -- se guarda
+    // recién cuando se envía el form completo, igual que el resto de los
+    // campos (sin requests extra por cada click, menos fricción).
+    const addException = (formType) => {
+        const draft = formType === 'new' ? newExceptionDraft : editExceptionDraft;
+        if (!draft.date) return;
+        const updater = (prev) => {
+            const existing = prev.schedule_exceptions || [];
+            if (existing.some(ex => ex.date === draft.date)) return prev; // ya estaba, no duplicar
+            const next = [...existing, { date: draft.date, reason: draft.reason || '' }]
+                .sort((a, b) => a.date.localeCompare(b.date));
+            return { ...prev, schedule_exceptions: next };
+        };
+        if (formType === 'new') { setNewForm(updater); setNewExceptionDraft({ date: '', reason: '' }); }
+        else { setEditForm(updater); setEditExceptionDraft({ date: '', reason: '' }); }
+    };
+
+    const removeException = (formType, date) => {
+        const updater = (prev) => ({ ...prev, schedule_exceptions: (prev.schedule_exceptions || []).filter(ex => ex.date !== date) });
+        if (formType === 'new') setNewForm(updater);
+        else setEditForm(updater);
     };
 
     const handleUpdate = async (e) => {
@@ -91,8 +117,10 @@ export default function ProvidersTab() {
             name: prov.name,
             email: prov.email || '',
             phone: prov.phone || '',
-            working_hours: prov.working_hours || {}
+            working_hours: prov.working_hours || {},
+            schedule_exceptions: Array.isArray(prov.schedule_exceptions) ? prov.schedule_exceptions : []
         });
+        setEditExceptionDraft({ date: '', reason: '' });
     };
 
     const handleHoursChange = (formType, day, isWorking, start = '09:00', end = '18:00') => {
@@ -239,6 +267,49 @@ export default function ProvidersTab() {
                         </div>
                     </div>
 
+                    {/* 6 nov 2026 (gap #3 roadmap enterprise de citas): días
+                        puntuales no laborables, por encima del patrón semanal
+                        de arriba -- 1 fecha + motivo, se listan como chips. */}
+                    <div className="space-y-3">
+                        <h5 className="text-sm font-bold text-[#0F172A] flex items-center gap-1.5"><CalendarOff size={16} className="text-slate-400" /> Días libres (feriados, vacaciones)</h5>
+                        <div className="flex flex-wrap items-end gap-2">
+                            <input
+                                type="date"
+                                value={newExceptionDraft.date}
+                                min={todayKey()}
+                                onChange={e => setNewExceptionDraft({ ...newExceptionDraft, date: e.target.value })}
+                                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-[#0F172A]"
+                            />
+                            <input
+                                type="text"
+                                value={newExceptionDraft.reason}
+                                onChange={e => setNewExceptionDraft({ ...newExceptionDraft, reason: e.target.value })}
+                                placeholder="Motivo (opcional, ej: Vacaciones)"
+                                className="flex-1 min-w-[160px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-[#0F172A]"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => addException('new')}
+                                disabled={!newExceptionDraft.date}
+                                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 rounded-lg text-xs font-semibold flex items-center gap-1"
+                            >
+                                <Plus size={13} /> Agregar día libre
+                            </button>
+                        </div>
+                        {newForm.schedule_exceptions.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                                {newForm.schedule_exceptions.map(ex => (
+                                    <span key={ex.date} className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 border border-amber-200 text-amber-700 rounded-full text-[11px] font-mono">
+                                        {ex.date}{ex.reason ? ` · ${ex.reason}` : ''}
+                                        <button type="button" onClick={() => removeException('new', ex.date)} aria-label={`Quitar día libre ${ex.date}`} className="hover:text-amber-900">
+                                            <X size={11} />
+                                        </button>
+                                    </span>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
                     <button type="submit" className="px-5 py-3 bg-[#F97316] hover:bg-orange-600 text-white rounded-xl font-semibold transition-colors">
                         Agregar Recurso / Especialista
                     </button>
@@ -321,6 +392,47 @@ export default function ProvidersTab() {
                                     </div>
                                 </div>
 
+                                {/* Edit Días libres */}
+                                <div className="space-y-2">
+                                    <h5 className="text-xs font-semibold text-slate-500 flex items-center gap-1.5"><CalendarOff size={13} /> Días libres (feriados, vacaciones)</h5>
+                                    <div className="flex flex-wrap items-end gap-2">
+                                        <input
+                                            type="date"
+                                            value={editExceptionDraft.date}
+                                            min={todayKey()}
+                                            onChange={e => setEditExceptionDraft({ ...editExceptionDraft, date: e.target.value })}
+                                            className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-[#0F172A]"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={editExceptionDraft.reason}
+                                            onChange={e => setEditExceptionDraft({ ...editExceptionDraft, reason: e.target.value })}
+                                            placeholder="Motivo (opcional)"
+                                            className="flex-1 min-w-[140px] px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-[#0F172A]"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => addException('edit')}
+                                            disabled={!editExceptionDraft.date}
+                                            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-slate-600 rounded-lg text-[11px] font-semibold flex items-center gap-1"
+                                        >
+                                            <Plus size={12} /> Agregar
+                                        </button>
+                                    </div>
+                                    {editForm.schedule_exceptions.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {editForm.schedule_exceptions.map(ex => (
+                                                <span key={ex.date} className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-amber-50 border border-amber-200 text-amber-700 rounded-full text-[10px] font-mono">
+                                                    {ex.date}{ex.reason ? ` · ${ex.reason}` : ''}
+                                                    <button type="button" onClick={() => removeException('edit', ex.date)} aria-label={`Quitar día libre ${ex.date}`} className="hover:text-amber-900">
+                                                        <X size={10} />
+                                                    </button>
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
                                 <div className="flex gap-2">
                                     <button type="submit" className="px-4 py-2 bg-[#F97316] hover:bg-orange-600 text-white rounded-lg flex items-center gap-1.5 text-xs font-semibold"><Save size={14} /> Guardar</button>
                                     <button type="button" onClick={() => setEditingId(null)} className="px-4 py-2 bg-slate-100 text-slate-600 rounded-lg flex items-center gap-1.5 text-xs font-semibold"><X size={14} /> Cancelar</button>
@@ -355,6 +467,21 @@ export default function ProvidersTab() {
                                             );
                                         })}
                                     </div>
+
+                                    {/* Próximos días libres (solo futuros, los vencidos no aportan nada) */}
+                                    {(() => {
+                                        const upcoming = (prov.schedule_exceptions || []).filter(ex => ex.date >= todayKey());
+                                        if (upcoming.length === 0) return null;
+                                        return (
+                                            <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-amber-700">
+                                                <CalendarOff size={12} className="text-amber-500" />
+                                                {upcoming.slice(0, 3).map(ex => (
+                                                    <span key={ex.date} className="px-1.5 py-0.5 bg-amber-50 border border-amber-200 rounded-full font-mono">{ex.date}</span>
+                                                ))}
+                                                {upcoming.length > 3 && <span className="text-slate-400">+{upcoming.length - 3} más</span>}
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
 
                                 <div className="flex items-start gap-2 self-end lg:self-start">

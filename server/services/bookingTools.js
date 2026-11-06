@@ -13,7 +13,7 @@
  */
 
 const { getTenantDb } = require('../utils/tenantHelper');
-const { getAvailability } = require('./availabilityService');
+const { getAvailability, getAvailabilityAnyProvider } = require('./availabilityService');
 const { createAppointment, cancelAppointment, rescheduleAppointment } = require('./appointmentService');
 
 function getBookingToolDefinitions() {
@@ -30,15 +30,15 @@ function getBookingToolDefinitions() {
             type: 'function',
             function: {
                 name: 'check_availability',
-                description: 'Consulta los horarios REALES disponibles para un servicio y profesional en una fecha dada. Usar antes de ofrecer horarios al paciente/cliente -- nunca inventar horarios.',
+                description: 'Consulta los horarios REALES disponibles para un servicio en una fecha dada. Usar antes de ofrecer horarios al paciente/cliente -- nunca inventar horarios. Si el cliente no pidió un profesional específico, omití provider_name: el sistema devuelve los horarios libres de CUALQUIER profesional que atienda ese servicio (menos fricción, no hace falta que el cliente elija).',
                 parameters: {
                     type: 'object',
                     properties: {
                         service_name: { type: 'string', description: 'Nombre exacto del servicio, tal como lo devolvió list_services_and_providers' },
-                        provider_name: { type: 'string', description: 'Nombre exacto del profesional, tal como lo devolvió list_services_and_providers' },
+                        provider_name: { type: 'string', description: 'Nombre exacto del profesional, tal como lo devolvió list_services_and_providers. Opcional -- omitilo si el cliente no tiene preferencia.' },
                         date: { type: 'string', description: 'Fecha en formato YYYY-MM-DD' }
                     },
-                    required: ['service_name', 'provider_name', 'date']
+                    required: ['service_name', 'date']
                 }
             }
         },
@@ -46,18 +46,18 @@ function getBookingToolDefinitions() {
             type: 'function',
             function: {
                 name: 'create_appointment',
-                description: 'Crea el turno/cita REAL en el sistema. Usar solo después de que el cliente confirmó explícitamente fecha, hora, y dio su nombre completo, mail y WhatsApp.',
+                description: 'Crea el turno/cita REAL en el sistema. Usar solo después de que el cliente confirmó explícitamente fecha, hora, y dio su nombre completo, mail y WhatsApp. Si check_availability se consultó sin provider_name (modo "cualquier profesional"), tampoco hace falta pasarlo acá: el sistema asigna automáticamente el primero disponible en ese horario exacto.',
                 parameters: {
                     type: 'object',
                     properties: {
                         service_name: { type: 'string' },
-                        provider_name: { type: 'string' },
+                        provider_name: { type: 'string', description: 'Opcional -- omitilo si el cliente no tiene preferencia de profesional.' },
                         datetime: { type: 'string', description: 'Fecha y hora exacta elegida, formato ISO 8601 (YYYY-MM-DDTHH:mm:ss)' },
                         customer_name: { type: 'string', description: 'Nombre completo del paciente/cliente' },
                         customer_email: { type: 'string', description: 'Mail del paciente/cliente' },
                         customer_phone: { type: 'string', description: 'Número de WhatsApp del paciente/cliente' }
                     },
-                    required: ['service_name', 'provider_name', 'datetime', 'customer_name', 'customer_email', 'customer_phone']
+                    required: ['service_name', 'datetime', 'customer_name', 'customer_email', 'customer_phone']
                 }
             }
         },
@@ -148,10 +148,7 @@ async function executeBookingTool(toolName, args, context) {
         case 'check_availability': {
             const serviceResolved = resolveUniqueMatch(await findServicesByName(db, args.service_name), 'servicio', args.service_name);
             if (serviceResolved.error) return serviceResolved;
-            const providerResolved = resolveUniqueMatch(await findProvidersByName(db, args.provider_name), 'profesional', args.provider_name);
-            if (providerResolved.error) return providerResolved;
             const service = serviceResolved.match;
-            const provider = providerResolved.match;
 
             // Parsear como fecha LOCAL, no UTC -- `new Date('2026-07-20')`
             // interpreta el string como medianoche UTC, que en cualquier
@@ -163,6 +160,21 @@ async function executeBookingTool(toolName, args, context) {
             const date = (y && m && d) ? new Date(y, m - 1, d) : new Date(NaN);
             if (isNaN(date.getTime())) return { error: 'Fecha inválida, formato esperado YYYY-MM-DD.' };
 
+            // 6 nov 2026 (gap #4, "cualquier profesional"): sin provider_name,
+            // se consultan todos y se devuelve el horario libre más el nombre
+            // de quién lo atiende, para que la IA pueda ofrecerlo sin que el
+            // cliente tenga que elegir profesional.
+            if (!args.provider_name) {
+                const slots = await getAvailabilityAnyProvider(tenantId, service.id, date);
+                return {
+                    slots: slots.map(s => ({ datetime: s.start.toISOString(), provider_name: s.providerName }))
+                };
+            }
+
+            const providerResolved = resolveUniqueMatch(await findProvidersByName(db, args.provider_name), 'profesional', args.provider_name);
+            if (providerResolved.error) return providerResolved;
+            const provider = providerResolved.match;
+
             const slots = await getAvailability(tenantId, service.id, provider.id, date);
             return {
                 slots: slots.map(s => s.start.toISOString())
@@ -172,13 +184,29 @@ async function executeBookingTool(toolName, args, context) {
         case 'create_appointment': {
             const serviceResolved = resolveUniqueMatch(await findServicesByName(db, args.service_name), 'servicio', args.service_name);
             if (serviceResolved.error) return serviceResolved;
-            const providerResolved = resolveUniqueMatch(await findProvidersByName(db, args.provider_name), 'profesional', args.provider_name);
-            if (providerResolved.error) return providerResolved;
             const service = serviceResolved.match;
-            const provider = providerResolved.match;
 
             const start = new Date(args.datetime);
             if (isNaN(start.getTime())) return { error: 'datetime inválido, formato esperado ISO 8601.' };
+
+            let provider;
+            if (args.provider_name) {
+                const providerResolved = resolveUniqueMatch(await findProvidersByName(db, args.provider_name), 'profesional', args.provider_name);
+                if (providerResolved.error) return providerResolved;
+                provider = providerResolved.match;
+            } else {
+                // 6 nov 2026 (gap #4, "cualquier profesional"): se eligió un
+                // horario sin profesional fijo -- hay que encontrar cuál de
+                // todos sigue teniendo ese horario exacto libre AHORA, por si
+                // se ocupó entre el check_availability y este create_appointment.
+                const [y, m, d] = [start.getFullYear(), start.getMonth() + 1, start.getDate()];
+                const anySlots = await getAvailabilityAnyProvider(tenantId, service.id, new Date(y, m - 1, d));
+                const match = anySlots.find(s => s.start.getTime() === start.getTime());
+                if (!match) {
+                    return { error: 'Ese horario ya no está disponible con ningún profesional. Consultá check_availability de nuevo.' };
+                }
+                provider = { id: match.providerId, name: match.providerName };
+            }
 
             try {
                 const apt = await createAppointment(tenantId, {
@@ -195,7 +223,7 @@ async function executeBookingTool(toolName, args, context) {
                     success: true,
                     appointment_id: apt.id,
                     service: apt.services?.name,
-                    provider: apt.providers?.name,
+                    provider: apt.providers?.name || provider.name,
                     start_time: apt.start_time
                 };
             } catch (err) {

@@ -47,17 +47,33 @@ async function createAppointment(tenantId, data) {
     }
 
     const duration = service.duration_minutes || 30;
+    const bufferMs = (service.buffer_minutes || 0) * 60 * 1000;
     const start = new Date(start_time);
     const end = new Date(start.getTime() + duration * 60 * 1000);
 
-    // 2. Validate conflict (ensure no overlap exists)
+    // 1bis. Feriado/vacaciones puntual del profesional (6 nov 2026) --
+    // chequeo defensivo acá también, no solo en availabilityService.js,
+    // para que un caller que agende "a ciegas" (IA, API externa con
+    // datetime ya decidido) no pueda pisar un día marcado como no laborable.
+    const { data: provider } = await db.from('providers').select('schedule_exceptions').eq('id', provider_id).maybeSingle();
+    const exceptions = Array.isArray(provider?.schedule_exceptions) ? provider.schedule_exceptions : [];
+    const dateKey = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+    if (exceptions.some(ex => ex && ex.date === dateKey)) {
+        throw new Error('El profesional no trabaja ese día (feriado/vacaciones). Elegí otra fecha.');
+    }
+
+    // 2. Validate conflict (ensure no overlap exists) -- la ventana ocupada
+    // de cada turno existente se extiende por el buffer de limpieza del
+    // servicio (end_time + buffer > start  <=>  end_time > start - buffer,
+    // despejado así para poder usarlo directo en el filtro), mismo
+    // criterio que availabilityService.js.
     const { data: overlapping, error: conflictError } = await db
         .from('appointments')
         .select('id')
         .eq('provider_id', provider_id)
         .neq('status', 'cancelled')
         .lt('start_time', end.toISOString())
-        .gt('end_time', start.toISOString());
+        .gt('end_time', new Date(start.getTime() - bufferMs).toISOString());
 
     if (conflictError) {
         throw new Error(`Conflict validation failed: ${conflictError.message}`);
@@ -67,59 +83,21 @@ async function createAppointment(tenantId, data) {
         throw new Error('The selected slot is already booked. Please choose another time.');
     }
 
-    // 3. CRM Sync: Find or create lead (contact) in public.leads
-    let customerId = null;
-    try {
-        const cleanPhone = String(customer_phone).trim().replace(/[^\d+]/g, ''); // standardize
-        
-        // Check if lead already exists
-        const { data: existingLead } = await db
-            .from('leads')
-            .select('id')
-            .eq('phone', cleanPhone)
-            .maybeSingle();
-
-        if (existingLead) {
-            customerId = existingLead.id;
-            // Update name/email if they were anonymous/placeholder
-            await db.from('leads').update({
-                name: customer_name,
-                email: customer_email || undefined,
-                updated_at: new Date().toISOString()
-            }).eq('id', customerId);
-        } else {
-            // Create a new lead/contact in CRM
-            const remoteJid = `${cleanPhone}@s.whatsapp.net`;
-            const { data: newLead, error: leadError } = await db.from('leads').insert({
-                instance_id,
-                remote_jid: remoteJid,
-                name: customer_name,
-                email: customer_email || null,
-                phone: cleanPhone,
-                is_lead: true,
-                temperature: 'WARM',
-                stage: 'engaged',
-                summary: `Contacto creado mediante agendamiento automático de citas.`
-            }).select('id').single();
-
-            if (leadError) {
-                console.warn('[AppointmentService] Failed to create lead in CRM:', leadError.message);
-            } else {
-                customerId = newLead.id;
-            }
-        }
-    } catch (crmErr) {
-        console.error('[AppointmentService] CRM contact sync error (non-blocking):', crmErr.message);
-    }
-
-    // 4. Insert appointment record
+    // 3. Insert appointment record -- el sync con el CRM (abajo) se hace
+    // DESPUÉS de insertar con éxito (6 nov 2026, gap #1 del informe
+    // enterprise de citas): antes se creaba/actualizaba el lead ANTES de
+    // insertar el turno, así que un conflicto detectado recién en el INSERT
+    // (ej. el EXCLUDE constraint, 23P01) dejaba un contacto de CRM creado
+    // para una reserva que nunca existió. No es una transacción real de
+    // Postgres (seguiría sin serlo), pero elimina el caso dañino real sin
+    // necesitar un RPC nuevo.
     const { data: appointment, error: insertError } = await db
         .from('appointments')
         .insert({
             instance_id,
             service_id,
             provider_id,
-            customer_id: customerId,
+            customer_id: null,
             start_time: start.toISOString(),
             end_time: end.toISOString(),
             status: 'pending',
@@ -159,6 +137,56 @@ async function createAppointment(tenantId, data) {
     }
     if (!appointment) {
         throw new Error('Failed to insert appointment: unknown database insert error');
+    }
+
+    // 4. CRM Sync: Find or create lead (contact) in public.leads -- hecho
+    // DESPUÉS del insert exitoso de arriba (ver comentario del paso 3).
+    // No bloqueante: si esto falla, el turno ya creado sigue siendo válido,
+    // solo queda sin contacto de CRM vinculado.
+    let customerId = null;
+    try {
+        const cleanPhone = String(customer_phone).trim().replace(/[^\d+]/g, ''); // standardize
+
+        const { data: existingLead } = await db
+            .from('leads')
+            .select('id')
+            .eq('phone', cleanPhone)
+            .maybeSingle();
+
+        if (existingLead) {
+            customerId = existingLead.id;
+            await db.from('leads').update({
+                name: customer_name,
+                email: customer_email || undefined,
+                updated_at: new Date().toISOString()
+            }).eq('id', customerId);
+        } else {
+            const remoteJid = `${cleanPhone}@s.whatsapp.net`;
+            const { data: newLead, error: leadError } = await db.from('leads').insert({
+                instance_id,
+                remote_jid: remoteJid,
+                name: customer_name,
+                email: customer_email || null,
+                phone: cleanPhone,
+                is_lead: true,
+                temperature: 'WARM',
+                stage: 'engaged',
+                summary: `Contacto creado mediante agendamiento automático de citas.`
+            }).select('id').single();
+
+            if (leadError) {
+                console.warn('[AppointmentService] Failed to create lead in CRM:', leadError.message);
+            } else {
+                customerId = newLead.id;
+            }
+        }
+
+        if (customerId) {
+            await db.from('appointments').update({ customer_id: customerId }).eq('id', appointment.id);
+            appointment.customer_id = customerId;
+        }
+    } catch (crmErr) {
+        console.error('[AppointmentService] CRM contact sync error (non-blocking):', crmErr.message);
     }
 
     // 5. CRM Note Logging

@@ -81,9 +81,15 @@ router.get('/services', authenticateTenant, async (req, res) => {
 
 router.post('/services', authenticateTenant, async (req, res) => {
     try {
-        const { name, duration_minutes, price, color, description } = req.body;
+        // 6 nov 2026: buffer_minutes (limpieza entre turnos) y
+        // any_available_provider ("cualquier profesional", gaps #3/#4 del
+        // roadmap enterprise de citas) -- default 0/false si el form viejo
+        // no los manda, mismo criterio que duration_minutes.
+        const { name, duration_minutes, price, color, description, buffer_minutes, any_available_provider } = req.body;
         const { data, error } = await supabase.from('services').insert({
-            tenant_id: req.tenant.id, name, duration_minutes, price, color, description
+            tenant_id: req.tenant.id, name, duration_minutes, price, color, description,
+            buffer_minutes: buffer_minutes || 0,
+            any_available_provider: !!any_available_provider
         }).select().single();
         if (error) throw error;
         res.json({ success: true, service: data });
@@ -92,9 +98,12 @@ router.post('/services', authenticateTenant, async (req, res) => {
 
 router.put('/services/:id', authenticateTenant, async (req, res) => {
     try {
-        const { name, duration_minutes, price, color, description } = req.body;
+        const { name, duration_minutes, price, color, description, buffer_minutes, any_available_provider } = req.body;
         const { data, error } = await supabase.from('services').update({
-            name, duration_minutes, price, color, description, updated_at: new Date().toISOString()
+            name, duration_minutes, price, color, description,
+            buffer_minutes: buffer_minutes || 0,
+            any_available_provider: !!any_available_provider,
+            updated_at: new Date().toISOString()
         }).eq('id', req.params.id).eq('tenant_id', req.tenant.id).select().single();
         if (error) throw error;
         res.json({ success: true, service: data });
@@ -120,9 +129,13 @@ router.get('/providers', authenticateTenant, async (req, res) => {
 
 router.post('/providers', authenticateTenant, async (req, res) => {
     try {
-        const { name, email, phone, working_hours } = req.body;
+        // 6 nov 2026: schedule_exceptions (feriados/vacaciones puntuales,
+        // gap #3 del roadmap enterprise de citas) -- default [] si el form
+        // viejo no lo manda.
+        const { name, email, phone, working_hours, schedule_exceptions } = req.body;
         const { data, error } = await supabase.from('providers').insert({
-            tenant_id: req.tenant.id, name, email, phone, working_hours
+            tenant_id: req.tenant.id, name, email, phone, working_hours,
+            schedule_exceptions: Array.isArray(schedule_exceptions) ? schedule_exceptions : []
         }).select().single();
         if (error) throw error;
         res.json({ success: true, provider: data });
@@ -131,9 +144,11 @@ router.post('/providers', authenticateTenant, async (req, res) => {
 
 router.put('/providers/:id', authenticateTenant, async (req, res) => {
     try {
-        const { name, email, phone, working_hours } = req.body;
+        const { name, email, phone, working_hours, schedule_exceptions } = req.body;
         const { data, error } = await supabase.from('providers').update({
-            name, email, phone, working_hours, updated_at: new Date().toISOString()
+            name, email, phone, working_hours,
+            schedule_exceptions: Array.isArray(schedule_exceptions) ? schedule_exceptions : [],
+            updated_at: new Date().toISOString()
         }).eq('id', req.params.id).eq('tenant_id', req.tenant.id).select().single();
         if (error) throw error;
         res.json({ success: true, provider: data });

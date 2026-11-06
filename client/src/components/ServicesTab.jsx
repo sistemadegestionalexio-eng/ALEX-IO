@@ -1,14 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, Edit, Save, X, DollarSign, Clock, List } from 'lucide-react';
+import { Plus, Trash2, Edit, Save, X, DollarSign, Clock, List, Users2, Sparkles } from 'lucide-react';
 import apiClient from '../api/apiClient';
+
+// 6 nov 2026 (roadmap Enterprise de citas): buffer_minutes y
+// any_available_provider se agregan al mismo form de siempre -- nada de
+// pantalla nueva, para no sumar fricción a algo que ya funcionaba bien.
+const EMPTY_SERVICE = { name: '', duration_minutes: 30, price: 0.00, color: '#F97316', description: '', buffer_minutes: 0, any_available_provider: false };
 
 export default function ServicesTab() {
     const [services, setServices] = useState([]);
     const [loading, setLoading] = useState(true);
     const [editingId, setEditingId] = useState(null);
-    const [editForm, setEditForm] = useState({ name: '', duration_minutes: 30, price: 0.00, color: '#F97316', description: '' });
+    const [editForm, setEditForm] = useState(EMPTY_SERVICE);
     const [showNewForm, setShowNewForm] = useState(false);
-    const [newForm, setNewForm] = useState({ name: '', duration_minutes: 30, price: 0.00, color: '#F97316', description: '' });
+    const [newForm, setNewForm] = useState(EMPTY_SERVICE);
 
     useEffect(() => {
         fetchServices();
@@ -30,7 +35,7 @@ export default function ServicesTab() {
         e.preventDefault();
         try {
             await apiClient.post('/api/saas/appointments/services', newForm);
-            setNewForm({ name: '', duration_minutes: 30, price: 0.00, color: '#F97316', description: '' });
+            setNewForm(EMPTY_SERVICE);
             setShowNewForm(false);
             fetchServices();
         } catch (err) {
@@ -66,7 +71,9 @@ export default function ServicesTab() {
             duration_minutes: svc.duration_minutes,
             price: svc.price,
             color: svc.color || '#F97316',
-            description: svc.description || ''
+            description: svc.description || '',
+            buffer_minutes: svc.buffer_minutes || 0,
+            any_available_provider: !!svc.any_available_provider
         });
     };
 
@@ -168,6 +175,45 @@ export default function ServicesTab() {
                             className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-[#0F172A] text-sm focus:outline-none focus:border-[#F97316]"
                         />
                     </div>
+
+                    {/* 6 nov 2026: reglas de agenda -- buffer de limpieza y
+                        "cualquier profesional", en el mismo form, sin pantalla
+                        nueva. */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                        <div>
+                            <label className="text-xs font-semibold text-slate-500 flex items-center gap-1.5 mb-2">
+                                <Clock size={13} className="text-slate-400" /> Limpieza/traslado después del turno
+                            </label>
+                            <div className="flex items-center gap-2">
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="5"
+                                    value={newForm.buffer_minutes}
+                                    onChange={e => setNewForm({ ...newForm, buffer_minutes: parseInt(e.target.value) || 0 })}
+                                    className="w-20 px-3 py-2 bg-white border border-slate-200 rounded-lg text-[#0F172A] text-sm focus:outline-none focus:border-[#F97316]"
+                                />
+                                <span className="text-xs text-slate-400">minutos antes del próximo turno (0 = sin margen)</span>
+                            </div>
+                        </div>
+                        <label className="flex items-center gap-2.5 cursor-pointer bg-white px-3 py-2 rounded-lg border border-slate-200 self-end h-[42px]">
+                            <input
+                                type="checkbox"
+                                checked={newForm.any_available_provider}
+                                onChange={e => setNewForm({ ...newForm, any_available_provider: e.target.checked })}
+                                className="w-4 h-4 rounded border-slate-300 text-[#F97316] focus:ring-[#F97316]"
+                            />
+                            <span className="text-xs text-slate-600 flex items-center gap-1.5">
+                                <Users2 size={13} className="text-slate-400" /> Cualquier profesional puede atenderlo
+                            </span>
+                        </label>
+                        {newForm.any_available_provider && (
+                            <p className="md:col-span-2 text-[11px] text-slate-400 flex items-center gap-1.5 -mt-1">
+                                <Sparkles size={12} /> El cliente no va a tener que elegir profesional al agendar -- Alex ofrece el primer horario libre con cualquiera.
+                            </p>
+                        )}
+                    </div>
+
                     <button type="submit" className="px-5 py-3 bg-[#F97316] hover:bg-orange-600 text-white rounded-xl font-semibold transition-colors">
                         Guardar Servicio
                     </button>
@@ -220,6 +266,28 @@ export default function ServicesTab() {
                                         rows="2"
                                     />
                                 </div>
+                                <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200">
+                                    <div>
+                                        <label className="text-[10px] text-slate-400 font-semibold uppercase">Limpieza (min)</label>
+                                        <input
+                                            type="number"
+                                            min="0"
+                                            step="5"
+                                            value={editForm.buffer_minutes}
+                                            onChange={e => setEditForm({ ...editForm, buffer_minutes: parseInt(e.target.value) || 0 })}
+                                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-[#0F172A]"
+                                        />
+                                    </div>
+                                    <label className="flex items-center gap-2 cursor-pointer self-end pb-2">
+                                        <input
+                                            type="checkbox"
+                                            checked={editForm.any_available_provider}
+                                            onChange={e => setEditForm({ ...editForm, any_available_provider: e.target.checked })}
+                                            className="w-3.5 h-3.5 rounded border-slate-300 text-[#F97316]"
+                                        />
+                                        <span className="text-[11px] text-slate-600">Cualquier profesional</span>
+                                    </label>
+                                </div>
                                 <div className="flex gap-2">
                                     <button type="submit" className="px-4 py-2 bg-[#F97316] hover:bg-orange-600 text-white rounded-lg flex items-center gap-1.5 text-xs font-semibold"><Save size={14} /> Guardar</button>
                                     <button type="button" onClick={() => setEditingId(null)} className="px-4 py-2 bg-slate-100 text-slate-600 rounded-lg flex items-center gap-1.5 text-xs font-semibold"><X size={14} /> Cancelar</button>
@@ -244,6 +312,16 @@ export default function ServicesTab() {
                                                 <span>${parseFloat(svc.price).toFixed(2)}</span>
                                             </div>
                                         </div>
+                                        {(svc.buffer_minutes > 0 || svc.any_available_provider) && (
+                                            <div className="flex items-center gap-2 mt-2">
+                                                {svc.buffer_minutes > 0 && (
+                                                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold">+{svc.buffer_minutes} min limpieza</span>
+                                                )}
+                                                {svc.any_available_provider && (
+                                                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-50 text-sky-600 border border-sky-200 font-semibold flex items-center gap-1"><Users2 size={10} /> Cualquier profesional</span>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
 
                                     <div className="flex gap-1">
