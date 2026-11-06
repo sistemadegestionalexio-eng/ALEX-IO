@@ -22,7 +22,12 @@ import './landing/LandingPage.css';
 // `boxSizing:'border-box'` para que el aro quede DENTRO del `size`
 // pedido (no lo agranda) y `overflow:hidden` siga recortando la imagen
 // contra el mismo círculo.
-const AlexIoLogo = ({ size = 42 }) => (
+// 5 nov 2026: acepta `logoUrl`/`borderColor`/`alt` opcionales -- cuando la
+// landing detecta que el dominio pertenece a un partner White Label (ver
+// fetchBranding() más abajo), estos 3 lugares (nav/hero/footer) muestran
+// el logo y el color de marca del partner en vez de los de ALEX IO, sin
+// tocar nada más del layout.
+const AlexIoLogo = ({ size = 42, logoUrl, borderColor, alt }) => (
   <div
     style={{
       width: `${size}px`,
@@ -35,12 +40,12 @@ const AlexIoLogo = ({ size = 42 }) => (
       alignItems: 'center',
       justifyContent: 'center',
       boxSizing: 'border-box',
-      border: `${Math.max(2, Math.round(size * 0.035))}px solid #FF6A00`
+      border: `${Math.max(2, Math.round(size * 0.035))}px solid ${borderColor || '#FF6A00'}`
     }}
   >
     <img
-      src="/logo-alexio-lockup.png"
-      alt="ALEX IO"
+      src={logoUrl || '/logo-alexio-lockup.png'}
+      alt={alt || 'ALEX IO'}
       style={{ width: '78%', height: 'auto', objectFit: 'contain' }}
     />
   </div>
@@ -112,6 +117,25 @@ const CloserTrialSection = () => {
 const LandingPage = () => {
   const navigate = useNavigate();
   const [lang, setLang] = useState('es');
+  const [branding, setBranding] = useState(null);
+
+  // 5 nov 2026: a pedido del dueño -- un partner White Label (ej. FEBA)
+  // con `custom_domain` configurado ve SU logo/nombre/color acá, no los
+  // de ALEX IO. El endpoint ya existía y ya resuelve por hostname solo
+  // (routes/whiteLabelPublic.js, GET /api/saas/white-label-config sin
+  // `agency` -- usa req.hostname) -- acá solo faltaba que la landing lo
+  // llamara. Nunca bloquea el render: si falla o tarda, se ve la landing
+  // normal de ALEX IO mientras tanto.
+  useEffect(() => {
+    fetchJsonWithApiFallback('/api/saas/white-label-config')
+      .then(({ data }) => { if (data?.isWhiteLabel) setBranding(data); })
+      .catch(() => {});
+  }, []);
+
+  const brandName = branding?.brand_name || 'ALEX IO';
+  const brandLogoUrl = branding?.logo_url || null;
+  const brandColor = branding?.brand_color || null;
+  const brandRootStyle = brandColor ? { '--gold': brandColor, '--gold2': brandColor, '--gold3': brandColor } : undefined;
 
   // 15 sep 2026: la app usa HashRouter -- un link de campaña compartido
   // como path plano (.../login?modo=prueba-gratis, sin el # antes de
@@ -189,7 +213,7 @@ const LandingPage = () => {
   const t = content[lang] || content['es'];
 
   return (
-    <div className="landing-root">
+    <div className="landing-root" style={brandRootStyle}>
       <SeoHead
         title={lang === 'es' ? t.seo.title : undefined}
         description={lang === 'es' ? t.seo.description : undefined}
@@ -200,13 +224,13 @@ const LandingPage = () => {
             {
               '@type': 'Organization',
               '@id': 'https://alexio.online/#organization',
-              name: 'ALEX IO',
+              name: brandName,
               url: 'https://alexio.online/',
               description: t.seo.description
             },
             {
               '@type': 'SoftwareApplication',
-              name: 'ALEX IO',
+              name: brandName,
               applicationCategory: 'BusinessApplication',
               operatingSystem: 'Web',
               url: 'https://alexio.online/',
@@ -233,7 +257,7 @@ const LandingPage = () => {
       {/* NAV */}
       <nav id="nav">
         <a className="nav-logo" href="#" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
-          <AlexIoLogo size={48} />
+          <AlexIoLogo size={48} logoUrl={brandLogoUrl} borderColor={brandColor} alt={brandName} />
         </a>
         <div className="nav-links">
           <div style={{position:'relative', display:'inline-block'}}>
@@ -292,7 +316,7 @@ const LandingPage = () => {
           <div className="hero-col-center">
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
               <div className="hero-logo-container">
-                <AlexIoLogo size={180} />
+                <AlexIoLogo size={180} logoUrl={brandLogoUrl} borderColor={brandColor} alt={brandName} />
               </div>
               {/* 13 sep 2026: frase de marca de la Guía de Marca -- 3 análisis
                   independientes convergieron solos en este mismo armazón de 3
@@ -308,7 +332,7 @@ const LandingPage = () => {
                 color: 'var(--tm)',
                 whiteSpace: 'nowrap'
               }}>
-                ALEX IO <span style={{ color: 'var(--gold)' }}>VENDE</span>. APRENDE. SE CONTROLA.
+                {brandName} <span style={{ color: 'var(--gold)' }}>VENDE</span>. APRENDE. SE CONTROLA.
               </p>
             </div>
           </div>
@@ -317,9 +341,9 @@ const LandingPage = () => {
           <div className="hero-col-right">
             <div className="demo-chat-card">
               <div className="chat-header">
-                <div className="chat-avatar">A</div>
+                <div className="chat-avatar">{brandName.charAt(0)}</div>
                 <div className="chat-meta">
-                  <div className="chat-name">ALEX IO</div>
+                  <div className="chat-name">{brandName}</div>
                   <div className="chat-status">
                     <span className="status-dot"></span> {t.chatDemo?.status || 'En línea ahora'}
                   </div>
@@ -577,14 +601,14 @@ const LandingPage = () => {
       <footer style={{padding:'48px 5vw', borderTop:'1px solid var(--b2)', display:'flex', flexDirection:'column', gap:'20px', alignItems:'center', background:'var(--bg)', textAlign:'center'}}>
         <div style={{display:'flex', justifyContent:'space-between', width:'100%', alignItems:'center', flexWrap:'wrap', gap:'16px'}}>
           <div className="foot-logo" style={{ display: 'flex', alignItems: 'center' }}>
-            <AlexIoLogo size={38} />
+            <AlexIoLogo size={38} logoUrl={brandLogoUrl} borderColor={brandColor} alt={brandName} />
           </div>
           <div style={{display:'flex', gap:'20px', flexWrap:'wrap', justifyContent:'center'}}>
             <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Política de Privacidad</a>
             <a href="/condicionesdelservicio/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Condiciones del Servicio</a>
             <a href="/eliminaciondedatosdelusuario/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Eliminación de Datos</a>
           </div>
-          <div style={{fontFamily:'var(--fm)', fontSize:'9px', color:'var(--td)'}}>© 2026 ALEX IO SYSTEMS</div>
+          <div style={{fontFamily:'var(--fm)', fontSize:'9px', color:'var(--td)'}}>© 2026 {branding ? brandName : 'ALEX IO SYSTEMS'}</div>
         </div>
       </footer>
     </div>
