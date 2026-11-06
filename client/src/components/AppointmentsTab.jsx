@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Calendar, Clock, BookOpen, Settings, Code, CheckCircle, XCircle, Search, RefreshCw, Users, LayoutList, CalendarDays } from 'lucide-react';
+import { Calendar, Clock, BookOpen, Settings, Code, CheckCircle, XCircle, Search, RefreshCw, Users, LayoutList, CalendarDays, Wand2 } from 'lucide-react';
 import apiClient from '../api/apiClient';
 import ServicesTab from './ServicesTab';
 import ProvidersTab from './ProvidersTab';
 import BookingWidget from './BookingWidget';
 import CalendarWeekView from './CalendarWeekView';
+import SchedulingWizard from './SchedulingWizard';
 
 const STATUS_FILTERS = [
     { id: 'all', label: 'Todas' },
@@ -24,6 +25,19 @@ export default function AppointmentsTab({ instanceId }) {
     const [settingsForm, setSettingsForm] = useState({ timezone: 'America/Mexico_City', reminder_minutes_before: '1440, 60', cancellation_policy: '', default_currency: 'USD' });
     const [settingsSaved, setSettingsSaved] = useState(false);
 
+    // 6 nov 2026 ("proponeme una visual más fácil de configurar que evite
+    // fricciones"): si el tenant todavía no tiene ni un servicio cargado,
+    // mostramos el asistente en vez de un tab vacío sin guía -- null
+    // mientras no se sabe todavía (evita parpadeo del banner).
+    const [hasServices, setHasServices] = useState(null);
+    const [showWizard, setShowWizard] = useState(false);
+
+    useEffect(() => {
+        apiClient.get('/api/saas/appointments/services')
+            .then(({ data }) => setHasServices((data.services || []).length > 0))
+            .catch(() => setHasServices(true)); // si falla la consulta, no insistir con el banner
+    }, []);
+
     useEffect(() => {
         if (activeSubTab === 'appointments') {
             fetchAppointments();
@@ -31,6 +45,13 @@ export default function AppointmentsTab({ instanceId }) {
             fetchSettings();
         }
     }, [activeSubTab]);
+
+    const handleWizardFinish = () => {
+        setShowWizard(false);
+        setHasServices(true);
+        fetchAppointments();
+        setActiveSubTab('appointments');
+    };
 
     const fetchAppointments = async () => {
         setLoading(true);
@@ -125,14 +146,44 @@ export default function AppointmentsTab({ instanceId }) {
     return (
         <div className="p-6 space-y-8 bg-[#F8FAFC] min-h-full animate-in fade-in duration-500">
             {/* Header */}
-            <div className="flex justify-between items-end">
+            <div className="flex justify-between items-end flex-wrap gap-4">
                 <div>
                     <h2 className="text-3xl font-extrabold text-[#0F172A] tracking-tight">
                         Agenda &amp; Reservas
                     </h2>
                     <p className="text-slate-500 mt-1 text-sm">Monitorea tus citas reservadas, personaliza los recordatorios y administra servicios.</p>
                 </div>
+                <button
+                    onClick={() => setShowWizard(true)}
+                    className="px-4 py-2.5 bg-[#0F172A] hover:bg-slate-800 text-white rounded-xl flex items-center gap-2 font-semibold transition-all shrink-0 text-sm"
+                >
+                    <Wand2 size={16} className="text-[#F97316]" /> Asistente de configuración
+                </button>
             </div>
+
+            {/* Banner de primer uso -- solo aparece si todavía no hay ni un
+                servicio cargado, para que el tenant no tenga que adivinar
+                por dónde empezar entre 3 pestañas distintas. */}
+            {hasServices === false && (
+                <div className="bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-5 flex items-center justify-between gap-4 flex-wrap">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center shrink-0">
+                            <Wand2 className="text-[#F97316]" size={18} />
+                        </div>
+                        <div>
+                            <h4 className="font-bold text-[#0F172A] text-sm">Todavía no configuraste tu agenda</h4>
+                            <p className="text-xs text-slate-500">Armá tu primer servicio y profesional en 2 minutos con el asistente.</p>
+                        </div>
+                    </div>
+                    <button onClick={() => setShowWizard(true)} className="px-4 py-2 bg-[#F97316] hover:bg-orange-600 text-white rounded-xl text-xs font-semibold shrink-0">
+                        Empezar ahora
+                    </button>
+                </div>
+            )}
+
+            {showWizard && (
+                <SchedulingWizard onClose={() => setShowWizard(false)} onFinish={handleWizardFinish} />
+            )}
 
             {/* Sub Tabs Navigation */}
             <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
