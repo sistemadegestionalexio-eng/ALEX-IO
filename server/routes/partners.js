@@ -7,8 +7,9 @@
 const express = require('express');
 const router = express.Router();
 const { createClient } = require('@supabase/supabase-js');
+const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
-const { authenticateTenant, requireRole } = require('../middleware/auth');
+const { authenticateTenant, requireRole, getJwtSecret } = require('../middleware/auth');
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -25,27 +26,38 @@ const clickLimiter = rateLimit({
 });
 
 // ─── AUTH MIDDLEWARE ──────────────────────────────────────────────────────────
+// 5 nov 2026 (bug real encontrado probando el login de FEBA): esto validaba
+// el token con `supabase.auth.getUser(token)`, como si fuera un JWT crudo de
+// Supabase -- pero el login real de la app (Login.jsx -> POST
+// /api/auth/session-exchange) emite su PROPIO JWT firmado con JWT_SECRET
+// (mismo esquema que authenticateTenant en middleware/auth.js), no un token
+// de sesión de Supabase. Cualquier partner que iniciara sesión normal
+// recibía "Invalid token" acá -- nunca funcionó con el flujo de login real,
+// no es algo que rompió la cuenta de FEBA en particular.
 async function requirePartner(req, res, next) {
   const auth = req.headers.authorization;
   if (!auth?.startsWith('Bearer ')) return res.status(401).json({ error: 'Unauthorized' });
 
   const token = auth.split(' ')[1];
 
-  // Try Supabase JWT first
-  const { data: { user }, error } = await supabase.auth.getUser(token);
-  if (error || !user) return res.status(401).json({ error: 'Invalid token' });
+  let decoded;
+  try {
+    decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
+  } catch (err) {
+    return res.status(401).json({ error: 'Invalid token' });
+  }
 
   // Check if user is a registered partner
   const { data: partner } = await supabase
     .from('partners')
     .select('*')
-    .eq('user_id', user.id)
+    .eq('user_id', decoded.tenantId)
     .single();
 
   if (!partner) return res.status(403).json({ error: 'Not a registered partner' });
 
   req.partner = partner;
-  req.user = user;
+  req.user = { id: decoded.tenantId, email: decoded.email };
   next();
 }
 
