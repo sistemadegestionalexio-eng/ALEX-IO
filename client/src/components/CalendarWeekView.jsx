@@ -127,24 +127,26 @@ export default function CalendarWeekView({ appointments, onConfirm, onCancel }) 
                                 const durationMin = Math.max(20, (end - start) / 60000);
                                 const color = apt.services?.color || '#F97316';
                                 const isCancelled = apt.status === 'cancelled';
+                                const isNoShow = apt.status === 'no-show';
+                                const isDimmed = isCancelled || isNoShow;
 
                                 return (
                                     <div
                                         key={apt.id}
-                                        className={`absolute left-1 right-1 rounded-lg px-2 py-1 overflow-hidden group transition-shadow hover:shadow-md ${isCancelled ? 'opacity-40' : ''}`}
+                                        className={`absolute left-1 right-1 rounded-lg px-2 py-1 overflow-hidden group transition-shadow hover:shadow-md ${isDimmed ? 'opacity-40' : ''}`}
                                         style={{
                                             top: startMin * PX_PER_MIN,
                                             height: Math.max(22, durationMin * PX_PER_MIN) - 2,
                                             backgroundColor: `${color}1A`,
                                             borderLeft: `3px solid ${color}`
                                         }}
-                                        title={`${apt.customer_name} · ${apt.services?.name || 'Servicio'}`}
+                                        title={`${apt.customer_name} · ${apt.services?.name || 'Servicio'}${isNoShow ? ' · No se presentó' : ''}`}
                                     >
                                         <div className="flex items-center justify-between gap-1">
                                             <span className="text-[10px] font-bold truncate" style={{ color }}>
                                                 {start.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false })} {apt.customer_name}
                                             </span>
-                                            {!isCancelled && (
+                                            {!isDimmed && (
                                                 <span className="hidden group-hover:flex items-center gap-0.5 shrink-0">
                                                     {apt.status === 'pending' && (
                                                         <button onClick={() => onConfirm(apt.id)} className="text-emerald-600 hover:text-emerald-700" title="Confirmar">
@@ -157,7 +159,7 @@ export default function CalendarWeekView({ appointments, onConfirm, onCancel }) 
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="text-[10px] text-slate-500 truncate">{apt.services?.name || 'Servicio'}</div>
+                                        <div className="text-[10px] text-slate-500 truncate">{apt.services?.name || 'Servicio'}{isNoShow ? ' · No se presentó' : ''}</div>
                                     </div>
                                 );
                             })}

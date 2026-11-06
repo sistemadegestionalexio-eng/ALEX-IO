@@ -68,6 +68,16 @@ function startBackgroundProcessors() {
         console.error('❌ Failed to start payment reminder processor:', payRemErr.message);
     }
 
+    // 6 nov 2026 (roadmap Enterprise de citas): marca 'no-show' los turnos
+    // 'pending'/'confirmed' cuyo horario ya pasó -- ver noShowService.js.
+    // Cada 15 min alcanza, no es un canal de mensajería con urgencia.
+    try {
+        const { startNoShowProcessor } = require('../services/noShowService');
+        startNoShowProcessor(15 * 60 * 1000);
+    } catch (noShowErr) {
+        console.error('❌ Failed to start no-show processor:', noShowErr.message);
+    }
+
     // Recordatorios de vencimiento de curso/capacitación (pedido del
     // dueño, 3 nov 2026 -- ver sql/77_COURSE_EXPIRY_REMINDERS.sql) --
     // mismo intervalo que el de pagos.

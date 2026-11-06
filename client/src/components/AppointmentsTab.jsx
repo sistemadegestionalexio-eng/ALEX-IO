@@ -10,6 +10,7 @@ const STATUS_FILTERS = [
     { id: 'all', label: 'Todas' },
     { id: 'pending', label: 'Pendientes' },
     { id: 'confirmed', label: 'Confirmadas' },
+    { id: 'no-show', label: 'No se presentó' },
     { id: 'cancelled', label: 'Canceladas' },
 ];
 
@@ -255,9 +256,10 @@ export default function AppointmentsTab({ instanceId }) {
                                                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
                                                                 apt.status === 'confirmed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                                                                 apt.status === 'cancelled' ? 'bg-rose-50 text-rose-600 border-rose-200' :
+                                                                apt.status === 'no-show' ? 'bg-slate-100 text-slate-500 border-slate-200' :
                                                                 'bg-amber-50 text-amber-700 border-amber-200'
                                                             }`}>
-                                                                {apt.status === 'confirmed' ? 'Confirmada' : apt.status === 'cancelled' ? 'Cancelada' : 'Pendiente'}
+                                                                {apt.status === 'confirmed' ? 'Confirmada' : apt.status === 'cancelled' ? 'Cancelada' : apt.status === 'no-show' ? 'No se presentó' : 'Pendiente'}
                                                             </span>
                                                         </td>
                                                         <td className="px-6 py-4 text-right">
@@ -271,7 +273,7 @@ export default function AppointmentsTab({ instanceId }) {
                                                                         <CheckCircle size={14} />
                                                                     </button>
                                                                 )}
-                                                                {apt.status !== 'cancelled' && (
+                                                                {apt.status !== 'cancelled' && apt.status !== 'no-show' && (
                                                                     <button
                                                                         onClick={() => handleCancel(apt.id)}
                                                                         className="p-1.5 hover:bg-rose-50 rounded-lg text-slate-400 hover:text-rose-600 transition-colors"
