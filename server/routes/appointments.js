@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { supabase } = require('../services/supabaseClient');
 const { getAvailability } = require('../services/availabilityService');
-const { createAppointment } = require('../services/appointmentService');
+const { createAppointment, rescheduleAppointment } = require('../services/appointmentService');
 
 // Middleware to ensure the user is authenticated and part of a tenant
 const { authenticateTenant } = require('../middleware/auth');
@@ -211,6 +211,24 @@ router.put('/:id/confirm', authenticateTenant, async (req, res) => {
         if (error) throw error;
         res.json({ success: true });
     } catch (err) { res.status(500).json({ error: safeError(err) }); }
+});
+
+// 7 nov 2026 (plan Wolf/Franqui, Fase 1): rescheduleAppointment() ya existía
+// como tool interna de la IA (bookingTools.js) desde el 11 sep, pero nunca
+// tuvo endpoint REST -- un agente externo con API key de tenant (Wolf) no
+// podía reprogramar un turno. Reusa la función real tal cual, misma
+// validación de conflicto que ya tiene.
+router.put('/:id/reschedule', authenticateTenant, async (req, res) => {
+    try {
+        const newStartTime = req.body?.new_start_time || req.body?.newStartTime;
+        if (!newStartTime) {
+            return res.status(400).json({ error: 'new_start_time es requerido (ISO 8601)' });
+        }
+        const updated = await rescheduleAppointment(req.tenant.id, req.params.id, newStartTime);
+        res.json({ success: true, appointment: updated });
+    } catch (err) {
+        res.status(400).json({ error: err.message });
+    }
 });
 
 router.put('/:id/cancel', authenticateTenant, async (req, res) => {
