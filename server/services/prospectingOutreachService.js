@@ -128,14 +128,18 @@ async function enqueueOutreach({ source, business_name, email, phone, website, c
     const rejectUrl = `${BACKEND_URL}${APPROVAL_PREFIX}/${createApprovalToken(inserted.id, 'reject', TOKEN_KIND)}/reject`;
 
     const { notifyOwner } = require('./ownerNotifyService');
-    await notifyOwner({
+    const notifyResult = await notifyOwner({
         to: OWNER_EMAIL,
         subject: `📨 Prospección: aprobar email a "${business_name}"`,
         text: `Asunto: ${draft.subject}\n\n${draft.body}\n\n---\nPara: ${email}${phone ? ` · ${phone}` : ''}${city ? ` · ${city}` : ''}\nFuente: ${source}\n\nAprobar y enviar: ${approveUrl}\nDescartar: ${rejectUrl}\n\nSi no respondés en 72hs, no se envía nada.`,
         html: `<p><strong>Asunto:</strong> ${draft.subject}</p><blockquote>${draft.body.replace(/\n/g, '<br>')}</blockquote><p style="color:#888;font-size:0.9em">Para: ${email}${phone ? ` · ${phone}` : ''}${city ? ` · ${city}` : ''} · Fuente: ${source}</p><p><a href="${approveUrl}">✅ Aprobar y enviar</a> &nbsp;|&nbsp; <a href="${rejectUrl}">❌ Descartar</a></p><p style="color:#888;font-size:0.9em">Si no respondés en 72hs, no se envía nada.</p>`,
-    }).catch((e) => console.error('[ProspectingOutreach] Falló email de aprobación:', e.message));
+    }).catch((e) => ({ success: false, error: e.message }));
 
-    return { queued: true, id: inserted.id, notified: true };
+    if (!notifyResult?.success) {
+        console.error(`[ProspectingOutreach] Falló email de aprobación para "${business_name}":`, notifyResult?.error);
+    }
+
+    return { queued: true, id: inserted.id, notified: !!notifyResult?.success };
 }
 
 /** Encola una tanda completa (ej. salida de Sandalphon con email ya resuelto). Nunca revienta el batch por un ítem individual. */

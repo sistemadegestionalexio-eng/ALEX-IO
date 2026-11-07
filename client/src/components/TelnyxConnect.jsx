@@ -40,7 +40,7 @@ export default function TelnyxConnect({ instanceId }) {
                 </h4>
                 
                 <ol className="text-xs text-slate-300 space-y-2 mb-4 list-decimal list-inside">
-                    <li>Regístrate en <a href="https://telnyx.com/" target="_blank" rel="noreferrer" className="text-emerald-400 font-bold hover:underline">Telnyx</a> y obtén un número de teléfono</li>
+                    <li>Entrá a tu <a href="https://portal.telnyx.com/" target="_blank" rel="noreferrer" className="text-emerald-400 font-bold hover:underline">cuenta de Telnyx</a> (o registrate si no tenés una) y obtén un número de teléfono</li>
                     <li>Crea un <strong>Messaging Profile</strong> y configúralo con este Webhook URL: <code className="bg-black/30 px-1 py-0.5 rounded text-emerald-300">{window.location.origin}/api/telnyx/webhook</code></li>
                     <li>Genera una API Key en la sección Auth</li>
                 </ol>

@@ -13,6 +13,7 @@ import MetaConnect from './MetaConnect';
 import EmailConnect from './EmailConnect';
 import GhlConnect from './GhlConnect';
 import YCloudConnect from './YCloudConnect';
+import ApiKeysPanel from './ApiKeysPanel';
 
 const CONFIG_TAB_VERSION = 'v2.1.0-STABLE';
 
@@ -532,6 +533,13 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                             desde el Centro de Canales (ChannelHub -> DiscordConnect,
                             bot compartido + guildId o bot propio con
                             applicationId/botToken/publicKey). */}
+
+                        {/* 7 nov 2026: API de cuenta completa por tenant -- el backend
+                            (routes/saas/apiKeysRoutes.js) ya estaba terminado y auditado,
+                            pero no tenía ninguna pantalla propia. */}
+                        <div className="mt-8 pt-6 border-t border-white/5">
+                            <ApiKeysPanel />
+                        </div>
                     </div>
                 </div>
 

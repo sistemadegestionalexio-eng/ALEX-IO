@@ -1613,6 +1613,40 @@ aparecer un dato que se contradiga entre reportes.
     `business_settings.followup_agent_enabled = true` en al menos un
     tenant, templates aprobados para 360dialog/Meta Cloud, y
     `owner_email` cargado para que la Fase 3 tenga a quién avisar.
+19. **[NUEVO, 6 nov 2026 — encontrado al armar el worker-03 de DigitalOcean]**
+    Los `.env` de los 2 workers de Render NO son equivalentes — `worker-02`
+    (servicio `saas-alex.io-v5`, `PROCESS_ROLE=backup`) le faltan 19
+    variables que sí tiene `worker-01` (servicio `whatsapp-fullstack`,
+    `PROCESS_ROLE=primary`): **Telnyx completo** (API key, número, clave
+    pública — todo el canal de voz/SMS), YCloud, PayPal, Apify, Moltbook,
+    `CRON_MASTER_KEY`, `ALEX_BRAIN_SECRET_2026`, `FRONTEND_URL`, y Minimax
+    (`MINIMAX_GROUP_ID` + la clave bien escrita `MINIMAX_API_KEY` — en su
+    lugar `worker-02` tiene la variable con el nombre typo'd
+    `MINIMAX_PAI_KEY`, que no hace nada). Además 3 claves de IA
+    (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`) y
+    `META_APP_SECRET`/`ZERNIO_*` tienen valores DISTINTOS entre los dos
+    workers — sin confirmar todavía si es intencional (separar cuota) o un
+    descuido. **Si la intención de tener 2 workers en Render es que
+    cualquiera pueda atender cualquier bot indistintamente, hoy eso es
+    falso** — un bot que use Telnyx/YCloud/PayPal/Apify/Minimax fallaría si
+    le toca correr en `worker-02`. No corregido todavía, solo documentado
+    acá. El `.env` del nuevo `worker-03` (droplet de DigitalOcean) se armó
+    a partir del de `worker-01` (el completo), así que no hereda este
+    problema.
+20. **[NUEVO, 7 nov 2026 — campaña de captación de clientes]** Captación
+    outbound de ALEX IO en 4 países, con canal distinto por país:
+    - **Estados Unidos** → email (embudo frío, CAN-SPAM, ver análisis de
+      costos/legal de esta sesión) **+ SMS** vía Telnyx/10DLC.
+    - **México, Brasil, Colombia** → **WhatsApp**, usando líneas con chips
+      físicos (no la API oficial de WhatsApp Business), **un envío cada 5
+      minutos** por línea — ritmo definido por el dueño explícitamente para
+      evitar baneos/bloqueos de Meta por volumen.
+    - No empezado todavía: falta decidir herramienta de cold email (se
+      descartó Resend/SendGrid/Postmark por ToS — prohíben listas
+      scrapeadas; se evaluaron Instantly/Smartlead/Apollo), conseguir los
+      chips físicos y números para WhatsApp de México/Brasil/Colombia, y
+      armar el worker/script de ritmo de 5 min por línea (similar al que ya
+      existe para el dialer de Telnyx).
 
 ---
 
