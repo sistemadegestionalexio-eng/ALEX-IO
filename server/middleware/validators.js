@@ -124,9 +124,12 @@ const validate = (schema) => (req, res, next) => {
         next();
     } catch (error) {
         if (error instanceof z.ZodError) {
+            // zod v4: ZodError ya no expone `.errors` (quedó solo `.issues`,
+            // que en v3 era un alias de lo mismo) -- confirmado rompía acá
+            // con un 500 real al validar con v4.6.7 instalado.
             return res.status(400).json({
                 error: 'Datos de entrada inválidos',
-                details: error.errors.map(e => ({ path: e.path, message: e.message }))
+                details: error.issues.map(e => ({ path: e.path, message: e.message }))
             });
         }
         next(error);
