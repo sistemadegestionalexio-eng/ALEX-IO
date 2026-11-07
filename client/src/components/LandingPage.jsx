@@ -61,7 +61,7 @@ const AlexIoLogo = ({ size = 42, logoUrl, borderColor, alt }) => (
 // tokens de tema en index.css) resuelvan bien, sin depender de la paleta
 // de marca fija propia de esta página (--bg/--tx/etc., sección 12 sep
 // 2026), que usa una escala de variables CSS distinta.
-const CloserTrialSection = () => {
+const CloserTrialSection = ({ brandName = 'ALEX IO' }) => {
   const [whatsappVerificationRequired, setWhatsappVerificationRequired] = useState(null);
   const [doneMsg, setDoneMsg] = useState('');
 
@@ -81,7 +81,7 @@ const CloserTrialSection = () => {
     <section className="section" id="plan-closer" style={{ background: '#0a0a12' }}>
       <div data-theme="dark" style={{ maxWidth: '480px', margin: '0 auto', textAlign: 'center' }}>
         <h2 className="sec-h" style={{ fontSize: 'clamp(28px,4vw,44px)', color: '#fff' }}>
-          ¿Te dedicás a hacer campañas con tus leads? <br /><em style={{ color: 'var(--gold)' }}>Probá ALEX IO gratis</em>
+          ¿Te dedicás a hacer campañas con tus leads? <br /><em style={{ color: 'var(--gold)' }}>Probá {brandName} gratis</em>
         </h2>
         <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: '15px', margin: '16px 0 32px', fontFamily: 'var(--ff)' }}>
           Conectá tu propio WhatsApp con un QR y mandá tu primera campaña sin costo.
@@ -221,7 +221,25 @@ const LandingPage = () => {
   // mismo contenido exacto, sin ningún cambio de copy.
   const content = landingPageContent;
 
-  const t = content[lang] || content['es'];
+  // 7 nov 2026: el fix del 5 nov solo reemplazaba el nombre en tagline/logo/
+  // footer -- el resto del copy (landingPageContent.js) sigue diciendo
+  // "ALEX IO" literal en decenas de strings (títulos, comparativas, FAQ,
+  // mensaje del chat demo). Reemplazo genérico recursivo sobre todo el
+  // objeto `t`, solo cuando hay branding activo -- no toca el contenido
+  // default de ALEX IO.
+  const brandifyContent = (node, name) => {
+    if (typeof node === 'string') return node.replace(/ALEX IO/g, name);
+    if (Array.isArray(node)) return node.map((v) => brandifyContent(v, name));
+    if (node && typeof node === 'object') {
+      const out = {};
+      for (const key in node) out[key] = brandifyContent(node[key], name);
+      return out;
+    }
+    return node;
+  };
+
+  const rawT = content[lang] || content['es'];
+  const t = branding ? brandifyContent(rawT, brandName) : rawT;
 
   return (
     <div className="landing-root" style={brandRootStyle}>
@@ -604,7 +622,7 @@ const LandingPage = () => {
             <p style={{fontSize:'14px', fontWeight:800, color:'var(--gold)', marginTop:'36px', fontFamily:'var(--fm)', letterSpacing:'.02em'}}>{t.closing.tagline}</p>
           </section>
 
-          <CloserTrialSection />
+          <CloserTrialSection brandName={brandName} />
         </>
       )}
 
