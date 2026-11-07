@@ -196,7 +196,7 @@ async function handleQRMessage(sock, msg, instanceId) {
         try {
             const { isOwnerAdminMessage, handleOwnerAdminMessage } = require('./whatsapp/ownerAssistantService');
             if (await isOwnerAdminMessage(tenantId, remoteJid)) {
-                await handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenantId, config);
+                await handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenantId, config, msg.key.id);
                 return;
             }
         } catch (e) {
