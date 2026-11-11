@@ -39,7 +39,10 @@ const PLAN_CONFIG = {
 
 // ── PayPal base URL helper ────────────────────────────────────────────────────
 function paypalBase() {
-    return process.env.PAYPAL_ENV === 'live'
+    // Keep checkout and webhook signature verification on the same PayPal
+    // environment. paypalService.js uses PAYPAL_MODE to create orders.
+    const mode = process.env.PAYPAL_MODE || process.env.PAYPAL_ENV || 'sandbox';
+    return mode === 'live'
         ? 'https://api.paypal.com'
         : 'https://api.sandbox.paypal.com';
 }
@@ -399,9 +402,10 @@ router.post('/mercadopago/webhook', async (req, res) => {
 // PAYPAL WEBHOOK  POST /api/payments/paypal/webhook
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/paypal/webhook', async (req, res) => {
-    if (!process.env.PAYPAL_CLIENT_ID) return res.status(503).json({ error: 'PayPal not configured' });
+    if (!process.env.PAYPAL_CLIENT_ID || !process.env.PAYPAL_CLIENT_SECRET || !process.env.PAYPAL_WEBHOOK_ID) return res.status(503).json({ error: 'PayPal not configured' });
 
-    // Verify webhook via PayPal API
+    // Verify webhook via PayPal API. Fail closed unless all required
+    // credentials (including the registered webhook ID) are configured.
     try {
         const accessToken = await getPayPalAccessToken();
         const verifyRes   = await fetch(`${paypalBase()}/v1/notifications/verify-webhook-signature`, {

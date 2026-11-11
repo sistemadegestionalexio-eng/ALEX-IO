@@ -127,7 +127,7 @@ const BillingTab = () => {
     setCheckingOut(true);
     setCheckoutError('');
     try {
-      const { response, data } = await fetchJsonWithApiFallback('/api/billing/create-checkout', {
+      const { response, data } = await fetchJsonWithApiFallback('/api/billing/create-checkout-session', {
         method: 'POST',
         body: JSON.stringify({
           plan: selectedPlan,
