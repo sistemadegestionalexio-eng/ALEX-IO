@@ -34,7 +34,9 @@ const db = () => supabaseAdmin || supabase;
  * messagingRoutes.js -- no hace falta una key nueva.
  */
 const JARBI_VOICE_REPLIES_ENABLED = process.env.JARBI_VOICE_REPLIES_ENABLED !== 'false';
-const JARBI_VOICE = process.env.JARBI_VOICE || 'onyx';
+// 'cedar' -- voz más nueva y de mejor calidad de OpenAI (grave, cálida), mejor
+// encaje para un asistente tipo Jarvis que 'onyx'. Override con JARBI_VOICE.
+const JARBI_VOICE = process.env.JARBI_VOICE || 'cedar';
 
 async function generateSpeechMp3(text) {
     const apiKey = (process.env.OPENAI_KEY || process.env.OPENAI_API_KEY || '').trim();
