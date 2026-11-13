@@ -183,6 +183,25 @@ function normalizeDigits(value) {
 }
 
 /**
+ * 13 nov 2026: los celulares argentinos llevan un "9" extra en el JID real
+ * de WhatsApp (549 + código de área + número) que el número "humano" que
+ * la gente tipea/guarda normalmente NO tiene (54 + código de área +
+ * número, sin el 9) -- confirmado en vivo: el dueño cargó "541160103049"
+ * (12 dígitos, sin 9) pero el JID real que llega es "5491160103049" (13
+ * dígitos, con 9). La comparación exacta de abajo nunca matcheaba, así
+ * que el mensaje del propio dueño caía siempre al bot de ventas en vez de
+ * a Jarbi. Se normaliza a una forma canónica SIN el 9 (si el país es
+ * Argentina, prefijo 54) antes de comparar, para que cargar el número con
+ * o sin el 9 dé exactamente el mismo resultado.
+ */
+function canonicalizePhone(digits) {
+    if (digits.startsWith('549') && digits.length === 13) {
+        return '54' + digits.slice(3); // 5491160103049 -> 541160103049
+    }
+    return digits;
+}
+
+/**
  * 19 oct 2026: owner_admin_phone pasa a aceptar varios números reales,
  * separados por coma (ej. "5491122334455, 5491199887766") -- el dueño
  * pidió poder sumar otro contacto además del suyo, sin agregar columna
@@ -191,13 +210,14 @@ function normalizeDigits(value) {
 function parseOwnerPhones(raw) {
     return String(raw || '')
         .split(',')
-        .map(p => normalizeDigits(p))
+        .map(p => canonicalizePhone(normalizeDigits(p)))
         .filter(Boolean);
 }
 
 /**
  * ¿El remoteJid que escribe coincide con ALGUNO de los números de admin
- * cargados por el tenant? Comparación exacta de dígitos -- sin fuzzy match.
+ * cargados por el tenant? Comparación de dígitos (canonicalizados para el
+ * caso argentino) -- sin fuzzy match más allá de eso.
  */
 async function isOwnerAdminMessage(tenantId, remoteJid) {
     if (!tenantId || !remoteJid) return false;
@@ -213,7 +233,7 @@ async function isOwnerAdminMessage(tenantId, remoteJid) {
     const ownerDigitsList = parseOwnerPhones(settings.owner_admin_phone);
     if (ownerDigitsList.length === 0) return false;
 
-    const jidDigits = normalizeDigits(String(remoteJid).split('@')[0]);
+    const jidDigits = canonicalizePhone(normalizeDigits(String(remoteJid).split('@')[0]));
     return jidDigits.length > 0 && ownerDigitsList.includes(jidDigits);
 }
 
