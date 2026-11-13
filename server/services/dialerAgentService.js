@@ -18,6 +18,7 @@ const { processLeadAsync } = require('./leadProcessor');
 const { MODELS } = require('../config/aiModels');
 const { scoreLead } = require('./scoringService');
 const { pickAvailableHumanAgent } = require('./dialerCallCenterService');
+const { logAgentAction } = require('../utils/agentActionLog');
 
 const db = () => supabaseAdmin || supabase;
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
@@ -104,6 +105,7 @@ async function executeDialerTool(name, args, context) {
                 updated_at: new Date().toISOString()
             }).eq('id', callLogId);
         }
+        logAgentAction({ tenantId, agentName: 'dialer', actionType: 'payment_commitment', summary: `Compromiso de pago: $${amount} para ${commitmentDate}`, metadata: { amount, commitmentDate, callLogId } });
         return { recorded: true, amount, commitment_date: commitmentDate };
     }
 
@@ -123,6 +125,7 @@ async function executeDialerTool(name, args, context) {
                 ], 'dialer');
             } catch (_) { /* best-effort, no bloquea el resultado de la tool */ }
         }
+        logAgentAction({ tenantId, agentName: 'dialer', actionType: 'sale_outcome', summary: `Resultado de venta: calificado=${outcome.qualified}, cerrado=${outcome.closed}`, metadata: { callLogId, ...outcome } });
         return { recorded: true, ...outcome };
     }
 
@@ -149,6 +152,7 @@ async function executeDialerTool(name, args, context) {
         if (callLogId) {
             await db().from('dialer_call_log').update({ transferred_to_human: true, updated_at: new Date().toISOString() }).eq('id', callLogId);
         }
+        logAgentAction({ tenantId, agentName: 'dialer', actionType: 'transfer_to_human', summary: `Transferido a ${agent.name}: ${args.reason || 'sin especificar'}`, metadata: { callLogId, score: scoreResult.score } });
         return { transfer_requested: true, agentPhone: agent.phone_number, agentName: agent.name, reason: args.reason || 'sin especificar' };
     }
 

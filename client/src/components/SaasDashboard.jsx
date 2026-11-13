@@ -40,6 +40,7 @@ import CrmProTab from './CrmProTab';
 import TeamTab from './TeamTab';
 import InclusiveInsights from './dashboard/InclusiveInsights';
 import MyConnectors from './dashboard/MyConnectors';
+import AgentActivity from './dashboard/AgentActivity';
 import SettingsTab from './SettingsTab';
 import LiveChat from './LiveChat';
 import BroadcastCampaign from './BroadcastCampaign';
@@ -271,6 +272,7 @@ const SaasDashboard = ({ isTeamMember = false, isCloserMode = false }) => {
     { id: 'appointments', label: '4. Agenda de Citas', icon: Calendar },
     { id: 'courses', label: 'Cursos y Capacitaciones', icon: GraduationCap },
     { id: 'intelligence', label: t('nav.analytics'), icon: BarChart3 },
+    { id: 'agent-activity', label: 'Actividad de mis Agentes IA', icon: Activity },
     ...(isTeamMember ? [] : [
       { id: 'team', label: 'Equipo', icon: Users },
       { id: 'billing', label: t('nav.billing'), icon: CreditCard },
@@ -339,6 +341,8 @@ const SaasDashboard = ({ isTeamMember = false, isCloserMode = false }) => {
         return <CustomerSupport />;
       case 'intelligence':
         return <EnterpriseAnalytics />;
+      case 'agent-activity':
+        return <AgentActivity />;
       case 'knowledge':
         return <KnowledgeBase instanceId={selectedBotId} tenantId={localStorage.getItem('alex_io_tenant')} />;
       case 'leads':

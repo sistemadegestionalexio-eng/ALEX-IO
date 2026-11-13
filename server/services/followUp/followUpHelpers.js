@@ -17,6 +17,14 @@ const { loadInstanceConfig } = require('../instanceLoader');
 const optOutService = require('../optOutService');
 const { callSequentialFallback, stripJsonFences } = require('../llmProviderCaller');
 const { FALLBACK_CHAINS } = require('../../config/aiModels');
+const { logAgentAction } = require('../../utils/agentActionLog');
+
+// Últimos 4 dígitos solamente -- mismo criterio de no exponer de más que
+// last4OfCredential() en Wolf, acá aplicado al teléfono del cliente final.
+function maskPhone(phone) {
+    const digits = String(phone || '').replace(/\D/g, '');
+    return digits.length > 4 ? `***${digits.slice(-4)}` : digits;
+}
 
 const db = () => supabaseAdmin || supabase;
 
@@ -303,8 +311,10 @@ async function sendFollowUp({ tenantId, instanceId, phone, message, lastMessageA
         if (!message) return { sent: false, reason: 'missing_message' };
         try {
             await adapter.sendMessage(phone, message);
+            logAgentAction({ tenantId, agentName: 'seguimiento', actionType: 'whatsapp_sent', target: maskPhone(phone), summary: message.slice(0, 200), metadata: { mode: 'free_text' } });
             return { sent: true, mode: 'free_text' };
         } catch (err) {
+            logAgentAction({ tenantId, agentName: 'seguimiento', actionType: 'whatsapp_sent', target: maskPhone(phone), status: 'failed', summary: err.message });
             return { sent: false, reason: err.message };
         }
     }
@@ -318,8 +328,10 @@ async function sendFollowUp({ tenantId, instanceId, phone, message, lastMessageA
     if (withinWindow && message) {
         try {
             await adapter.sendMessage(phone, message);
+            logAgentAction({ tenantId, agentName: 'seguimiento', actionType: 'whatsapp_sent', target: maskPhone(phone), summary: message.slice(0, 200), metadata: { mode: 'free_text_within_24h' } });
             return { sent: true, mode: 'free_text_within_24h' };
         } catch (err) {
+            logAgentAction({ tenantId, agentName: 'seguimiento', actionType: 'whatsapp_sent', target: maskPhone(phone), status: 'failed', summary: err.message });
             return { sent: false, reason: err.message };
         }
     }
@@ -340,8 +352,10 @@ async function sendFollowUp({ tenantId, instanceId, phone, message, lastMessageA
         } else {
             return { sent: false, reason: 'adapter_has_no_template_method' };
         }
+        logAgentAction({ tenantId, agentName: 'seguimiento', actionType: 'whatsapp_sent', target: maskPhone(phone), summary: `Template: ${templateName}`, metadata: { mode: 'template', templateName } });
         return { sent: true, mode: 'template' };
     } catch (err) {
+        logAgentAction({ tenantId, agentName: 'seguimiento', actionType: 'whatsapp_sent', target: maskPhone(phone), status: 'failed', summary: err.message, metadata: { templateName } });
         return { sent: false, reason: err.message };
     }
 }

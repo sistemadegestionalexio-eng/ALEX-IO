@@ -16,6 +16,7 @@
  */
 const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { queryKnowledgeBase } = require('./ragService');
+const { logAgentAction } = require('../utils/agentActionLog');
 
 const db = () => supabaseAdmin || supabase;
 
@@ -91,6 +92,7 @@ async function executeSupportTool(name, args, context) {
                 updated_at: new Date().toISOString()
             }).eq('id', callLogId).eq('tenant_id', tenantId);
         }
+        logAgentAction({ tenantId, agentName: 'soporte', actionType: 'resolution_logged', summary, metadata: { resolved, category, callLogId } });
         return { recorded: true, resolved, summary };
     }
 
@@ -101,6 +103,7 @@ async function executeSupportTool(name, args, context) {
                 updated_at: new Date().toISOString()
             }).eq('id', callLogId).eq('tenant_id', tenantId);
         }
+        logAgentAction({ tenantId, agentName: 'soporte', actionType: 'transfer_to_human', summary: args.reason || 'sin especificar', metadata: { callLogId } });
         return { transfer_requested: true, reason: args.reason || 'sin especificar' };
     }
 
