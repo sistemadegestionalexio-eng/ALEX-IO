@@ -149,6 +149,21 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                     fetchDiagnostics()
                 ]);
 
+                // 13 nov 2026: antes, si la instancia YA existía y cargaba en
+                // qr_ready/connecting (el caso normal, no "notFound"), el
+                // polling REST nunca arrancaba -- el QR en pantalla dependía
+                // 100% de que el socket.io empujara 'wa_qr' a tiempo. Baileys
+                // rota el QR cada ~20s del lado del servidor; si el socket
+                // fallaba un evento (o tardaba en conectar), el usuario
+                // escaneaba un QR que el backend ya había invalidado --
+                // "no se pudo vincular el dispositivo" casi al instante.
+                // Este polling es la red de respaldo del socket, no su
+                // reemplazo.
+                const loadedStatus = (waStatusResult?.data?.status || '').toUpperCase();
+                if (waStatusResult?.ok && loadedStatus !== 'READY' && loadedStatus !== 'ONLINE') {
+                    startPolling(instanceId);
+                }
+
                 if (!autoConnectAttemptedRef.current && waStatusResult?.notFound) {
                     autoConnectAttemptedRef.current = true;
                     try {
