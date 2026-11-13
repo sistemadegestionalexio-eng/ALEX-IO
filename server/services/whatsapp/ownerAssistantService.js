@@ -202,6 +202,45 @@ function canonicalizePhone(digits) {
 }
 
 /**
+ * 13 nov 2026: el fix de arriba (el "9" argentino) no alcanza -- confirmado
+ * en vivo con un log de debug: WhatsApp ya no manda el número de teléfono
+ * real en el remoteJid para chats privados, manda un LID ("ID vinculado",
+ * ej. "71743871938759@lid"), un identificador opaco sin relación numérica
+ * con el teléfono real. Ninguna normalización de dígitos puede resolver
+ * esto -- no hay ningún número ahí para comparar.
+ *
+ * Esta versión de Baileys (6.17.16) no trae un mapeo LID->teléfono interno
+ * (confirmado leyendo el código de la librería: solo existe el evento
+ * 'chats.phoneNumberShare', que dispara nada más que ante un mensaje de
+ * protocolo SHARE_PHONE_NUMBER explícito, no en mensajes normales). La
+ * forma real de resolverlo con lo que la librería SÍ expone es al revés:
+ * en vez de pedirle a WhatsApp "¿de quién es este LID?", preguntarle "¿qué
+ * JID le corresponde HOY a este número de teléfono?" vía sock.onWhatsApp()
+ * (USync query real contra WhatsApp) -- la respuesta puede ser un LID si
+ * ese es el identificador que WhatsApp usa para ese contacto. Se cachea
+ * por teléfono (TTL 15 min) para no pegarle a WhatsApp en cada mensaje.
+ */
+const ownerJidCache = new Map(); // phoneDigits -> { jid, resolvedAt }
+const OWNER_JID_CACHE_TTL_MS = 15 * 60 * 1000;
+
+async function resolveOwnerPhoneJid(sock, phoneDigits) {
+    const cached = ownerJidCache.get(phoneDigits);
+    if (cached && Date.now() - cached.resolvedAt < OWNER_JID_CACHE_TTL_MS) {
+        return cached.jid;
+    }
+    if (!sock || typeof sock.onWhatsApp !== 'function') return null;
+    try {
+        const results = await sock.onWhatsApp(phoneDigits);
+        const jid = results?.[0]?.jid || null;
+        if (jid) ownerJidCache.set(phoneDigits, { jid, resolvedAt: Date.now() });
+        return jid;
+    } catch (err) {
+        console.warn(`⚠️ [OwnerAssistant] No se pudo resolver el JID real de ${phoneDigits.substring(0, 4)}...:`, err.message);
+        return null;
+    }
+}
+
+/**
  * 19 oct 2026: owner_admin_phone pasa a aceptar varios números reales,
  * separados por coma (ej. "5491122334455, 5491199887766") -- el dueño
  * pidió poder sumar otro contacto además del suyo, sin agregar columna
@@ -216,10 +255,15 @@ function parseOwnerPhones(raw) {
 
 /**
  * ¿El remoteJid que escribe coincide con ALGUNO de los números de admin
- * cargados por el tenant? Comparación de dígitos (canonicalizados para el
- * caso argentino) -- sin fuzzy match más allá de eso.
+ * cargados por el tenant? Primero intenta comparación directa de dígitos
+ * (canonicalizada para el caso argentino) -- válida cuando WhatsApp todavía
+ * manda un JID con el número real. Si eso no matchea (típico hoy: el JID
+ * es un LID, ej. "71743871938759@lid", sin relación numérica con el
+ * teléfono), resuelve cada número de admin a su JID real vía
+ * sock.onWhatsApp() y compara contra ESE valor -- `sock` es opcional para
+ * no romper callers viejos, pero sin él este fallback no puede correr.
  */
-async function isOwnerAdminMessage(tenantId, remoteJid) {
+async function isOwnerAdminMessage(tenantId, remoteJid, sock) {
     if (!tenantId || !remoteJid) return false;
 
     const { data: settings, error } = await db()
@@ -234,7 +278,16 @@ async function isOwnerAdminMessage(tenantId, remoteJid) {
     if (ownerDigitsList.length === 0) return false;
 
     const jidDigits = canonicalizePhone(normalizeDigits(String(remoteJid).split('@')[0]));
-    return jidDigits.length > 0 && ownerDigitsList.includes(jidDigits);
+    if (jidDigits.length > 0 && ownerDigitsList.includes(jidDigits)) return true;
+
+    if (!sock) return false;
+    const { jidNormalizedUser } = require('@whiskeysockets/baileys');
+    const normalizedRemote = jidNormalizedUser(String(remoteJid));
+    for (const ownerDigits of ownerDigitsList) {
+        const resolvedJid = await resolveOwnerPhoneJid(sock, ownerDigits);
+        if (resolvedJid && jidNormalizedUser(resolvedJid) === normalizedRemote) return true;
+    }
+    return false;
 }
 
 // Mismo criterio que isBaileysDisconnected() de followUpAgentService.js

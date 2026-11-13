@@ -95,12 +95,6 @@ async function handleQRMessage(sock, msg, instanceId) {
     const remoteJid = msg.key.remoteJid;
     if (!remoteJid || remoteJid === 'status@broadcast' || remoteJid.endsWith('@newsletter')) return;
 
-    // 13 nov 2026: diagnóstico temporal -- Jarbi no está matcheando al dueño
-    // a pesar del fix del "9" argentino. Imprime el key completo para ver
-    // si remoteJid viene como LID (ID interno de WhatsApp, no el número de
-    // teléfono real) en vez de @s.whatsapp.net -- sacar una vez confirmado.
-    console.log(`🔍 [DEBUG-JARBI] [${instanceId}] msg.key completo:`, JSON.stringify(msg.key));
-
     // Ignorar mensajes de grupos para evitar loops y consumo excesivo (Configurable)
     const ignoreGroups = process.env.WHATSAPP_IGNORE_GROUPS !== 'false'; // Por defecto true, permite 'false' para activar
     if (ignoreGroups && remoteJid.endsWith('@g.us')) {
@@ -201,7 +195,7 @@ async function handleQRMessage(sock, msg, instanceId) {
     if (tenantId && isSupabaseEnabled) {
         try {
             const { isOwnerAdminMessage, handleOwnerAdminMessage } = require('./whatsapp/ownerAssistantService');
-            if (await isOwnerAdminMessage(tenantId, remoteJid)) {
+            if (await isOwnerAdminMessage(tenantId, remoteJid, sock)) {
                 await handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenantId, config, msg.key.id);
                 return;
             }
