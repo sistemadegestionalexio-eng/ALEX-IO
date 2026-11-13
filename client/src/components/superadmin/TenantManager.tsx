@@ -33,6 +33,20 @@ const TenantManager = ({ tenants, workers, fetchTenants }) => {
         }
     };
 
+    const handleResetBots = async (tenant) => {
+        if (!confirm(`¿Resetear TODOS los bots de WhatsApp de ${tenant.email}?\n\nEsto borra y recrea cada bot del canal WhatsApp (conserva nombre/prompt/voz) -- el cliente va a tener que volver a escanear el QR de cada uno. No toca bots de otros canales (Instagram, Meta, voz).\n\nUsar solo si un bot quedó trabado sin generar QR y no hay otra forma de arreglarlo.`)) return;
+
+        try {
+            const { data } = await api.post(`/api/superadmin/tenants/${tenant.tenant_id}/bots/reset-all`);
+            const resetCount = (data.reset || []).filter(r => r.status === 'reset').length;
+            const errorCount = (data.reset || []).filter(r => r.status === 'error').length;
+            alert(`Listo: ${resetCount} bot(s) reseteado(s)${errorCount ? `, ${errorCount} con error (revisar consola)` : ''}.\nEl cliente debe entrar a "3. Conectar Canales" de cada uno y escanear el QR nuevo.`);
+            if (errorCount) console.warn('[ResetBots] errores:', data.reset.filter(r => r.status === 'error'));
+        } catch (err) {
+            alert('Error al resetear bots: ' + (err.response?.data?.error || err.message));
+        }
+    };
+
     const handleDelete = async (tenant) => {
         const confirmName = prompt(`⚠️ PELIGRO: Vas a ELIMINAR permanentemente a ${tenant.email}.\nEsto borrará todos sus bots, configuraciones y usuarios.\n\nEscribe "ELIMINAR" para confirmar:`);
         if (confirmName !== 'ELIMINAR') {
@@ -97,6 +111,9 @@ const TenantManager = ({ tenants, workers, fetchTenants }) => {
                                     </button>
                                     <button onClick={() => setEditingTenant({...t})} className="text-xs px-2 py-1 bg-blue-600 hover:bg-blue-500 rounded text-white">
                                         Editar
+                                    </button>
+                                    <button onClick={() => handleResetBots(t)} className="text-xs px-2 py-1 bg-amber-700 hover:bg-amber-600 rounded text-white" title="Borra y recrea todos los bots de WhatsApp de este cliente -- usar si un bot quedó trabado sin generar QR">
+                                        Resetear WhatsApp
                                     </button>
                                     <button onClick={() => handleDelete(t)} className="text-xs px-2 py-1 bg-red-700 hover:bg-red-600 rounded text-white" title="Eliminar Cliente">
                                         Eliminar
