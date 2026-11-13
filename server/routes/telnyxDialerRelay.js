@@ -95,12 +95,25 @@ router.post('/answered', async (req, res) => {
     // marcarlo acá mismo, con el campaignId que nosotros mismos pusimos en
     // la query string y que Telnyx nos devuelve intacto). Best-effort, no
     // bloquea la respuesta TeXML si falla.
-    if (req.query.campaignId && req.query.tenantId) {
-        db().from('dialer_call_log')
+    // 8 nov 2026 (bug real encontrado con 2 llamadas de prueba sin campaña):
+    // `req.query.campaignId` llega como STRING VACÍO (no undefined) cuando
+    // initiateOutboundCall() se llama sin campaignId -- '' es falsy en JS,
+    // así que `if (campaignId && tenantId)` se salteaba entero y el status
+    // se quedaba en 'initiated' para siempre en llamadas ad-hoc/de prueba
+    // (los call logs reales de campaña, que siempre llevan campaignId, no
+    // tenían este problema). Ahora cubre los dos casos: si hay campaignId
+    // lo usa para filtrar (igual que antes), si no hay, matchea por
+    // campaign_id NULL -- nunca mezcla una llamada de campaña con una
+    // ad-hoc aunque ambas estén "initiated" para el mismo tenant.
+    if (req.query.tenantId) {
+        let query = db().from('dialer_call_log')
             .update({ status: 'answered', updated_at: new Date().toISOString() })
-            .eq('campaign_id', req.query.campaignId)
             .eq('tenant_id', req.query.tenantId)
-            .eq('status', 'initiated')
+            .eq('status', 'initiated');
+        query = req.query.campaignId
+            ? query.eq('campaign_id', req.query.campaignId)
+            : query.is('campaign_id', null);
+        query
             .then(({ error }) => {
                 if (error) console.warn('[TelnyxDialerRelay] No se pudo marcar answered:', error.message);
             })

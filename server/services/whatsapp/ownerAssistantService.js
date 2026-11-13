@@ -14,8 +14,39 @@
 const { supabase, supabaseAdmin } = require('../supabaseClient');
 const { callSequentialFallback } = require('../llmProviderCaller');
 const { FALLBACK_CHAINS } = require('../../config/aiModels');
+const { isWolfConfigured, callWolfTurn, confirmWolfApproval } = require('./wolfClient');
 
 const db = () => supabaseAdmin || supabase;
+
+/**
+ * 7 nov 2026 (plan Wolf/Franqui, Fase 1): acciones sensibles que Wolf deja
+ * en pending_approval (agendar/confirmar/cancelar un turno) necesitan que
+ * el dueño responda "sí" en un mensaje SIGUIENTE para ejecutarse de verdad
+ * -- este Map guarda la última aprobación pendiente por conversación
+ * (tenantId:remoteJid) mientras se espera esa confirmación.
+ *
+ * En memoria a propósito, mismo patrón ya usado en este archivo para
+ * estado efímero de corta vida (ver conversationStateService.isBotPaused
+ * en whatsappSaas.js) -- no vale la pena una tabla nueva para algo que
+ * expira solo en minutos (ver WOLF_APPROVAL_TTL_MS abajo) y que, por
+ * workerOwnership.js, siempre lo atiende el mismo worker para un mismo
+ * tenant. Si el proceso reinicia con una aprobación en vuelo, se pierde --
+ * el dueño simplemente vuelve a pedir la acción.
+ */
+const pendingWolfApprovals = new Map();
+const WOLF_APPROVAL_TTL_MS = 5 * 60 * 1000;
+
+function pendingApprovalKey(tenantId, remoteJid) {
+    return `${tenantId}:${remoteJid}`;
+}
+
+function isConfirmReply(text) {
+    return /^\s*(si|sí|confirmo|dale|ok|okay|correcto|afirmativo)\s*[.!]*\s*$/i.test(String(text || ''));
+}
+
+function isCancelReply(text) {
+    return /^\s*(no|cancelar|cancela|anula|anular)\s*[.!]*\s*$/i.test(String(text || ''));
+}
 
 function normalizeDigits(value) {
     return String(value || '').replace(/\D/g, '');
@@ -146,10 +177,77 @@ Si la pregunta no se puede responder con estos datos, decilo con honestidad en v
     return result.text;
 }
 
-async function handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenantId, config) {
+/**
+ * Si hay una aprobación de Wolf pendiente para esta conversación y el texto
+ * es un sí/no claro, la resuelve y devuelve el texto de respuesta. Devuelve
+ * null si no aplica (no hay pendiente, o el texto no es un sí/no) -- en ese
+ * caso el mensaje sigue su curso normal (Wolf de nuevo, o el Q&A viejo).
+ */
+async function tryResolvePendingApproval(tenantId, remoteJid, text) {
+    const key = pendingApprovalKey(tenantId, remoteJid);
+    const pending = pendingWolfApprovals.get(key);
+    if (!pending) return null;
+
+    if (Date.now() > pending.expiresAt) {
+        pendingWolfApprovals.delete(key);
+        return null; // venció -- tratar el mensaje como uno nuevo, no como confirmación.
+    }
+
+    if (isCancelReply(text)) {
+        pendingWolfApprovals.delete(key);
+        return 'Listo, no hice nada -- quedó cancelado.';
+    }
+
+    if (!isConfirmReply(text)) return null;
+
+    pendingWolfApprovals.delete(key);
+    try {
+        await confirmWolfApproval(tenantId, pending.approvalId, pending.token, pending.action, pending.params);
+        return '✅ Listo, lo confirmé y ya se ejecutó.';
+    } catch (err) {
+        console.error(`⚠️ [OwnerAssistant] Error confirmando aprobación de Wolf (tenant ${String(tenantId).substring(0, 8)}...):`, err.message);
+        return `No pude confirmarlo: ${err.message}`;
+    }
+}
+
+/**
+ * Intenta resolver el mensaje con Wolf (el orquestador que puede ejecutar
+ * acciones reales -- agendar, cotizar, etc., no solo responder preguntas).
+ * Devuelve el texto de respuesta, o null si Wolf no está configurado o
+ * falló -- en ese caso el caller sigue con el Q&A viejo en el mismo turno.
+ */
+async function tryWolfTurn(tenantId, remoteJid, text, idempotencyKey) {
+    if (!isWolfConfigured()) return null;
+    try {
+        const { reply, pendingApprovals } = await callWolfTurn(tenantId, text, idempotencyKey);
+        if (Array.isArray(pendingApprovals) && pendingApprovals.length > 0) {
+            // v1: una sola aprobación pendiente por conversación -- si Wolf
+            // deja varias en un mismo turno (no esperado hoy, su propio
+            // SYSTEM_PROMPT pide confirmación antes de seguir), se guarda
+            // la última y las demás quedan sin confirmar explícitamente
+            // por este canal (siguen vivas del lado de Wolf hasta expirar).
+            const last = pendingApprovals[pendingApprovals.length - 1];
+            pendingWolfApprovals.set(pendingApprovalKey(tenantId, remoteJid), {
+                approvalId: last.approvalId,
+                token: last.token,
+                action: last.action,
+                params: last.params,
+                expiresAt: Date.now() + WOLF_APPROVAL_TTL_MS
+            });
+        }
+        return reply;
+    } catch (err) {
+        console.warn(`⚠️ [OwnerAssistant] Wolf no disponible (tenant ${String(tenantId).substring(0, 8)}...), cayendo al Q&A viejo:`, err.message);
+        return null;
+    }
+}
+
+async function handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenantId, config, messageId) {
     let reply;
     try {
-        reply = await tryKeywordResponse(text, tenantId);
+        reply = await tryResolvePendingApproval(tenantId, remoteJid, text);
+        if (!reply) reply = await tryWolfTurn(tenantId, remoteJid, text, messageId || `${instanceId}:${remoteJid}:${Date.now()}`);
+        if (!reply) reply = await tryKeywordResponse(text, tenantId);
         if (!reply) reply = await answerWithAI(text, tenantId, config?.companyName);
     } catch (err) {
         console.error(`⚠️ [OwnerAssistant] Error respondiendo al dueño (tenant ${String(tenantId).substring(0, 8)}...):`, err.message);

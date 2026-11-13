@@ -328,14 +328,27 @@ async function rescheduleAppointment(tenantId, appointmentId, newStartTime) {
         throw new Error(`Appointment not found: ${fetchError?.message}`);
     }
 
-    const { data: service } = await db.from('services').select('duration_minutes').eq('id', apt.service_id).maybeSingle();
+    const { data: service } = await db.from('services').select('duration_minutes, buffer_minutes').eq('id', apt.service_id).maybeSingle();
     const duration = service?.duration_minutes || 30;
+    const bufferMs = (service?.buffer_minutes || 0) * 60 * 1000;
     const newStart = new Date(newStartTime);
     if (isNaN(newStart.getTime())) throw new Error('Fecha/hora nueva inválida.');
     const newEnd = new Date(newStart.getTime() + duration * 60 * 1000);
 
-    // Mismo chequeo de conflicto real que createAppointment(), excluyendo
-    // este mismo turno (si no, siempre "chocaría" contra sí mismo).
+    // 7 nov 2026 (auditoría Wolf/Franqui): mismo chequeo de feriado/
+    // vacaciones puntual que createAppointment() ya aplica -- reprogramar
+    // no lo tenía, así que un caller "a ciegas" (API externa, Wolf) podía
+    // mover un turno justo al día libre del profesional.
+    const { data: provider } = await db.from('providers').select('schedule_exceptions').eq('id', apt.provider_id).maybeSingle();
+    const exceptions = Array.isArray(provider?.schedule_exceptions) ? provider.schedule_exceptions : [];
+    const dateKey = `${newStart.getFullYear()}-${String(newStart.getMonth() + 1).padStart(2, '0')}-${String(newStart.getDate()).padStart(2, '0')}`;
+    if (exceptions.some(ex => ex && ex.date === dateKey)) {
+        throw new Error('El profesional no trabaja ese día (feriado/vacaciones). Elegí otra fecha.');
+    }
+
+    // Mismo chequeo de conflicto real que createAppointment() (incluido el
+    // buffer de limpieza del servicio), excluyendo este mismo turno (si
+    // no, siempre "chocaría" contra sí mismo).
     const { data: overlapping, error: conflictError } = await db
         .from('appointments')
         .select('id')
@@ -343,7 +356,7 @@ async function rescheduleAppointment(tenantId, appointmentId, newStartTime) {
         .neq('id', appointmentId)
         .neq('status', 'cancelled')
         .lt('start_time', newEnd.toISOString())
-        .gt('end_time', newStart.toISOString());
+        .gt('end_time', new Date(newStart.getTime() - bufferMs).toISOString());
     if (conflictError) {
         throw new Error(`Conflict validation failed: ${conflictError.message}`);
     }
@@ -356,6 +369,15 @@ async function rescheduleAppointment(tenantId, appointmentId, newStartTime) {
         .update({ start_time: newStart.toISOString(), end_time: newEnd.toISOString(), status: 'pending', updated_at: new Date().toISOString() })
         .eq('id', appointmentId);
     if (updateError) {
+        // 7 nov 2026 (auditoría Wolf/Franqui): mismo caso que createAppointment()
+        // -- dos requests simultáneas pueden pasar el SELECT de arriba antes
+        // de que cualquiera actualice; el EXCLUDE constraint de
+        // 78_APPOINTMENT_OVERLAP_CONSTRAINT.sql rechaza el segundo UPDATE acá
+        // (23P01). Sin este catch, el error crudo de Postgres se filtraba tal
+        // cual hacia el endpoint REST nuevo (PUT /appointments/:id/reschedule).
+        if (updateError.code === '23P01') {
+            throw new Error('El nuevo horario ya está ocupado. Elegí otro horario disponible.');
+        }
         throw new Error(`Failed to reschedule appointment: ${updateError.message}`);
     }
 

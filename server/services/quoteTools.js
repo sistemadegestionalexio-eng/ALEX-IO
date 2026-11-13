@@ -122,7 +122,14 @@ async function executeQuoteTool(toolName, args, context) {
                 const resolved = resolveUniquePricedService(await findPricedServicesByName(db, it.service_name), it.service_name);
                 if (resolved.error) return resolved;
                 const svc = resolved.match;
-                const quantity = Number(it.quantity) > 0 ? Number(it.quantity) : 1;
+                // 7 nov 2026 (auditoría Wolf/Franqui): sin tope ni chequeo de
+                // finitud, un quantity extremo (ej. 1e300, o Infinity vía un
+                // cliente que no sanitiza JSON) se propagaba a totalAmount y
+                // al PDF -- nunca pasaba por la validación implícita que
+                // antes imponía la ventana de contexto del LLM cuando esta
+                // tool solo se llamaba por function-calling.
+                const rawQty = Number(it.quantity);
+                const quantity = Number.isFinite(rawQty) && rawQty > 0 && rawQty <= 1000 ? rawQty : 1;
                 const unitPrice = Number(svc.price);
                 // Cálculo determinístico en JS -- nunca dejar que el LLM haga esta cuenta.
                 const lineAmount = Math.round(unitPrice * quantity * 100) / 100;
