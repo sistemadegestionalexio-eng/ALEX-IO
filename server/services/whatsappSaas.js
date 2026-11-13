@@ -672,6 +672,27 @@ const startBotInstance = async (instanceId, config, res = null) => {
         throw new Error(errMsg);
     }
 
+    // ── MAX_BOTS_PER_TENANT (13 nov 2026 -- blast-radius containment) ────────
+    // El cap global de arriba protege la memoria del proceso, pero no evita
+    // que UN tenant reconectando en loop (o con muchos bots mal configurados)
+    // consuma todo el cupo de MAX_BOTS y deje sin lugar a los demás tenants
+    // en el mismo proceso compartido. Default bajo a propósito -- un tenant
+    // real raramente necesita más de un puñado de bots simultáneos; se
+    // puede subir por env var sin tocar código si hace falta.
+    const MAX_BOTS_PER_TENANT = parseInt(process.env.MAX_BOTS_PER_TENANT || '5', 10);
+    if (config.tenantId && !activeSessions.has(instanceId)) {
+        let tenantActiveCount = 0;
+        for (const cfg of clientConfigs.values()) {
+            if (cfg?.tenantId === config.tenantId) tenantActiveCount++;
+        }
+        if (tenantActiveCount >= MAX_BOTS_PER_TENANT) {
+            const errMsg = `Límite de ${MAX_BOTS_PER_TENANT} bots simultáneos por cuenta alcanzado. Borrá o pausá alguno antes de crear otro.`;
+            console.error(`🚫 [MAX_BOTS_PER_TENANT] tenant ${config.tenantId} en ${tenantActiveCount}/${MAX_BOTS_PER_TENANT}`);
+            if (res) return res.status(429).json({ error: errMsg, code: 'TENANT_BOT_LIMIT_REACHED' });
+            throw new Error(errMsg);
+        }
+    }
+
     // Baileys requires a special flow for QR generation
     if (provider === 'baileys') {
         const isolationManager = require('../utils/tenantIsolation');
