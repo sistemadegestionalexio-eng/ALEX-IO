@@ -237,4 +237,51 @@ Reglas:
     }
 });
 
+/**
+ * 13 nov 2026 -- "voz de Jarbi": Wolf genera el audio (OpenAI TTS) y lo
+ * manda acá en base64; este endpoint solo lo decodifica y lo entrega al
+ * adapter real. BaileysAdapter.sendVoiceNote() ya existía (adapterFactory.js,
+ * construido contra MP3 de OpenAI, ptt:false a propósito -- "evita los
+ * requerimientos estrictos de FFmpeg de Baileys y errores 400 del CDN")
+ * pero nunca tenía ningún caller -- este es el primer uso real.
+ * Solo Baileys soporta esto hoy (los demás adapters no implementan
+ * sendVoiceNote) -- se valida explícito en vez de fallar con un error
+ * críptico de "sendVoiceNote is not a function".
+ */
+router.post('/messages/send-voice', async (req, res) => {
+    try {
+        const { instanceId, remoteJid, audioBase64 } = req.body;
+        if (!instanceId || !remoteJid || !audioBase64) {
+            return res.status(400).json({ error: 'Faltan parámetros (instanceId, remoteJid, audioBase64)' });
+        }
+
+        const adapter = activeSessions.get(instanceId);
+        if (!adapter) return res.status(404).json({ error: 'El bot no está en línea' });
+        if (typeof adapter.sendVoiceNote !== 'function') {
+            return res.status(400).json({ error: 'Este canal no soporta notas de voz todavía (solo WhatsApp/Baileys)' });
+        }
+
+        const buffer = Buffer.from(audioBase64, 'base64');
+        await adapter.sendVoiceNote(remoteJid, buffer);
+
+        const config = clientConfigs.get(instanceId) || {};
+        const tenantId = config.tenantId;
+        if (tenantId && global.isSupabaseEnabled) {
+            await supabase.from('messages').insert({
+                instance_id: instanceId,
+                tenant_id: tenantId,
+                remote_jid: remoteJid,
+                direction: 'OUTBOUND',
+                message_type: 'voice_note',
+                content: '[nota de voz]'
+            });
+        }
+
+        res.json({ success: true });
+    } catch (err) {
+        console.error('❌ Error enviando nota de voz:', err);
+        res.status(500).json({ error: 'Error del servidor enviando la nota de voz' });
+    }
+});
+
 module.exports = router;
