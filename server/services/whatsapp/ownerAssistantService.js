@@ -53,6 +53,44 @@ async function generateSpeechMp3(text) {
 }
 
 /**
+ * "Voz propia" de Jarbi (13 nov 2026, etapa 2 del roadmap, adelantada a
+ * pedido explícito del dueño) -- la PC del dueño con GPU real corre
+ * VibeVoice-community (1.5B) detrás de un DDNS, y acá se la consulta
+ * PRIMERO; si no responde a tiempo (apagada, sin internet, lo que sea)
+ * se cae automático a generateSpeechMp3() (voz de stock de OpenAI, ya
+ * en producción) -- mismo principio de cascada que ya se usa en todo el
+ * ecosistema (el cascade de LLMs de Wolf, los providers de kika), para
+ * que la falta de disponibilidad de una PC casera nunca tumbe la voz.
+ *
+ * Contrato con el servidor de la PC (ver el script aparte que corre
+ * ahí): POST {JARBI_HOME_GPU_URL}/clone, body {text}, header
+ * Authorization: Bearer {JARBI_HOME_GPU_TOKEN}, devuelve el audio
+ * (mp3) crudo en el body.
+ */
+async function generateSpeechFromHomeGpu(text) {
+    const url = (process.env.JARBI_HOME_GPU_URL || '').trim();
+    const token = (process.env.JARBI_HOME_GPU_TOKEN || '').trim();
+    if (!url || !token || !text) return null;
+    const timeoutMs = Number(process.env.JARBI_HOME_GPU_TIMEOUT_MS || 15000);
+    try {
+        const res = await axios.post(
+            `${url.replace(/\/+$/, '')}/clone`,
+            { text: text.slice(0, 4000) },
+            { headers: { Authorization: `Bearer ${token}` }, responseType: 'arraybuffer', timeout: timeoutMs }
+        );
+        return Buffer.from(res.data);
+    } catch (err) {
+        console.warn('⚠️ [OwnerAssistant] Voz propia (PC del dueño) no respondió a tiempo, cae a la voz de OpenAI:', err.message);
+        return null;
+    }
+}
+
+/** Cascada real: PC del dueño primero, OpenAI como respaldo. */
+async function generateJarbiVoice(text) {
+    return (await generateSpeechFromHomeGpu(text)) || (await generateSpeechMp3(text));
+}
+
+/**
  * Ecualizador (13 nov 2026, pedido del dueño: "le falta un ecualizador
  * como tiene ElevenLabs"). No es el mismo mecanismo que ElevenLabs (el
  * de ellos es parte de su propio modelo entrenado, no un filtro aparte)
@@ -352,7 +390,7 @@ async function handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenant
     }
 
     if (JARBI_VOICE_REPLIES_ENABLED) {
-        let audioBuffer = await generateSpeechMp3(reply);
+        let audioBuffer = await generateJarbiVoice(reply);
         if (audioBuffer) {
             audioBuffer = await applyVoiceEqualizer(audioBuffer);
             try {
