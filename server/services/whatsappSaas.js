@@ -837,6 +837,18 @@ async function connectToWhatsApp(instanceId, config, res = null) {
         console.log(`🔄 [${instanceId}] Iniciando conexión para ${config.companyName || 'ALEX IO'}...`);
 
         sock.ev.on('connection.update', async (update) => {
+          // 13 nov 2026: todo el cuerpo de este listener estaba fuera del
+          // try/catch de connectToWhatsApp() -- para cuando Baileys dispara
+          // este evento, esa función ya retornó (el sock.ev.on ya quedó
+          // registrado), así que cualquier throw acá (ej. releaseLock()
+          // fallando por un corte de Redis) se convertía en un
+          // unhandledRejection REAL, y lifecycle/shutdown.js tumba TODO el
+          // proceso -- todos los tenants, no solo este -- ante cualquier
+          // unhandledRejection en producción. Mismo criterio que
+          // tenantIsolation.js ya usa para el arranque: loguear y NO
+          // propagar, nunca dejar que un fallo de un tenant tire abajo a
+          // los demás.
+          try {
             const { connection, lastDisconnect, qr } = update;
             const closeCode = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode || null;
 
@@ -900,7 +912,9 @@ async function connectToWhatsApp(instanceId, config, res = null) {
                     console.log(`🔁 [${instanceId}] Reintentando en ${delay / 1000}s...`);
                     setTimeout(() => {
                         connectionStates.delete(instanceId); // Reset state for retry
-                        connectToWhatsApp(instanceId, config, null);
+                        connectToWhatsApp(instanceId, config, null).catch(retryErr => {
+                            console.error(`❌ [${instanceId}] Reintento de conexión falló:`, retryErr.message);
+                        });
                     }, delay);
                 } else {
                     updateSessionStatus(instanceId, 'failed_max_retries', { companyName: config.companyName }).catch(() => null);
@@ -915,6 +929,21 @@ async function connectToWhatsApp(instanceId, config, res = null) {
             updateSessionStatus(instanceId, 'online', { companyName: config.companyName, qr_code: null }).catch(() => null);
             console.log(`✅ [${instanceId}] ${config.companyName} ONLINE!`);
         }
+          } catch (listenerErr) {
+            // Nunca propagar -- un throw acá (ej. releaseLock() fallando)
+            // se iría como unhandledRejection y tumbaría el proceso entero
+            // (ver nota arriba). Se loguea, se intenta liberar el lock y
+            // resetear el estado best-effort, y se avisa por el mismo canal
+            // que ya usa tenantIsolation.js (tabla bot_error_logs) para que
+            // el SuperAdmin lo vea -- sin eso, esta clase de fallo quedaba
+            // invisible salvo por el log crudo de Render.
+            console.error(`❌ [${instanceId}] connection.update listener crash:`, listenerErr.message);
+            releaseLock(lockKey).catch(() => null);
+            connectionStates.set(instanceId, 'failed');
+            try {
+                require('../utils/tenantIsolation').notifyError(instanceId, listenerErr);
+            } catch (e) { /* best-effort */ }
+          }
     });
 
     sock.ev.on('creds.update', saveCreds);
