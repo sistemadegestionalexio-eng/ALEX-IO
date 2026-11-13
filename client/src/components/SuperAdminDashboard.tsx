@@ -82,6 +82,7 @@ import BillingAdmin from './superadmin/BillingAdmin';
 import ControlCenter from './superadmin/ControlCenter';
 import WorkerManager from './superadmin/WorkerManager';
 import TenantManager from './superadmin/TenantManager';
+import AccountManager from './superadmin/AccountManager';
 import BotStatus from './superadmin/BotStatus';
 import AICostTracker from './superadmin/AICostTracker';
 import CampaignAudit from './superadmin/CampaignAudit';
@@ -180,6 +181,7 @@ export default function SuperAdminDashboard() {
     { id: 'control_center', label: '🎛️ Control Center',  icon: Settings },
     { id: 'workers',        label: 'Infraestructura',    icon: Server },
     { id: 'tenants',        label: 'Clientes',           icon: Users },
+    { id: 'strategic_accounts', label: '🎯 Cuentas Estratégicas', icon: Users },
     { id: 'partners',       label: '🤝 Partners / Agencias', icon: Users },
     { id: 'whitelabel',     label: '🏢 White Label',     icon: Users },
     { id: 'bots',           label: 'Bots en Vivo',       icon: Activity },
@@ -274,6 +276,7 @@ export default function SuperAdminDashboard() {
             {activeTab === 'control_center' && <ControlCenter />}
             {activeTab === 'workers'        && <WorkerManager workers={workers} fetchWorkers={fetchWorkers} />}
             {activeTab === 'tenants'        && <TenantManager tenants={tenants} workers={workers} fetchTenants={fetchTenants} />}
+            {activeTab === 'strategic_accounts' && <AccountManager tenants={tenants} />}
             {activeTab === 'partners'       && <PartnerManager />}
             {activeTab === 'whitelabel'     && <WhiteLabelManager />}
             {activeTab === 'bots'           && <BotStatus sessions={sessions} fetchSessions={fetchSessions} />}
