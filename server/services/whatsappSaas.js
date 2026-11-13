@@ -857,6 +857,16 @@ async function connectToWhatsApp(instanceId, config, res = null) {
         await updateSessionStatus(instanceId, 'connecting', { companyName: config.companyName });
         console.log(`🔄 [${instanceId}] Iniciando conexión para ${config.companyName || 'ALEX IO'}...`);
 
+        // 13 nov 2026: alternativa al QR -- vincular tipeando un código de 8
+        // dígitos en el teléfono (WhatsApp -> Dispositivos vinculados ->
+        // Vincular con número de teléfono), soportada nativamente por
+        // Baileys (sock.requestPairingCode). Solo aplica si todavía no hay
+        // sesión registrada -- si ya está registrado, no tiene sentido pedir
+        // un código nuevo. Cuando está activo, el 'qr' de abajo se ignora a
+        // propósito para no pisar el estado 'pairing_code_ready' con uno
+        // 'qr_ready' si WhatsApp llega a emitir ambos.
+        const usingPairingCode = !!(config.pairingPhoneNumber && !state.creds.registered);
+
         sock.ev.on('connection.update', async (update) => {
           // 13 nov 2026: todo el cuerpo de este listener estaba fuera del
           // try/catch de connectToWhatsApp() -- para cuando Baileys dispara
@@ -873,7 +883,7 @@ async function connectToWhatsApp(instanceId, config, res = null) {
             const { connection, lastDisconnect, qr } = update;
             const closeCode = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode || null;
 
-            if (qr) {
+            if (qr && !usingPairingCode) {
                 // Baileys reemite un QR nuevo cada ~20s mientras espera el
                 // escaneo -- reiniciar el watchdog acá evita que se dispare
                 // mientras la conexión está genuinamente viva esperando al
@@ -969,6 +979,26 @@ async function connectToWhatsApp(instanceId, config, res = null) {
 
     sock.ev.on('creds.update', saveCreds);
 
+    if (usingPairingCode) {
+        armStuckWatchdog();
+        sock.requestPairingCode(config.pairingPhoneNumber)
+            .then(async (code) => {
+                await updateSessionStatus(instanceId, 'pairing_code_ready', {
+                    companyName: config.companyName,
+                    qr_code: code
+                });
+                if (res && !res.headersSent) {
+                    res.json({ success: true, pairing_code: code, instance_id: instanceId });
+                }
+            })
+            .catch((pairErr) => {
+                console.error(`❌ [${instanceId}] No se pudo generar el código de vinculación:`, pairErr.message);
+                if (res && !res.headersSent) {
+                    res.status(500).json({ error: 'No se pudo generar el código de vinculación: ' + pairErr.message });
+                }
+            });
+    }
+
     sock.ev.on('messages.upsert', ({ messages }) => {
         messages.forEach(msg => {
             handleQRMessage(sock, msg, instanceId).catch(err => {
@@ -1000,14 +1030,15 @@ async function connectToWhatsApp(instanceId, config, res = null) {
 
 // --- ENDPOINTS ---
 router.post('/connect', async (req, res) => {
-    const { 
-        companyName, customPrompt, voice, maxWords, maxMessages, 
+    const {
+        companyName, customPrompt, voice, maxWords, maxMessages,
         provider = 'baileys',
+        phoneNumber, // 13 nov 2026: vincular con código en vez de QR (Baileys requestPairingCode)
         metaPhoneNumberId, metaAccessToken, metaVerifyToken,
         tiktokAccessToken, discordToken,
         redditClientId, redditClientSecret, redditUsername, redditPassword,
-        hubspotAccessToken, copperApiKey, copperUserEmail, ghlApiKey, 
-        dialogApiKey 
+        hubspotAccessToken, copperApiKey, copperUserEmail, ghlApiKey,
+        dialogApiKey
     } = req.body || {};
     const cleanName = String(companyName || '').trim();
 
@@ -1141,7 +1172,8 @@ router.post('/connect', async (req, res) => {
         tenantId: effectiveTenantId,
         ownerEmail: req.tenant?.email || '',
         credentials: filteredCreds, // Plain for memory use
-        external_mapping_key
+        external_mapping_key,
+        pairingPhoneNumber: String(phoneNumber || '').replace(/\D/g, '') || null
     };
 
     try {

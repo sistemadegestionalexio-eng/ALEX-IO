@@ -16,11 +16,19 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
     console.log("🛸 [ALEX IO] WhatsAppConnect Rendering Started for:", instanceId);
     const [mode, setMode] = useState('QR');
     const [qrCode, setQrCode] = useState(null);
-    const [status, setStatus] = useState('DISCONNECTED'); // DISCONNECTED, CONNECTING, QR_READY, READY, FATAL
+    const [status, setStatus] = useState('DISCONNECTED'); // DISCONNECTED, CONNECTING, QR_READY, PAIRING_CODE_READY, READY, FATAL
     const [cloudStatus, setCloudStatus] = useState({ configured: false });
     const [loading, setLoading] = useState(true);
     const [logs, setLogs] = useState([]);
     const [diagnostics, setDiagnostics] = useState(null);
+
+    // 13 nov 2026: alternativa al QR -- vincular tipeando un código en el
+    // teléfono en vez de escanear (WhatsApp -> Dispositivos vinculados ->
+    // Vincular con número de teléfono). Útil cuando el QR falla por mala
+    // cámara/foco o por desincronización del socket.
+    const [showPhoneInput, setShowPhoneInput] = useState(false);
+    const [pairingPhone, setPairingPhone] = useState('');
+    const [pairingPhoneError, setPairingPhoneError] = useState('');
 
     // 21 agosto 2026: la pestaña Cloud API no tenía ningún formulario para
     // cargar credenciales -- solo mostraba estado (siempre "Pendiente",
@@ -220,7 +228,13 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
             if (data.instanceId === instanceId) {
                 console.log("📱 QR Received via Socket");
                 setQrCode(data.qr);
-                setStatus('QR_READY');
+                // 13 nov 2026: antes forzaba setStatus('QR_READY') acá --
+                // pisaba 'PAIRING_CODE_READY' (vincular con número de
+                // teléfono, mismo flujo de qr_code reusado como texto) con
+                // el estado de QR. El servidor siempre emite 'wa_status'
+                // junto con este evento (sessionLifecycle.js), así que el
+                // estado real ya llega por ese otro handler -- acá solo
+                // hace falta actualizar el contenido.
             }
         });
 
@@ -286,6 +300,29 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                 addLog("Error", e.message);
                 alert("Error al iniciar: " + (e.response?.data?.error || e.message));
             }
+        }
+    };
+
+    const handleConnectWithPhone = async () => {
+        const digits = pairingPhone.replace(/\D/g, '');
+        if (digits.length < 8) {
+            setPairingPhoneError('Ingresá el número completo con código de país (ej. 5491160103049), sin + ni espacios.');
+            return;
+        }
+        setPairingPhoneError('');
+        setStatus('CONNECTING');
+        setQrCode(null);
+        try {
+            await api.post('/api/saas/connect', {
+                instanceId: instanceId,
+                companyName: initialCompanyName || 'Alex Bot',
+                phoneNumber: digits
+            });
+            addLog('Sistema', 'Generando código de vinculación...');
+            startPolling(instanceId);
+        } catch (e) {
+            setStatus('DISCONNECTED');
+            setPairingPhoneError(e.response?.data?.error || e.message || 'No se pudo generar el código.');
         }
     };
 
@@ -424,8 +461,19 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                                     <span className="text-[9px] text-slate-500 px-4 text-center">Genera un nuevo QR y reconecta la sesión</span>
                                                 </div>
                                             </div>
+                                        ) : status === 'PAIRING_CODE_READY' && qrCode ? (
+                                            <motion.div
+                                                initial={{ scale: 0.8, opacity: 0 }}
+                                                animate={{ scale: 1, opacity: 1 }}
+                                                className="w-56 h-56 bg-white rounded-2xl shadow-[0_0_60px_rgba(255,255,255,0.1)] flex flex-col items-center justify-center gap-3 relative"
+                                            >
+                                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Tu código</span>
+                                                <span className="text-3xl font-black tracking-[0.15em] text-slate-900 font-mono">{qrCode}</span>
+                                                <span className="text-[9px] text-slate-400 px-6 text-center">WhatsApp → Dispositivos vinculados → Vincular con número de teléfono</span>
+                                                <div className="absolute -inset-2 border border-white/20 rounded-3xl pointer-events-none" />
+                                            </motion.div>
                                         ) : qrCode ? (
-                                            <motion.div 
+                                            <motion.div
                                                 initial={{ scale: 0.8, opacity: 0 }}
                                                 animate={{ scale: 1, opacity: 1 }}
                                                 className="bg-white p-8 rounded-2xl shadow-[0_0_60px_rgba(255,255,255,0.1)] relative"
@@ -466,6 +514,40 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                             </div>
                                         )}
                                     </div>
+
+                                    {/* 13 nov 2026: alternativa al QR -- vincular con número de teléfono
+                                        (código de 8 dígitos tipeado en el celular). Solo tiene sentido
+                                        ofrecerla mientras todavía no estamos conectados/online. */}
+                                    {status !== 'READY' && status !== 'ONLINE' && status !== 'PAIRING_CODE_READY' && (
+                                        <div className="mb-6 w-full max-w-xs">
+                                            {!showPhoneInput ? (
+                                                <button
+                                                    onClick={() => setShowPhoneInput(true)}
+                                                    className="text-[10px] font-bold uppercase tracking-widest text-blue-400 hover:text-blue-300 transition-colors"
+                                                >
+                                                    ¿Problemas con el QR? Vincular con tu número de teléfono
+                                                </button>
+                                            ) : (
+                                                <div className="flex flex-col gap-2">
+                                                    <input
+                                                        type="text"
+                                                        value={pairingPhone}
+                                                        onChange={(e) => setPairingPhone(e.target.value)}
+                                                        placeholder="Ej: 5491160103049"
+                                                        className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-white text-xs font-mono text-center focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                                                    />
+                                                    <span className="text-[9px] text-slate-500">Código de país + número, sin + ni espacios.</span>
+                                                    {pairingPhoneError && <span className="text-[9px] text-rose-400">{pairingPhoneError}</span>}
+                                                    <button
+                                                        onClick={handleConnectWithPhone}
+                                                        className="bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-black uppercase tracking-widest py-2.5 rounded-xl transition-all"
+                                                    >
+                                                        Obtener código
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
 
                                     <div className="flex gap-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
                                         <div className="flex items-center gap-1.5 px-3 py-1 bg-white/5 rounded-full border border-white/5">
