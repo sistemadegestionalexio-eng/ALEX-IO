@@ -12,6 +12,7 @@
  * compartido de Telegram/LINE/Discord/Meta/WebChat).
  */
 const axios = require('axios');
+const { spawn } = require('child_process');
 const { supabase, supabaseAdmin } = require('../supabaseClient');
 const { callSequentialFallback } = require('../llmProviderCaller');
 const { FALLBACK_CHAINS } = require('../../config/aiModels');
@@ -49,6 +50,62 @@ async function generateSpeechMp3(text) {
         console.warn('⚠️ [OwnerAssistant] TTS de Jarbi falló (sigue solo con texto):', err.message);
         return null;
     }
+}
+
+/**
+ * Ecualizador (13 nov 2026, pedido del dueño: "le falta un ecualizador
+ * como tiene ElevenLabs"). No es el mismo mecanismo que ElevenLabs (el
+ * de ellos es parte de su propio modelo entrenado, no un filtro aparte)
+ * -- esto es post-procesamiento real de audio con ffmpeg, aplicable a
+ * CUALQUIER fuente (la voz de stock de OpenAI hoy, o la voz propia del
+ * dueño el día que esté lista), reusando `ffmpeg-static` que YA está
+ * instalado y funcionando en este mismo server (ver index.js, la razón
+ * original era que Baileys lo necesita para ptt:true).
+ *
+ * Cadena aplicada, criterio estándar de voz/podcast:
+ * - highpass 80Hz: saca grave sin información (ruido de fondo, zumbido).
+ * - +2dB ~200Hz: calidez, sin que suene "a caja".
+ * - +3dB ~3kHz: presencia/claridad (el rango donde el oído humano
+ *   distingue mejor las consonantes).
+ * - +1.5dB ~8kHz: brillo/aire, sutil.
+ * - loudnorm a -16 LUFS: mismo estándar de volumen que usan podcasts/
+ *   streaming, para que no suene ni muy bajo ni saturado.
+ *
+ * Best-effort a propósito: si ffmpeg falla, se manda el audio SIN
+ * ecualizar en vez de perder la nota de voz entera.
+ */
+const VOICE_EQ_FILTER = 'highpass=f=80,equalizer=f=200:width_type=o:width=1:g=2,equalizer=f=3000:width_type=o:width=1:g=3,equalizer=f=8000:width_type=o:width=1:g=1.5,loudnorm=I=-16:TP=-1.5:LRA=11';
+
+function applyVoiceEqualizer(mp3Buffer) {
+    return new Promise((resolve) => {
+        const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg';
+        const child = spawn(ffmpegPath, [
+            '-hide_banner', '-loglevel', 'error',
+            '-i', 'pipe:0',
+            '-af', VOICE_EQ_FILTER,
+            '-f', 'mp3', 'pipe:1',
+        ]);
+
+        const chunks = [];
+        let stderr = '';
+        child.stdout.on('data', (d) => chunks.push(d));
+        child.stderr.on('data', (d) => (stderr += d.toString()));
+        child.on('error', (err) => {
+            console.warn('⚠️ [OwnerAssistant] ffmpeg no se pudo iniciar para el ecualizador (se manda sin ecualizar):', err.message);
+            resolve(mp3Buffer);
+        });
+        child.on('close', (code) => {
+            if (code !== 0 || chunks.length === 0) {
+                console.warn(`⚠️ [OwnerAssistant] Ecualizador falló (code=${code}, se manda sin ecualizar): ${stderr.slice(0, 300)}`);
+                return resolve(mp3Buffer);
+            }
+            resolve(Buffer.concat(chunks));
+        });
+
+        child.stdin.on('error', () => {}); // evita crashear si ffmpeg corta el pipe antes de tiempo
+        child.stdin.write(mp3Buffer);
+        child.stdin.end();
+    });
 }
 
 /**
@@ -295,8 +352,9 @@ async function handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenant
     }
 
     if (JARBI_VOICE_REPLIES_ENABLED) {
-        const audioBuffer = await generateSpeechMp3(reply);
+        let audioBuffer = await generateSpeechMp3(reply);
         if (audioBuffer) {
+            audioBuffer = await applyVoiceEqualizer(audioBuffer);
             try {
                 // ptt:false a propósito -- mismo criterio ya documentado en
                 // BaileysAdapter.sendVoiceNote() (adapterFactory.js): evita
