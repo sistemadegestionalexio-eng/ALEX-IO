@@ -436,30 +436,33 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
 
                                     <div className="relative mb-10">
                                         {status === 'READY' || status === 'ONLINE' ? (
-                                            <div className="relative group/online">
-                                                <motion.div 
-                                                    initial={{ scale: 0 }}
-                                                    animate={{ scale: 1 }}
-                                                    className="w-56 h-56 bg-emerald-500/10 rounded-[3rem] flex items-center justify-center border-2 border-emerald-500/50 shadow-[0_0_50px_rgba(16,185,129,0.2)]"
-                                                >
-                                                    <CheckCircle2 size={80} className="text-emerald-500" />
-                                                </motion.div>
-                                                <motion.div 
-                                                    animate={{ scale: [1, 1.2, 1], opacity: [0.5, 0, 0.5] }}
-                                                    transition={{ repeat: Infinity, duration: 2 }}
-                                                    className="absolute inset-0 bg-emerald-500/20 rounded-[3rem] -z-10"
-                                                />
-                                                {/* Reconectar hover overlay */}
-                                                <div className="absolute inset-0 rounded-[3rem] bg-slate-900/80 opacity-0 group-hover/online:opacity-100 transition-opacity flex flex-col items-center justify-center gap-3">
-                                                    <RefreshCw size={32} className="text-amber-400" />
-                                                    <button
-                                                        onClick={handleForceRestart}
-                                                        className="text-[10px] font-black uppercase tracking-widest text-amber-400 bg-amber-500/10 border border-amber-500/30 px-4 py-2 rounded-xl hover:bg-amber-500/20 transition-all"
+                                            <div className="flex flex-col items-center gap-4">
+                                                <div className="relative">
+                                                    <motion.div
+                                                        initial={{ scale: 0 }}
+                                                        animate={{ scale: 1 }}
+                                                        className="w-56 h-56 bg-emerald-500/10 rounded-[3rem] flex items-center justify-center border-2 border-emerald-500/50 shadow-[0_0_50px_rgba(16,185,129,0.2)]"
                                                     >
-                                                        Forzar Reconexión
-                                                    </button>
-                                                    <span className="text-[9px] text-slate-500 px-4 text-center">Genera un nuevo QR y reconecta la sesión</span>
+                                                        <CheckCircle2 size={80} className="text-emerald-500" />
+                                                    </motion.div>
+                                                    <motion.div
+                                                        animate={{ scale: [1, 1.2, 1], opacity: [0.5, 0, 0.5] }}
+                                                        transition={{ repeat: Infinity, duration: 2 }}
+                                                        className="absolute inset-0 bg-emerald-500/20 rounded-[3rem] -z-10"
+                                                    />
                                                 </div>
+                                                {/* 14 nov 2026: antes este botón solo aparecía pasando el mouse
+                                                    por arriba del ícono (group-hover) -- invisible en touch/mobile
+                                                    y confuso en desktop (el dueño lo reportó como "falta el botón
+                                                    de desconexión" cuando en realidad estaba oculto). Siempre
+                                                    visible ahora, igual que el de la pantalla de "conectando". */}
+                                                <button
+                                                    onClick={handleForceRestart}
+                                                    className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-amber-400 bg-amber-500/8 border border-amber-500/20 px-5 py-2.5 rounded-xl hover:bg-amber-500/15 transition-all"
+                                                >
+                                                    <RefreshCw size={12} />
+                                                    Forzar Reconexión
+                                                </button>
                                             </div>
                                         ) : status === 'PAIRING_CODE_READY' && qrCode ? (
                                             <motion.div
