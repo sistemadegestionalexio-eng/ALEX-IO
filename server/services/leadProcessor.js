@@ -104,7 +104,12 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         `;
 
         const response = await openai.chat.completions.create({
-            model: 'gpt-3.5-turbo', // Rápido y barato para extracción
+            // 14 nov 2026: gpt-3.5-turbo esta deprecado por OpenAI -- el
+            // 404 "The model `gpt-3.5-turbo` has been deprecated" salia en
+            // CADA conversacion, confirmado en los logs en vivo. gpt-4o-mini
+            // es el reemplazo rapido/barato estandar que ya usa el resto del
+            // proyecto (ver config/aiModels.js, OPENAI_CHAT).
+            model: 'gpt-4o-mini', // Rápido y barato para extracción
             messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: `Conversación:\n${recentHistory}` }
