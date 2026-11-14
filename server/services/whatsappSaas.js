@@ -883,24 +883,55 @@ async function connectToWhatsApp(instanceId, config, res = null) {
             const { connection, lastDisconnect, qr } = update;
             const closeCode = lastDisconnect?.error?.output?.statusCode || lastDisconnect?.error?.statusCode || null;
 
-            if (qr && !usingPairingCode) {
+            if (qr) {
                 // Baileys reemite un QR nuevo cada ~20s mientras espera el
                 // escaneo -- reiniciar el watchdog acá evita que se dispare
                 // mientras la conexión está genuinamente viva esperando al
                 // usuario, en vez de reservarlo solo para el caso real de
                 // "nunca pasó nada".
                 armStuckWatchdog();
-                QRCode.toDataURL(qr)
-                    .then(async (url) => {
-                        await updateSessionStatus(instanceId, 'qr_ready', {
-                            companyName: config.companyName,
-                            qr_code: url
+
+                // 14 nov 2026: requestPairingCode() se movió a este punto --
+                // adentro de connection.update, disparado por el evento 'qr' --
+                // siguiendo EXACTO el ejemplo oficial del repo de Baileys
+                // (Example/example.ts, rama master, confirmado vía WebFetch):
+                //   if (qr) { if (usePairingCode && !sock.authState.creds.registered) {
+                //       const code = await sock.requestPairingCode(phoneNumber) } }
+                // Antes se llamaba por separado, justo después de registrar los
+                // listeners, SIN esperar a este evento -- el socket todavía no
+                // estaba listo en ese momento, lo que causaba toda la
+                // inestabilidad de esta noche (código que desaparecía,
+                // reconexiones superpuestas compitiendo entre sí).
+                if (usingPairingCode && !sock.authState.creds.registered) {
+                    sock.requestPairingCode(config.pairingPhoneNumber)
+                        .then(async (code) => {
+                            await updateSessionStatus(instanceId, 'pairing_code_ready', {
+                                companyName: config.companyName,
+                                qr_code: code
+                            });
+                            if (res && !res.headersSent) {
+                                res.json({ success: true, pairing_code: code, instance_id: instanceId });
+                            }
+                        })
+                        .catch((pairErr) => {
+                            console.error(`❌ [${instanceId}] No se pudo generar el código de vinculación:`, pairErr.message);
+                            if (res && !res.headersSent) {
+                                res.status(500).json({ error: 'No se pudo generar el código de vinculación: ' + pairErr.message });
+                            }
                         });
-                        if (res && !res.headersSent) {
-                            res.json({ success: true, qr_code: url, instance_id: instanceId });
-                        }
-                    })
-                    .catch((error) => console.error(`❌ [${instanceId}] QR Error:`, error.message));
+                } else if (!usingPairingCode) {
+                    QRCode.toDataURL(qr)
+                        .then(async (url) => {
+                            await updateSessionStatus(instanceId, 'qr_ready', {
+                                companyName: config.companyName,
+                                qr_code: url
+                            });
+                            if (res && !res.headersSent) {
+                                res.json({ success: true, qr_code: url, instance_id: instanceId });
+                            }
+                        })
+                        .catch((error) => console.error(`❌ [${instanceId}] QR Error:`, error.message));
+                }
             }
 
             if (connection === 'close') {
@@ -983,26 +1014,6 @@ async function connectToWhatsApp(instanceId, config, res = null) {
     });
 
     sock.ev.on('creds.update', saveCreds);
-
-    if (usingPairingCode) {
-        armStuckWatchdog();
-        sock.requestPairingCode(config.pairingPhoneNumber)
-            .then(async (code) => {
-                await updateSessionStatus(instanceId, 'pairing_code_ready', {
-                    companyName: config.companyName,
-                    qr_code: code
-                });
-                if (res && !res.headersSent) {
-                    res.json({ success: true, pairing_code: code, instance_id: instanceId });
-                }
-            })
-            .catch((pairErr) => {
-                console.error(`❌ [${instanceId}] No se pudo generar el código de vinculación:`, pairErr.message);
-                if (res && !res.headersSent) {
-                    res.status(500).json({ error: 'No se pudo generar el código de vinculación: ' + pairErr.message });
-                }
-            });
-    }
 
     sock.ev.on('messages.upsert', ({ messages }) => {
         messages.forEach(msg => {
