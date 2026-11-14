@@ -191,6 +191,8 @@ export default function ConfigTab({ selected, configDraft, setConfigDraft, onSav
                                         <option value="onyx">Onyx — Masculina, autoridad (Default)</option>
                                         <option value="sage">Sage — Femenina, profesional</option>
                                         <option value="shimmer">Shimmer — Femenina, energética</option>
+                                        <option value="marin">Marin — Femenina, natural (nueva, mejor calidad)</option>
+                                        <option value="cedar">Cedar — Masculina, cálida (nueva, mejor calidad)</option>
                                     </optgroup>
                                     <optgroup label="🔊 MiniMax — Voces HD Premium">
                                         <option value="minimax-male-qn-qingse">QingNian — Masculina joven</option>
