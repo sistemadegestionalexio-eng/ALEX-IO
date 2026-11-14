@@ -21,11 +21,34 @@ const crypto = require('crypto');
 const SUPPORTED_LANG_CODES = ['spa', 'eng', 'por', 'fra', 'deu'];
 const LANG_NAMES = { spa: 'español', eng: 'inglés', por: 'portugués', fra: 'francés', deu: 'alemán' };
 let _franc = null;
+
+// 14 nov 2026: confirmado en vivo -- un cliente real escribiendo en español
+// recibió una respuesta en portugués. español/portugués es EL par que más
+// confunde un detector estadístico de n-gramas como franc-min (son los dos
+// idiomas más parecidos entre sí de los 5 soportados) -- y esa detección se
+// inyecta al modelo como "verificado, no es una suposición" (línea de abajo,
+// generateResponse), así que un falso positivo de franc-min se traduce
+// directo en el bot cambiando de idioma de golpe. Antes de confiar en un
+// resultado 'por', se exige ver al menos una palabra que sea realmente
+// exclusiva de portugués (no existe en español) -- si no aparece ninguna,
+// se trata como no detectado ('und') y el modelo sigue guiándose por el
+// historial de la charla, como ya hace con los mensajes cortos.
+// Nota: "está" NO entra -- es español válido también (3ra persona de
+// "estar"). "aqui" sin tilde NO entra -- mucha gente escribe español
+// casual sin tildes en el celular. "pra"/"pro" NO entran -- se usan
+// informalmente en español rioplatense también. Solo palabras que no
+// tienen ninguna lectura razonable como español real.
+const PORTUGUESE_ONLY_MARKERS = /\b(você|voce|não|nao|obrigad[oa]|ol[áa]|tamb[ée]m|então|entao|isso|coisa|muito|dinheiro|quero|gosto|fazer)\b/i;
+
 async function detectLang(text) {
     const trimmed = String(text || '').trim();
     if (trimmed.length < 8) return 'und'; // muy corto para una detección confiable
     if (!_franc) { try { _franc = (await import('franc-min')).franc; } catch (e) { _franc = () => 'und'; } }
-    return _franc(trimmed, { only: SUPPORTED_LANG_CODES });
+    const code = _franc(trimmed, { only: SUPPORTED_LANG_CODES });
+    if (code === 'por' && !PORTUGUESE_ONLY_MARKERS.test(trimmed)) {
+        return 'und'; // probable falso positivo de español -- no forzar el cambio de idioma
+    }
+    return code;
 }
 const fs = require('fs');
 const os = require('os');
