@@ -228,9 +228,19 @@ async function resolveOwnerPhoneJid(sock, phoneDigits) {
     if (cached && Date.now() - cached.resolvedAt < OWNER_JID_CACHE_TTL_MS) {
         return cached.jid;
     }
-    if (!sock || typeof sock.onWhatsApp !== 'function') return null;
+    if (!sock || typeof sock.onWhatsApp !== 'function') {
+        console.log(`🔍 [DEBUG-JARBI] sock.onWhatsApp no disponible (sock=${!!sock})`);
+        return null;
+    }
     try {
         const results = await sock.onWhatsApp(phoneDigits);
+        // 14 nov 2026: diagnóstico temporal -- el fix anterior (asumir que
+        // onWhatsApp() devuelve el JID real, LID incluido) no funcionó en
+        // la prueba en vivo. Antes de seguir adivinando, imprime la
+        // respuesta cruda para ver si el problema es que no devuelve nada,
+        // devuelve el jid "viejo" (@s.whatsapp.net) en vez del LID real que
+        // usa esa conversación puntual, o directamente tira error.
+        console.log(`🔍 [DEBUG-JARBI] onWhatsApp("${phoneDigits}") ->`, JSON.stringify(results));
         const jid = results?.[0]?.jid || null;
         if (jid) ownerJidCache.set(phoneDigits, { jid, resolvedAt: Date.now() });
         return jid;
