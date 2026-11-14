@@ -1277,10 +1277,19 @@ router.post('/instance/:instanceId/restart', async (req, res) => {
 
         // 4. Reset operation states
         reconnectAttempts.set(instanceId, 0);
-        await updateSessionStatus(instanceId, 'connecting', { 
+        // 14 nov 2026: sin este delete, un /restart pedido MIENTRAS el intento
+        // anterior todavía estaba en 'connecting' (ej. recién pediste un QR
+        // nuevo y antes de que termine querés probar el código por teléfono)
+        // chocaba con el guard del principio de connectToWhatsApp() -- éste
+        // limpiaba el socket/credenciales de arriba pero la reconexión de
+        // abajo quedaba en un no-op silencioso, dejando la instancia en un
+        // limbo. Confirmado en vivo: "Ya existe una conexión en curso para
+        // este bot" al pedir el código justo después de un restart.
+        connectionStates.delete(instanceId);
+        await updateSessionStatus(instanceId, 'connecting', {
             companyName: config.companyName,
             provider: config.provider || 'baileys',
-            qr_code: null 
+            qr_code: null
         });
 
         // 5. Re-trigger connection in background (frontend will poll /status)
