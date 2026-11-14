@@ -342,6 +342,24 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
         }
     };
 
+    // 14 nov 2026: antes solo existía "Reconectar" (desloguea Y enseguida
+    // intenta un QR nuevo) -- no había forma de simplemente desconectar un
+    // bot y dejarlo así, sin reintentar. Pide confirmación porque corta la
+    // atención a clientes reales hasta que lo vuelvas a vincular.
+    const handleDisconnect = async () => {
+        if (!instanceId || instanceId === 'null') return;
+        if (!window.confirm('¿Desconectar este bot? Va a dejar de responder a tus clientes hasta que lo vincules de nuevo (QR o código).')) return;
+        try {
+            await api.post(`/api/saas/action/${instanceId}`, { action: 'disconnect' });
+            addLog("Sistema", "Bot desconectado.");
+            setStatus('DISCONNECTED');
+            setQrCode(null);
+            stopPolling();
+        } catch (e) {
+            addLog("Error", "No se pudo desconectar: " + (e.response?.data?.error || e.message));
+        }
+    };
+
     if (loading) {
         return (
             <div className="min-h-[60vh] flex flex-col items-center justify-center text-white p-6">
@@ -456,13 +474,22 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                                     y confuso en desktop (el dueño lo reportó como "falta el botón
                                                     de desconexión" cuando en realidad estaba oculto). Siempre
                                                     visible ahora, igual que el de la pantalla de "conectando". */}
-                                                <button
-                                                    onClick={handleForceRestart}
-                                                    className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-amber-400 bg-amber-500/8 border border-amber-500/20 px-5 py-2.5 rounded-xl hover:bg-amber-500/15 transition-all"
-                                                >
-                                                    <RefreshCw size={12} />
-                                                    Forzar Reconexión
-                                                </button>
+                                                <div className="flex items-center gap-3">
+                                                    <button
+                                                        onClick={handleForceRestart}
+                                                        className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-amber-400 bg-amber-500/8 border border-amber-500/20 px-5 py-2.5 rounded-xl hover:bg-amber-500/15 transition-all"
+                                                    >
+                                                        <RefreshCw size={12} />
+                                                        Forzar Reconexión
+                                                    </button>
+                                                    <button
+                                                        onClick={handleDisconnect}
+                                                        className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-rose-400 bg-rose-500/8 border border-rose-500/20 px-5 py-2.5 rounded-xl hover:bg-rose-500/15 transition-all"
+                                                    >
+                                                        <AlertCircle size={12} />
+                                                        Desconectar
+                                                    </button>
+                                                </div>
                                             </div>
                                         ) : status === 'PAIRING_CODE_READY' && qrCode ? (
                                             <motion.div

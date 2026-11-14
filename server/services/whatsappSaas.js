@@ -1347,6 +1347,34 @@ router.post('/action/:instanceId', async (req, res) => {
 
                 logBotEvent(instanceId, 'system', 'Bot re-initialization triggered');
                 break;
+            case 'disconnect':
+                // 14 nov 2026: el dashboard solo tenía "Reconectar" (/restart),
+                // que desloguea Y enseguida intenta reconectar -- no había
+                // forma de dejar un bot simplemente desconectado. Mismos pasos
+                // 1-3 de /restart, pero SIN el paso 5 (no vuelve a llamar a
+                // connectToWhatsApp).
+                {
+                    const existingSock = activeSessions.get(instanceId);
+                    if (existingSock) {
+                        try { existingSock.logout(); } catch (_) {}
+                        try { existingSock.end?.(); } catch (_) {}
+                        activeSessions.delete(instanceId);
+                    }
+                    const { clearAdapterCache: clearCache } = require('./adapterFactory');
+                    clearCache(instanceId);
+                    if (isSupabaseEnabled) {
+                        const authStore = await useSupabaseAuthState(instanceId, supabase);
+                        if (authStore.clearState) await authStore.clearState();
+                    } else {
+                        const sessionPath = `${sessionsDir}/${instanceId}`;
+                        if (fs.existsSync(sessionPath)) fs.rmSync(sessionPath, { recursive: true, force: true });
+                    }
+                    connectionStates.delete(instanceId);
+                    reconnectAttempts.set(instanceId, 0);
+                    await updateSessionStatus(instanceId, 'disconnected', { qr_code: null });
+                    logBotEvent(instanceId, 'system', 'Bot desconectado manualmente (sin reconexión automática)');
+                }
+                break;
             default:
                 return res.status(400).json({ error: 'Invalid action' });
         }
