@@ -450,17 +450,33 @@ async function tryWolfTurn(tenantId, remoteJid, text, idempotencyKey) {
     }
 }
 
-async function handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenantId, config, messageId) {
-    let reply;
+/**
+ * 14 nov 2026: lógica de respuesta de Jarbi, separada del transporte --
+ * antes vivía inline en handleOwnerAdminMessage() y solo se podía
+ * disparar desde WhatsApp (atada a remoteJid/sock). Se extrae para que
+ * un canal nuevo (la API de /api/jarbi/message, para la app) pueda usar
+ * exactamente la misma lógica sin pasar por detección de JID/LID --
+ * ese canal ya sabe que quien le escribe es el dueño por construcción
+ * (línea privada, API key propia), no hace falta identificarlo de nuevo.
+ * `conversationKey` reemplaza a remoteJid solo como clave para las
+ * aprobaciones pendientes de Wolf (pendingWolfApprovals) -- no es un JID
+ * real para este canal, cualquier string estable por conversación sirve.
+ */
+async function getJarbiReply(tenantId, conversationKey, text, companyName, idempotencyKey) {
     try {
-        reply = await tryResolvePendingApproval(tenantId, remoteJid, text);
-        if (!reply) reply = await tryWolfTurn(tenantId, remoteJid, text, messageId || `${instanceId}:${remoteJid}:${Date.now()}`);
+        let reply = await tryResolvePendingApproval(tenantId, conversationKey, text);
+        if (!reply) reply = await tryWolfTurn(tenantId, conversationKey, text, idempotencyKey || `${conversationKey}:${Date.now()}`);
         if (!reply) reply = await tryKeywordResponse(text, tenantId);
-        if (!reply) reply = await answerWithAI(text, tenantId, config?.companyName);
+        if (!reply) reply = await answerWithAI(text, tenantId, companyName);
+        return reply;
     } catch (err) {
         console.error(`⚠️ [OwnerAssistant] Error respondiendo al dueño (tenant ${String(tenantId).substring(0, 8)}...):`, err.message);
-        reply = 'Tuve un problema procesando tu consulta -- probá de nuevo en unos minutos.';
+        return 'Tuve un problema procesando tu consulta -- probá de nuevo en unos minutos.';
     }
+}
+
+async function handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenantId, config, messageId) {
+    const reply = await getJarbiReply(tenantId, remoteJid, text, config?.companyName, messageId || `${instanceId}:${remoteJid}:${Date.now()}`);
 
     try {
         await sock.sendMessage(remoteJid, { text: reply });
@@ -486,4 +502,4 @@ async function handleOwnerAdminMessage(sock, remoteJid, text, instanceId, tenant
     }
 }
 
-module.exports = { isOwnerAdminMessage, handleOwnerAdminMessage, getOwnerSummaryData };
+module.exports = { isOwnerAdminMessage, handleOwnerAdminMessage, getOwnerSummaryData, getJarbiReply, generateJarbiVoice, applyVoiceEqualizer, JARBI_VOICE_REPLIES_ENABLED };

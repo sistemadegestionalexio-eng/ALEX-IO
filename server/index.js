@@ -1276,6 +1276,12 @@ app.use('/api/zernio', zernioOAuthCallbackRouter);
 const zernioConnectAdminRouter = require('./routes/saas/zernioConnectAdmin');
 app.use('/api/saas/zernio', authenticateTenant, zernioConnectAdminRouter);
 
+// ── JARBI API (14 nov 2026): canal nuevo para la app Android/iPhone, no
+// pasa por authenticateTenant (sesión de dashboard) -- tiene su propia
+// API key (JARBI_API_KEY), comparada en tiempo constante adentro del router.
+const jarbiApiRouter = require('./routes/saas/jarbiApiRoutes');
+app.use('/api/jarbi', jarbiApiRouter);
+
 // ============================================
 // ENTERPRISE SAAS API - CONSOLIDATED (V5)
 // ============================================
