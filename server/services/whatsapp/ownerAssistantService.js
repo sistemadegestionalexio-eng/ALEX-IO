@@ -202,50 +202,45 @@ function canonicalizePhone(digits) {
 }
 
 /**
- * 13 nov 2026: el fix de arriba (el "9" argentino) no alcanza -- confirmado
- * en vivo con un log de debug: WhatsApp ya no manda el número de teléfono
- * real en el remoteJid para chats privados, manda un LID ("ID vinculado",
- * ej. "71743871938759@lid"), un identificador opaco sin relación numérica
- * con el teléfono real. Ninguna normalización de dígitos puede resolver
- * esto -- no hay ningún número ahí para comparar.
+ * 14 nov 2026: el fix del "9" argentino no alcanza -- confirmado en vivo con
+ * un log de debug: WhatsApp ya no manda el número de teléfono real en el
+ * remoteJid para chats privados, manda un LID ("ID vinculado", ej.
+ * "71743871938759@lid"), un identificador opaco sin relación numérica con
+ * el teléfono real. Ninguna normalización de dígitos puede resolver esto.
  *
- * Esta versión de Baileys (6.17.16) no trae un mapeo LID->teléfono interno
- * (confirmado leyendo el código de la librería: solo existe el evento
- * 'chats.phoneNumberShare', que dispara nada más que ante un mensaje de
- * protocolo SHARE_PHONE_NUMBER explícito, no en mensajes normales). La
- * forma real de resolverlo con lo que la librería SÍ expone es al revés:
- * en vez de pedirle a WhatsApp "¿de quién es este LID?", preguntarle "¿qué
- * JID le corresponde HOY a este número de teléfono?" vía sock.onWhatsApp()
- * (USync query real contra WhatsApp) -- la respuesta puede ser un LID si
- * ese es el identificador que WhatsApp usa para ese contacto. Se cachea
- * por teléfono (TTL 15 min) para no pegarle a WhatsApp en cada mensaje.
+ * La versión de Baileys que estaba instalada (6.17.16) es en verdad una
+ * numeración vieja y abandonada -- quedó fijada ahí por una rareza del
+ * semver (6.17 > 6.7 en comparación numérica, aunque cronológicamente es
+ * muchísimo más vieja). La rama realmente mantenida hoy es 6.7.x: subir a
+ * 6.7.24 (la última estable real, no release candidate -- confirmado
+ * contra el changelog y el código fuente publicado en npm) agrega
+ * sock.onWhatsApp() -> [{ jid, exists, lid }], con el LID real incluido
+ * directo en la respuesta (USyncLIDProtocol, Socket/chats.js). No hace
+ * falta resolver nada a mano -- se compara el LID que devuelve la librería
+ * contra el remoteJid que llega, directo. Cacheado por teléfono (TTL 15
+ * min) para no pegarle a WhatsApp en cada mensaje.
  */
-const ownerJidCache = new Map(); // phoneDigits -> { jid, resolvedAt }
-const OWNER_JID_CACHE_TTL_MS = 15 * 60 * 1000;
+const ownerLidCache = new Map(); // phoneDigits -> { lid, resolvedAt }
+const OWNER_LID_CACHE_TTL_MS = 15 * 60 * 1000;
 
-async function resolveOwnerPhoneJid(sock, phoneDigits) {
-    const cached = ownerJidCache.get(phoneDigits);
-    if (cached && Date.now() - cached.resolvedAt < OWNER_JID_CACHE_TTL_MS) {
-        return cached.jid;
+async function resolveOwnerPhoneLid(sock, phoneDigits) {
+    const cached = ownerLidCache.get(phoneDigits);
+    if (cached && Date.now() - cached.resolvedAt < OWNER_LID_CACHE_TTL_MS) {
+        return cached.lid;
     }
-    if (!sock || typeof sock.onWhatsApp !== 'function') {
-        console.log(`🔍 [DEBUG-JARBI] sock.onWhatsApp no disponible (sock=${!!sock})`);
-        return null;
-    }
+    if (!sock || typeof sock.onWhatsApp !== 'function') return null;
     try {
         const results = await sock.onWhatsApp(phoneDigits);
-        // 14 nov 2026: diagnóstico temporal -- el fix anterior (asumir que
-        // onWhatsApp() devuelve el JID real, LID incluido) no funcionó en
-        // la prueba en vivo. Antes de seguir adivinando, imprime la
-        // respuesta cruda para ver si el problema es que no devuelve nada,
-        // devuelve el jid "viejo" (@s.whatsapp.net) en vez del LID real que
-        // usa esa conversación puntual, o directamente tira error.
-        console.log(`🔍 [DEBUG-JARBI] onWhatsApp("${phoneDigits}") ->`, JSON.stringify(results));
-        const jid = results?.[0]?.jid || null;
-        if (jid) ownerJidCache.set(phoneDigits, { jid, resolvedAt: Date.now() });
-        return jid;
+        let lid = results?.[0]?.lid || null;
+        // Defensivo: el atributo crudo que parsea UsyncLIDProtocol podría
+        // venir sin el sufijo "@lid" según cómo lo arme WhatsApp -- se
+        // normaliza acá para que jidNormalizedUser() lo compare bien de
+        // cualquier forma.
+        if (lid && !lid.includes('@')) lid = `${lid}@lid`;
+        if (lid) ownerLidCache.set(phoneDigits, { lid, resolvedAt: Date.now() });
+        return lid;
     } catch (err) {
-        console.warn(`⚠️ [OwnerAssistant] No se pudo resolver el JID real de ${phoneDigits.substring(0, 4)}...:`, err.message);
+        console.warn(`⚠️ [OwnerAssistant] No se pudo resolver el LID de ${phoneDigits.substring(0, 4)}...:`, err.message);
         return null;
     }
 }
@@ -268,10 +263,10 @@ function parseOwnerPhones(raw) {
  * cargados por el tenant? Primero intenta comparación directa de dígitos
  * (canonicalizada para el caso argentino) -- válida cuando WhatsApp todavía
  * manda un JID con el número real. Si eso no matchea (típico hoy: el JID
- * es un LID, ej. "71743871938759@lid", sin relación numérica con el
- * teléfono), resuelve cada número de admin a su JID real vía
- * sock.onWhatsApp() y compara contra ESE valor -- `sock` es opcional para
- * no romper callers viejos, pero sin él este fallback no puede correr.
+ * es un LID, ej. "71743871938759@lid"), resuelve el LID real de cada
+ * número de admin vía sock.onWhatsApp() (Baileys 6.7.24+) y compara
+ * directo -- `sock` es opcional para no romper callers viejos, pero sin
+ * él este fallback no puede correr.
  */
 async function isOwnerAdminMessage(tenantId, remoteJid, sock) {
     if (!tenantId || !remoteJid) return false;
@@ -294,8 +289,8 @@ async function isOwnerAdminMessage(tenantId, remoteJid, sock) {
     const { jidNormalizedUser } = require('@whiskeysockets/baileys');
     const normalizedRemote = jidNormalizedUser(String(remoteJid));
     for (const ownerDigits of ownerDigitsList) {
-        const resolvedJid = await resolveOwnerPhoneJid(sock, ownerDigits);
-        if (resolvedJid && jidNormalizedUser(resolvedJid) === normalizedRemote) return true;
+        const ownerLid = await resolveOwnerPhoneLid(sock, ownerDigits);
+        if (ownerLid && jidNormalizedUser(ownerLid) === normalizedRemote) return true;
     }
     return false;
 }
