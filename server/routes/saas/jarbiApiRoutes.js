@@ -35,7 +35,11 @@ router.post('/message', async (req, res) => {
     }
 
     const text = String(req.body?.text || '').trim();
-    const tenantId = String(req.body?.tenantId || '').trim();
+    // 14 nov 2026: la app (Expo, armada por Manus) manda solo {text} -- es
+    // una app de un solo dueño, no tiene sentido que tenga que saber o
+    // escribir un tenantId. Si no viene en el body, usa el default por env
+    // var (un solo tenant real hoy, el del dueño) en vez de exigirlo.
+    const tenantId = String(req.body?.tenantId || process.env.JARBI_DEFAULT_TENANT_ID || '').trim();
     const companyName = req.body?.companyName ? String(req.body.companyName) : undefined;
     if (!text) return res.status(400).json({ error: 'Falta "text".' });
     if (!tenantId) return res.status(400).json({ error: 'Falta "tenantId".' });
