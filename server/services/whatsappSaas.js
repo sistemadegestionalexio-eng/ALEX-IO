@@ -907,12 +907,17 @@ async function connectToWhatsApp(instanceId, config, res = null) {
                 clearTimeout(stuckWatchdog);
                 connectionStates.set(instanceId, 'failed');
                 await releaseLock(lockKey); // Release lock on failure to allow retry
-                
-                updateSessionStatus(instanceId, 'disconnected', {
-                    companyName: config.companyName,
-                    qr_code: null
-                }).catch(() => null);
 
+                // 14 nov 2026: acá vivía un updateSessionStatus(..., 'disconnected',
+                // { qr_code: null }) incondicional, apenas cerraba la conexión --
+                // ANTES de decidir si iba a reintentar en unos segundos. Con el
+                // código de vinculación por teléfono, Baileys cierra y reabre la
+                // conexión como parte NORMAL del protocolo (no es una falla real),
+                // así que esto borraba el código de la pantalla del dueño antes de
+                // que llegara a tipearlo en el teléfono -- "el código desaparece en
+                // segundos", confirmado en vivo. Ahora cada rama de abajo decide por
+                // sí misma si corresponde borrar el estado (fatal/logout sí, un
+                // reintento en curso no).
                 const FATAL_CODES = [403, 405, 406, 409, 410, 440];
                 const isFatal = FATAL_CODES.includes(closeCode);
                 const isLoggedOut = closeCode === DisconnectReason.loggedOut;
@@ -940,7 +945,7 @@ async function connectToWhatsApp(instanceId, config, res = null) {
                     clearSessionRuntime(instanceId);
                 } else if (shouldReconnect && attempts <= maxReconnectAttempts) {
                     const delay = Math.min(5000 * Math.pow(2, attempts - 1), 60000);
-                    console.log(`🔁 [${instanceId}] Reintentando en ${delay / 1000}s...`);
+                    console.log(`🔁 [${instanceId}] Reintentando en ${delay / 1000}s... (code=${closeCode}, usingPairingCode=${usingPairingCode})`);
                     setTimeout(() => {
                         connectionStates.delete(instanceId); // Reset state for retry
                         connectToWhatsApp(instanceId, config, null).catch(retryErr => {
