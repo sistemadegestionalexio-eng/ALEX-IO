@@ -554,6 +554,19 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                                     <RefreshCw size={12} />
                                                     Reconectar / Nuevo QR
                                                 </button>
+                                                {/* 14 nov 2026: esta pantalla (ej. FAILED_MAX_RETRIES) tampoco
+                                                    tenía el botón de desconectar -- solo estaba en el estado
+                                                    online. Un bot que falló los reintentos no está ni online ni
+                                                    limpio del todo; limpiar desde acá evita depender de sacarlo
+                                                    solo desde el teléfono y dejar una sesión huérfana del lado
+                                                    del servidor. */}
+                                                <button
+                                                    onClick={handleDisconnect}
+                                                    className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-400 bg-slate-500/8 border border-slate-500/20 px-5 py-2.5 rounded-xl hover:bg-slate-500/15 transition-all"
+                                                >
+                                                    <AlertCircle size={12} />
+                                                    Desconectar / Limpiar sesión
+                                                </button>
                                             </div>
                                         )}
                                     </div>
