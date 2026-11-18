@@ -160,7 +160,7 @@ router.post('/set-plan', async (req, res) => {
                         .maybeSingle();
 
                     if (!existingReferral) {
-                        await db.from('referrals').insert({
+                        const { error: referralInsertErr } = await db.from('referrals').insert({
                             partner_id: referralPartnerId,
                             tenant_id: tenantId,
                             referred_user_id: tenantId,
@@ -169,6 +169,7 @@ router.post('/set-plan', async (req, res) => {
                             conversion_status: 'paying',
                             converted_at: new Date().toISOString()
                         });
+                        if (referralInsertErr) throw referralInsertErr;
                     } else {
                         await markReferralConverted({ tenantId });
                     }
@@ -184,7 +185,13 @@ router.post('/set-plan', async (req, res) => {
                     });
                 }
             } catch (commErr) {
-                console.error('❌ [SUPERADMIN] Error generando comisión manual:', commErr.message);
+                console.error('❌ [SUPERADMIN] Error generando comisión manual:', {
+                    message: commErr?.message,
+                    code:    commErr?.code,
+                    details: commErr?.details,
+                    hint:    commErr?.hint,
+                    stack:   commErr?.stack
+                });
             }
         }
 
@@ -339,32 +346,54 @@ router.post('/apply-promo', async (req, res) => {
         if (type === 'extra_messages') { /* handled via message limit bump */ }
 
         if (Object.keys(updates).length > 1) {
-            await db.from('users').update(updates).eq('id', tid);
+            const { error: updatesErr } = await db.from('users').update(updates).eq('id', tid);
+            if (updatesErr) throw updatesErr;
         }
 
-        // Add credits if needed
+        // 18 nov 2026 (A18, tanda 1): el `.catch(async () => {...})` de abajo
+        // parecía una red de seguridad real pero no lo era -- el cliente de
+        // Supabase no rechaza la promesa ante un error de Postgrest (RPC
+        // inexistente, parámetros inválidos), resuelve {data, error}
+        // normalmente. Si la RPC fallaba así, ese `.catch()` NUNCA corría:
+        // ni el fallback manual se ejecutaba, ni se enteraba nadie. Ahora
+        // se chequea `error` de verdad antes de decidir si hace falta el
+        // fallback.
         if (type === 'extra_credits') {
-            await db.rpc('increment_user_credits', { p_user_id: tid, p_credits: 1000 })
-                .catch(async () => {
-                    const { data: u } = await db.from('users').select('campaign_credits_balance').eq('id', tid).single();
-                    await db.from('users').update({ campaign_credits_balance: (u?.campaign_credits_balance || 0) + 1000 }).eq('id', tid);
+            const { error: incErr } = await db.rpc('increment_user_credits', { p_user_id: tid, p_credits: 1000 });
+            if (incErr) {
+                console.error('[SUPERADMIN] increment_user_credits RPC falló, aplicando fallback manual:', {
+                    message: incErr?.message, code: incErr?.code, details: incErr?.details, hint: incErr?.hint
                 });
+                const { data: u } = await db.from('users').select('campaign_credits_balance').eq('id', tid).single();
+                const { error: fallbackErr } = await db.from('users').update({ campaign_credits_balance: (u?.campaign_credits_balance || 0) + 1000 }).eq('id', tid);
+                if (fallbackErr) throw fallbackErr;
+            }
         }
 
         if (type === 'extra_messages') {
             const { data: u } = await db.from('users').select('monthly_message_limit').eq('id', tid).single();
-            await db.from('users').update({ monthly_message_limit: (u?.monthly_message_limit || 0) + 5000 }).eq('id', tid);
+            const { error: msgLimitErr } = await db.from('users').update({ monthly_message_limit: (u?.monthly_message_limit || 0) + 5000 }).eq('id', tid);
+            if (msgLimitErr) throw msgLimitErr;
         }
 
-        // Log promo
-        await db.from('promotions').insert({
+        // Log promo -- no fatal si la tabla todavía no existe (comentario
+        // original), pero antes el `.catch(()=>{})` tampoco se enteraba de
+        // un error real de Postgrest (RLS, columna) -- ahora se chequea y
+        // se loguea completo, sin bloquear la respuesta (la promo ya se
+        // aplicó arriba).
+        const { error: promoLogErr } = await db.from('promotions').insert({
             tenant_id:   tid,
             type,
             description: description || '',
             expires_at:  expiresAt.toISOString(),
             applied_by:  req.tenant.email,
             created_at:  new Date().toISOString()
-        }).catch(() => {}); // Table may not exist yet
+        });
+        if (promoLogErr) {
+            console.error('[SUPERADMIN] No se pudo registrar la promo en `promotions` (la promo ya se aplicó igual):', {
+                message: promoLogErr?.message, code: promoLogErr?.code, details: promoLogErr?.details, hint: promoLogErr?.hint
+            });
+        }
 
         console.log(`🎁 [SUPERADMIN] Promo ${type} applied to tenant ${tid} by ${req.tenant.email}`);
         res.json({ success: true });
@@ -377,13 +406,23 @@ router.post('/apply-promo', async (req, res) => {
 router.post('/update-plan-config', async (req, res) => {
     const { plan, price, discount, limit } = req.body;
     try {
-        await db.from('plan_configs').upsert({
+        // 18 nov 2026 (A18, tanda 1): mismo patrón de falsa seguridad que
+        // increment_user_credits -- el `.catch(()=>{})` nunca corría ante
+        // un error de Postgrest (no rechaza la promesa). No fatal si la
+        // tabla todavía no existe (comentario original), pero ahora el
+        // error SÍ se loguea completo en vez de desaparecer.
+        const { error: planConfigErr } = await db.from('plan_configs').upsert({
             plan_key:  plan,
             price_usd: price,
             discount_pct: discount || 0,
             message_limit: limit,
             updated_at: new Date().toISOString()
-        }, { onConflict: 'plan_key' }).catch(() => {}); // Table may not exist yet
+        }, { onConflict: 'plan_key' });
+        if (planConfigErr) {
+            console.error('[SUPERADMIN] No se pudo guardar plan_configs (puede que la tabla no exista todavía):', {
+                message: planConfigErr?.message, code: planConfigErr?.code, details: planConfigErr?.details, hint: planConfigErr?.hint
+            });
+        }
         await logAdminAction(req, 'update_plan_config', null, { plan, price, discount, limit });
         res.json({ success: true });
     } catch (e) {

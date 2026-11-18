@@ -92,18 +92,42 @@ async function executeDialerTool(name, args, context) {
             return { error: 'invalid_amount' };
         }
         if (collectionsAccountId) {
-            await db().from('collections_accounts').update({
-                status: 'committed',
-                committed_amount: amount,
-                committed_date: commitmentDate,
-                updated_at: new Date().toISOString()
-            }).eq('id', collectionsAccountId).eq('tenant_id', tenantId);
+            // 18 nov 2026 (A18, tanda 1): este update nunca chequeaba
+            // `error` -- registra un MONTO de pago comprometido durante una
+            // llamada real de cobranza, adyacente a dinero aunque viva en
+            // código de dialer. No se tira hacia arriba (esto corre en
+            // medio de una llamada de voz en curso -- un fallo de base acá
+            // no debe cortar la llamada), pero ahora SÍ se loguea fuerte en
+            // vez de desaparecer en silencio.
+            try {
+                const { error: commitErr } = await db().from('collections_accounts').update({
+                    status: 'committed',
+                    committed_amount: amount,
+                    committed_date: commitmentDate,
+                    updated_at: new Date().toISOString()
+                }).eq('id', collectionsAccountId).eq('tenant_id', tenantId);
+                if (commitErr) throw commitErr;
+            } catch (err) {
+                console.error('[DialerAgent] No se pudo registrar el compromiso de pago en collections_accounts:', {
+                    message: err?.message, code: err?.code, details: err?.details, hint: err?.hint,
+                    collectionsAccountId, tenantId, amount, commitmentDate
+                });
+            }
         }
         if (callLogId) {
-            await db().from('dialer_call_log').update({
+            // 18 nov 2026 (A18, tanda 1 -- hallado por el test guardia, no
+            // estaba en el audit original): mismo patrón que
+            // collections_accounts arriba, fire-and-forget sin chequear
+            // error.
+            const { error: outcomeErr } = await db().from('dialer_call_log').update({
                 outcome: { type: 'payment_commitment', amount, commitment_date: commitmentDate },
                 updated_at: new Date().toISOString()
             }).eq('id', callLogId);
+            if (outcomeErr) {
+                console.error('[DialerAgent] No se pudo guardar el outcome payment_commitment en dialer_call_log:', {
+                    message: outcomeErr?.message, code: outcomeErr?.code, details: outcomeErr?.details, hint: outcomeErr?.hint, callLogId
+                });
+            }
         }
         logAgentAction({ tenantId, agentName: 'dialer', actionType: 'payment_commitment', summary: `Compromiso de pago: $${amount} para ${commitmentDate}`, metadata: { amount, commitmentDate, callLogId } });
         return { recorded: true, amount, commitment_date: commitmentDate };
@@ -112,7 +136,13 @@ async function executeDialerTool(name, args, context) {
     if (name === 'record_sale_outcome') {
         const outcome = { type: 'sale_outcome', qualified: !!args.qualified, closed: !!args.closed, next_step: args.next_step || null };
         if (callLogId) {
-            await db().from('dialer_call_log').update({ outcome, updated_at: new Date().toISOString() }).eq('id', callLogId);
+            // 18 nov 2026 (A18, tanda 1 -- hallado por el test guardia).
+            const { error: outcomeErr } = await db().from('dialer_call_log').update({ outcome, updated_at: new Date().toISOString() }).eq('id', callLogId);
+            if (outcomeErr) {
+                console.error('[DialerAgent] No se pudo guardar el outcome sale_outcome en dialer_call_log:', {
+                    message: outcomeErr?.message, code: outcomeErr?.code, details: outcomeErr?.details, hint: outcomeErr?.hint, callLogId
+                });
+            }
         }
         // Mismo motor real de CRM que cualquier otro canal -- una llamada
         // de ventas calificada/cerrada también debería reflejarse como un
@@ -150,7 +180,13 @@ async function executeDialerTool(name, args, context) {
         }
 
         if (callLogId) {
-            await db().from('dialer_call_log').update({ transferred_to_human: true, updated_at: new Date().toISOString() }).eq('id', callLogId);
+            // 18 nov 2026 (A18, tanda 1 -- hallado por el test guardia).
+            const { error: transferErr } = await db().from('dialer_call_log').update({ transferred_to_human: true, updated_at: new Date().toISOString() }).eq('id', callLogId);
+            if (transferErr) {
+                console.error('[DialerAgent] No se pudo marcar transferred_to_human en dialer_call_log:', {
+                    message: transferErr?.message, code: transferErr?.code, details: transferErr?.details, hint: transferErr?.hint, callLogId
+                });
+            }
         }
         logAgentAction({ tenantId, agentName: 'dialer', actionType: 'transfer_to_human', summary: `Transferido a ${agent.name}: ${args.reason || 'sin especificar'}`, metadata: { callLogId, score: scoreResult.score } });
         return { transfer_requested: true, agentPhone: agent.phone_number, agentName: agent.name, reason: args.reason || 'sin especificar' };

@@ -60,7 +60,9 @@ async function runExpirationJob() {
             .select('id');
 
         if (e1) {
-            console.error('[CRON] Error en step 1 (active→grace_period):', e1.message);
+            console.error('[CRON] Error en step 1 (active→grace_period):', {
+                message: e1?.message, code: e1?.code, details: e1?.details, hint: e1?.hint
+            });
         } else {
             affected1 = expiredActive?.length || 0;
             console.log(`[CRON] Step 1: ${affected1} tenants moved to grace_period`);
@@ -84,7 +86,9 @@ async function runExpirationJob() {
             .select('id');
 
         if (e2) {
-            console.error('[CRON] Error en step 2 (grace_period→expired):', e2.message);
+            console.error('[CRON] Error en step 2 (grace_period→expired):', {
+                message: e2?.message, code: e2?.code, details: e2?.details, hint: e2?.hint
+            });
         } else {
             affected2 = expiredGrace?.length || 0;
             console.log(`[CRON] Step 2: ${affected2} tenants downgraded to free/expired`);
@@ -128,13 +132,26 @@ async function runMonthlyResetJob() {
             .neq('plan', 'FREE')
             .select('id');
 
-        await supabase
+        // 18 nov 2026 (A18, tanda 1): este update (reset del contador de
+        // Meta para los tenants FREE) nunca chequeaba `error` -- a
+        // diferencia del de arriba (mismo job, tenants no-FREE), que sí
+        // lo hacía. Mismo bug que el resto de A18: el cliente de Supabase
+        // no tira excepción ante un error de Postgrest, resuelve
+        // {data, error} normalmente.
+        const { error: freeResetErr } = await supabase
             .from('users')
             .update({ whatsapp_official_messages_used: 0, updated_at: new Date().toISOString() })
             .eq('plan', 'FREE');
+        if (freeResetErr) {
+            console.error('[CRON] Error reseteando whatsapp_official_messages_used de tenants FREE:', {
+                message: freeResetErr?.message, code: freeResetErr?.code, details: freeResetErr?.details, hint: freeResetErr?.hint
+            });
+        }
 
         if (error) {
-            console.error('[CRON] Error en reset mensual:', error.message);
+            console.error('[CRON] Error en reset mensual:', {
+                message: error?.message, code: error?.code, details: error?.details, hint: error?.hint
+            });
         } else {
             resetCount = reset?.length || 0;
             console.log(`[CRON] ✅ Reset mensual completado: ${resetCount} tenants reseteados`);
