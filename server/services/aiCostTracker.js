@@ -78,7 +78,7 @@ function calculateCost(model, tokensIn, tokensOut) {
  * Safe to call without await.
  *
  * @param {Object} params
- * @param {string} params.tenantId    - Tenant UUID
+ * @param {string} [params.tenantId]  - Tenant UUID. Requerido salvo scope: 'platform'.
  * @param {string} params.instanceId  - Bot instance ID
  * @param {string} params.provider    - 'openai' | 'anthropic' | 'gemini' | 'deepseek'
  * @param {string} params.model       - Model name e.g. 'gpt-4o-mini'
@@ -89,18 +89,31 @@ function calculateCost(model, tokensIn, tokensOut) {
  *   de marca blanca del lado del caller (ej. Puentes Globales) -- permite
  *   agregar gasto por organización en vez de solo por tenant. Opcional,
  *   null para cualquier tráfico que no venga de la API motor.
+ * @param {string} [params.scope] - 18 nov 2026 (A7, verdict del dueño):
+ *   'tenant' (default, comportamiento histórico sin cambios) o
+ *   'platform' -- gasto interno que no pertenece a ningún cliente (hoy:
+ *   Jarvis, sin tenantId -- ver jarvisOrchestrator.js). Con
+ *   scope:'platform' se ignora cualquier tenantId recibido (se guarda
+ *   tenant_id: null) y NUNCA se llama increment_ai_spend -- no hay
+ *   tenant al que facturarle nada. A propósito NO es una tabla separada
+ *   (se probó y el dueño la rechazó: "los costos quedarían en dos
+ *   lugares y nadie suma") -- ver sql/84_AI_COST_SCOPE.sql.
  */
-function trackAIUsage({ tenantId, instanceId, provider, model, tokensIn = 0, tokensOut = 0, messageId = null, orgRef = null }) {
-    if (!tenantId || !supabase) return;
+function trackAIUsage({ tenantId = null, instanceId, provider, model, tokensIn = 0, tokensOut = 0, messageId = null, orgRef = null, scope = 'tenant' }) {
+    const effectiveScope = scope === 'platform' ? 'platform' : 'tenant';
+    if (effectiveScope === 'tenant' && !tenantId) return; // comportamiento histórico, sin cambios
+    if (!supabase) return;
 
     // Fire and forget — don't await, don't block
     setImmediate(async () => {
         try {
             const costUsd = calculateCost(model, tokensIn, tokensOut);
+            const effectiveTenantId = effectiveScope === 'platform' ? null : tenantId;
 
             // 1. Insert usage log
             await supabase.from('ai_usage_logs').insert({
-                tenant_id:   tenantId,
+                tenant_id:   effectiveTenantId,
+                scope:       effectiveScope,
                 instance_id: instanceId,
                 message_id:  messageId,
                 org_ref:     orgRef,
@@ -113,23 +126,27 @@ function trackAIUsage({ tenantId, instanceId, provider, model, tokensIn = 0, tok
                 created_at:  new Date().toISOString()
             });
 
-            // 2. Update tenant billing totals (atomic increment)
-            await supabase.rpc('increment_ai_spend', {
-                p_tenant_id: tenantId,
-                p_cost_usd:  costUsd,
-                p_tokens:    tokensIn + tokensOut
-            });
+            if (effectiveScope === 'tenant') {
+                // 2. Update tenant billing totals (atomic increment) --
+                // nunca para scope:'platform', no hay tenant al que facturarle.
+                await supabase.rpc('increment_ai_spend', {
+                    p_tenant_id: tenantId,
+                    p_cost_usd:  costUsd,
+                    p_tokens:    tokensIn + tokensOut
+                });
 
-            // 3. Update in-memory telemetry aggregates
-            try {
-                const observability = require('./observability');
-                observability.recordAiUsage(tenantId, tokensIn + tokensOut, costUsd);
-            } catch (e) {
-                console.warn('[AI Cost] Observability link failed:', e.message);
+                // 3. Update in-memory telemetry aggregates
+                try {
+                    const observability = require('./observability');
+                    observability.recordAiUsage(tenantId, tokensIn + tokensOut, costUsd);
+                } catch (e) {
+                    console.warn('[AI Cost] Observability link failed:', e.message);
+                }
             }
 
             if (costUsd > 0.01) { // only log meaningful costs
-                console.log(`💰 [AI Cost] tenant=${tenantId} model=${model} tokens=${tokensIn+tokensOut} cost=$${costUsd.toFixed(6)}`);
+                const who = effectiveScope === 'platform' ? 'platform' : `tenant=${tenantId}`;
+                console.log(`💰 [AI Cost][${effectiveScope}] ${who} model=${model} tokens=${tokensIn+tokensOut} cost=$${costUsd.toFixed(6)}`);
             }
         } catch (err) {
             // Never throw — this is fire and forget
@@ -276,9 +293,15 @@ async function getAllTenantsCostSummary(days = 30) {
     const since = new Date();
     since.setDate(since.getDate() - days);
 
+    // 18 nov 2026 (A7): filtro explícito por scope:'tenant' -- sin esto,
+    // una fila scope:'platform' (tenant_id NULL, ej. Jarvis) se agruparía
+    // bajo byTenant[null] y aparecería en este listado como si fuera un
+    // cliente más. Explícito, no implícito: no depender de que nadie
+    // nunca pase un tenant_id null acá por error.
     const { data, error } = await supabase
         .from('ai_usage_logs')
         .select('tenant_id, cost_usd, total_tokens, provider, created_at')
+        .eq('scope', 'tenant')
         .gte('created_at', since.toISOString());
 
     if (error) throw error;
@@ -301,4 +324,24 @@ async function getAllTenantsCostSummary(days = 30) {
     })).sort((a, b) => b.cost_usd - a.cost_usd);
 }
 
-module.exports = { trackAIUsage, getTenantCostSummary, getAllTenantsCostSummary, getTenantUsageByOrgRef, calculateCost };
+// ── Costo por scope/proveedor/mes (SuperAdmin) ────────────────────────────────
+
+/**
+ * 18 nov 2026 (A7): lee v_ai_cost_by_scope_monthly (ver
+ * sql/84_AI_COST_SCOPE.sql) -- costo total agrupado por scope ('tenant'
+ * vs 'platform'), proveedor y mes. El pedido explícito del dueño era
+ * poder responder "cuánto cuesta cada cliente y cuánto paga" sin mezclar
+ * el gasto interno (Jarvis) con el de clientes reales.
+ */
+async function getCostByScopeMonthly() {
+    if (!supabase) return [];
+
+    const { data, error } = await supabase
+        .from('v_ai_cost_by_scope_monthly')
+        .select('*');
+
+    if (error) throw error;
+    return data || [];
+}
+
+module.exports = { trackAIUsage, getTenantCostSummary, getAllTenantsCostSummary, getTenantUsageByOrgRef, getCostByScopeMonthly, calculateCost };

@@ -20,6 +20,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const axios = require('axios');
 const { MODELS } = require('../config/aiModels');
+const { trackAIUsage } = require('./aiCostTracker');
 
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
@@ -62,7 +63,10 @@ async function generateViaCascade(prompt) {
                 generationConfig: { temperature: 0.7, maxOutputTokens: 1024, thinkingConfig: { thinkingBudget: 0 } }
             }, { timeout: 8000 });
             const text = res.data.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (text) return { text, provider: 'gemini' };
+            if (text) {
+                const gUsage = res.data.usageMetadata;
+                return { text, provider: 'gemini', model: MODELS.GEMINI, usage: { tokensIn: gUsage?.promptTokenCount || 0, tokensOut: gUsage?.candidatesTokenCount || 0 } };
+            }
             attempts.push('gemini: respuesta vacía');
         } catch (e) {
             attempts.push(`gemini: ${e.message}`);
@@ -79,7 +83,10 @@ async function generateViaCascade(prompt) {
                 messages: [{ role: 'user', content: prompt }]
             }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 6000 });
             const text = res.data.choices?.[0]?.message?.content;
-            if (text) return { text, provider: 'chatgpt' };
+            if (text) {
+                const usage = res.data.usage;
+                return { text, provider: 'chatgpt', model: MODELS.OPENAI_CHAT, usage: { tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 } };
+            }
             attempts.push('chatgpt: respuesta vacía');
         } catch (e) {
             attempts.push(`chatgpt: ${e.message}`);
@@ -98,7 +105,12 @@ async function generateViaCascade(prompt) {
                 max_tokens: 1024
             }, { headers: { Authorization: `Bearer ${MINIMAX_KEY}`, 'Content-Type': 'application/json' }, timeout: 5000 });
             const text = res.data.choices?.[0]?.message?.content;
-            if (text) return { text, provider: 'minimax' };
+            if (text) {
+                // MiniMax es OpenAI-compatible -- mismo shape de `usage` (ver
+                // alexBrain.js, mismo criterio ya confirmado contra su doc real).
+                const usage = res.data.usage;
+                return { text, provider: 'minimax', model: MODELS.MINIMAX, usage: { tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 } };
+            }
             attempts.push('minimax: respuesta vacía');
         } catch (e) {
             attempts.push(`minimax: ${e.message}`);
@@ -128,7 +140,7 @@ async function executeTool(name, input) {
     if (name === 'generate_via_cascade') {
         const result = await generateViaCascade(input.prompt);
         if (result.error) return { error: result.detail };
-        return { text: result.text, provider_used: result.provider };
+        return { text: result.text, provider_used: result.provider, model_used: result.model, usage: result.usage };
     }
     return { error: `herramienta desconocida: ${name}` };
 }
@@ -155,6 +167,16 @@ async function runJarvis(task) {
             messages
         });
 
+        // 17 nov 2026 (A7), corregido 18 nov (segundo verdict del dueño):
+        // Jarvis no tiene tenantId (herramienta de SuperAdmin, sin
+        // contexto de tenant -- ver jarvisRoutes.js). Se registra con
+        // scope:'platform' -- misma tabla ai_usage_logs que todo lo
+        // demás (el dueño rechazó una tabla separada: "los costos
+        // quedarían en dos lugares y nadie suma"), tenant_id queda NULL,
+        // y trackAIUsage() nunca llama increment_ai_spend para este
+        // scope. Ver aiCostTracker.js y sql/84_AI_COST_SCOPE.sql.
+        trackAIUsage({ scope: 'platform', instanceId: null, provider: 'anthropic', model: JARVIS_MODEL, tokensIn: response.usage?.input_tokens || 0, tokensOut: response.usage?.output_tokens || 0 });
+
         if (response.stop_reason !== 'tool_use') {
             const text = response.content.find(b => b.type === 'text')?.text || '';
             return { text, toolsUsed };
@@ -167,6 +189,9 @@ async function runJarvis(task) {
             if (block.type !== 'tool_use') continue;
             const result = await executeTool(block.name, block.input);
             if (result.provider_used) toolsUsed.push(result.provider_used);
+            if (result.usage) {
+                trackAIUsage({ scope: 'platform', instanceId: null, provider: result.provider_used, model: result.model_used, tokensIn: result.usage.tokensIn, tokensOut: result.usage.tokensOut });
+            }
             toolResults.push({
                 type: 'tool_result',
                 tool_use_id: block.id,
