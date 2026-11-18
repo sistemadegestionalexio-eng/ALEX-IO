@@ -116,7 +116,16 @@ async function resolveApprovalById(queueId, action, { expectedTenantId } = {}) {
     // entre que se encoló y que se aprueba) y la ventana de 24hs/template
     // real (puede haber pasado tiempo desde que se encoló) -- se reusa
     // sendFollowUp() en vez de reimplementar el envío.
-    const optedOut = await optOutService.isOptedOut(item.tenant_id, 'whatsapp', item.phone);
+    // 17 nov 2026 (CP1, ampliado): failClosed -- si no se puede verificar,
+    // NO se marca 'rejected' (no lo está, no lo sabemos) ni se manda. El
+    // ítem queda 'pending' sin tocar, así que aprobar de nuevo más tarde
+    // (cuando la base vuelva) es simplemente reintentar la misma acción.
+    let optedOut;
+    try {
+        optedOut = await optOutService.isOptedOut(item.tenant_id, 'whatsapp', item.phone, { failClosed: true });
+    } catch (e) {
+        return { ok: false, code: 'deferred', reason: 'No se pudo verificar opt-out (error de base). Reintentá en unos minutos.' };
+    }
     if (optedOut) {
         await db().from('followup_approval_queue').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', item.id);
         return { ok: false, code: 'opted_out' };

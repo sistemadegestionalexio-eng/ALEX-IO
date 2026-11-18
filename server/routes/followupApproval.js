@@ -53,6 +53,12 @@ async function resolveApproval(req, res, expectedAction) {
             return renderResult(res, { title: 'Descartado', message: 'El mensaje no se va a enviar.', ok: true });
         case 'opted_out':
             return renderResult(res, { title: 'No enviado', message: 'El cliente se dio de baja de estos mensajes desde que se encoló -- no se envió nada.', ok: false });
+        case 'deferred':
+            return renderResult(res, {
+                title: 'No se pudo verificar',
+                message: 'No se pudo verificar la baja de este contacto por un error temporal de base. El pedido sigue pendiente -- probá el link de nuevo en unos minutos.',
+                ok: false
+            });
         case 'send_failed':
             return renderResult(res, {
                 title: 'No se pudo enviar',

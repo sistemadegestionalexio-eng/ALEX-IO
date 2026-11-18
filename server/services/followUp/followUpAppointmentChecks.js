@@ -70,7 +70,7 @@ async function checkAppointmentFollowUp(tenantIds, sessionCache, templateCache, 
             templateParams: [apt.customer_name || 'Cliente', companyName || 'nuestro negocio', apt.services?.name || 'tu servicio'],
             templateLanguage: language
         });
-        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${appointmentTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${appointmentTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         if (result.sent) {
             await db().from('appointments').update({ followup_sent_at: new Date().toISOString() }).eq('id', apt.id);
@@ -129,7 +129,7 @@ async function checkPeriodicControls(tenantIds, sessionCache, templateCache) {
             templateParams: [apt.customer_name || 'Cliente', companyName || 'nuestro negocio', apt.services.name],
             templateLanguage: language
         });
-        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${appointmentTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${appointmentTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         if (result.sent) {
             await db().from('appointments').update({ followup_sent_at: new Date().toISOString() }).eq('id', apt.id);

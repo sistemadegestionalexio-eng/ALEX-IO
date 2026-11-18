@@ -241,6 +241,59 @@ const campaignQueue = new Queue('campaigns', REDIS_URL, {
     }
 });
 
+// 17 nov 2026 (CP5): sin esto, un job que muere antes de llegar al
+// try/catch de envío (ej. el throw de "deferred" de CP1, "Instance config
+// not found", "CONECTOR_OCUPADO") agota los reintentos de Bull y la fila
+// queda en 'pending'/'deferred' PARA SIEMPRE -- no es solo cosmético: Bull
+// puede devolver un job 'stalled' a la cola al reiniciar, y si la fila
+// sigue como si nunca se hubiera intentado, el worker puede volver a
+// mandarlo (puerta de entrada real al duplicado de CP2).
+//
+// Dos caminos agotan los reintentos en Bull y ambos emiten 'failed' (
+// confirmado leyendo node_modules/bull/lib/commands/moveStalledJobsToWait-7.lua
+// y queue.js:moveUnlockedJobsToWait -- NO hay un 'stalled' terminal
+// separado, 'stalled' solo se emite para el caso recuperable que Bull
+// reencola solo):
+//   1. Las `attempts` normales se agotan -> job.attemptsMade >= opts.attempts.
+//   2. El job quedó "stalled" (worker murió a mitad de proceso -- deploy,
+//      OOM) más veces que maxStalledCount -> Bull lo falla directo con el
+//      mensaje fijo "job stalled more than allowable limit", SIN pasar
+//      por job.attemptsMade en absoluto.
+// Por eso el chequeo cubre los dos, no solo attemptsMade.
+//
+// Restringido a los estados que NO son finales todavía (nunca pisa
+// 'sent'/'skipped', que sí reflejan lo que pasó de verdad).
+async function finalizePermanentlyFailedCampaignJob(job, err) {
+    const jobId = job?.data?.id;
+    if (!jobId) return;
+    const stalledOut = /stalled more than allowable limit/i.test(err?.message || '');
+    const exhausted = job.attemptsMade >= (job.opts?.attempts || 1);
+    if (!stalledOut && !exhausted) return; // Bull todavía va a reintentar -- no tocar nada
+
+    try {
+        const client = supabaseAdmin || supabase;
+        const { error } = await client
+            .from('campaign_jobs')
+            .update({
+                status: 'failed',
+                error_message: (stalledOut ? 'Worker murió a mitad de proceso (stalled): ' : 'Reintentos agotados: ') + (err?.message || 'motivo desconocido').substring(0, 180)
+            })
+            .eq('id', jobId)
+            .in('status', ['pending', 'deferred']);
+        if (error) throw error;
+        await updateCampaignProgress(job.data.campaignId, job.data.tenantId);
+    } catch (e) {
+        console.error(`❌ [CampaignQueue] No se pudo finalizar el job ${jobId} tras agotar reintentos:`, e.message);
+    }
+}
+campaignQueue.on('failed', finalizePermanentlyFailedCampaignJob);
+campaignQueue.on('stalled', (job) => {
+    // No es terminal todavía -- Bull ya lo reencola solo. Solo logueo para
+    // tener visibilidad si empieza a pasar seguido (síntoma de un worker
+    // que se cae, no del código de este job puntual).
+    console.warn(`⚠️ [CampaignQueue] Job ${job?.data?.id} quedó 'stalled' (worker murió a mitad de proceso). Bull lo reencola; si supera maxStalledCount, 'failed' lo finaliza.`);
+});
+
 // Configure Queue Processor with concurrency
 // Concurrency = 5 allows sending messages for up to 5 different sessions in parallel,
 // while individual session locking ensures sequential anti-ban throttling.
@@ -267,7 +320,17 @@ campaignQueue.process(5, async (job) => {
     console.log(`📥 [CampaignQueue] Processing job ${job.id} for recipient +${recipient.phone}`);
 
     // 1. Opt-out check
-    const optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', recipient.phone);
+    // 17 nov 2026 (CP1, ampliado): failClosed -- si no se puede verificar
+    // el opt-out, el job queda 'deferred' (visible en el panel como error
+    // de base, no como éxito ni como skip real) y se tira para que Bull lo
+    // reintente con su backoff ya configurado -- nunca se manda "igual".
+    let optedOut;
+    try {
+        optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', recipient.phone, { failClosed: true });
+    } catch (e) {
+        await client.from('campaign_jobs').update({ status: 'deferred', error_message: `Opt-out no verificable: ${e.message}` }).eq('id', jobId);
+        throw e;
+    }
     if (optedOut) {
         console.log(`🚫 [CampaignQueue] Skipping opted-out recipient +${recipient.phone}`);
         await client.from('campaign_jobs').update({
