@@ -113,11 +113,11 @@ const SKIP_FILES = {
     'services/followUp/followUpSensitiveChecks.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
     'routes/saas/campaignRoutes.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
     'routes/saas/dialerRoutes.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/appointmentService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
-    'services/reminderService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
-    'services/courseReminderService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
-    'services/noShowService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
-    'services/followUp/followUpAppointmentChecks.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
+    // 18 nov 2026: citas (tanda 3) salió de esta lista -- esta rama
+    // (fix/A18-tanda3-claude) se rebasó sobre A19 y ahora SÍ tiene esos
+    // commits. A diferencia de tanda 1 y tanda 2, acá los 5 archivos
+    // dieron limpios de entrada con el guardia ya corregido -- sin
+    // sitios nuevos que el audit/fork hubieran pasado por alto.
 };
 
 const WRITE_METHOD_RE = /\.(insert|update|upsert|rpc)\(/;
@@ -274,6 +274,6 @@ test('A18/A19 guardia -- reporte informativo de cobros/campañas/citas en esta r
     const totalCitas = Object.values(citas).reduce((n, v) => n + v.length, 0);
     console.log(`[A18/A19 guardia] Cobros (tanda 1, rama hermana): ${totalCobros} sitios sin chequear EN ESTA RAMA.`);
     console.log(`[A18/A19 guardia] Campañas (tanda 2, rama hermana): ${totalCampanas} sitios sin chequear EN ESTA RAMA.`);
-    console.log(`[A18/A19 guardia] Citas (tanda 3, rama hermana): ${totalCitas} sitios sin chequear EN ESTA RAMA.`);
+    console.log(`[A18/A19 guardia] Citas (tanda 3, nativo de esta rama): ${totalCitas} sitios sin chequear EN ESTA RAMA.`);
     assert.ok(true);
 });
