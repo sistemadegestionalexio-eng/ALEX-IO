@@ -122,8 +122,12 @@ async function getAvailability(tenantId, serviceId, providerId, date) {
         .select('start_time, end_time')
         .eq('provider_id', providerId)
         .neq('status', 'cancelled')
-        .gte('start_time', startOfDay.toISOString())
-        .lte('start_time', endOfDay.toISOString());
+        // 17 nov 2026 (CT4): filtrar solo por start_time perdía los turnos
+        // que cruzan la medianoche (empezaron ayer, terminan hoy). Esta es
+        // la semántica real de solapamiento: cualquier turno que empiece
+        // antes de que termine el día Y termine después de que empiece.
+        .lt('start_time', endOfDay.toISOString())
+        .gt('end_time', startOfDay.toISOString());
 
     if (aptError) {
         throw new Error(`Failed to fetch appointments: ${aptError.message}`);
