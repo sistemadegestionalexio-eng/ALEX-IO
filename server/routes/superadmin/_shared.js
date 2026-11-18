@@ -28,18 +28,30 @@ const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fal
 const PLAN_PRICES = { free: 0, starter: 39, pro: 147, enterprise: 297 };
 
 // ── Audit Log Helper ──────────────────────────────────────────
+// 18 nov 2026 (A19): el catch de abajo nunca podía correr -- .insert()
+// de Supabase resuelve con {error}, no rechaza la promesa, ante un error
+// de Postgrest (RLS, columna faltante, constraint). Un log de auditoría
+// que falla en silencio es peor que no tenerlo: para SOC 2, hace creer
+// que hay trazabilidad cuando no la hay. Se sigue sin tirar a propósito
+// (un fallo de auditoría nunca debe bloquear la acción real de
+// SuperAdmin que ya se ejecutó), pero ahora el error SÍ se detecta y se
+// loguea con detalle real.
 const logAdminAction = async (req, action, targetTenantId = null, metadata = {}) => {
     try {
         const adminEmail = req.tenant?.email || req.auth?.email || 'unknown_admin';
-        await db.from('admin_audit_logs').insert({
+        const { error } = await db.from('admin_audit_logs').insert({
             admin_email: adminEmail,
             action,
             target_tenant_id: targetTenantId ? String(targetTenantId) : null,
             metadata,
             created_at: new Date().toISOString()
         });
+        if (error) throw error;
     } catch (e) {
-        console.error('[SUPERADMIN] Audit log failed:', e.message);
+        console.error('[SUPERADMIN] Audit log failed:', {
+            message: e?.message, code: e?.code, details: e?.details, hint: e?.hint, stack: e?.stack,
+            action, targetTenantId
+        });
     }
 };
 

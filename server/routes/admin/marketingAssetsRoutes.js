@@ -61,16 +61,26 @@ const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fal
 // Mismo helper de auditoría que superadmin.js's logAdminAction() -- no
 // exportado desde ahí, así que se replica acá (3 líneas) en vez de crear
 // un módulo compartido solo para esto.
+//
+// 18 nov 2026 (A19): mismo bug que la copia de _shared.js -- el catch
+// nunca podía correr porque .insert() resuelve con {error} en vez de
+// rechazar. Se sigue sin tirar (la acción real de SuperAdmin ya pasó,
+// un fallo de auditoría no debe bloquearla), pero ahora se detecta y se
+// loguea con detalle real.
 async function logAdminAction(req, action, targetTenantId = null, metadata = {}) {
     try {
         const adminEmail = req.tenant?.email || req.auth?.email || 'unknown_admin';
-        await supabaseAdmin.from('admin_audit_logs').insert({
+        const { error } = await supabaseAdmin.from('admin_audit_logs').insert({
             admin_email: adminEmail, action,
             target_tenant_id: targetTenantId ? String(targetTenantId) : null,
             metadata, created_at: new Date().toISOString()
         });
+        if (error) throw error;
     } catch (e) {
-        console.error('[AdminRoutes] Audit log failed:', e.message);
+        console.error('[AdminRoutes] Audit log failed:', {
+            message: e?.message, code: e?.code, details: e?.details, hint: e?.hint, stack: e?.stack,
+            action, targetTenantId
+        });
     }
 }
 
