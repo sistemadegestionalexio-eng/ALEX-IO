@@ -111,7 +111,18 @@ function trackAIUsage({ tenantId = null, instanceId, provider, model, tokensIn =
             const effectiveTenantId = effectiveScope === 'platform' ? null : tenantId;
 
             // 1. Insert usage log
-            await supabase.from('ai_usage_logs').insert({
+            //
+            // 18 nov 2026: el insert/rpc de abajo NUNCA chequeaban `error` --
+            // el cliente de Supabase NO tira excepción ante un error de
+            // Postgrest (RLS, columna faltante, constraint) salvo que se
+            // encadene .throwOnError(); devuelve {data: null, error: {...}}
+            // normalmente. El resto del proyecto SIEMPRE hace
+            // `if (error) throw error` (ver optOutService.js,
+            // campaignQueueService.js) -- acá faltaba, así que un error de
+            // base de ESTE TIPO ni siquiera llegaba al catch de abajo: el
+            // insert "fallaba" en silencio absoluto, sin loguear nada,
+            // porque el código nunca se enteraba de que había fallado.
+            const { error: insertErr } = await supabase.from('ai_usage_logs').insert({
                 tenant_id:   effectiveTenantId,
                 scope:       effectiveScope,
                 instance_id: instanceId,
@@ -125,15 +136,17 @@ function trackAIUsage({ tenantId = null, instanceId, provider, model, tokensIn =
                 cost_usd:    costUsd,
                 created_at:  new Date().toISOString()
             });
+            if (insertErr) throw insertErr;
 
             if (effectiveScope === 'tenant') {
                 // 2. Update tenant billing totals (atomic increment) --
                 // nunca para scope:'platform', no hay tenant al que facturarle.
-                await supabase.rpc('increment_ai_spend', {
+                const { error: rpcErr } = await supabase.rpc('increment_ai_spend', {
                     p_tenant_id: tenantId,
                     p_cost_usd:  costUsd,
                     p_tokens:    tokensIn + tokensOut
                 });
+                if (rpcErr) throw rpcErr;
 
                 // 3. Update in-memory telemetry aggregates
                 try {
@@ -149,8 +162,20 @@ function trackAIUsage({ tenantId = null, instanceId, provider, model, tokensIn =
                 console.log(`💰 [AI Cost][${effectiveScope}] ${who} model=${model} tokens=${tokensIn+tokensOut} cost=$${costUsd.toFixed(6)}`);
             }
         } catch (err) {
-            // Never throw — this is fire and forget
-            console.warn(`⚠️ [AI Cost] Failed to track usage: ${err.message}`);
+            // Never throw — this is fire and forget. Pero SÍ se loguea
+            // fuerte: un fallo acá es invisible por diseño (nadie está
+            // esperando esta promesa), así que el único rastro que puede
+            // quedar es este console.error. 18 nov 2026: antes era
+            // console.warn con solo err.message -- un error de Postgrest
+            // trae .code/.details/.hint aparte de .message, y warn es
+            // fácil de perder en los logs de Render frente a un error real.
+            console.error(`🔴 [AI Cost] Failed to track usage (scope=${effectiveScope}, tenantId=${tenantId}, provider=${provider}, model=${model}):`, {
+                message: err?.message,
+                code:    err?.code,
+                details: err?.details,
+                hint:    err?.hint,
+                stack:   err?.stack
+            });
         }
     });
 }
