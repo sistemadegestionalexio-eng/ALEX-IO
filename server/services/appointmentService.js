@@ -51,6 +51,12 @@ async function createAppointment(tenantId, data) {
     const start = new Date(start_time);
     const end = new Date(start.getTime() + duration * 60 * 1000);
 
+    // 17 nov 2026 (CT2): sin esto, un "el lunes" mal interpretado por la
+    // IA agenda en el pasado y el turno nace muerto.
+    if (start.getTime() <= Date.now()) {
+        throw new Error('No se puede agendar un turno en el pasado. Elegí una fecha futura.');
+    }
+
     // 1bis. Feriado/vacaciones puntual del profesional (6 nov 2026) --
     // chequeo defensivo acá también, no solo en availabilityService.js,
     // para que un caller que agende "a ciegas" (IA, API externa con
