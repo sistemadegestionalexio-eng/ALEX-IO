@@ -289,3 +289,43 @@ test('updateCampaignProgress -- si el upsert de campaigns falla, se loguea via e
     const logged = cap.calls.flat().find(a => a && a.code === PG_ERROR.code);
     assert.ok(logged, 'el fallo del upsert de campaigns debía loguearse con detalle real (antes se descartaba sin chequear error)');
 });
+
+// ── computeAntiBanDelay -- encontrado al reconciliar el guard test (no ──
+// estaba en el audit original, ni en el conteo original de 7 de tanda 2) ──
+
+test('computeAntiBanDelay -- falla el update de warmup_messages_sent: se loguea con detalle real, no revienta el delay (fire-and-forget)', async () => {
+    mockModule('services/supabaseClient.js', {
+        supabaseAdmin: {
+            from: (table) => ({
+                select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'business_settings' ? { campaign_delay_config: { coldLineMode: true } } : { warmup_messages_sent: 3 }, error: null }) }) }),
+                update: () => ({ eq: async () => ({ data: null, error: table === 'whatsapp_sessions' ? PG_ERROR : null }) })
+            })
+        },
+        supabase: null
+    });
+    mockBarePackage('bull', FakeQueue);
+    mockModule('services/whatsappSaas.js', { whatsappSockets: new Map() });
+    mockModule('services/adapterFactory.js', { getAdapter: () => null });
+    mockModule('services/instanceLoader.js', { loadInstanceConfig: async () => null });
+    mockModule('services/followUpAgentService.js', { getTemplateConfig: async () => null, buildTemplateComponents: () => [] });
+    mockModule('services/optOutService.js', { isOptedOut: async () => false });
+    mockModule('services/redisService.js', { redis: null, isRedisEnabled: false, acquireLock: async () => true, releaseLock: async () => {} });
+    mockModule('services/notificationService.js', { createNotification: async () => {} });
+
+    const { computeAntiBanDelay } = freshRequire('services/campaignQueueService.js');
+
+    const cap = captureConsoleError();
+    let delayMs;
+    try {
+        delayMs = await computeAntiBanDelay({ tenantId: 't1', instanceId: 'i1' });
+        // setImmediate es fire-and-forget -- darle una vuelta al event loop
+        // para que el catch interno corra antes de inspeccionar los logs.
+        await new Promise(r => setImmediate(r));
+    } finally {
+        cap.restore();
+    }
+
+    assert.equal(typeof delayMs, 'number', 'el delay se calcula igual, el fallo del contador no debe romper el flujo real');
+    const logged = cap.calls.flat().find(a => a && a.code === PG_ERROR.code);
+    assert.ok(logged, 'el fallo al incrementar warmup_messages_sent debía loguearse con detalle real (antes desaparecía)');
+});

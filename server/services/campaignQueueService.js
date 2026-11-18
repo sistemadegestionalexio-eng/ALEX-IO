@@ -123,13 +123,24 @@ async function computeAntiBanDelay({ tenantId, instanceId }) {
 
     // Fire-and-forget, mismo patrón que aiCostTracker.trackAIUsage() --
     // nunca debe retrasar ni romper el envío del mensaje real.
+    //
+    // 18 nov 2026 (A18, tanda 2 -- encontrado al reconciliar el guard
+    // test, no estaba en el audit original): el catch de abajo nunca
+    // podía correr ante un error de Postgrest (RLS, columna) -- el
+    // cliente de Supabase resuelve {error}, no rechaza la promesa.
+    // Severidad baja (el contador de warmup se queda corto, el ramp
+    // anti-ban es más conservador de lo necesario, no hay riesgo de
+    // plata ni de reenvío), pero mismo patrón, mismo fix.
     setImmediate(async () => {
         try {
-            await client.from('whatsapp_sessions')
+            const { error: warmupErr } = await client.from('whatsapp_sessions')
                 .update({ warmup_messages_sent: messagesSent + 1 })
                 .eq('instance_id', instanceId);
+            if (warmupErr) throw warmupErr;
         } catch (e) {
-            console.warn(`[CampaignQueue] No se pudo incrementar warmup_messages_sent de ${instanceId}:`, e.message);
+            console.error(`[CampaignQueue] No se pudo incrementar warmup_messages_sent de ${instanceId}:`, {
+                message: e?.message, code: e?.code, details: e?.details, hint: e?.hint
+            });
         }
     });
 

@@ -104,15 +104,14 @@ const SKIP_FILES = {
     'services/commissionEngine.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
     'services/dialerAgentService.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
     'services/paymentReminderService.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
-    'services/campaignQueueService.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/dialerQueueService.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/dialerConversationRelayService.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/followUp/followUpHelpers.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/followUp/followUpApproval.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/followUp/followUpSalesChecks.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/followUp/followUpSensitiveChecks.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'routes/saas/campaignRoutes.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'routes/saas/dialerRoutes.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
+    // 18 nov 2026: campañas (tanda 2) salió de esta lista -- esta rama
+    // (fix/A18-tanda2-claude) se rebasó sobre A19 y ahora SÍ tiene esos
+    // commits, así que el guardia los verifica de verdad. De paso, al
+    // reconciliar se encontraron y arreglaron 2 cosas más: 3 falsos
+    // positivos del heurístico (destructure `.then(({error}) => ...)`,
+    // ver DESTRUCTURE_RE y la ventana hacia adelante más abajo) y un
+    // sitio real que el audit original no había visto
+    // (computeAntiBanDelay en campaignQueueService.js).
     'services/appointmentService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
     'services/reminderService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
     'services/courseReminderService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
@@ -273,7 +272,7 @@ test('A18/A19 guardia -- reporte informativo de cobros/campañas/citas en esta r
     const totalCampanas = Object.values(campanas).reduce((n, v) => n + v.length, 0);
     const totalCitas = Object.values(citas).reduce((n, v) => n + v.length, 0);
     console.log(`[A18/A19 guardia] Cobros (tanda 1, rama hermana): ${totalCobros} sitios sin chequear EN ESTA RAMA.`);
-    console.log(`[A18/A19 guardia] Campañas (tanda 2, rama hermana): ${totalCampanas} sitios sin chequear EN ESTA RAMA.`);
+    console.log(`[A18/A19 guardia] Campañas (tanda 2, nativo de esta rama): ${totalCampanas} sitios sin chequear EN ESTA RAMA.`);
     console.log(`[A18/A19 guardia] Citas (tanda 3, rama hermana): ${totalCitas} sitios sin chequear EN ESTA RAMA.`);
     assert.ok(true);
 });
