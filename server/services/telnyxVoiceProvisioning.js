@@ -54,7 +54,10 @@ async function ensureTexmlConnection() {
         params: { 'filter[friendly_name]': TEXML_APP_FRIENDLY_NAME },
         timeout: 10000
     });
-    const existing = (list.data?.data || [])[0];
+    // 17 nov 2026 (A1): el filtro de Telnyx no garantiza match exacto --
+    // tomar [0] a ciegas puede devolver otra TeXML Application si el
+    // filtro hace match parcial o hay más de una con nombre similar.
+    const existing = (list.data?.data || []).find(app => app.friendly_name === TEXML_APP_FRIENDLY_NAME);
     if (existing?.id) {
         global.__telnyxVoiceTexmlConnectionId = existing.id;
         return existing.id;
