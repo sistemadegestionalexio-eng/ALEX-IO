@@ -51,6 +51,16 @@ async function createAppointment(tenantId, data) {
     const start = new Date(start_time);
     const end = new Date(start.getTime() + duration * 60 * 1000);
 
+    // 17 nov 2026 (CT2, tolerancia agregada 18 nov por verdict del dueño):
+    // sin esto, un "el lunes" mal interpretado por la IA agenda en el
+    // pasado y el turno nace muerto. Tolerancia de 5 minutos porque
+    // rechazar "ahora" es rechazar un walk-in real (ej. barbería) y además
+    // el chequeo es sensible al desfasaje de reloj entre cliente y servidor.
+    const PAST_APPOINTMENT_TOLERANCE_MS = 5 * 60 * 1000;
+    if (start.getTime() < Date.now() - PAST_APPOINTMENT_TOLERANCE_MS) {
+        throw new Error('No se puede agendar un turno en el pasado. Elegí una fecha futura.');
+    }
+
     // 1bis. Feriado/vacaciones puntual del profesional (6 nov 2026) --
     // chequeo defensivo acá también, no solo en availabilityService.js,
     // para que un caller que agende "a ciegas" (IA, API externa con
