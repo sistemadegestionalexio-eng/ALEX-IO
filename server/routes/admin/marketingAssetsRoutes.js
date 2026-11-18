@@ -11,12 +11,24 @@ const multer = require('multer');
 // MIME/extensión (incluido .html/.svg/.php) a un bucket público. Solo
 // imágenes reales, y la extensión del archivo guardado sale del MIME
 // verificado, nunca del nombre que mandó el cliente.
+//
+// 18 nov 2026 (A3, corrección de verdict): ese "MIME verificado" era
+// file.mimetype -- lo que DECLARA el cliente en el header, no lo que el
+// archivo realmente es. Un .html renombrado con Content-Type: image/png
+// pasaba este filtro igual. La verificación real (magic bytes) va en el
+// handler del POST, sobre el buffer ya en memoria (ver más abajo) --
+// fileFilter corre ANTES de que multer termine de leer el archivo, así
+// que file.buffer todavía no existe en este punto (con cualquier storage
+// engine). Este filtro queda solo como rechazo barato y temprano por
+// Content-Type obviamente no-imagen; no es el límite de seguridad real.
 const ALLOWED_IMAGE_MIME_TO_EXT = {
     'image/jpeg': 'jpg',
     'image/png': 'png',
     'image/webp': 'webp',
     'image/gif': 'gif'
 };
+// SVG queda afuera a propósito: file-type no lo detecta de forma
+// confiable por magic bytes (es texto/XML) y puede llevar <script>.
 const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 8 * 1024 * 1024 },
@@ -29,6 +41,17 @@ const upload = multer({
         cb(null, true);
     }
 });
+
+// `file-type` es ESM-only (require() falla) -- se carga una sola vez con
+// import() dinámico y se reusa el promise cacheado, no se reimporta en
+// cada request.
+let fileTypeFromBufferPromise = null;
+function getFileTypeFromBuffer() {
+    if (!fileTypeFromBufferPromise) {
+        fileTypeFromBufferPromise = import('file-type').then(mod => mod.fileTypeFromBuffer);
+    }
+    return fileTypeFromBufferPromise;
+}
 const crypto = require('crypto');
 const { supabaseAdmin } = require('../../services/supabaseClient');
 
@@ -80,15 +103,24 @@ router.post('/', upload.single('image'), async (req, res) => {
         }
         if (!req.file) return res.status(400).json({ error: 'No se envió una imagen' });
 
-        // La extensión sale del MIME ya validado por fileFilter, no del
-        // nombre original del archivo (que el cliente controla).
-        const fileExt = ALLOWED_IMAGE_MIME_TO_EXT[req.file.mimetype];
+        // 18 nov 2026 (A3, corrección de verdict): la extensión y el
+        // Content-Type con que se guarda salen del tipo DETECTADO por
+        // magic bytes sobre el buffer real, nunca de lo que declaró el
+        // cliente (file.mimetype) ni del nombre original. Si file-type no
+        // reconoce el contenido, o lo reconoce como algo fuera de la
+        // whitelist (jpeg/png/webp/gif), se rechaza -- contenido, no nombre.
+        const fileTypeFromBuffer = await getFileTypeFromBuffer();
+        const detected = await fileTypeFromBuffer(req.file.buffer);
+        const fileExt = detected && ALLOWED_IMAGE_MIME_TO_EXT[detected.mime];
+        if (!fileExt) {
+            return res.status(400).json({ error: 'Formato no permitido. El contenido del archivo no es JPG, PNG, WEBP o GIF.' });
+        }
         const filePath = `marketing/${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${fileExt}`;
 
         await supabaseAdmin.storage.createBucket('media', { public: true }).catch(() => {});
         const { error: uploadErr } = await supabaseAdmin.storage
             .from('media')
-            .upload(filePath, req.file.buffer, { contentType: req.file.mimetype, upsert: true });
+            .upload(filePath, req.file.buffer, { contentType: detected.mime, upsert: true });
         if (uploadErr) throw uploadErr;
 
         const { data: { publicUrl } } = supabaseAdmin.storage.from('media').getPublicUrl(filePath);
