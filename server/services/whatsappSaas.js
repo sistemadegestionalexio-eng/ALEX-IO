@@ -85,6 +85,7 @@ const { isOwnerTenant, forbidIfNotOwner } = require('./whatsapp/ownershipGuard')
 // (ver connectToWhatsApp más abajo), completamente separado de
 // handleQRMessage() -- no cambia nada del flujo de conversación 1:1.
 const { handleGroupMessage } = require('./whatsapp/whatsappGroupService');
+const { isHistoricalMessageSync } = require('./whatsapp/messageSyncGuard');
 
 // --- HANDLER: QR MODE (Baileys) ---
 async function handleQRMessage(sock, msg, instanceId) {
@@ -1019,7 +1020,7 @@ async function connectToWhatsApp(instanceId, config, res = null) {
         // 17 nov 2026 (BB1): 'append' es el historial que Baileys
         // sincroniza al reconectar. Si se procesa como 'notify' (mensaje
         // nuevo real), el bot contesta conversaciones de días atrás.
-        if (type !== 'notify') {
+        if (isHistoricalMessageSync(type)) {
             console.log(`ℹ️ [${instanceId}] Ignorando ${messages.length} mensaje(s) de historial (type=${type})`);
             return;
         }
@@ -1037,7 +1038,7 @@ async function connectToWhatsApp(instanceId, config, res = null) {
         // 17 nov 2026 (BB1): mismo guard que el listener de arriba -- sin
         // esto, el historial sincronizado al reconectar también dispara
         // respuestas de grupo viejas.
-        if (type !== 'notify') return;
+        if (isHistoricalMessageSync(type)) return;
         messages.forEach(msg => {
             handleGroupMessage(sock, msg, instanceId).catch(err => {
                 console.error(`❌ [${instanceId}] Group Message Error:`, err.message);
