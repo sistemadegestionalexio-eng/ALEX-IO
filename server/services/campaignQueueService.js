@@ -267,7 +267,10 @@ campaignQueue.process(5, async (job) => {
     console.log(`📥 [CampaignQueue] Processing job ${job.id} for recipient +${recipient.phone}`);
 
     // 1. Opt-out check
-    const optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', recipient.phone);
+    // 17 nov 2026 (CP1): failClosed -- si no se puede verificar el
+    // opt-out, el job tira y Bull lo reintenta (ya tiene backoff
+    // configurado), nunca se manda "igual".
+    const optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', recipient.phone, { failClosed: true });
     if (optedOut) {
         console.log(`🚫 [CampaignQueue] Skipping opted-out recipient +${recipient.phone}`);
         await client.from('campaign_jobs').update({

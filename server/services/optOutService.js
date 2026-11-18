@@ -46,7 +46,7 @@ async function registerOptOut(tenantId, channel, userPhone, reason = 'STOP') {
  * @param {string} userPhone
  * @returns {Promise<boolean>}
  */
-async function isOptedOut(tenantId, channel, userPhone) {
+async function isOptedOut(tenantId, channel, userPhone, { failClosed = false } = {}) {
     const cleanPhone = String(userPhone).replace(/\D/g, '');
     if (!cleanPhone) return false;
 
@@ -81,6 +81,11 @@ async function isOptedOut(tenantId, channel, userPhone) {
         return false;
     } catch (e) {
         console.error(`❌ [OptOut] Error checking opt-out for +${cleanPhone}:`, e.message);
+        // 17 nov 2026 (CP1): el comentario decía "safe", pero mandar sin
+        // poder verificar es lo contrario de seguro. En el envío de
+        // campañas (failClosed: true) el job se reintenta en vez de salir
+        // a ciegas.
+        if (failClosed) throw e;
         return false; // Fallback to safe: assume not opted-out to prevent blocking messages if DB error
     }
 }
