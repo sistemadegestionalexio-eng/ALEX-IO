@@ -957,9 +957,23 @@ async function connectToWhatsApp(instanceId, config, res = null) {
                 // borraba las credenciales y forzaba un QR nuevo sin
                 // necesidad. Lógica extraída a disconnectClassifier.js
                 // (testeable sin requerir este archivo completo).
-                const { isFatal, isLoggedOut, shouldReconnect } = classifyDisconnect(closeCode, DisconnectReason.loggedOut);
+                const { isFatal, isLoggedOut, isConflict, shouldReconnect } = classifyDisconnect(closeCode, DisconnectReason.loggedOut);
                 const attempts = (reconnectAttempts.get(instanceId) || 0) + 1;
                 reconnectAttempts.set(instanceId, attempts);
+
+                // 18 nov 2026 (BB2, verdict del dueño): evitar el daño (no
+                // borrar credenciales) no alcanza si el panel no puede
+                // distinguirlo de una caída de red cualquiera -- mismo
+                // "reconectando..." en loop, dueño sin forma de saber que
+                // tiene una segunda sesión abierta en otro lado. Estado
+                // 'conflict' propio, con mensaje explícito, antes de
+                // programar el mismo reintento con backoff de siempre.
+                if (isConflict) {
+                    updateSessionStatus(instanceId, 'conflict', {
+                        companyName: config.companyName,
+                        error: 'El número está conectado en otro dispositivo. Cerrá la otra sesión o esperá unos minutos.'
+                    }).catch(() => null);
+                }
 
                 if (isFatal || isLoggedOut) {
                     // Si el bot fue desconectado del teléfono (401) o hay error fatal, limpiamos credenciales para forzar nuevo QR
