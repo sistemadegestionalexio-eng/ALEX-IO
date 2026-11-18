@@ -58,6 +58,49 @@ async function isWithinAllowedCallHours(tenantId) {
     }
 }
 
+// 17 nov 2026 (CP5): mismo fix que campaignQueueService.js -- sin esto,
+// un job que muere antes de actualizar dialer_call_log (deferred de CP1,
+// o cualquier throw temprano) agota los reintentos de Bull y la fila
+// queda sin estado final para siempre, con el mismo riesgo de que un
+// reinicio la vuelva a tomar y marque (o intente llamar) dos veces.
+// Mismo chequeo doble que en campaigns: attempts agotados O Bull lo dio
+// por "stalled more than allowable limit" (confirmado contra
+// node_modules/bull/lib/commands/moveStalledJobsToWait-7.lua -- ese caso
+// emite 'failed' directo, nunca pasa por job.attemptsMade).
+// NO incluye 'initiated' en los estados sobreescribibles: ese valor ya
+// se trata como "no reprocesar" en el idempotency check de abajo (línea
+// ~69) -- cambiar ese criterio es otro ítem, no este.
+async function finalizePermanentlyFailedDialerJob(job, err) {
+    const callId = job?.data?.callId;
+    if (!callId) return;
+    const stalledOut = /stalled more than allowable limit/i.test(err?.message || '');
+    const exhausted = job.attemptsMade >= (job.opts?.attempts || 1);
+    if (!stalledOut && !exhausted) return;
+
+    try {
+        const client = db();
+        const { error } = await client
+            .from('dialer_call_log')
+            .update({
+                status: 'failed',
+                outcome: {
+                    type: 'failed',
+                    reason: stalledOut ? 'worker_stalled' : 'retries_exhausted',
+                    detail: (err?.message || 'motivo desconocido').substring(0, 180)
+                }
+            })
+            .eq('id', callId)
+            .in('status', ['pending', 'deferred']);
+        if (error) throw error;
+    } catch (e) {
+        console.error(`❌ [DialerQueue] No se pudo finalizar el call_log ${callId} tras agotar reintentos:`, e.message);
+    }
+}
+dialerQueue.on('failed', finalizePermanentlyFailedDialerJob);
+dialerQueue.on('stalled', (job) => {
+    console.warn(`⚠️ [DialerQueue] Job de llamada ${job?.data?.callId} quedó 'stalled'. Bull lo reencola; si supera maxStalledCount, 'failed' lo finaliza.`);
+});
+
 // Usa dialer_call_log (creada por esta misma feature) como registro del
 // job en vez de campaign_jobs -- esa tabla exige `message`/`instance_id`
 // NOT NULL, pensados para campañas de texto, no calzan con una llamada.
