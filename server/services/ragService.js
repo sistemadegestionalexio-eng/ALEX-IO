@@ -91,6 +91,11 @@ async function generateEmbedding(text) {
         input: text.replace(/\n/g, ' ').substring(0, 8000), // API limit
     });
 
+    // 17 nov 2026 (A4): guard explícito -- sin esto, una respuesta sin
+    // embeddings tira un TypeError críptico en vez de un error claro para
+    // quien llama (ambos call sites ya tienen try/catch, pero el mensaje
+    // de error que loguean depende de que este throw sea legible).
+    if (!response.data?.[0]?.embedding) throw new Error('OPENAI_EMBEDDING_EMPTY_RESPONSE');
     return response.data[0].embedding;
 }
 

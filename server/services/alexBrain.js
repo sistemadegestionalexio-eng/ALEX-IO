@@ -177,6 +177,10 @@ async function getEmbedding(text) {
             model: MODELS.OPENAI_EMBEDDING,
             input: text.replace(/\n/g, ' ')
         }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 3000 });
+        // 17 nov 2026 (A4): guard explícito -- si OpenAI devuelve data: [],
+        // el catch de abajo lo atrapaba igual, pero como un TypeError
+        // críptico en vez de un error claro.
+        if (!res.data?.data?.[0]?.embedding) throw new Error('OPENAI_EMBEDDING_EMPTY_RESPONSE');
         return res.data.data[0].embedding;
     } catch (e) {
         console.warn('⚠️ [Embedding] Error:', e.message);
