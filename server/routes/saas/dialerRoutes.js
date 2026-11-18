@@ -137,8 +137,15 @@ router.post('/campaigns/sales', requireTenantOwner, async (req, res) => {
             // instance_id='outbound_dialer' (confirmado con grep en
             // dialerAgentService.js/dialerConversationRelayService.js --
             // referencian el lead por leadId/remote_jid, no por ese valor).
+            // 18 nov 2026 (A18, tanda 2): este upsert nunca chequeaba
+            // `error` -- el comentario de arriba dice "nunca se llama sin
+            // este registro [de consentimiento]", pero si el upsert
+            // fallaba en silencio, el código seguía igual y llamaba a
+            // enqueueCall() sin haber registrado consentimiento real.
+            // Ahora, si falla, se salta la fila (mismo patrón que
+            // /campaigns/collections, la otra ruta de este archivo).
             const remoteJid = `${phone}@dialer`;
-            const { data: leadRow } = await db()
+            const { data: leadRow, error: leadUpsertErr } = await db()
                 .from('leads')
                 .upsert({
                     tenant_id: tenantId,
@@ -151,6 +158,14 @@ router.post('/campaigns/sales', requireTenantOwner, async (req, res) => {
                 }, { onConflict: 'tenant_id,remote_jid' })
                 .select('id')
                 .single();
+
+            if (leadUpsertErr) {
+                console.error(`❌ [DialerRoutes] No se pudo registrar el consentimiento/lead para ${phone}:`, {
+                    message: leadUpsertErr.message, code: leadUpsertErr.code, details: leadUpsertErr.details, hint: leadUpsertErr.hint
+                });
+                errors.push({ row, reason: 'consent_record_failed' });
+                continue;
+            }
 
             const result = await enqueueCall({
                 tenantId, campaignId, scriptType: 'sales', toPhone: phone, leadId: leadRow?.id || null
