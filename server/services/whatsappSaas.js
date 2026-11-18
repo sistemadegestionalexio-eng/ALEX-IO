@@ -1015,7 +1015,14 @@ async function connectToWhatsApp(instanceId, config, res = null) {
 
     sock.ev.on('creds.update', saveCreds);
 
-    sock.ev.on('messages.upsert', ({ messages }) => {
+    sock.ev.on('messages.upsert', ({ messages, type }) => {
+        // 17 nov 2026 (BB1): 'append' es el historial que Baileys
+        // sincroniza al reconectar. Si se procesa como 'notify' (mensaje
+        // nuevo real), el bot contesta conversaciones de días atrás.
+        if (type !== 'notify') {
+            console.log(`ℹ️ [${instanceId}] Ignorando ${messages.length} mensaje(s) de historial (type=${type})`);
+            return;
+        }
         messages.forEach(msg => {
             handleQRMessage(sock, msg, instanceId).catch(err => {
                 console.error(`❌ [${instanceId}] Message Error:`, err.message);
@@ -1026,7 +1033,11 @@ async function connectToWhatsApp(instanceId, config, res = null) {
     // Segundo listener, independiente de handleQRMessage() -- mensajes de
     // grupo (ignorados por completo en el flujo de arriba). Ver
     // whatsappGroupService.js.
-    sock.ev.on('messages.upsert', ({ messages }) => {
+    sock.ev.on('messages.upsert', ({ messages, type }) => {
+        // 17 nov 2026 (BB1): mismo guard que el listener de arriba -- sin
+        // esto, el historial sincronizado al reconectar también dispara
+        // respuestas de grupo viejas.
+        if (type !== 'notify') return;
         messages.forEach(msg => {
             handleGroupMessage(sock, msg, instanceId).catch(err => {
                 console.error(`❌ [${instanceId}] Group Message Error:`, err.message);
