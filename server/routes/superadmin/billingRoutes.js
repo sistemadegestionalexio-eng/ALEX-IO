@@ -9,6 +9,7 @@
 const express = require('express');
 const router = express.Router();
 const { db, safeError, PLAN_PRICES, logAdminAction } = require('./_shared');
+const { raise_platform_alert } = require('../../utils/platformAlerts');
 
 // ── GET /api/superadmin/billing-overview ──────────────────────
 // Returns billing status for ALL tenants — the SuperAdmin billing dashboard
@@ -364,9 +365,33 @@ router.post('/apply-promo', async (req, res) => {
                 console.error('[SUPERADMIN] increment_user_credits RPC falló, aplicando fallback manual:', {
                     message: incErr?.message, code: incErr?.code, details: incErr?.details, hint: incErr?.hint
                 });
+                // 18 nov 2026 (A18, verdict del dueño): "increment_user_credits
+                // fallando significa que el cliente pagó y no recibió sus
+                // créditos -- es A7 otra vez con plata. Loguear no lo ve
+                // nadie." Se alerta SIEMPRE que la RPC falle, incluso si el
+                // fallback manual de abajo sale bien -- que la RPC esté rota
+                // es en sí mismo algo que alguien tiene que reconciliar/
+                // investigar, no solo parchear en silencio esta vez.
+                await raise_platform_alert(
+                    'increment_user_credits_rpc_failed',
+                    `La RPC increment_user_credits falló para el tenant ${tid} al aplicar la promo extra_credits. Se aplicó un fallback manual (+1000 créditos vía UPDATE directo) -- confirmar que el monto final es correcto.`,
+                    tid,
+                    { rpc_error: { message: incErr?.message, code: incErr?.code, details: incErr?.details, hint: incErr?.hint } }
+                );
                 const { data: u } = await db.from('users').select('campaign_credits_balance').eq('id', tid).single();
                 const { error: fallbackErr } = await db.from('users').update({ campaign_credits_balance: (u?.campaign_credits_balance || 0) + 1000 }).eq('id', tid);
-                if (fallbackErr) throw fallbackErr;
+                if (fallbackErr) {
+                    // Acá sí es el peor caso real: la RPC falló Y el fallback
+                    // también -- el cliente no recibió nada. Alerta aparte
+                    // (más grave) antes de tirar hacia el 500 general.
+                    await raise_platform_alert(
+                        'increment_user_credits_total_failure',
+                        `CRÍTICO: la RPC increment_user_credits Y el fallback manual fallaron para el tenant ${tid}. El cliente NO recibió los créditos de la promo extra_credits.`,
+                        tid,
+                        { fallback_error: { message: fallbackErr?.message, code: fallbackErr?.code, details: fallbackErr?.details, hint: fallbackErr?.hint } }
+                    );
+                    throw fallbackErr;
+                }
             }
         }
 
@@ -422,6 +447,16 @@ router.post('/update-plan-config', async (req, res) => {
             console.error('[SUPERADMIN] No se pudo guardar plan_configs (puede que la tabla no exista todavía):', {
                 message: planConfigErr?.message, code: planConfigErr?.code, details: planConfigErr?.details, hint: planConfigErr?.hint
             });
+            // 18 nov 2026 (A18, verdict del dueño): config de pricing global,
+            // no de un tenant puntual -- pero si no se guarda, el panel de
+            // SuperAdmin muestra "actualizado" cuando en realidad el plan
+            // sigue con el precio/límite viejo. Alerta global (tenant_id null).
+            await raise_platform_alert(
+                'plan_config_write_failed',
+                `No se pudo guardar la configuración del plan "${plan}" (precio/descuento/límite). El panel mostró éxito pero el cambio no quedó persistido.`,
+                null,
+                { plan, price, discount, limit, write_error: { message: planConfigErr?.message, code: planConfigErr?.code, details: planConfigErr?.details, hint: planConfigErr?.hint } }
+            );
         }
         await logAdminAction(req, 'update_plan_config', null, { plan, price, discount, limit });
         res.json({ success: true });

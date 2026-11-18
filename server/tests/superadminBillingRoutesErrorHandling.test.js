@@ -83,6 +83,11 @@ function buildApp(mock) {
     // apuntando al mock viejo aunque se mockee supabaseClient.js de
     // nuevo. Hay que invalidarlo también en cada test.
     delete require.cache[require.resolve(path.join(__dirname, '..', 'routes/superadmin/_shared.js'))];
+    // 18 nov 2026 (A18, raise_platform_alert): mismo problema -- utils/
+    // platformAlerts.js destructura { supabase, supabaseAdmin } al
+    // cargarse, así que también queda pegado al mock del primer test que
+    // lo haya requerido si no se invalida acá.
+    delete require.cache[require.resolve(path.join(__dirname, '..', 'utils/platformAlerts.js'))];
     const router = freshRequire('routes/superadmin/billingRoutes.js');
     const app = express();
     app.use(express.json());
@@ -167,12 +172,27 @@ test('POST /apply-promo (extra_credits) -- falla la RPC increment_user_credits -
     // 1000 sobre el fixture (3), así que se identifica por ese valor.
     const fallbackUpdate = mock.calls.find(c => c.table === 'users' && c.op === 'update' && c.row.campaign_credits_balance === 1003);
     assert.ok(fallbackUpdate, 'el fallback manual (users.update campaign_credits_balance) debía ejecutarse de verdad, sumando sobre el balance real');
+
+    // 18 nov 2026 (verdict del dueño): aunque el fallback haya salido
+    // bien, que la RPC haya fallado es en sí mismo algo que alguien tiene
+    // que reconciliar -- no basta con parchear en silencio esta vez.
+    const alertInsert = mock.calls.find(c => c.table === 'platform_alerts' && c.op === 'insert');
+    assert.ok(alertInsert, 'debe quedar una fila en platform_alerts aunque el fallback haya cubierto el fallo de la RPC');
+    assert.equal(alertInsert.row.kind, 'increment_user_credits_rpc_failed');
+    assert.equal(alertInsert.row.tenant_id, 'tenant-1');
 });
 
-test('POST /apply-promo (extra_credits) -- falla la RPC Y el fallback manual -> 500 (ya no se traga el error)', async () => {
+test('POST /apply-promo (extra_credits) -- falla la RPC Y el fallback manual -> 500 (ya no se traga el error), con alerta CRÍTICA aparte', async () => {
     const mock = buildDbMock(
         [
             { table: '(rpc)', op: 'increment_user_credits', error: PG_ERROR },
+            // El primer users.update (línea ~349, setea updated_at +
+            // campaign_credits_balance=0, no relacionado con A18) tiene
+            // que salir bien -- placeholder de éxito explícito para que
+            // consuma ESTE spec y no el real de abajo (errorFor() toma el
+            // primer spec sin usar que matchee table+op, en orden).
+            { table: 'users', op: 'update', error: null },
+            // Este es el que SÍ debe fallar: el fallback manual real.
             { table: 'users', op: 'update', error: PG_ERROR }
         ],
         { users: { campaign_credits_balance: 3 } }
@@ -180,6 +200,12 @@ test('POST /apply-promo (extra_credits) -- falla la RPC Y el fallback manual -> 
     const app = buildApp(mock);
     const result = await postJson(app, '/apply-promo', { tenantId: 'tenant-1', type: 'extra_credits' });
     assert.equal(result.status, 500);
+
+    // El peor caso real: el cliente no recibió nada. Tiene que quedar la
+    // alerta "total_failure", más grave que la del solo-RPC de arriba.
+    const criticalAlert = mock.calls.find(c => c.table === 'platform_alerts' && c.op === 'insert' && c.row.kind === 'increment_user_credits_total_failure');
+    assert.ok(criticalAlert, 'debe quedar una alerta CRÍTICA cuando ni la RPC ni el fallback manual aplicaron los créditos');
+    assert.equal(criticalAlert.row.tenant_id, 'tenant-1');
 });
 
 // ── apply-promo (extra_messages): falla el update de monthly_message_limit ─
@@ -226,4 +252,11 @@ test('POST /update-plan-config -- falla el upsert de plan_configs: no bloquea la
     assert.equal(result.json.success, true);
     const logged = cap.calls.find(c => c.detail && c.detail.code === PG_ERROR.code);
     assert.ok(logged, 'el error del upsert de plan_configs debía quedar logueado con detalle real');
+
+    // 18 nov 2026 (verdict del dueño): config global (no es de un tenant
+    // puntual) -- tenant_id debe quedar null, no inventado.
+    const alertInsert = mock.calls.find(c => c.table === 'platform_alerts' && c.op === 'insert');
+    assert.ok(alertInsert, 'debe quedar una fila en platform_alerts cuando falla plan_configs');
+    assert.equal(alertInsert.row.kind, 'plan_config_write_failed');
+    assert.equal(alertInsert.row.tenant_id, null);
 });
