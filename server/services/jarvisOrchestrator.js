@@ -57,11 +57,14 @@ async function generateViaCascade(prompt) {
     // --- GEMINI ---
     if (GEMINI_KEY) {
         try {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.GEMINI}:generateContent?key=${GEMINI_KEY}`;
+            // 17 nov 2026 (A6): la key en el query string queda en logs de
+            // proxy y en mensajes de error (mismo problema de AB3 en
+            // alexBrain.js). Google acepta el header x-goog-api-key.
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODELS.GEMINI}:generateContent`;
             const res = await axios.post(url, {
                 contents: [{ role: 'user', parts: [{ text: prompt }] }],
                 generationConfig: { temperature: 0.7, maxOutputTokens: 1024, thinkingConfig: { thinkingBudget: 0 } }
-            }, { timeout: 8000 });
+            }, { headers: { 'x-goog-api-key': GEMINI_KEY }, timeout: 8000 });
             const text = res.data.candidates?.[0]?.content?.parts?.[0]?.text;
             if (text) {
                 const gUsage = res.data.usageMetadata;
