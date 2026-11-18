@@ -138,6 +138,59 @@ function trackAIUsage({ tenantId, instanceId, provider, model, tokensIn = 0, tok
     });
 }
 
+// ── Platform-scope usage (sin tenant) ─────────────────────────────────────────
+
+/**
+ * 18 nov 2026 (A7, corrección de verdict del dueño): costo de IA que no
+ * pertenece a ningún tenant -- hoy, Jarvis (herramienta interna de
+ * SuperAdmin, sin tenantId -- ver jarvisOrchestrator.js). A propósito NO
+ * reusa trackAIUsage() con un tenantId inventado: un tenant falso
+ * contaminaría v_ai_cost_summary y, peor, increment_ai_spend() le
+ * sumaría gasto a una fila real o inexistente de `users`. Esta función
+ * inserta en ai_platform_usage_logs (tabla separada, ver
+ * sql/84_AI_PLATFORM_USAGE_LOGS.sql) y nunca llama increment_ai_spend --
+ * no hay tenant al que facturarle nada. El objetivo es visibilidad de
+ * costo interno, no facturación.
+ *
+ * @param {Object} params
+ * @param {string} params.source      - Qué feature de plataforma generó el gasto, ej. 'jarvis'
+ * @param {string} [params.instanceId]
+ * @param {string} params.provider
+ * @param {string} params.model
+ * @param {number} [params.tokensIn]
+ * @param {number} [params.tokensOut]
+ * @param {string} [params.messageId]
+ */
+function trackPlatformAIUsage({ source, instanceId = null, provider, model, tokensIn = 0, tokensOut = 0, messageId = null }) {
+    if (!source || !supabase) return;
+
+    setImmediate(async () => {
+        try {
+            const costUsd = calculateCost(model, tokensIn, tokensOut);
+
+            await supabase.from('ai_platform_usage_logs').insert({
+                source,
+                instance_id: instanceId,
+                message_id:  messageId,
+                provider:    provider || 'unknown',
+                model:       model    || 'unknown',
+                tokens_in:   tokensIn,
+                tokens_out:  tokensOut,
+                total_tokens: tokensIn + tokensOut,
+                cost_usd:    costUsd,
+                created_at:  new Date().toISOString()
+            });
+
+            if (costUsd > 0.01) {
+                console.log(`💰 [AI Cost][platform] source=${source} model=${model} tokens=${tokensIn+tokensOut} cost=$${costUsd.toFixed(6)}`);
+            }
+        } catch (err) {
+            // Never throw — this is fire and forget
+            console.warn(`⚠️ [AI Cost][platform] Failed to track usage: ${err.message}`);
+        }
+    });
+}
+
 // ── Get tenant cost summary ───────────────────────────────────────────────────
 
 async function getTenantCostSummary(tenantId, days = 30) {
@@ -301,4 +354,4 @@ async function getAllTenantsCostSummary(days = 30) {
     })).sort((a, b) => b.cost_usd - a.cost_usd);
 }
 
-module.exports = { trackAIUsage, getTenantCostSummary, getAllTenantsCostSummary, getTenantUsageByOrgRef, calculateCost };
+module.exports = { trackAIUsage, trackPlatformAIUsage, getTenantCostSummary, getAllTenantsCostSummary, getTenantUsageByOrgRef, calculateCost };

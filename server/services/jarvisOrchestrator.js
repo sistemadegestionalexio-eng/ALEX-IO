@@ -20,7 +20,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const axios = require('axios');
 const { MODELS } = require('../config/aiModels');
-const { trackAIUsage } = require('./aiCostTracker');
+const { trackPlatformAIUsage } = require('./aiCostTracker');
 
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
@@ -161,17 +161,14 @@ async function runJarvis(task) {
             messages
         });
 
-        // 17 nov 2026 (A7): registrar el costo real de Jarvis. OJO -- hoy
-        // Jarvis no tiene tenantId (es una herramienta de SuperAdmin, sin
-        // contexto de tenant -- ver jarvisRoutes.js), y trackAIUsage()
-        // hace `if (!tenantId) return` sin loguear nada. Esto queda
-        // llamando con tenantId: null a propósito, listo para capturar el
-        // costo en el momento en que se decida dónde vive el gasto
-        // interno/de plataforma (no existe ese concepto hoy en el
-        // proyecto -- es una decisión del dueño, no algo para inventar
-        // acá). Mientras tanto, esta llamada es un no-op documentado, no
-        // una métrica real.
-        trackAIUsage({ tenantId: null, instanceId: null, provider: 'anthropic', model: JARVIS_MODEL, tokensIn: response.usage?.input_tokens || 0, tokensOut: response.usage?.output_tokens || 0 });
+        // 17 nov 2026 (A7), corregido 18 nov (verdict del dueño): Jarvis no
+        // tiene tenantId (herramienta de SuperAdmin, sin contexto de
+        // tenant -- ver jarvisRoutes.js). Se registra con
+        // trackPlatformAIUsage(), NO trackAIUsage() con un tenantId
+        // inventado -- un tenant falso contaminaría los reportes de costo
+        // y la facturación. Ver aiCostTracker.js y
+        // sql/84_AI_PLATFORM_USAGE_LOGS.sql.
+        trackPlatformAIUsage({ source: 'jarvis', instanceId: null, provider: 'anthropic', model: JARVIS_MODEL, tokensIn: response.usage?.input_tokens || 0, tokensOut: response.usage?.output_tokens || 0 });
 
         if (response.stop_reason !== 'tool_use') {
             const text = response.content.find(b => b.type === 'text')?.text || '';
@@ -186,7 +183,7 @@ async function runJarvis(task) {
             const result = await executeTool(block.name, block.input);
             if (result.provider_used) toolsUsed.push(result.provider_used);
             if (result.usage) {
-                trackAIUsage({ tenantId: null, instanceId: null, provider: result.provider_used, model: result.model_used, tokensIn: result.usage.tokensIn, tokensOut: result.usage.tokensOut });
+                trackPlatformAIUsage({ source: 'jarvis', instanceId: null, provider: result.provider_used, model: result.model_used, tokensIn: result.usage.tokensIn, tokensOut: result.usage.tokensOut });
             }
             toolResults.push({
                 type: 'tool_result',
