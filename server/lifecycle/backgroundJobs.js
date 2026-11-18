@@ -78,6 +78,16 @@ function startBackgroundProcessors() {
         console.error('❌ Failed to start no-show processor:', noShowErr.message);
     }
 
+    // 17 nov 2026 (CP6): cierra las llamadas del dialer que quedaron en
+    // 'initiated' sin resultado -- ver dialerReconciliationService.js.
+    // Mismo intervalo que no-show, no es un canal con urgencia.
+    try {
+        const { startDialerReconciliationProcessor } = require('../services/dialerReconciliationService');
+        startDialerReconciliationProcessor(15 * 60 * 1000);
+    } catch (dialerReconErr) {
+        console.error('❌ Failed to start dialer reconciliation processor:', dialerReconErr.message);
+    }
+
     // Recordatorios de vencimiento de curso/capacitación (pedido del
     // dueño, 3 nov 2026 -- ver sql/77_COURSE_EXPIRY_REMINDERS.sql) --
     // mismo intervalo que el de pagos.
