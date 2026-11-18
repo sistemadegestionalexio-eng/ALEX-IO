@@ -143,7 +143,14 @@ const DESTRUCTURE_RE = /const\s*\{[^}]*\}\s*=|let\s*\{[^}]*\}\s*=|\(\s*\{[^}]*\}
  * Escanea un archivo y devuelve la lista de números de línea (1-indexed)
  * que parecen un .insert/.update/.upsert/.rpc de Supabase SIN un
  * destructure de `error` en las ~12 líneas hacia atrás (incluida la
- * propia línea).
+ * propia línea) NI en las ~8 líneas hacia adelante.
+ *
+ * 18 nov 2026 (rebase de tanda 2): la ventana hacia adelante hacía falta
+ * para el patrón `client.from(x).update({...multilinea...}).eq(...)
+ * .then(({error}) => {...})` -- el destructure de `error` vive en el
+ * `.then()`, que cierra la llamada varias líneas DESPUÉS de donde
+ * `.update(` dispara la detección. Sin mirar hacia adelante, un fix real
+ * y correcto con este estilo se marcaba como violación igual.
  */
 function findUncheckedWrites(absPath) {
     const text = fs.readFileSync(absPath, 'utf8');
@@ -156,18 +163,23 @@ function findUncheckedWrites(absPath) {
 
         const isRpc = /\.rpc\(/.test(line);
         const windowStart = Math.max(0, i - 12);
+        const windowEnd = Math.min(lines.length - 1, i + 8);
         const backWindow = lines.slice(windowStart, i + 1).join('\n');
+        const fullWindow = lines.slice(windowStart, windowEnd + 1).join('\n');
 
         // ¿Es realmente una llamada a un cliente de Supabase? -- .from(
         // cerca (insert/update/upsert), o un identificador de cliente
-        // conocido en la misma línea para .rpc(.
+        // conocido en la misma línea para .rpc(. Esto SÍ se queda mirando
+        // solo hacia atrás -- el `.from(`/identificador siempre precede
+        // al método de escritura en una cadena real.
         const looksLikeSupabaseCall = isRpc
             ? CLIENT_IDENTIFIER_RE.test(line) || FROM_RE.test(backWindow)
             : FROM_RE.test(backWindow);
         if (!looksLikeSupabaseCall) continue;
 
-        // ¿Hay un destructure con `error` en la ventana hacia atrás?
-        const hasErrorDestructure = backWindow
+        // ¿Hay un destructure con `error` en la ventana completa (atrás
+        // Y adelante)?
+        const hasErrorDestructure = fullWindow
             .split('\n')
             .some(l => DESTRUCTURE_RE.test(l) && ERROR_CAPTURE_RE.test(l));
 
