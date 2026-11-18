@@ -87,7 +87,7 @@ async function checkLeadEngagement(tenantIds, sessionCache, templateCache, rules
             templateParams: [lead.name || 'Cliente', companyName || 'nuestro negocio'],
             templateLanguage: language
         });
-        await logCampaignJob({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+        await logCampaignJob({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         if (result.sent) {
             await db().from('leads').update({
@@ -146,7 +146,7 @@ async function checkSpecialDates(tenantIds, sessionCache, templateCache, rulesBy
             templateParams: [lead.name || 'Cliente', companyName || 'nuestro negocio'],
             templateLanguage: language
         });
-        await logCampaignJob({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+        await logCampaignJob({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         if (result.sent) {
             await db().from('leads').update({ last_followup_at: new Date().toISOString() }).eq('id', lead.id);
@@ -216,7 +216,7 @@ async function checkCrossSell(tenantIds, sessionCache, templateCache, rulesByTen
             templateParams: [apt.customer_name || 'Cliente', companyName || 'nuestro negocio'],
             templateLanguage: language
         });
-        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         await db().from('appointments').update({ cross_sell_sent_at: new Date().toISOString() }).eq('id', apt.id);
     }
@@ -263,7 +263,7 @@ async function checkReviewRequest(tenantIds, sessionCache, templateCache, rulesB
             templateParams: [apt.customer_name || 'Cliente', companyName || 'nuestro negocio'],
             templateLanguage: language
         });
-        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+        await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         await db().from('appointments').update({ review_requested_at: new Date().toISOString() }).eq('id', apt.id);
     }
@@ -315,7 +315,7 @@ async function checkRenewalAlert(tenantIds, sessionCache, templateCache, rulesBy
             templateParams: [lead.name || 'Cliente', companyName || 'nuestro negocio'],
             templateLanguage: language
         });
-        await logCampaignJob({ tenantId: sub.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : 'skipped', error: result.reason });
+        await logCampaignJob({ tenantId: sub.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         await db().from('customer_subscriptions').update({ last_renewal_reminder_at: new Date().toISOString() }).eq('id', sub.id);
     }

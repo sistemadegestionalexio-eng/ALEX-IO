@@ -70,7 +70,18 @@ dialerQueue.process(DIALER_CALL_CONCURRENCY, async (job) => {
         return { status: jobRow.status, skipped: true };
     }
 
-    const optedOut = await optOutService.isOptedOut(tenantId, 'phone', toPhone);
+    // 17 nov 2026 (CP1, ampliado): el dialer es el caso más delicado --
+    // canal 'phone', con TCPA y listas de no-llamar de por medio. failClosed
+    // -- si no se puede verificar, el job NO se marca en silencio ni se
+    // marca con un éxito falso. Queda 'deferred' (requiere migración 82)
+    // y se tira para que Bull lo reintente con su backoff ya configurado.
+    let optedOut;
+    try {
+        optedOut = await optOutService.isOptedOut(tenantId, 'phone', toPhone, { failClosed: true });
+    } catch (e) {
+        await client.from('dialer_call_log').update({ status: 'deferred', outcome: { type: 'deferred', reason: 'optout_check_failed', detail: e.message } }).eq('id', callId);
+        throw e;
+    }
     if (optedOut) {
         await client.from('dialer_call_log').update({ status: 'skipped', outcome: { type: 'skipped', reason: 'opt_out' } }).eq('id', callId);
         return { status: 'skipped', reason: 'opt_out' };

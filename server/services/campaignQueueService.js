@@ -267,10 +267,17 @@ campaignQueue.process(5, async (job) => {
     console.log(`📥 [CampaignQueue] Processing job ${job.id} for recipient +${recipient.phone}`);
 
     // 1. Opt-out check
-    // 17 nov 2026 (CP1): failClosed -- si no se puede verificar el
-    // opt-out, el job tira y Bull lo reintenta (ya tiene backoff
-    // configurado), nunca se manda "igual".
-    const optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', recipient.phone, { failClosed: true });
+    // 17 nov 2026 (CP1, ampliado): failClosed -- si no se puede verificar
+    // el opt-out, el job queda 'deferred' (visible en el panel como error
+    // de base, no como éxito ni como skip real) y se tira para que Bull lo
+    // reintente con su backoff ya configurado -- nunca se manda "igual".
+    let optedOut;
+    try {
+        optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', recipient.phone, { failClosed: true });
+    } catch (e) {
+        await client.from('campaign_jobs').update({ status: 'deferred', error_message: `Opt-out no verificable: ${e.message}` }).eq('id', jobId);
+        throw e;
+    }
     if (optedOut) {
         console.log(`🚫 [CampaignQueue] Skipping opted-out recipient +${recipient.phone}`);
         await client.from('campaign_jobs').update({

@@ -296,7 +296,19 @@ function buildTemplateComponents(params) {
 async function sendFollowUp({ tenantId, instanceId, phone, message, lastMessageAt, templateName, templateParams, templateLanguage }) {
     if (!phone) return { sent: false, reason: 'missing_phone' };
 
-    const optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', phone);
+    // 17 nov 2026 (CP1, ampliado): failClosed -- un seguimiento es un envío
+    // proactivo igual que una campaña, mismo riesgo de escribirle a alguien
+    // que pidió la baja si no se puede verificar. `deferred: true` le dice
+    // a los 7 callers (followUpAppointmentChecks/SalesChecks/Approval) que
+    // esto no es un "sent" ni un "skipped" real -- se reintenta solo en la
+    // próxima corrida porque no se marca como procesado.
+    let optedOut;
+    try {
+        optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', phone, { failClosed: true });
+    } catch (e) {
+        console.warn(`[FollowUpAgent] Opt-out no verificable para +${phone} (se reintenta en la próxima corrida): ${e.message}`);
+        return { sent: false, reason: 'optout_check_failed', deferred: true };
+    }
     if (optedOut) return { sent: false, reason: 'opted_out' };
 
     if (await isLeadFollowUpOptedOut(tenantId, phone)) return { sent: false, reason: 'lead_followup_silenced' };

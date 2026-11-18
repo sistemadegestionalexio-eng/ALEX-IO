@@ -329,7 +329,18 @@ async function checkPostConsultCheckIn(tenantIds, sessionCache, templateCache, r
         const phone = String(apt.customer_phone || '').replace(/\D/g, '');
         if (!phone) continue;
 
-        const optedOut = await optOutService.isOptedOut(apt.tenant_id, 'whatsapp', phone);
+        // 17 nov 2026 (CP1, ampliado): failClosed -- si no se puede
+        // verificar, NO se marca checkin_queued_at (eso es lo que saca al
+        // turno del filtro `.is('checkin_queued_at', null)` de arriba), así
+        // que simplemente vuelve a entrar en la próxima corrida sin que
+        // nadie tenga que reintentar nada a mano.
+        let optedOut;
+        try {
+            optedOut = await optOutService.isOptedOut(apt.tenant_id, 'whatsapp', phone, { failClosed: true });
+        } catch (e) {
+            console.warn(`[FollowUpAgent] Opt-out no verificable para turno ${apt.id} (se reintenta en la próxima corrida): ${e.message}`);
+            continue;
+        }
         if (optedOut) {
             await db().from('appointments').update({ checkin_queued_at: new Date().toISOString() }).eq('id', apt.id);
             continue;

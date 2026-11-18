@@ -204,6 +204,7 @@ async function resolveFromDashboard(req, res, action) {
 
         if (result.code === 'not_found') return res.status(404).json({ error: 'Pedido no encontrado' });
         if (result.code === 'send_failed') return res.status(502).json({ error: `No se pudo enviar: ${result.reason || 'motivo desconocido'}` });
+        if (result.code === 'deferred') return res.status(502).json({ error: result.reason || 'No se pudo verificar opt-out (error de base).', code: 'deferred' });
 
         res.json({ success: result.ok, code: result.code });
     } catch (e) {
