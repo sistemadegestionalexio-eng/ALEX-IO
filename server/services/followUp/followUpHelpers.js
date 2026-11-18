@@ -200,7 +200,10 @@ Contexto adicional: ${context || 'ninguno'}`;
 
 async function logCampaignJob({ tenantId, instanceId, phone, message, status, error }) {
     try {
-        await db().from('campaign_jobs').insert({
+        // 18 nov 2026 (A18, tanda 2): nunca chequeaba `error` -- el insert
+        // "fallaba" en silencio (el catch de abajo solo atrapa excepciones
+        // reales, no un {error} resuelto por el cliente de Supabase).
+        const { error: insertErr } = await db().from('campaign_jobs').insert({
             tenant_id: tenantId,
             campaign_id: `followup-agent-${new Date().toISOString().slice(0, 10)}`,
             instance_id: instanceId,
@@ -211,8 +214,11 @@ async function logCampaignJob({ tenantId, instanceId, phone, message, status, er
             sent_at: status === 'sent' ? new Date().toISOString() : null,
             error_message: error || null
         });
+        if (insertErr) throw insertErr;
     } catch (e) {
-        console.error('[FollowUpAgent] No se pudo loguear en campaign_jobs:', e.message);
+        console.error('[FollowUpAgent] No se pudo loguear en campaign_jobs:', {
+            message: e.message, code: e.code, details: e.details, hint: e.hint
+        });
     }
 }
 
