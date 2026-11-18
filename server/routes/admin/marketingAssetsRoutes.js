@@ -7,7 +7,28 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+// 17 nov 2026 (A3): sin whitelist, el upload aceptaba cualquier
+// MIME/extensión (incluido .html/.svg/.php) a un bucket público. Solo
+// imágenes reales, y la extensión del archivo guardado sale del MIME
+// verificado, nunca del nombre que mandó el cliente.
+const ALLOWED_IMAGE_MIME_TO_EXT = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif'
+};
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 8 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (!ALLOWED_IMAGE_MIME_TO_EXT[file.mimetype]) {
+            const err = new Error('Formato no permitido. Solo JPG, PNG, WEBP o GIF.');
+            err.status = 400;
+            return cb(err);
+        }
+        cb(null, true);
+    }
+});
 const crypto = require('crypto');
 const { supabaseAdmin } = require('../../services/supabaseClient');
 
@@ -59,7 +80,9 @@ router.post('/', upload.single('image'), async (req, res) => {
         }
         if (!req.file) return res.status(400).json({ error: 'No se envió una imagen' });
 
-        const fileExt = req.file.originalname.split('.').pop();
+        // La extensión sale del MIME ya validado por fileFilter, no del
+        // nombre original del archivo (que el cliente controla).
+        const fileExt = ALLOWED_IMAGE_MIME_TO_EXT[req.file.mimetype];
         const filePath = `marketing/${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${fileExt}`;
 
         await supabaseAdmin.storage.createBucket('media', { public: true }).catch(() => {});
