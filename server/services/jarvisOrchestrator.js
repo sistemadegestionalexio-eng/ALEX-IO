@@ -28,7 +28,13 @@ const MINIMAX_KEY = (process.env.MINIMAX_API_KEY || '').trim();
 const MINIMAX_GROUP_ID = (process.env.MINIMAX_GROUP_ID || '').trim();
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
 
-const JARVIS_MODEL = 'claude-sonnet-5-5';
+// 17 nov 2026 (A5): modelo hardcodeado en vez de salir de MODELS.CLAUDE --
+// exactamente el problema que config/aiModels.js existe para evitar (ver
+// cabecera de ese archivo). Esto cambia el modelo real usado por Jarvis
+// de 'claude-sonnet-5-5' a MODELS.CLAUDE ('claude-sonnet-5' hoy) -- avisar
+// antes de mergear si se quería mantener 5-5, en ese caso lo correcto es
+// actualizar MODELS.CLAUDE, no volver a hardcodear acá.
+const JARVIS_MODEL = MODELS.CLAUDE;
 
 const anthropic = ANTHROPIC_KEY ? new Anthropic({ apiKey: ANTHROPIC_KEY }) : null;
 
