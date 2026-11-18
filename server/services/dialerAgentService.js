@@ -24,6 +24,31 @@ const db = () => supabaseAdmin || supabase;
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
 const openai = OPENAI_KEY ? new OpenAI({ apiKey: OPENAI_KEY }) : null;
 
+// 18 nov 2026 (A18, verdict del dueño): log-no-throw está bien acá (estas
+// escrituras corren en medio de una llamada de voz en curso -- no se
+// puede cortar la llamada por un fallo de bookkeeping), PERO solo un
+// console.error significa que el dialer puede derivar en silencio si
+// esto empieza a fallar seguido. Se engancha al mismo contador/alerta
+// real que ya existe para el resto del proyecto (observability.js,
+// trackEvent -- dispara sendAlert() si la tasa de error pasa el 50% en
+// las últimas 10 llamadas). require() perezoso: observability.js
+// registra un cron.schedule() a nivel de módulo, no conviene cargarlo
+// en el require-chain de este archivo solo para esto.
+function trackDialerWriteError(tenantId, err) {
+    try {
+        const { trackEvent } = require('./observability');
+        trackEvent({
+            instance_id: 'dialer-agent',
+            channel: 'dialer',
+            status: 'error',
+            error_message: err?.message || String(err),
+            tenant_id: tenantId || null
+        });
+    } catch (e) {
+        console.warn('[DialerAgent] No se pudo registrar el error en observability:', e.message);
+    }
+}
+
 function getDialerToolDefinitions(scriptType) {
     const tools = [];
 
@@ -112,6 +137,7 @@ async function executeDialerTool(name, args, context) {
                     message: err?.message, code: err?.code, details: err?.details, hint: err?.hint,
                     collectionsAccountId, tenantId, amount, commitmentDate
                 });
+                trackDialerWriteError(tenantId, err);
             }
         }
         if (callLogId) {
@@ -127,6 +153,7 @@ async function executeDialerTool(name, args, context) {
                 console.error('[DialerAgent] No se pudo guardar el outcome payment_commitment en dialer_call_log:', {
                     message: outcomeErr?.message, code: outcomeErr?.code, details: outcomeErr?.details, hint: outcomeErr?.hint, callLogId
                 });
+                trackDialerWriteError(tenantId, outcomeErr);
             }
         }
         logAgentAction({ tenantId, agentName: 'dialer', actionType: 'payment_commitment', summary: `Compromiso de pago: $${amount} para ${commitmentDate}`, metadata: { amount, commitmentDate, callLogId } });
@@ -142,6 +169,7 @@ async function executeDialerTool(name, args, context) {
                 console.error('[DialerAgent] No se pudo guardar el outcome sale_outcome en dialer_call_log:', {
                     message: outcomeErr?.message, code: outcomeErr?.code, details: outcomeErr?.details, hint: outcomeErr?.hint, callLogId
                 });
+                trackDialerWriteError(tenantId, outcomeErr);
             }
         }
         // Mismo motor real de CRM que cualquier otro canal -- una llamada
@@ -186,6 +214,7 @@ async function executeDialerTool(name, args, context) {
                 console.error('[DialerAgent] No se pudo marcar transferred_to_human en dialer_call_log:', {
                     message: transferErr?.message, code: transferErr?.code, details: transferErr?.details, hint: transferErr?.hint, callLogId
                 });
+                trackDialerWriteError(tenantId, transferErr);
             }
         }
         logAgentAction({ tenantId, agentName: 'dialer', actionType: 'transfer_to_human', summary: `Transferido a ${agent.name}: ${args.reason || 'sin especificar'}`, metadata: { callLogId, score: scoreResult.score } });
