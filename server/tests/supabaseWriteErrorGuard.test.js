@@ -129,7 +129,15 @@ const WRITE_METHOD_RE = /\.(insert|update|upsert|rpc)\(/;
 const FROM_RE = /\b(supabase|supabaseAdmin|db|client)\b\s*\(?\s*\)?\s*\.\s*from\(/;
 const CLIENT_IDENTIFIER_RE = /\b(supabase|supabaseAdmin|db)\b/;
 const ERROR_CAPTURE_RE = /\berror\b/; // dentro de un destructure tipo `{ error }`, `{ data, error }`, `{ error: xErr }`
-const DESTRUCTURE_RE = /const\s*\{[^}]*\}\s*=|let\s*\{[^}]*\}\s*=/;
+// 18 nov 2026 (rebase de tanda 2 sobre A19): faltaba el estilo
+// `.then(({ error }) => {...})` -- destructure como parámetro de arrow
+// function, no `const {...} =` / `let {...} =`. Encontrado al rebasear
+// tanda 2: 3 falsos positivos reales en dialerConversationRelayService.js
+// (x2) y campaignRoutes.js, los tres correctamente arreglados con este
+// estilo (doble swallow `.then().catch()` corregido a
+// `.then(({error}) => { if (error) ... })`), pero el heurístico viejo no
+// los reconocía como "chequeado" y los marcaba como violación igual.
+const DESTRUCTURE_RE = /const\s*\{[^}]*\}\s*=|let\s*\{[^}]*\}\s*=|\(\s*\{[^}]*\}\s*\)\s*=>/;
 
 /**
  * Escanea un archivo y devuelve la lista de números de línea (1-indexed)
