@@ -95,3 +95,8 @@ infra/*.tfvars
 infra/*.tfvars.json
 infra/crash.log
 infra/crash.*.log
+
+# Artefactos de trabajo de revisión (packets de diffs/resúmenes generados
+# para que el dueño revise -- no son código, no van al repo)
+REVISION_SEMANA0.md
+DIFFS_BB1_CT2_CT4_CP6.md
