@@ -52,7 +52,10 @@ async function ensureMessagingProfile() {
         params: { 'filter[name]': MESSAGING_PROFILE_FRIENDLY_NAME },
         timeout: 10000
     });
-    const existing = (list.data?.data || [])[0];
+    // 17 nov 2026 (A2): mismo fix que A1 (telnyxVoiceProvisioning.js) -- el
+    // filtro de Telnyx no garantiza match exacto, [0] puede devolver otro
+    // Messaging Profile si hay más de uno con nombre similar.
+    const existing = (list.data?.data || []).find(p => p.name === MESSAGING_PROFILE_FRIENDLY_NAME);
     if (existing?.id) {
         global.__telnyxSmsMessagingProfileId = existing.id;
         return existing.id;
