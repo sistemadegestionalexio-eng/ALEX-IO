@@ -87,17 +87,29 @@ class TenantIsolationManager {
 
   async notifyError(tenantId, error, critical = false) {
     // Registrar en Supabase para que el SuperAdmin lo vea
+    //
+    // 18 nov 2026 (A19): el catch de abajo nunca podía correr -- .insert()
+    // de Supabase resuelve con {error}, no rechaza la promesa, ante un
+    // error de Postgrest. Esta es la vía por la que SuperAdmin se entera
+    // de un error de tenant -- que falle en silencio deja a SuperAdmin
+    // creyendo que no hubo errores cuando sí los hubo. Se sigue sin tirar
+    // (es best-effort, no debe afectar la recuperación real del bot),
+    // pero ahora se detecta y se loguea con detalle completo.
     try {
       const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
-      await supabase.from('bot_error_logs').insert({
+      const { error: insertErr } = await supabase.from('bot_error_logs').insert({
         tenant_id: tenantId,
         error_message: error.message,
         error_stack: error.stack?.substring(0, 500),
         critical,
         worker_id: process.env.WORKER_ID || 'worker-01'
       });
+      if (insertErr) throw insertErr;
     } catch (e) {
-      console.error('[Isolation] No se pudo registrar el error en Supabase:', e.message);
+      console.error('[Isolation] No se pudo registrar el error en Supabase:', {
+        message: e?.message, code: e?.code, details: e?.details, hint: e?.hint,
+        tenantId, critical
+      });
     }
   }
 }

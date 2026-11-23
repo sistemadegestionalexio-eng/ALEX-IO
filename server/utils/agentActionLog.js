@@ -15,10 +15,18 @@ const { supabase, supabaseAdmin } = require('../services/supabaseClient');
 
 const db = () => supabaseAdmin || supabase;
 
+// 18 nov 2026 (A19): el catch de abajo nunca podía correr -- .insert()
+// de Supabase resuelve con {error}, no rechaza la promesa, ante un error
+// de Postgrest. Este log es el que un TENANT ve como prueba de lo que un
+// agente de IA hizo en su nombre -- que falle en silencio es peor que no
+// tenerlo, el tenant cree que tiene trazabilidad real. Se sigue sin
+// tirar a propósito (mismo criterio ya documentado arriba: nunca debe
+// tirar abajo el flujo real), pero ahora el error SÍ se detecta y se
+// loguea con detalle completo.
 async function logAgentAction({ tenantId, agentName, actionType, target, summary, status, metadata }) {
     if (!tenantId || !agentName || !actionType) return;
     try {
-        await db().from('agent_action_log').insert({
+        const { error } = await db().from('agent_action_log').insert({
             tenant_id: tenantId,
             agent_name: agentName,
             action_type: actionType,
@@ -27,8 +35,12 @@ async function logAgentAction({ tenantId, agentName, actionType, target, summary
             status: status || 'success',
             metadata: metadata || {}
         });
+        if (error) throw error;
     } catch (e) {
-        console.warn('[AgentActionLog] No se pudo registrar la acción (¿falta correr 80_AGENT_ACTION_LOG.sql?):', e.message);
+        console.warn('[AgentActionLog] No se pudo registrar la acción (¿falta correr 80_AGENT_ACTION_LOG.sql?):', {
+            message: e?.message, code: e?.code, details: e?.details, hint: e?.hint,
+            tenantId, agentName, actionType
+        });
     }
 }
 
