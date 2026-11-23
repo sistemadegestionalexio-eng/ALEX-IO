@@ -198,10 +198,16 @@ async function approveClearedCommissions() {
 }
 
 // ─── Helper: Audit Log ────────────────────────────────────────────────────────
+// 18 nov 2026 (A18, tanda 1): este insert nunca chequeaba `error` --
+// cada caller (generateCommission/reverseCommission/handleChurn) ya
+// tiene su propio try/catch envolviendo la llamada a logAudit(), así
+// que tirar acá alcanza para que el error real llegue a esos catches
+// (que loguean el objeto `err` completo, no solo `.message`).
 async function logAudit(partnerId, action, metadata = {}) {
-  await supabase
+  const { error } = await supabase
     .from('partner_audit_logs')
     .insert({ partner_id: partnerId, action, metadata });
+  if (error) throw error;
 }
 
 module.exports = {

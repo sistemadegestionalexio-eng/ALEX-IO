@@ -186,18 +186,30 @@ async function creditOneOffPurchase(tenantId, type, paymentId, amountUsd) {
         return;
     }
 
+    // 18 nov 2026 (A18, tanda 1): ninguna de las 4 escrituras de abajo
+    // chequeaba `error` -- el cliente de Supabase no tira excepción ante
+    // un error de Postgrest (RLS, columna, constraint), devuelve
+    // {data, error} normalmente. El insert final en `payments` es
+    // especialmente crítico: es la MISMA tabla de la que depende el
+    // chequeo de idempotencia de arriba -- si ese insert fallaba en
+    // silencio, un webhook de PayPal reintentado (común en los 4
+    // proveedores) nunca encontraba el registro previo y volvía a
+    // acreditar el crédito de nuevo. El caller (línea ~473) ya tiene un
+    // try/catch real que loguea y responde 500 -- tirar acá alcanza.
     let creditsAdded = 0;
     if (type === 'campaign_credits') {
         const { data: user } = await supabase.from('users').select('campaign_credits_balance').eq('id', tenantId).maybeSingle();
         creditsAdded = 1000;
-        await supabase.from('users').update({ campaign_credits_balance: (user?.campaign_credits_balance || 0) + creditsAdded }).eq('id', tenantId);
+        const { error: creditsErr } = await supabase.from('users').update({ campaign_credits_balance: (user?.campaign_credits_balance || 0) + creditsAdded }).eq('id', tenantId);
+        if (creditsErr) throw creditsErr;
     } else if (type === 'closer_campaign_pass') {
         const { data: bs } = await supabase.from('business_settings').select('closer_paid_campaign_credits').eq('tenant_id', tenantId).maybeSingle();
         creditsAdded = 1;
-        await supabase.from('business_settings').upsert(
+        const { error: closerErr } = await supabase.from('business_settings').upsert(
             { tenant_id: tenantId, closer_paid_campaign_credits: (bs?.closer_paid_campaign_credits || 0) + creditsAdded },
             { onConflict: 'tenant_id' }
         );
+        if (closerErr) throw closerErr;
     } else if (type === 'whatsapp_overage_topup') {
         // 20 oct 2026 (ver sql/65_WHATSAPP_OVERAGE_BILLING.sql): acredita
         // el monto real pagado (debería ser $10) directo como saldo en
@@ -205,12 +217,13 @@ async function creditOneOffPurchase(tenantId, type, paymentId, amountUsd) {
         // mensaje varía por país (whatsappOverageRates.js).
         const { data: user } = await supabase.from('users').select('whatsapp_overage_balance_usd').eq('id', tenantId).maybeSingle();
         creditsAdded = amountUsd || 10;
-        await supabase.from('users').update({
+        const { error: overageErr } = await supabase.from('users').update({
             whatsapp_overage_balance_usd: Number(user?.whatsapp_overage_balance_usd || 0) + creditsAdded
         }).eq('id', tenantId);
+        if (overageErr) throw overageErr;
     }
 
-    await supabase.from('payments').insert({
+    const { error: paymentInsertErr } = await supabase.from('payments').insert({
         tenant_id: tenantId,
         user_id: tenantId,
         provider: 'paypal',
@@ -221,6 +234,7 @@ async function creditOneOffPurchase(tenantId, type, paymentId, amountUsd) {
         plan_activated: null,
         status: 'completed'
     });
+    if (paymentInsertErr) throw paymentInsertErr;
     console.log(`[PAYPAL] ✅ Compra one-off acreditada: ${type} para tenant ${tenantId}`);
 }
 
@@ -510,7 +524,13 @@ router.post('/paypal/webhook', async (req, res) => {
                 console.log(`[PAYPAL] Evento ignorado: ${eventType}`);
         }
     } catch (err) {
-        console.error('[PAYPAL] Error procesando evento:', err.message);
+        console.error('[PAYPAL] Error procesando evento:', {
+            message: err?.message,
+            code:    err?.code,
+            details: err?.details,
+            hint:    err?.hint,
+            stack:   err?.stack
+        });
         return res.status(500).json({ error: 'Internal error' });
     }
 
@@ -607,3 +627,5 @@ router.post('/binance/webhook', async (req, res) => {
 });
 
 module.exports = router;
+// 18 nov 2026 (A18, tanda 1): expuesto solo para tests.
+module.exports.__testables = { creditOneOffPurchase, activatePlan, setSubscriptionStatus };
