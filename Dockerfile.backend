@@ -5,6 +5,9 @@ WORKDIR /app
 # El backend tiene su propio package.json; instalar desde raíz dejaba fuera
 # dependencias críticas como express/stripe/socket.io en builds Docker.
 COPY server/package*.json ./server/
+# .npmrc tiene legacy-peer-deps=true y tiene que estar ANTES del npm ci:
+# sin esto, el conflicto de peer deps (openai 4.x vs zod 4.x) corta el build.
+COPY server/.npmrc ./server/
 RUN cd server && npm ci --omit=dev
 
 COPY server/ ./server/
