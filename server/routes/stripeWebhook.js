@@ -22,8 +22,22 @@ router.post('/', async (req, res) => {
     res.json({ received: true });
 
     // Process event in background
+    //
+    // 18 nov 2026 (A18, tanda 1): este catch es la única red de
+    // seguridad de TODAS las escrituras de processStripeEvent() -- antes
+    // ninguna chequeaba `error`, así que un fallo de Postgrest (RLS,
+    // columna, constraint) nunca tiraba y este catch nunca corría: un
+    // cliente pagaba, el crédito/plan/estado no se aplicaba, y el log
+    // decía éxito igual. Ahora cada escritura tira si `error` viene
+    // seteado, y acá se loguea el detalle real completo.
     processStripeEvent(event).catch(err => {
-        console.error(`❌ Error processing Stripe event ${event.type}:`, err);
+        console.error(`❌ Error processing Stripe event ${event.type}:`, {
+            message: err?.message,
+            code:    err?.code,
+            details: err?.details,
+            hint:    err?.hint,
+            stack:   err?.stack
+        });
     });
 });
 
@@ -49,8 +63,17 @@ async function processStripeEvent(event) {
             ? 1
             : (metadata.credits && !isNaN(parseInt(metadata.credits)) ? parseInt(metadata.credits) : 0);
 
+        // 18 nov 2026 (A18, tanda 1): ninguna de las escrituras de abajo
+        // chequeaba `error` -- el cliente de Supabase no tira excepción
+        // ante un error de Postgrest (RLS, columna, constraint), devuelve
+        // {data, error} normalmente. Esta función ya corre dentro de un
+        // `processStripeEvent(event).catch(err => console.error(...))` en
+        // el handler de la ruta (ver abajo), así que alcanza con tirar el
+        // error -- ya hay un catch real esperándolo, solo faltaba que el
+        // código se enterara de que algo había fallado.
+
         // Log payment in DB
-        await supabaseAdmin.from('payments').insert({
+        const { error: paymentInsertErr } = await supabaseAdmin.from('payments').insert({
             tenant_id: tenantId,
             user_id: userId,
             provider: 'stripe',
@@ -61,14 +84,18 @@ async function processStripeEvent(event) {
             plan_activated: metadata.plan || null,
             status: 'completed'
         });
+        if (paymentInsertErr) throw paymentInsertErr;
 
         if (metadata.type === 'subscription' && metadata.plan) {
-            await supabaseAdmin.from('tenants').update({ plan: metadata.plan }).eq('tenant_id', tenantId);
+            const { error: tenantPlanErr } = await supabaseAdmin.from('tenants').update({ plan: metadata.plan }).eq('tenant_id', tenantId);
+            if (tenantPlanErr) throw tenantPlanErr;
+
             const limit = metadata.plan === 'pro' ? 15000 : (metadata.plan === 'enterprise' ? 40000 : 1500);
-            await supabaseAdmin.from('users').update({ monthly_message_limit: limit, plan: metadata.plan }).eq('id', userId);
-            
+            const { error: userLimitErr } = await supabaseAdmin.from('users').update({ monthly_message_limit: limit, plan: metadata.plan }).eq('id', userId);
+            if (userLimitErr) throw userLimitErr;
+
             // Create or update subscription record
-            await supabaseAdmin.from('subscriptions').upsert({
+            const { error: subUpsertErr } = await supabaseAdmin.from('subscriptions').upsert({
                 tenant_id: tenantId,
                 user_id: userId,
                 plan: metadata.plan,
@@ -76,22 +103,25 @@ async function processStripeEvent(event) {
                 provider_sub_id: subscription,
                 status: 'active'
             }, { onConflict: 'provider_sub_id' });
+            if (subUpsertErr) throw subUpsertErr;
 
         } else if (metadata.type === 'campaign_credits') {
             const credits = parseInt(metadata.credits || 0);
             if (credits > 0) {
                 const { data: user } = await supabaseAdmin.from('users').select('campaign_credits_balance').eq('id', userId).single();
                 const newBalance = (user?.campaign_credits_balance || 0) + credits;
-                await supabaseAdmin.from('users').update({ campaign_credits_balance: newBalance }).eq('id', userId);
+                const { error: creditsErr } = await supabaseAdmin.from('users').update({ campaign_credits_balance: newBalance }).eq('id', userId);
+                if (creditsErr) throw creditsErr;
             }
         } else if (metadata.type === 'closer_campaign_pass') {
             // Pase de campaña Closer -- pago flat de $19, no créditos por
             // lead (sección 128, CLAUDE.md).
             const { data: bs } = await supabaseAdmin.from('business_settings').select('closer_paid_campaign_credits').eq('tenant_id', tenantId).maybeSingle();
-            await supabaseAdmin.from('business_settings').upsert(
+            const { error: closerPassErr } = await supabaseAdmin.from('business_settings').upsert(
                 { tenant_id: tenantId, closer_paid_campaign_credits: (bs?.closer_paid_campaign_credits || 0) + 1 },
                 { onConflict: 'tenant_id' }
             );
+            if (closerPassErr) throw closerPassErr;
         } else if (metadata.type === 'whatsapp_overage_topup') {
             // 20 oct 2026 (ver sql/65_WHATSAPP_OVERAGE_BILLING.sql): acredita
             // el monto real pagado como saldo en dólares -- no "créditos"
@@ -99,10 +129,13 @@ async function processStripeEvent(event) {
             const amountUsd = stripeObject.amount_total / 100;
             const { data: user } = await supabaseAdmin.from('users').select('whatsapp_overage_balance_usd').eq('id', userId).single();
             const newBalance = Number(user?.whatsapp_overage_balance_usd || 0) + amountUsd;
-            await supabaseAdmin.from('users').update({ whatsapp_overage_balance_usd: newBalance }).eq('id', userId);
+            const { error: overageErr } = await supabaseAdmin.from('users').update({ whatsapp_overage_balance_usd: newBalance }).eq('id', userId);
+            if (overageErr) throw overageErr;
         } else if (metadata.type === 'addon_webchat') {
-            await supabaseAdmin.from('users').update({ webchat_enabled: true }).eq('id', userId);
-            await supabaseAdmin.from('subscriptions').upsert({
+            const { error: webchatEnableErr } = await supabaseAdmin.from('users').update({ webchat_enabled: true }).eq('id', userId);
+            if (webchatEnableErr) throw webchatEnableErr;
+
+            const { error: webchatSubErr } = await supabaseAdmin.from('subscriptions').upsert({
                 tenant_id: tenantId,
                 user_id: userId,
                 plan: 'webchat_addon',
@@ -111,6 +144,7 @@ async function processStripeEvent(event) {
                 provider_sub_id: subscription,
                 status: 'active'
             }, { onConflict: 'provider_sub_id' });
+            if (webchatSubErr) throw webchatSubErr;
         }
     }
 
@@ -124,23 +158,26 @@ async function processStripeEvent(event) {
         const periodStart = lines.data[0]?.period?.start ? new Date(lines.data[0].period.start * 1000).toISOString() : new Date().toISOString();
         const periodEnd = lines.data[0]?.period?.end ? new Date(lines.data[0].period.end * 1000).toISOString() : new Date(Date.now() + 30*24*60*60*1000).toISOString();
 
-        await supabaseAdmin.from('subscriptions').update({
+        const { error: periodUpdateErr } = await supabaseAdmin.from('subscriptions').update({
             current_period_start: periodStart,
             current_period_end: periodEnd,
             status: 'active'
         }).eq('provider_sub_id', subscription);
+        if (periodUpdateErr) throw periodUpdateErr;
 
         if (!sub.addon_webchat && sub.user_id) {
             // Reset monthly limit for main plans
             const limit = sub.plan === 'pro' ? 15000 : (sub.plan === 'enterprise' ? 40000 : 1500);
-            await supabaseAdmin.from('users').update({ monthly_message_limit: limit }).eq('id', sub.user_id);
+            const { error: resetLimitErr } = await supabaseAdmin.from('users').update({ monthly_message_limit: limit }).eq('id', sub.user_id);
+            if (resetLimitErr) throw resetLimitErr;
         }
     }
 
     if (type === 'invoice.payment_failed') {
         const { subscription } = stripeObject;
         if (!subscription) return;
-        await supabaseAdmin.from('subscriptions').update({ status: 'past_due' }).eq('provider_sub_id', subscription);
+        const { error: pastDueErr } = await supabaseAdmin.from('subscriptions').update({ status: 'past_due' }).eq('provider_sub_id', subscription);
+        if (pastDueErr) throw pastDueErr;
     }
 
     if (type === 'customer.subscription.deleted') {
@@ -148,15 +185,23 @@ async function processStripeEvent(event) {
         const { data: sub } = await supabaseAdmin.from('subscriptions').select('*').eq('provider_sub_id', id).single();
         if (!sub) return;
 
-        await supabaseAdmin.from('subscriptions').update({ status: 'cancelled' }).eq('provider_sub_id', id);
+        const { error: cancelErr } = await supabaseAdmin.from('subscriptions').update({ status: 'cancelled' }).eq('provider_sub_id', id);
+        if (cancelErr) throw cancelErr;
 
         if (sub.addon_webchat) {
-            await supabaseAdmin.from('users').update({ webchat_enabled: false }).eq('id', sub.user_id);
+            const { error: webchatDisableErr } = await supabaseAdmin.from('users').update({ webchat_enabled: false }).eq('id', sub.user_id);
+            if (webchatDisableErr) throw webchatDisableErr;
         } else {
-            await supabaseAdmin.from('tenants').update({ plan: 'starter' }).eq('tenant_id', sub.tenant_id);
-            await supabaseAdmin.from('users').update({ monthly_message_limit: 1500, plan: 'starter' }).eq('id', sub.user_id);
+            const { error: tenantStarterErr } = await supabaseAdmin.from('tenants').update({ plan: 'starter' }).eq('tenant_id', sub.tenant_id);
+            if (tenantStarterErr) throw tenantStarterErr;
+            const { error: userStarterErr } = await supabaseAdmin.from('users').update({ monthly_message_limit: 1500, plan: 'starter' }).eq('id', sub.user_id);
+            if (userStarterErr) throw userStarterErr;
         }
     }
 }
 
 module.exports = router;
+// 18 nov 2026 (A18, tanda 1): expuesto solo para tests -- permite
+// invocar processStripeEvent() directo con un event fabricado, sin
+// tener que fraguar una firma real de Stripe.
+module.exports.__testables = { processStripeEvent };

@@ -157,17 +157,16 @@ router.patch('/leads/:id/opt_out', async (req, res) => {
   }
 });
 
-// POST /api/crm/leads/:id/assign — Assign to team member
-router.post('/leads/:id/assign', async (req, res) => {
-  try {
-    const { user_id } = req.body;
-    if (!user_id) return res.status(400).json({ error: 'user_id requerido' });
-    await crm.assignLead(req.params.id, user_id, req.tenant.id);
-    res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: safeMsg(e) });
-  }
-});
+// 18 nov 2026 (CRM2): POST /leads/:id/assign vivía acá pero
+// crm.assignLead() era un no-op ("la columna assigned_to no existe en
+// la BD actualmente, no se asigna" -- comentario textual en
+// crmProService.js) que respondía `success: true` igual. Eso es peor
+// que no tener el endpoint: el dueño cree que asignó el lead a un
+// vendedor y nadie lo atiende. Se elimina hasta implementarlo de
+// verdad (columna `assigned_to` + validar que el usuario pertenece al
+// tenant vía `team_members`) -- confirmado que ningún frontend lo
+// llama hoy (grep en client/src sin resultados), así que no rompe nada
+// visible. Ver justificación completa en el commit de CRM2.
 
 // GET /api/crm/pipeline — Pipeline summary (count per stage)
 router.get('/pipeline', async (req, res) => {

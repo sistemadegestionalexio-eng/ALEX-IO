@@ -413,13 +413,6 @@ async function setFollowupOptOut(leadId, tenantId, optedOut) {
     return data;
 }
 
-// ── assignLead ────────────────────────────────────────────────────────────────
-
-async function assignLead(leadId, userId, tenantId) {
-    // La columna assigned_to no existe en la BD actualmente, no se asigna.
-    return Promise.resolve();
-}
-
 // ── getPipelineSummary ────────────────────────────────────────────────────────
 
 async function getPipelineSummary(tenantId) {
@@ -444,4 +437,4 @@ async function getPipelineSummary(tenantId) {
     return summary;
 }
 
-module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, setLeadTemperature, addNote, addTag, removeTag, setLeadAccessibilityFlag, reviewDetectedAccessibility, setFollowupOptOut, assignLead, getPipelineSummary };
+module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, setLeadTemperature, addNote, addTag, removeTag, setLeadAccessibilityFlag, reviewDetectedAccessibility, setFollowupOptOut, getPipelineSummary };
