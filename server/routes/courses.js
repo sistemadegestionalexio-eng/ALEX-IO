@@ -18,6 +18,7 @@ const router = express.Router();
 const { supabaseAdmin, supabase } = require('../services/supabaseClient');
 const { authenticateTenant } = require('../middleware/auth');
 const { scheduleCourseReminders } = require('../services/courseReminderService');
+const { prepararLote, enTrozos } = require('../utils/courseEnrolleeBulk');
 
 const db = () => supabaseAdmin || supabase;
 
@@ -70,6 +71,78 @@ router.post('/enrollees', authenticateTenant, async (req, res) => {
     } catch (err) {
         console.error('[Courses Route] Error creando alumno:', err.message);
         res.status(400).json({ error: safeError(err, 'Error al crear el alumno') });
+    }
+});
+
+// POST /api/saas/courses/enrollees/bulk -- alta masiva. Una fila mala NO
+// aborta el lote: se cargan las válidas y se reporta el detalle por línea.
+//
+// Nota de rendimiento (pendiente, ver bloques-cursos-2-y-3.md): agenda los
+// recordatorios llamando a scheduleCourseReminders() por alumno, que lee
+// business_settings cada vez. Con 200 alumnos son 200 lecturas extra. El
+// camino correcto es calcular los inserts una sola vez por lote; se deja así
+// porque primero se necesitaba la cobertura de tests del endpoint.
+router.post('/enrollees/bulk', authenticateTenant, async (req, res) => {
+    try {
+        const { enrollees } = req.body;
+        const preparado = prepararLote(enrollees);
+
+        if (preparado.error) {
+            return res.status(400).json({ error: preparado.error });
+        }
+
+        const { validas, resultados } = preparado;
+        const creados = [];
+
+        // Tope de 100 por INSERT para no armar un payload gigante.
+        for (const trozo of enTrozos(validas, 100)) {
+            const filas = trozo.map(v => ({ ...v.value, tenant_id: req.tenant.id }));
+            const { data, error } = await db()
+                .from('course_enrollees')
+                .insert(filas)
+                .select('*');
+
+            if (error) {
+                // El trozo entero falla: se marca cada línea y se sigue con el resto.
+                for (const v of trozo) {
+                    resultados[v.line] = { line: v.line, status: 'failed', reason: safeError(error, 'error al insertar') };
+                }
+                continue;
+            }
+
+            (data || []).forEach((row) => {
+                const origen = trozo.find(v => v.value.phone === row.phone && v.value.course_name === row.course_name);
+                const line = origen ? origen.line : null;
+                if (line != null) resultados[line] = { line, status: 'created', id: row.id };
+                creados.push(row);
+            });
+        }
+
+        // Recordatorios: best-effort. Si falla, el alumno queda creado -- un
+        // alumno sin recordatorio se puede re-agendar; uno borrado se pierde.
+        let recordatoriosFallidos = 0;
+        for (const row of creados) {
+            try {
+                await scheduleCourseReminders(req.tenant.id, row.id, row.expires_at);
+            } catch (err) {
+                recordatoriosFallidos++;
+                console.error('[Courses Route] Falló el agendado de recordatorios para', row.id, err.message);
+            }
+        }
+
+        const resumen = {
+            total: enrollees.length,
+            created: resultados.filter(r => r?.status === 'created').length,
+            skipped: resultados.filter(r => r?.status === 'skipped').length,
+            failed: resultados.filter(r => r?.status === 'failed').length,
+            recordatorios_fallidos: recordatoriosFallidos,
+            results: resultados.map((r, i) => r || { line: i, status: 'failed', reason: 'no procesada' }),
+        };
+
+        res.json(resumen);
+    } catch (err) {
+        console.error('[Courses Route] Error en carga masiva:', err.message);
+        res.status(500).json({ error: safeError(err, 'Error en la carga masiva') });
     }
 });
 
