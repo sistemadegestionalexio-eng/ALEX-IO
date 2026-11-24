@@ -1,5 +1,6 @@
 const baileys = require('@whiskeysockets/baileys');
 const { initAuthCreds, BufferJSON } = baileys;
+const { encryptState, unwrap } = require('../utils/authStateCrypto');
 
 /**
  * useSupabaseAuthState
@@ -48,7 +49,7 @@ module.exports = async function useSupabaseAuthState(instanceId, supabase) {
             const { error } = await supabase.from(tableName).upsert({
                 instance_id: instanceId,
                 key_name: keyName,
-                data: JSON.parse(dataString), // Upsert requires standard JSON object/array
+                data: encryptState(JSON.parse(dataString)), // cifrado en reposo (inerte sin AUTH_STATE_KEY)
                 updated_at: new Date().toISOString()
             }, { onConflict: 'instance_id, key_name' });
 
@@ -76,7 +77,7 @@ module.exports = async function useSupabaseAuthState(instanceId, supabase) {
             }
 
             if (data && data.data) {
-                const dataString = JSON.stringify(data.data);
+                const dataString = JSON.stringify(unwrap(data.data));
                 return JSON.parse(dataString, BufferJSON.reviver);
             }
             return null;
@@ -147,7 +148,7 @@ module.exports = async function useSupabaseAuthState(instanceId, supabase) {
                                 const fetchedMap = new Map();
                                 results.forEach(row => {
                                     if (row.data) {
-                                        const parsed = JSON.parse(JSON.stringify(row.data), BufferJSON.reviver);
+                                        const parsed = JSON.parse(JSON.stringify(unwrap(row.data)), BufferJSON.reviver);
                                         fetchedMap.set(row.key_name, parsed);
                                     }
                                 });
@@ -196,7 +197,7 @@ module.exports = async function useSupabaseAuthState(instanceId, supabase) {
                                     writeRows.push({
                                         instance_id: instanceId,
                                         key_name: keyName,
-                                        data: JSON.parse(JSON.stringify(value, BufferJSON.replacer)),
+                                        data: encryptState(JSON.parse(JSON.stringify(value, BufferJSON.replacer))),
                                         updated_at: new Date().toISOString()
                                     });
                                 }
