@@ -18,6 +18,7 @@ const { withLock } = require('../utils/redisLock');
 const { whatsappSockets } = require('./whatsapp/whatsappRuntimeState');
 const { verifyInstanceOwnership } = require('./whatsapp/instanceOwnership');
 const { sendOwnerAlertEmail } = require('./emailChannel');
+const { createNotification } = require('./notificationService');
 
 const db = () => supabaseAdmin || supabase;
 
@@ -165,7 +166,16 @@ async function processDueCourseReminders() {
         for (const rem of reminders) {
             const enrollee = rem.course_enrollees;
             if (!enrollee || !enrollee.active) {
-                await db().from('course_enrollee_reminders').update({ sent_at: now }).eq('id', rem.id);
+                // 18 nov 2026 (A18, tanda 3): no chequeaba `error` -- si
+                // falla, este enrollee inactivo/huérfano se vuelve a traer
+                // cada ciclo para siempre (no manda nada real, pero nunca
+                // termina).
+                const { error: inactiveErr } = await db().from('course_enrollee_reminders').update({ sent_at: now }).eq('id', rem.id);
+                if (inactiveErr) {
+                    console.error(`[CourseReminderService] No se pudo marcar como enviado el recordatorio de enrollee inactivo/huérfano ${rem.id}:`, {
+                        message: inactiveErr.message, code: inactiveErr.code, details: inactiveErr.details, hint: inactiveErr.hint
+                    });
+                }
                 continue;
             }
 
@@ -242,14 +252,55 @@ async function processDueCourseReminders() {
                 const retryCount = (rem.retry_count || 0) + 1;
                 if (retryCount >= MAX_RETRIES) {
                     console.error(`[CourseReminderService] Máximo de reintentos (${MAX_RETRIES}) alcanzado para ${rem.id}, se marca como fallido.`);
-                    await db().from('course_enrollee_reminders').update({ sent_at: new Date().toISOString(), error: 'No se pudo enviar ni por WhatsApp ni por email' }).eq('id', rem.id);
+                    // 18 nov 2026 (A18, tanda 3): el envío real YA falló acá
+                    // (ni WhatsApp ni email funcionaron) -- no hay riesgo de
+                    // reenvío si este update también falla, pero sin
+                    // loguearlo, el recordatorio reintenta para siempre más
+                    // allá de MAX_RETRIES.
+                    const { error: markFailedErr } = await db().from('course_enrollee_reminders').update({ sent_at: new Date().toISOString(), error: 'No se pudo enviar ni por WhatsApp ni por email' }).eq('id', rem.id);
+                    if (markFailedErr) {
+                        console.error(`[CourseReminderService] No se pudo marcar como fallido el recordatorio ${rem.id} tras agotar reintentos:`, {
+                            message: markFailedErr.message, code: markFailedErr.code, details: markFailedErr.details, hint: markFailedErr.hint
+                        });
+                    }
                 } else {
-                    await db().from('course_enrollee_reminders').update({ retry_count: retryCount }).eq('id', rem.id);
+                    // 18 nov 2026 (A18, tanda 3): idem -- si no se persiste,
+                    // el próximo ciclo demora en llegar a MAX_RETRIES, pero
+                    // no hay riesgo de reenvío (el envío de este ciclo ya
+                    // falló por los dos canales).
+                    const { error: retryIncErr } = await db().from('course_enrollee_reminders').update({ retry_count: retryCount }).eq('id', rem.id);
+                    if (retryIncErr) {
+                        console.error(`[CourseReminderService] No se pudo incrementar retry_count del recordatorio ${rem.id}:`, {
+                            message: retryIncErr.message, code: retryIncErr.code, details: retryIncErr.details, hint: retryIncErr.hint
+                        });
+                    }
                 }
                 continue;
             }
 
-            await db().from('course_enrollee_reminders').update({ sent_at: new Date().toISOString() }).eq('id', rem.id);
+            // 18 nov 2026 (A18, tanda 3 -- el sitio mas importante de este
+            // archivo, mismo patron que reminderService.js): whatsappOk o
+            // emailOk ya es true -- el aviso YA SALIO de verdad. Si este
+            // update de sent_at falla en silencio, el proximo ciclo (60s)
+            // vuelve a traer el MISMO recordatorio y lo reenvia (WhatsApp
+            // y/o mail duplicado a un alumno real). No puede caer en el
+            // camino de arriba (retry_count/max-retries), que es para
+            // cuando el ENVIO fallo -- acá el envío funcionó, solo falló
+            // guardar el estado.
+            const { error: markSentErr } = await db().from('course_enrollee_reminders').update({ sent_at: new Date().toISOString() }).eq('id', rem.id);
+            if (markSentErr) {
+                console.error(`[CourseReminderService] Recordatorio ${rem.id} SE ENVIO pero no se pudo marcar sent_at -- riesgo de reenvio duplicado:`, {
+                    message: markSentErr.message, code: markSentErr.code, details: markSentErr.details, hint: markSentErr.hint, reminderId: rem.id
+                });
+                createNotification({
+                    tenantId: enrollee.tenant_id,
+                    type: 'course_reminder_mark_sent_failed',
+                    title: '⚠️ Recordatorio de curso enviado pero no se pudo registrar',
+                    message: `Se envió un recordatorio de vencimiento a ${enrollee.name} pero no se pudo marcar como enviado -- revisá que no se duplique en el próximo ciclo.`,
+                    link: 'courses'
+                });
+                continue;
+            }
 
             if (rem.notify_admin) {
                 try {

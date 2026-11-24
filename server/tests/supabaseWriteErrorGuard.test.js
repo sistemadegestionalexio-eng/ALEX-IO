@@ -108,11 +108,6 @@ const UTILS_AUDIT_FILES = [
 // el mismo conflicto tres veces y en una se pierde cobertura sin que
 // nadie lo note."
 const SKIP_FILES = {
-    'services/appointmentService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
-    'services/reminderService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
-    'services/courseReminderService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
-    'services/noShowService.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
-    'services/followUp/followUpAppointmentChecks.js': 'tanda 3 (citas) -- en fix/A18-tanda3-claude, no mergeada en A19',
 };
 
 const WRITE_METHOD_RE = /\.(insert|update|upsert|rpc)\(/;
@@ -268,7 +263,6 @@ test('A18/A19 guardia -- reporte informativo de cobros/campañas/citas en esta r
     const totalCobros = Object.values(cobros).reduce((n, v) => n + v.length, 0);
     const totalCampanas = Object.values(campanas).reduce((n, v) => n + v.length, 0);
     const totalCitas = Object.values(citas).reduce((n, v) => n + v.length, 0);
-    console.log('[A18/A19 guardia] Cobros + Campanas: ' + (totalCobros + totalCampanas) + ' sitios sin chequear EN ESTA RAMA.');
-    console.log(`[A18/A19 guardia] Citas (tanda 3, rama hermana): ${totalCitas} sitios sin chequear EN ESTA RAMA.`);
+    console.log('[A18/A19 guardia] Cobros + Campanas + Citas: ' + (totalCobros + totalCampanas + totalCitas) + ' sitios sin chequear EN ESTA RAMA.');
     assert.ok(true);
 });

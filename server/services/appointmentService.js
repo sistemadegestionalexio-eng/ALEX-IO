@@ -1,4 +1,5 @@
 const { getTenantDb } = require('../utils/tenantHelper');
+const { createNotification } = require('./notificationService');
 
 /**
  * Creates a new appointment, ensuring there is no scheduling conflict.
@@ -165,11 +166,19 @@ async function createAppointment(tenantId, data) {
 
         if (existingLead) {
             customerId = existingLead.id;
-            await db.from('leads').update({
+            // 18 nov 2026 (A18, tanda 3): no chequeaba `error` -- severidad
+            // baja (solo refresca nombre/email de un lead que ya existe),
+            // pero sigue siendo una escritura que desaparecía en silencio.
+            const { error: refreshErr } = await db.from('leads').update({
                 name: customer_name,
                 email: customer_email || undefined,
                 updated_at: new Date().toISOString()
             }).eq('id', customerId);
+            if (refreshErr) {
+                console.error('[AppointmentService] No se pudo refrescar nombre/email del lead existente:', {
+                    message: refreshErr.message, code: refreshErr.code, details: refreshErr.details, hint: refreshErr.hint, customerId
+                });
+            }
         } else {
             const remoteJid = `${cleanPhone}@s.whatsapp.net`;
             const { data: newLead, error: leadError } = await db.from('leads').insert({
@@ -192,8 +201,33 @@ async function createAppointment(tenantId, data) {
         }
 
         if (customerId) {
-            await db.from('appointments').update({ customer_id: customerId }).eq('id', appointment.id);
-            appointment.customer_id = customerId;
+            // 18 nov 2026 (A18, tanda 3 -- el sitio importante de este
+            // archivo): el turno YA existe en la base (paso 3, arriba, ya
+            // chequeado). Si ESTE update falla en silencio, queda un turno
+            // real y confirmado sin cliente vinculado -- nadie se entera
+            // hasta que alguien note manualmente que el CRM no tiene el
+            // contacto. No se tira (el turno sigue siendo válido, no hay
+            // que romper la respuesta al caller por esto), pero se loguea
+            // fuerte y se notifica al tenant para que un humano lo revise.
+            const { error: linkErr } = await db.from('appointments').update({ customer_id: customerId }).eq('id', appointment.id);
+            if (linkErr) {
+                console.error('[AppointmentService] No se pudo vincular customer_id al turno (turno queda sin contacto de CRM):', {
+                    message: linkErr.message, code: linkErr.code, details: linkErr.details, hint: linkErr.hint,
+                    appointmentId: appointment.id, customerId
+                });
+                createNotification({
+                    tenantId,
+                    type: 'appointment_crm_link_failed',
+                    title: '⚠️ Turno sin contacto de CRM vinculado',
+                    message: `El turno de ${customer_name} se creó bien, pero no se pudo vincular al contacto del CRM. Revisalo a mano.`,
+                    link: 'appointments'
+                });
+                // No se actualiza appointment.customer_id -- el objeto
+                // devuelto tiene que reflejar lo que de verdad quedó en la
+                // base, no lo que se intentó escribir.
+            } else {
+                appointment.customer_id = customerId;
+            }
         }
     } catch (crmErr) {
         console.error('[AppointmentService] CRM contact sync error (non-blocking):', crmErr.message);
@@ -203,11 +237,16 @@ async function createAppointment(tenantId, data) {
     if (customerId) {
         try {
             const formattedTime = new Date(start_time).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
-            await db.from('lead_notes').insert({
+            // 18 nov 2026 (A18, tanda 3): .insert() no tira ante un error de
+            // Postgrest -- el catch de abajo NUNCA corría sin este `if
+            // (error) throw`, así que "CRM note logging failed" nunca se
+            // llegó a loguear en la práctica pese a estar escrito.
+            const { error: noteInsertErr } = await db.from('lead_notes').insert({
                 lead_id: customerId,
                 author_id: 'system_bot',
                 content: `📅 Cita agendada para el ${formattedTime}. Servicio: ${service.name}. Estado: Pendiente.`
             });
+            if (noteInsertErr) throw noteInsertErr;
         } catch (noteErr) {
             console.warn('[AppointmentService] CRM note logging failed:', noteErr.message);
         }
@@ -251,11 +290,14 @@ async function confirmAppointment(tenantId, appointmentId) {
         try {
             const formattedTime = new Date(apt.start_time).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
             const serviceName = apt.services?.name || 'Servicio';
-            await db.from('lead_notes').insert({
+            // 18 nov 2026 (A18, tanda 3): mismo bug que en createAppointment
+            // -- sin el `if (error) throw`, el catch de abajo nunca corría.
+            const { error: noteInsertErr } = await db.from('lead_notes').insert({
                 lead_id: apt.customer_id,
                 author_id: 'system_bot',
                 content: `✅ Cita confirmada para el ${formattedTime} (${serviceName}).`
             });
+            if (noteInsertErr) throw noteInsertErr;
         } catch (noteErr) {
             console.warn('[AppointmentService] CRM confirmation note logging failed:', noteErr.message);
         }
@@ -303,11 +345,14 @@ async function cancelAppointment(tenantId, appointmentId) {
         try {
             const formattedTime = new Date(apt.start_time).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
             const serviceName = apt.services?.name || 'Servicio';
-            await db.from('lead_notes').insert({
+            // 18 nov 2026 (A18, tanda 3): mismo bug -- sin el `if (error)
+            // throw`, el catch de abajo nunca corría.
+            const { error: noteInsertErr } = await db.from('lead_notes').insert({
                 lead_id: apt.customer_id,
                 author_id: 'system_bot',
                 content: `❌ Cita cancelada para el ${formattedTime} (${serviceName}).`
             });
+            if (noteInsertErr) throw noteInsertErr;
         } catch (noteErr) {
             console.warn('[AppointmentService] CRM cancellation note logging failed:', noteErr.message);
         }
@@ -403,11 +448,14 @@ async function rescheduleAppointment(tenantId, appointmentId, newStartTime) {
             const formattedOld = new Date(apt.start_time).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
             const formattedNew = newStart.toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
             const serviceName = apt.services?.name || 'Servicio';
-            await db.from('lead_notes').insert({
+            // 18 nov 2026 (A18, tanda 3): mismo bug -- sin el `if (error)
+            // throw`, el catch de abajo nunca corría.
+            const { error: noteInsertErr } = await db.from('lead_notes').insert({
                 lead_id: apt.customer_id,
                 author_id: 'system_bot',
                 content: `🔁 Cita reprogramada del ${formattedOld} al ${formattedNew} (${serviceName}).`
             });
+            if (noteInsertErr) throw noteInsertErr;
         } catch (noteErr) {
             console.warn('[AppointmentService] CRM reschedule note logging failed:', noteErr.message);
         }

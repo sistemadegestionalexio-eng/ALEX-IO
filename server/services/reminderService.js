@@ -3,6 +3,7 @@ const { getAdapterByInstanceId } = require('./adapterFactory');
 const { supabase, supabaseAdmin } = require('./supabaseClient');
 const { redis } = require('./redisService');
 const { withLock } = require('../utils/redisLock');
+const { createNotification } = require('./notificationService');
 
 /**
  * Schedules reminders in the database based on business settings.
@@ -111,7 +112,15 @@ async function processDueReminders() {
             const apt = rem.appointments;
             if (!apt) {
                 // Orphaned reminder, mark it sent to prevent loop
-                await supabase.from('appointment_reminders').update({ sent_at: now }).eq('id', rem.id);
+                // 18 nov 2026 (A18, tanda 3): no chequeaba `error` -- si
+                // falla, este huérfano se vuelve a traer cada ciclo para
+                // siempre (no manda nada real, pero nunca termina).
+                const { error: orphanErr } = await supabase.from('appointment_reminders').update({ sent_at: now }).eq('id', rem.id);
+                if (orphanErr) {
+                    console.error(`[ReminderService] No se pudo marcar como enviado el recordatorio huérfano ${rem.id}:`, {
+                        message: orphanErr.message, code: orphanErr.code, details: orphanErr.details, hint: orphanErr.hint
+                    });
+                }
                 continue;
             }
 
@@ -140,11 +149,35 @@ async function processDueReminders() {
                 // Handle Baileys or native send
                 await adapter.sendMessage(cleanPhone, msgText);
 
-                // Update sent_at timestamp in database
-                await supabase
+                // 18 nov 2026 (A18, tanda 3 -- el sitio mas importante de
+                // este archivo): el mensaje YA SALIO. Si este update de
+                // sent_at falla en silencio, el proximo ciclo de polling
+                // (60s) vuelve a traer el MISMO recordatorio (sigue con
+                // sent_at null) y le reenvia el mensaje al mismo cliente
+                // real. Esto NO es un fallo de envio -- no puede caer en
+                // el catch de abajo, que reintentaria el ENVIO (ya salio,
+                // reenviar seria el bug, no el fix). Se loguea fuerte, se
+                // notifica para que un humano lo marque a mano, y se pasa
+                // al siguiente recordatorio sin tocar el contador de
+                // reintentos de envio.
+                const { error: markSentErr } = await supabase
                     .from('appointment_reminders')
                     .update({ sent_at: new Date().toISOString() })
                     .eq('id', rem.id);
+
+                if (markSentErr) {
+                    console.error(`[ReminderService] Recordatorio ${rem.id} SE ENVIO pero no se pudo marcar sent_at -- riesgo de reenvio duplicado:`, {
+                        message: markSentErr.message, code: markSentErr.code, details: markSentErr.details, hint: markSentErr.hint, reminderId: rem.id
+                    });
+                    createNotification({
+                        tenantId: apt.tenant_id,
+                        type: 'reminder_mark_sent_failed',
+                        title: '⚠️ Recordatorio enviado pero no se pudo registrar',
+                        message: `Se envió un recordatorio a ${apt.customer_name} pero no se pudo marcar como enviado -- revisá que no se duplique en el próximo ciclo.`,
+                        link: 'appointments'
+                    });
+                    continue;
+                }
 
                 console.log(`[ReminderService] Reminder sent successfully to ${cleanPhone} for appointment ${rem.appointment_id}`);
 
@@ -160,13 +193,32 @@ async function processDueReminders() {
                 const retryCount = (current?.retry_count || 0) + 1;
                 if (retryCount >= MAX_RETRIES) {
                     console.error(`[ReminderService] Max retries (${MAX_RETRIES}) reached for reminder ${rem.id}, marking as failed.`);
-                    await supabase.from('appointment_reminders')
+                    // 18 nov 2026 (A18, tanda 3): no chequeaba `error` -- acá
+                    // el envío real YA falló (estamos en el catch), así que
+                    // no hay riesgo de reenvío duplicado si este update
+                    // también falla -- pero sin loguearlo, el recordatorio
+                    // queda reintentando para siempre más allá de MAX_RETRIES.
+                    const { error: markFailedErr } = await supabase.from('appointment_reminders')
                         .update({ sent_at: new Date().toISOString(), error: err.message })
                         .eq('id', rem.id);
+                    if (markFailedErr) {
+                        console.error(`[ReminderService] No se pudo marcar como fallido el recordatorio ${rem.id} tras agotar reintentos:`, {
+                            message: markFailedErr.message, code: markFailedErr.code, details: markFailedErr.details, hint: markFailedErr.hint
+                        });
+                    }
                 } else {
-                    await supabase.from('appointment_reminders')
+                    // 18 nov 2026 (A18, tanda 3): idem -- si no se persiste,
+                    // el próximo ciclo recalcula desde el retry_count viejo,
+                    // demorando llegar a MAX_RETRIES, pero no hay riesgo de
+                    // reenvío (el envío de este ciclo ya falló).
+                    const { error: retryIncErr } = await supabase.from('appointment_reminders')
                         .update({ retry_count: retryCount })
                         .eq('id', rem.id);
+                    if (retryIncErr) {
+                        console.error(`[ReminderService] No se pudo incrementar retry_count del recordatorio ${rem.id}:`, {
+                            message: retryIncErr.message, code: retryIncErr.code, details: retryIncErr.details, hint: retryIncErr.hint
+                        });
+                    }
                 }
             }
         }

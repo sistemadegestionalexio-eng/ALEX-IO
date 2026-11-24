@@ -55,11 +55,16 @@ async function markNoShows() {
             try {
                 const formattedTime = new Date(apt.start_time).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
                 const serviceName = apt.services?.name || 'Servicio';
-                await client.from('lead_notes').insert({
+                // 18 nov 2026 (A18, tanda 3): mismo bug que en
+                // appointmentService.js -- insert() no tira ante un error
+                // de Postgrest, así que el catch de abajo nunca corría sin
+                // este `if (error) throw`.
+                const { error: noteInsertErr } = await client.from('lead_notes').insert({
                     lead_id: apt.customer_id,
                     author_id: 'system_bot',
                     content: `⚠️ El cliente no se presentó al turno del ${formattedTime} (${serviceName}). Marcado automáticamente como no-show.`
                 });
+                if (noteInsertErr) throw noteInsertErr;
             } catch (noteErr) {
                 console.warn('[NoShowService] CRM note logging failed:', noteErr.message);
             }

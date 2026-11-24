@@ -16,6 +16,32 @@ const {
     sendFollowUp,
     logCampaignJob
 } = require('./followUpHelpers');
+const { createNotification } = require('../notificationService');
+
+// 18 nov 2026 (A18, tanda 3 -- el sitio mas importante de este archivo,
+// mismo patron que reminderService.js/courseReminderService.js): si
+// result.sent es true, el mensaje de seguimiento YA SALIO de verdad. Si
+// marcar followup_sent_at falla en silencio, la proxima corrida de este
+// mismo chequeo vuelve a encontrar el turno (sigue con followup_sent_at
+// null) y le reenvia el seguimiento al mismo cliente real. Se loguea
+// fuerte y se notifica -- no hay un camino de reintento/max-retries del
+// que haya que cuidarse acá (este archivo no tiene uno), pero tampoco se
+// debe asumir que el marcado funciono.
+async function markFollowupSent(apt) {
+    const { error } = await db().from('appointments').update({ followup_sent_at: new Date().toISOString() }).eq('id', apt.id);
+    if (error) {
+        console.error(`[FollowUpAgent] Se mandó el seguimiento de turno pero no se pudo marcar followup_sent_at (apt ${apt.id}) -- riesgo de reenvío duplicado:`, {
+            message: error.message, code: error.code, details: error.details, hint: error.hint, appointmentId: apt.id
+        });
+        createNotification({
+            tenantId: apt.tenant_id,
+            type: 'appointment_followup_mark_sent_failed',
+            title: '⚠️ Seguimiento de turno enviado pero no se pudo registrar',
+            message: `Se envió un mensaje de seguimiento a ${apt.customer_name || 'un cliente'} pero no se pudo marcar como enviado -- revisá que no se duplique en la próxima corrida.`,
+            link: 'appointments'
+        });
+    }
+}
 
 const db = () => supabaseAdmin || supabase;
 
@@ -73,7 +99,7 @@ async function checkAppointmentFollowUp(tenantIds, sessionCache, templateCache, 
         await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${appointmentTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         if (result.sent) {
-            await db().from('appointments').update({ followup_sent_at: new Date().toISOString() }).eq('id', apt.id);
+            await markFollowupSent(apt);
         }
     }
 }
@@ -132,7 +158,7 @@ async function checkPeriodicControls(tenantIds, sessionCache, templateCache) {
         await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${appointmentTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         if (result.sent) {
-            await db().from('appointments').update({ followup_sent_at: new Date().toISOString() }).eq('id', apt.id);
+            await markFollowupSent(apt);
         }
     }
 }
