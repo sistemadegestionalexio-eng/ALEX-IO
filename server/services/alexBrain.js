@@ -1605,6 +1605,17 @@ Devuelve ÚNICAMENTE el JSON corregido y sanitizado.`;
 }
 
 /**
+ * Prompt ÚNICO de traducción. Los dos caminos (OpenAI directo y fallback de
+ * OpenAI) tienen que usarlo: antes había dos prompts distintos y solo uno
+ * condicionaba. El fallback decía "Traduce a 'es'" sin la condición, así que
+ * un mensaje que YA estaba en español se "traducía" a portugués -- y como
+ * Gemini lleva días sin cuota, todos los mensajes pasaban por ese camino.
+ */
+function buildTranslationPrompt(targetLang) {
+    return `Analiza el texto. Si ya está en idioma '${targetLang}', devuélvelo exacto, sin cambios. Si está en otro idioma, tradúcelo de forma natural a '${targetLang}'. Devuelve SOLO el resultado, sin explicaciones, comillas ni prefijos.`;
+}
+
+/**
  * Traduce mensajes entrantes si no están en español.
  * Fast path: Gemini Flash
  */
@@ -1618,7 +1629,7 @@ async function translateIncomingMessage(text, targetLang = 'es') {
             const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
                 model: MODELS.OPENAI_CHAT,
                 messages: [
-                    { role: 'system', content: `Analiza el texto. Si ya está en idioma '${targetLang}', devuélvelo exacto. Si está en otro idioma, tradúcelo naturalmente a '${targetLang}'. Devuelve SOLO el resultado, sin explicaciones.` },
+                    { role: 'system', content: buildTranslationPrompt(targetLang) },
                     { role: 'user', content: text }
                 ],
                 temperature: 0
@@ -1682,7 +1693,7 @@ async function translateIncomingMessage(text, targetLang = 'es') {
                 const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
                     model: MODELS.OPENAI_CHAT,
                     messages: [
-                        { role: 'system', content: `Traduce de forma natural a '${targetLang}'. Devuelve SOLO la traducción.` },
+                        { role: 'system', content: buildTranslationPrompt(targetLang) },
                         { role: 'user', content: text }
                     ],
                     temperature: 0
@@ -2004,5 +2015,5 @@ function getTtsCircuitState() {
     };
 }
 
-module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental, selectModel, getTtsCircuitState, getBookingToolCandidates };
+module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, buildTranslationPrompt, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental, selectModel, getTtsCircuitState, getBookingToolCandidates };
 
