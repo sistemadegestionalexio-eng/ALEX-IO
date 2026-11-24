@@ -11,7 +11,7 @@
  */
 const test = require('node:test');
 const assert = require('node:assert');
-const { buildTranslationPrompt } = require('../services/alexBrain');
+const { buildTranslationPrompt } = require('../utils/translationPrompt');
 
 test('el prompt CONDICIONA: si ya está en el idioma, devolver exacto', () => {
     const prompt = buildTranslationPrompt('es');

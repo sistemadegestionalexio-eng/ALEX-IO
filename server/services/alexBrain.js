@@ -1604,16 +1604,10 @@ Devuelve ÚNICAMENTE el JSON corregido y sanitizado.`;
     return null;
 }
 
-/**
- * Prompt ÚNICO de traducción. Los dos caminos (OpenAI directo y fallback de
- * OpenAI) tienen que usarlo: antes había dos prompts distintos y solo uno
- * condicionaba. El fallback decía "Traduce a 'es'" sin la condición, así que
- * un mensaje que YA estaba en español se "traducía" a portugués -- y como
- * Gemini lleva días sin cuota, todos los mensajes pasaban por ese camino.
- */
-function buildTranslationPrompt(targetLang) {
-    return `Analiza el texto. Si ya está en idioma '${targetLang}', devuélvelo exacto, sin cambios. Si está en otro idioma, tradúcelo de forma natural a '${targetLang}'. Devuelve SOLO el resultado, sin explicaciones, comillas ni prefijos.`;
-}
+// Prompt ÚNICO de traducción: vive en utils/ por ser una función de strings.
+// Definirlo acá obligaba a los tests a importar alexBrain (redis, openai,
+// adapter), y el proceso quedaba abierto sin imprimir el resumen de la suite.
+const { buildTranslationPrompt } = require('../utils/translationPrompt');
 
 /**
  * Traduce mensajes entrantes si no están en español.
