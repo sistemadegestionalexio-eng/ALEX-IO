@@ -18,6 +18,7 @@ const optOutService = require('../optOutService');
 const { notifyOwner } = require('../ownerNotifyService');
 const { createApprovalToken } = require('../../utils/followupApprovalToken');
 const { sendFollowUp } = require('./followUpHelpers');
+const { createNotification } = require('../notificationService');
 
 const db = () => supabaseAdmin || supabase;
 const BACKEND_URL = process.env.BACKEND_URL || 'https://whatsapp-fullstack-ylsx.onrender.com';
@@ -103,12 +104,32 @@ async function resolveApprovalById(queueId, action, { expectedTenantId } = {}) {
     }
 
     if (new Date(item.expires_at) < new Date()) {
-        await db().from('followup_approval_queue').update({ status: 'expired', resolved_at: new Date().toISOString() }).eq('id', item.id);
+        // 18 nov 2026 (A18, tanda 2): si este update falla, el ítem queda
+        // 'pending' igual -- inofensivo, el próximo intento vuelve a
+        // chequear expires_at y entra acá de nuevo. Se loguea igual, para
+        // no perder visibilidad.
+        const { error: expireErr } = await db().from('followup_approval_queue').update({ status: 'expired', resolved_at: new Date().toISOString() }).eq('id', item.id);
+        if (expireErr) {
+            console.error(`❌ [FollowUpApproval] No se pudo marcar 'expired' el ítem ${item.id}:`, {
+                message: expireErr.message, code: expireErr.code, details: expireErr.details, hint: expireErr.hint
+            });
+        }
         return { ok: false, code: 'expired' };
     }
 
     if (action === 'reject') {
-        await db().from('followup_approval_queue').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', item.id);
+        // 18 nov 2026 (A18, tanda 2): antes devolvía {ok:true, code:'rejected'}
+        // sin chequear si el update salió bien -- una mentira si falló. No
+        // se mandó nada (rechazar no es un envío real), así que es seguro
+        // devolver 'deferred' y dejar que se reintente, en vez de reportar
+        // un éxito que la base no reflejó.
+        const { error: rejectErr } = await db().from('followup_approval_queue').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', item.id);
+        if (rejectErr) {
+            console.error(`❌ [FollowUpApproval] No se pudo marcar 'rejected' el ítem ${item.id}:`, {
+                message: rejectErr.message, code: rejectErr.code, details: rejectErr.details, hint: rejectErr.hint
+            });
+            return { ok: false, code: 'deferred', reason: 'No se pudo registrar el rechazo (error de base). Reintentá en unos minutos.' };
+        }
         return { ok: true, code: 'rejected' };
     }
 
@@ -127,7 +148,14 @@ async function resolveApprovalById(queueId, action, { expectedTenantId } = {}) {
         return { ok: false, code: 'deferred', reason: 'No se pudo verificar opt-out (error de base). Reintentá en unos minutos.' };
     }
     if (optedOut) {
-        await db().from('followup_approval_queue').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', item.id);
+        // 18 nov 2026 (A18, tanda 2): mismo criterio que el reject manual
+        // de arriba -- no se mandó nada, seguro reintentar si esto falla.
+        const { error: optOutRejectErr } = await db().from('followup_approval_queue').update({ status: 'rejected', resolved_at: new Date().toISOString() }).eq('id', item.id);
+        if (optOutRejectErr) {
+            console.error(`❌ [FollowUpApproval] No se pudo marcar 'rejected' (opt-out) el ítem ${item.id}:`, {
+                message: optOutRejectErr.message, code: optOutRejectErr.code, details: optOutRejectErr.details, hint: optOutRejectErr.hint
+            });
+        }
         return { ok: false, code: 'opted_out' };
     }
 
@@ -146,7 +174,33 @@ async function resolveApprovalById(queueId, action, { expectedTenantId } = {}) {
         return { ok: false, code: 'send_failed', reason: result.reason };
     }
 
-    await db().from('followup_approval_queue').update({ status: 'sent', resolved_at: new Date().toISOString() }).eq('id', item.id);
+    // 18 nov 2026 (A18, tanda 2): el sitio más delicado de este archivo.
+    // El mensaje YA se mandó de verdad (result.sent). Si este update
+    // falla, el ítem queda 'pending' en la base -- un segundo click en el
+    // mismo link de aprobación (prefetch de un escaner de email corporativo,
+    // o el dueño haciendo doble click) volvería a pasar el chequeo de
+    // `item.status !== 'pending'` de arriba y mandaría el mensaje OTRA VEZ.
+    // No se puede deshacer el envío ya hecho, así que se loguea fuerte +
+    // se notifica -- necesita revisión humana, no un reintento automático
+    // (esta función no corre en un loop con reintentos, pero el link de
+    // aprobación sí puede clickearse más de una vez).
+    const { error: sentErr } = await db().from('followup_approval_queue').update({ status: 'sent', resolved_at: new Date().toISOString() }).eq('id', item.id);
+    if (sentErr) {
+        console.error(`❌ [FollowUpApproval] Mensaje ENVIADO pero no se pudo marcar 'sent' el ítem ${item.id} -- riesgo de reenvío si se repite la acción:`, {
+            message: sentErr.message, code: sentErr.code, details: sentErr.details, hint: sentErr.hint
+        });
+        try {
+            createNotification({
+                tenantId: item.tenant_id,
+                type: 'followup_approval_log_failed',
+                title: '⚠️ Mensaje de seguimiento enviado sin registrar',
+                message: `Un mensaje de seguimiento se envió a ${item.phone} pero no se pudo actualizar su estado (ítem ${item.id}). Si el link de aprobación se clickea de nuevo, podría reenviarse.`,
+                link: 'followups'
+            });
+        } catch (notifyErr) {
+            console.warn('[FollowUpApproval] No se pudo mandar la notificación de log de envío fallido:', notifyErr.message);
+        }
+    }
     return { ok: true, code: 'sent' };
 }
 

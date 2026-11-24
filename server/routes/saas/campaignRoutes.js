@@ -388,6 +388,17 @@ router.post('/broadcast', async (req, res) => {
                     console.log(`✅ [BROADCAST] ${campaignId} (${job.sent}/${job.total}) -> ${rawPhone}`);
 
                     // Log in Supabase messages for tracking (non-blocking)
+                    //
+                    // 18 nov 2026 (A18, tanda 2): doble swallow --
+                    // `.then(()=>{})` descartaba {data,error} sin
+                    // destructurar, y el `.catch(()=>{})` de atrás no lo
+                    // cubre (Supabase resuelve {error}, no rechaza). El
+                    // mensaje YA se mandó de verdad arriba (job.sent++ ya
+                    // contado) -- esto es solo el registro para que
+                    // aparezca en el historial de la conversación, no un
+                    // estado que se pueda duplicar si falla. Se loguea,
+                    // no se notifica (no hay riesgo de reenvío ni de
+                    // plata, solo un hueco en el historial de chat).
                     if (isSupabaseEnabled) {
                         supabase.from('messages').insert({
                             instance_id: instanceId,
@@ -396,7 +407,15 @@ router.post('/broadcast', async (req, res) => {
                             direction: 'OUTBOUND',
                             message_type: mediaUrl ? mediaType : 'text',
                             content: `[BROADCAST] ${mediaUrl ? `[Media: ${mediaType}] ` : ''}${message}`
-                        }).then(() => { }).catch(() => { });
+                        }).then(({ error: logErr }) => {
+                            if (logErr) {
+                                console.error(`❌ [BROADCAST] No se pudo registrar el mensaje en el historial (${rawPhone}):`, {
+                                    message: logErr.message, code: logErr.code, details: logErr.details, hint: logErr.hint
+                                });
+                            }
+                        }).catch((e) => {
+                            console.error(`❌ [BROADCAST] Insert en messages falló de forma inesperada (${rawPhone}):`, e.message);
+                        });
                     }
                 } catch (err) {
                     job.failed++;

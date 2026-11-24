@@ -269,12 +269,26 @@ function attachDialerRelayServer(httpServer) {
                         callLogId = row.id;
                         // Reemplaza el call_sid guardado al originar por el
                         // call_control_id real -- recién se conoce acá.
+                        //
+                        // 18 nov 2026 (A18, tanda 2): `.then(() => {})`
+                        // descartaba {data, error} completo -- ni siquiera
+                        // se destructuraba. El .catch(() => {}) de la línea
+                        // de abajo tampoco lo cubre: el cliente de Supabase
+                        // resuelve {error}, no rechaza la promesa.
                         db().from('dialer_call_log').update({
                             status: 'answered',
                             call_control_id: frame.callControlId || null,
                             updated_at: new Date().toISOString()
-                        }).eq('id', row.id).then(() => {});
-                    }).catch(() => {});
+                        }).eq('id', row.id).then(({ error }) => {
+                            if (error) {
+                                console.error(`❌ [DialerRelay] (${sessionId}) no se pudo marcar 'answered' en dialer_call_log (id=${row.id}):`, {
+                                    message: error.message, code: error.code, details: error.details, hint: error.hint
+                                });
+                            }
+                        });
+                    }).catch((e) => {
+                        console.error(`❌ [DialerRelay] (${sessionId}) findCallLogRow/update de 'answered' falló de forma inesperada:`, e.message);
+                    });
                     console.log(`📞 [DialerRelay] (${sessionId}) setup -- to=${frame.to} callSid=${frame.callSid} callControlId=${frame.callControlId}`);
                     if (dialerContext?.record && frame.callControlId) {
                         startRecording(frame.callControlId).then((result) => {
@@ -350,12 +364,28 @@ function attachDialerRelayServer(httpServer) {
                 // (memoria del proceso) y se perdía al cerrar -- sin esto,
                 // dialerPromptRefinementService.js no tiene nada real que
                 // analizar para mejorar el guion de ventas/cobranza.
+                // 18 nov 2026 (A18, tanda 2): doble swallow -- `.then(()=>{})`
+                // descartaba {data,error} sin destructurar, y el
+                // `.catch(()=>{})` de atrás no lo cubre (Supabase resuelve
+                // {error}, no rechaza). Si esto fallaba en silencio, la
+                // fila se quedaba en 'answered' para siempre SIN
+                // transcript -- dialerPromptRefinementService.js (que
+                // depende de este transcript para mejorar el guion) nunca
+                // tenía nada real que analizar, sin que nadie se enterara.
                 db().from('dialer_call_log').update({
                     status: 'completed',
                     duration_seconds: durationSeconds,
                     transcript: turnHistory.length > 0 ? turnHistory : null,
                     updated_at: new Date().toISOString()
-                }).eq('id', callLogId).then(() => {}).catch(() => {});
+                }).eq('id', callLogId).then(({ error }) => {
+                    if (error) {
+                        console.error(`❌ [DialerRelay] (${sessionId}) no se pudo marcar 'completed' en dialer_call_log (id=${callLogId}) -- transcript y duración perdidos:`, {
+                            message: error.message, code: error.code, details: error.details, hint: error.hint
+                        });
+                    }
+                }).catch((e) => {
+                    console.error(`❌ [DialerRelay] (${sessionId}) update 'completed' en dialer_call_log falló de forma inesperada:`, e.message);
+                });
             } else {
                 console.warn(`⚠️ [DialerRelay] (${sessionId}) cierre sin callLogId resuelto -- no se pudo marcar 'completed' ni guardar duración.`);
             }
