@@ -22,6 +22,9 @@ const { createNotification } = require('./notificationService');
 
 const db = () => supabaseAdmin || supabase;
 
+// Plantilla pura, sin dependencias (ver utils/courseReminderTemplate.js).
+const { renderCourseReminder, DEFAULT_COURSE_REMINDER } = require('../utils/courseReminderTemplate');
+
 /**
  * Agenda los recordatorios de un enrollee -- uno por cada offset
  * configurado en business_settings.course_reminder_days_before, antes
@@ -75,6 +78,19 @@ async function getTenantTimezone(tenantId, cache) {
     const tz = data?.timezone || 'America/Mexico_City';
     cache.set(tenantId, tz);
     return tz;
+}
+
+const reminderTemplateCache = new Map();
+async function getTenantReminderTemplate(tenantId, cache) {
+    if (cache.has(tenantId)) return cache.get(tenantId);
+    const { data } = await db()
+        .from('business_settings')
+        .select('course_reminder_message')
+        .eq('tenant_id', tenantId)
+        .maybeSingle();
+    const template = data?.course_reminder_message || null;
+    cache.set(tenantId, template);
+    return template;
 }
 
 // Fallback cuando el enrollee no tiene instance_id propio -- el bot
@@ -183,7 +199,18 @@ async function processDueCourseReminders() {
             const formattedExpiry = new Date(`${enrollee.expires_at}T12:00:00`)
                 .toLocaleDateString('es-MX', { timeZone: tenantTimezone, day: '2-digit', month: '2-digit', year: 'numeric' });
 
-            const msgText = `🎓 Hola ${enrollee.name}, tu curso *${enrollee.course_name}* vence el *${formattedExpiry}*. Renovalo antes de esa fecha para no perder la vigencia.`;
+            const reminderTemplate = await getTenantReminderTemplate(enrollee.tenant_id, reminderTemplateCache);
+            const diasParaVencer = Math.max(
+                0,
+                Math.ceil((new Date(`${enrollee.expires_at}T12:00:00`).getTime() - Date.now()) / 86400000)
+            );
+
+            const msgText = renderCourseReminder(reminderTemplate, {
+                nombre: enrollee.name,
+                curso: enrollee.course_name,
+                fecha: formattedExpiry,
+                dias: diasParaVencer
+            });
 
             let whatsappOk = false;
             try {
@@ -332,5 +359,7 @@ module.exports = {
     scheduleCourseReminders,
     processDueCourseReminders,
     startCourseReminderProcessor,
-    stopCourseReminderProcessor
+    stopCourseReminderProcessor,
+    renderCourseReminder,
+    DEFAULT_COURSE_REMINDER
 };
