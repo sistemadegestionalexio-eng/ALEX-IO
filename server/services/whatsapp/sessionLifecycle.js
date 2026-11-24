@@ -40,6 +40,12 @@ const updateSessionStatus = async (instanceId, status, extra = {}) => {
     }
 
 
+    // 18 nov 2026 (BB2): extra.error llegaba de varios call sites (fatal,
+    // logout, y ahora 'conflict') pero se tiraba en silencio acá -- nunca
+    // se guardaba en memoria ni se emitía, así que ningún mensaje
+    // explícito llegaba al panel sin importar qué le pasara el caller.
+    const errorMessage = extra.error ?? null;
+
     sessionStatus.set(instanceId, {
         status,
         qr_code: payload.qr_code,
@@ -47,6 +53,7 @@ const updateSessionStatus = async (instanceId, status, extra = {}) => {
         companyName: payload.company_name,
         provider: payload.provider,
         credentials_encrypted: payload.credentials_encrypted,
+        error: errorMessage,
         tenantId: clientConfigs.get(instanceId)?.tenantId || extra.tenantId || null,
         ownerEmail: clientConfigs.get(instanceId)?.ownerEmail || null
     });
@@ -56,8 +63,8 @@ const updateSessionStatus = async (instanceId, status, extra = {}) => {
         // SECURITY FIX: Emit to tenant room only — prevents cross-tenant QR/status leakage
         const tenantId = clientConfigs.get(instanceId)?.tenantId || extra.tenantId;
         if (tenantId) {
-            ioInstance.to('tenant:' + tenantId).emit('wa_status', { instanceId, status, companyName: payload.company_name });
-            ioInstance.to('superadmin').emit('wa_status', { instanceId, status, companyName: payload.company_name });
+            ioInstance.to('tenant:' + tenantId).emit('wa_status', { instanceId, status, companyName: payload.company_name, error: errorMessage });
+            ioInstance.to('superadmin').emit('wa_status', { instanceId, status, companyName: payload.company_name, error: errorMessage });
             if (payload.qr_code) {
                 ioInstance.to('tenant:' + tenantId).emit('wa_qr', { instanceId, qr: payload.qr_code });
                 // SECURITY FIX: Do not emit full QR to superadmin, only metadata

@@ -142,7 +142,17 @@ async function processDuePaymentReminders() {
         for (const rem of reminders) {
             const acct = rem.collections_accounts;
             if (!acct) {
-                await db().from('payment_reminders').update({ sent_at: now }).eq('id', rem.id);
+                // 18 nov 2026 (A18, tanda 1): sin chequear `error`, un
+                // fallo acá ni siquiera se enteraba -- el recordatorio
+                // huérfano (sin cuenta asociada) seguía apareciendo en
+                // cada ciclo. No se tira (no hay nada más que hacer con
+                // una fila huérfana), pero ahora se loguea fuerte.
+                const { error: orphanErr } = await db().from('payment_reminders').update({ sent_at: now }).eq('id', rem.id);
+                if (orphanErr) {
+                    console.error(`[PaymentReminderService] No se pudo marcar como enviado el recordatorio huérfano ${rem.id}:`, {
+                        message: orphanErr?.message, code: orphanErr?.code, details: orphanErr?.details, hint: orphanErr?.hint
+                    });
+                }
                 continue;
             }
 
@@ -180,17 +190,44 @@ async function processDuePaymentReminders() {
                 const cleanPhone = String(acct.phone).trim();
                 await adapter.sendMessage(cleanPhone, msgText);
 
-                await db().from('payment_reminders').update({ sent_at: new Date().toISOString() }).eq('id', rem.id);
-                console.log(`[PaymentReminderService] Recordatorio enviado a ${cleanPhone} (cuenta ${acct.id})`);
+                // 18 nov 2026 (A18, tanda 1): este update es EL crítico de
+                // los 4 de este archivo -- el mensaje ya se mandó. Si
+                // marcar sent_at fallaba en silencio (sin chequear error),
+                // el catch de abajo nunca se enteraba de que esto era un
+                // error de BASE, no de ENVÍO -- en el peor caso, otra
+                // lógica podría haber tratado esto como "no enviado" y
+                // reintentado, duplicando el mensaje. Ahora se chequea acá
+                // mismo, DENTRO del try, para que un fallo de este update
+                // no cite el catch genérico de abajo (que asume que el
+                // envío fue lo que falló).
+                const { error: markSentErr } = await db().from('payment_reminders').update({ sent_at: new Date().toISOString() }).eq('id', rem.id);
+                if (markSentErr) {
+                    console.error(`[PaymentReminderService] El mensaje a ${cleanPhone} SÍ se mandó, pero no se pudo marcar sent_at (riesgo de reenvío duplicado si no se corrige):`, {
+                        message: markSentErr?.message, code: markSentErr?.code, details: markSentErr?.details, hint: markSentErr?.hint,
+                        reminderId: rem.id
+                    });
+                } else {
+                    console.log(`[PaymentReminderService] Recordatorio enviado a ${cleanPhone} (cuenta ${acct.id})`);
+                }
             } catch (err) {
                 console.error(`[PaymentReminderService] Falló el recordatorio id ${rem.id}:`, err.message);
                 const MAX_RETRIES = 5;
                 const retryCount = (rem.retry_count || 0) + 1;
                 if (retryCount >= MAX_RETRIES) {
                     console.error(`[PaymentReminderService] Máximo de reintentos (${MAX_RETRIES}) alcanzado para ${rem.id}, se marca como fallido.`);
-                    await db().from('payment_reminders').update({ sent_at: new Date().toISOString(), error: err.message }).eq('id', rem.id);
+                    const { error: failErr } = await db().from('payment_reminders').update({ sent_at: new Date().toISOString(), error: err.message }).eq('id', rem.id);
+                    if (failErr) {
+                        console.error(`[PaymentReminderService] No se pudo marcar como fallido el recordatorio ${rem.id} (va a seguir reintentando indefinidamente):`, {
+                            message: failErr?.message, code: failErr?.code, details: failErr?.details, hint: failErr?.hint
+                        });
+                    }
                 } else {
-                    await db().from('payment_reminders').update({ retry_count: retryCount }).eq('id', rem.id);
+                    const { error: retryErr } = await db().from('payment_reminders').update({ retry_count: retryCount }).eq('id', rem.id);
+                    if (retryErr) {
+                        console.error(`[PaymentReminderService] No se pudo guardar el retry_count del recordatorio ${rem.id}:`, {
+                            message: retryErr?.message, code: retryErr?.code, details: retryErr?.details, hint: retryErr?.hint
+                        });
+                    }
                 }
             }
         }

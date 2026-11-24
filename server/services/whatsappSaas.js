@@ -86,6 +86,7 @@ const { isOwnerTenant, forbidIfNotOwner } = require('./whatsapp/ownershipGuard')
 // handleQRMessage() -- no cambia nada del flujo de conversación 1:1.
 const { handleGroupMessage } = require('./whatsapp/whatsappGroupService');
 const { isHistoricalMessageSync } = require('./whatsapp/messageSyncGuard');
+const { classifyDisconnect } = require('./whatsapp/disconnectClassifier');
 
 // --- HANDLER: QR MODE (Baileys) ---
 async function handleQRMessage(sock, msg, instanceId) {
@@ -950,12 +951,29 @@ async function connectToWhatsApp(instanceId, config, res = null) {
                 // segundos", confirmado en vivo. Ahora cada rama de abajo decide por
                 // sí misma si corresponde borrar el estado (fatal/logout sí, un
                 // reintento en curso no).
-                const FATAL_CODES = [403, 405, 406, 409, 410, 440];
-                const isFatal = FATAL_CODES.includes(closeCode);
-                const isLoggedOut = closeCode === DisconnectReason.loggedOut;
-                const shouldReconnect = !isFatal && !isLoggedOut;
+                // 18 nov 2026 (BB2): 440 ("connectionReplaced" en Baileys)
+                // es un conflicto de sesión -- el mismo número se conectó
+                // desde otro lado -- no un logout. Tratarlo como fatal
+                // borraba las credenciales y forzaba un QR nuevo sin
+                // necesidad. Lógica extraída a disconnectClassifier.js
+                // (testeable sin requerir este archivo completo).
+                const { isFatal, isLoggedOut, isConflict, shouldReconnect } = classifyDisconnect(closeCode, DisconnectReason.loggedOut);
                 const attempts = (reconnectAttempts.get(instanceId) || 0) + 1;
                 reconnectAttempts.set(instanceId, attempts);
+
+                // 18 nov 2026 (BB2, verdict del dueño): evitar el daño (no
+                // borrar credenciales) no alcanza si el panel no puede
+                // distinguirlo de una caída de red cualquiera -- mismo
+                // "reconectando..." en loop, dueño sin forma de saber que
+                // tiene una segunda sesión abierta en otro lado. Estado
+                // 'conflict' propio, con mensaje explícito, antes de
+                // programar el mismo reintento con backoff de siempre.
+                if (isConflict) {
+                    updateSessionStatus(instanceId, 'conflict', {
+                        companyName: config.companyName,
+                        error: 'El número está conectado en otro dispositivo. Cerrá la otra sesión o esperá unos minutos.'
+                    }).catch(() => null);
+                }
 
                 if (isFatal || isLoggedOut) {
                     // Si el bot fue desconectado del teléfono (401) o hay error fatal, limpiamos credenciales para forzar nuevo QR

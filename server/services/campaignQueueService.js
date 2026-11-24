@@ -123,13 +123,24 @@ async function computeAntiBanDelay({ tenantId, instanceId }) {
 
     // Fire-and-forget, mismo patrón que aiCostTracker.trackAIUsage() --
     // nunca debe retrasar ni romper el envío del mensaje real.
+    //
+    // 18 nov 2026 (A18, tanda 2 -- encontrado al reconciliar el guard
+    // test, no estaba en el audit original): el catch de abajo nunca
+    // podía correr ante un error de Postgrest (RLS, columna) -- el
+    // cliente de Supabase resuelve {error}, no rechaza la promesa.
+    // Severidad baja (el contador de warmup se queda corto, el ramp
+    // anti-ban es más conservador de lo necesario, no hay riesgo de
+    // plata ni de reenvío), pero mismo patrón, mismo fix.
     setImmediate(async () => {
         try {
-            await client.from('whatsapp_sessions')
+            const { error: warmupErr } = await client.from('whatsapp_sessions')
                 .update({ warmup_messages_sent: messagesSent + 1 })
                 .eq('instance_id', instanceId);
+            if (warmupErr) throw warmupErr;
         } catch (e) {
-            console.warn(`[CampaignQueue] No se pudo incrementar warmup_messages_sent de ${instanceId}:`, e.message);
+            console.error(`[CampaignQueue] No se pudo incrementar warmup_messages_sent de ${instanceId}:`, {
+                message: e?.message, code: e?.code, details: e?.details, hint: e?.hint
+            });
         }
     });
 
@@ -328,15 +339,34 @@ campaignQueue.process(5, async (job) => {
     try {
         optedOut = await optOutService.isOptedOut(tenantId, 'whatsapp', recipient.phone, { failClosed: true });
     } catch (e) {
-        await client.from('campaign_jobs').update({ status: 'deferred', error_message: `Opt-out no verificable: ${e.message}` }).eq('id', jobId);
+        // 18 nov 2026 (A18, tanda 2): este update nunca chequeaba su PROPIO
+        // error (distinto del `e` que sigue abajo) -- si la escritura de
+        // 'deferred' fallaba, esa falla desaparecía en silencio total; lo
+        // único que sobrevivía era el `throw e` de la verificación de
+        // opt-out original. Se loguea aparte, sin cambiar que siempre se
+        // tira `e` (Bull debe reintentar igual).
+        const { error: deferredErr } = await client.from('campaign_jobs').update({ status: 'deferred', error_message: `Opt-out no verificable: ${e.message}` }).eq('id', jobId);
+        if (deferredErr) {
+            console.error(`❌ [CampaignQueue] No se pudo marcar 'deferred' el job ${jobId} (opt-out no verificable):`, {
+                message: deferredErr.message, code: deferredErr.code, details: deferredErr.details, hint: deferredErr.hint
+            });
+        }
         throw e;
     }
     if (optedOut) {
         console.log(`🚫 [CampaignQueue] Skipping opted-out recipient +${recipient.phone}`);
-        await client.from('campaign_jobs').update({
+        // 18 nov 2026 (A18, tanda 2): antes, si este update fallaba, el job
+        // igual devolvía {status:'skipped'} como si hubiera quedado
+        // registrado -- Bull lo da por terminado (removeOnComplete) y la
+        // fila queda 'pending' para siempre, sin reintento posible. No
+        // mandar nada es seguro reintentar (nunca se le escribe al
+        // destinatario real), así que se tira para que Bull reintente en
+        // vez de fingir éxito.
+        const { error: skipErr } = await client.from('campaign_jobs').update({
             status: 'skipped',
             error_message: 'Opted-Out (STOP/SALIR)'
         }).eq('id', jobId);
+        if (skipErr) throw skipErr;
 
         await updateCampaignProgress(campaignId, tenantId);
         return { status: 'skipped', reason: 'opt_out' };
@@ -395,10 +425,14 @@ campaignQueue.process(5, async (job) => {
         const capCheck = await checkOfficialChannelDailyCap({ tenantId, instanceId, recipientPhone: rawRecipientPhone });
         if (!capCheck.allowed) {
             console.warn(`🛑 [CampaignQueue] Tope diario de Meta alcanzado para ${instanceId} (${capCheck.uniqueRecipientsLast24h}/${capCheck.cap} destinatarios únicos en 24hs). Saltando job ${jobId}.`);
-            await client.from('campaign_jobs').update({
+            // 18 nov 2026 (A18, tanda 2): mismo patrón que el skip de
+            // opt-out -- no mandar nada es seguro reintentar, así que se
+            // tira en vez de devolver éxito si esta escritura falla.
+            const { error: capSkipErr } = await client.from('campaign_jobs').update({
                 status: 'skipped',
                 error_message: `Tope diario de Meta alcanzado (${capCheck.uniqueRecipientsLast24h}/${capCheck.cap} destinatarios únicos en 24hs). Se reintenta cuando la ventana rote.`
             }).eq('id', jobId);
+            if (capSkipErr) throw capSkipErr;
 
             // Avisar una sola vez por campaña, no un mail por cada job
             // saltado (podrían ser decenas) -- se chequea si ya existe
@@ -458,10 +492,14 @@ campaignQueue.process(5, async (job) => {
         if (isTemplate && provider !== 'baileys') {
             const tplConfig = await getTemplateConfig(tenantId, new Map());
             if (!tplConfig.reengagementTemplate) {
-                await client.from('campaign_jobs').update({
+                // 18 nov 2026 (A18, tanda 2): mismo patrón -- no mandar nada
+                // es seguro reintentar, se tira si esta escritura falla en
+                // vez de devolver éxito con la fila sin actualizar.
+                const { error: tplSkipErr } = await client.from('campaign_jobs').update({
                     status: 'skipped',
                     error_message: 'Marcado como Template pero el tenant no tiene whatsapp_template_reengagement_name configurado en business_settings.'
                 }).eq('id', jobId);
+                if (tplSkipErr) throw tplSkipErr;
                 console.warn(`⚠️ [CampaignQueue] Job ${jobId}: sin template de re-enganche configurado para este tenant. Saltando en vez de mandar texto libre que Meta rechazaría.`);
                 await updateCampaignProgress(campaignId, tenantId);
                 return { status: 'skipped', reason: 'template_not_configured' };
@@ -479,12 +517,41 @@ campaignQueue.process(5, async (job) => {
         }
 
         // Update campaign_jobs log
-        await client.from('campaign_jobs').update({
+        //
+        // 18 nov 2026 (A18, tanda 2): el caso más delicado del lote -- el
+        // mensaje YA se mandó de verdad (adapter.sendMessage ya resolvió
+        // arriba). Si este update falla, NO se puede tirar el error: Bull
+        // reintentaría el job entero, lo que manda el mismo mensaje OTRA
+        // VEZ al destinatario real (la puerta de duplicado de CP2 que el
+        // comentario del tope de arriba ya menciona). Tampoco puede
+        // quedar en silencio -- sin esto, la fila queda 'pending' para
+        // siempre (Bull la da por terminada, removeOnComplete, así que
+        // CP5 tampoco la reconcilia nunca, porque esa reconciliación solo
+        // corre sobre 'failed'). Se loguea fuerte Y se avisa por
+        // notificación real -- un mensaje enviado que no quedó registrado
+        // necesita ojos humanos, no otro intento automático.
+        const { error: sentErr } = await client.from('campaign_jobs').update({
             status: 'sent',
             sent_at: new Date().toISOString(),
             attempts: job.attemptsMade + 1,
             last_attempt_at: new Date().toISOString()
         }).eq('id', jobId);
+        if (sentErr) {
+            console.error(`❌ [CampaignQueue] Mensaje ENVIADO a +${recipient.phone} pero no se pudo marcar 'sent' en campaign_jobs (jobId=${jobId}) -- la fila puede quedar 'pending' para siempre:`, {
+                message: sentErr.message, code: sentErr.code, details: sentErr.details, hint: sentErr.hint
+            });
+            try {
+                createNotification({
+                    tenantId,
+                    type: 'campaign_job_log_failed',
+                    title: '⚠️ Mensaje enviado sin registrar',
+                    message: `Un mensaje de campaña se envió a +${recipient.phone} pero no se pudo actualizar su estado en la base (job ${jobId}). Revisar manualmente -- no se reintenta solo para evitar un envío duplicado.`,
+                    link: 'campaigns'
+                });
+            } catch (notifyErr) {
+                console.warn('[CampaignQueue] No se pudo mandar la notificación de log de envío fallido:', notifyErr.message);
+            }
+        }
 
         console.log(`✅ [CampaignQueue] Message sent successfully to +${recipient.phone}`);
     } catch (err) {
@@ -492,12 +559,23 @@ campaignQueue.process(5, async (job) => {
         
         // On last attempt, set status as failed
         if (job.attemptsMade >= job.opts.attempts - 1) {
-            await client.from('campaign_jobs').update({
+            // 18 nov 2026 (A18, tanda 2): el `throw err` de abajo corre
+            // SIEMPRE, así que Bull igual dispara 'failed' y
+            // finalizePermanentlyFailedCampaignJob() (CP5) termina
+            // marcando la fila -- hay red de contención. Se agrega el
+            // chequeo igual, por visibilidad: sin loguearlo, nadie se
+            // entera de que ESTA escritura puntual también falló.
+            const { error: failedErr } = await client.from('campaign_jobs').update({
                 status: 'failed',
                 error_message: err.message.substring(0, 200),
                 attempts: job.attemptsMade + 1,
                 last_attempt_at: new Date().toISOString()
             }).eq('id', jobId);
+            if (failedErr) {
+                console.error(`❌ [CampaignQueue] No se pudo marcar 'failed' el job ${jobId} (CP5 lo reconcilia igual via el evento 'failed' de Bull):`, {
+                    message: failedErr.message, code: failedErr.code, details: failedErr.details, hint: failedErr.hint
+                });
+            }
         }
 
         throw err; // Propagate error for Bull retry mechanism
@@ -539,13 +617,16 @@ async function updateCampaignProgress(campaignId, tenantId) {
             .maybeSingle();
         const wasAlreadyFinished = existingCampaign?.status === 'finished';
 
-        await client.from('campaigns').upsert({
+        // 18 nov 2026 (A18, tanda 2): nunca chequeaba `error` -- el catch
+        // genérico de esta función (más abajo) lo cubre ahora que se tira.
+        const { error: upsertErr } = await client.from('campaigns').upsert({
             id: campaignId,
             tenant_id: tenantId,
             sent: sent,
             failed: failed,
             status: isFinished ? 'finished' : 'running'
         }, { onConflict: 'id' });
+        if (upsertErr) throw upsertErr;
 
         if (isFinished && !wasAlreadyFinished) {
             createNotification({
@@ -559,7 +640,12 @@ async function updateCampaignProgress(campaignId, tenantId) {
 
         console.log(`📊 [CampaignProgress] Campaign ${campaignId}: ${processed}/${total} processed (Sent: ${sent}, Failed: ${failed}, Skipped: ${skipped})`);
     } catch (e) {
-        console.error(`❌ [CampaignProgress] Error updating progress for ${campaignId}:`, e.message);
+        // 18 nov 2026 (A18, tanda 2): logueaba solo e.message -- un error
+        // de Postgrest trae code/details/hint aparte, y el upsert de
+        // `campaigns` de arriba ahora tira ese detalle completo al fallar.
+        console.error(`❌ [CampaignProgress] Error updating progress for ${campaignId}:`, {
+            message: e.message, code: e.code, details: e.details, hint: e.hint
+        });
     }
 }
 

@@ -16,7 +16,12 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
     console.log("🛸 [ALEX IO] WhatsAppConnect Rendering Started for:", instanceId);
     const [mode, setMode] = useState('QR');
     const [qrCode, setQrCode] = useState(null);
-    const [status, setStatus] = useState('DISCONNECTED'); // DISCONNECTED, CONNECTING, QR_READY, PAIRING_CODE_READY, READY, FATAL
+    const [status, setStatus] = useState('DISCONNECTED'); // DISCONNECTED, CONNECTING, QR_READY, PAIRING_CODE_READY, READY, FATAL, CONFLICT
+    // 18 nov 2026 (BB2): mensaje explícito del backend (ej. "conectado en
+    // otro dispositivo" para CONFLICT) -- antes el backend lo mandaba pero
+    // sessionLifecycle.js lo tiraba en silencio, así que nunca había nada
+    // que mostrar acá.
+    const [statusMessage, setStatusMessage] = useState(null);
     const [cloudStatus, setCloudStatus] = useState({ configured: false });
     const [loading, setLoading] = useState(true);
     const [logs, setLogs] = useState([]);
@@ -64,7 +69,8 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
             
             const currentStatus = (data.status || 'DISCONNECTED').toUpperCase();
             setStatus(currentStatus);
-            
+            setStatusMessage(data.error || null);
+
             const qr = data.qr || data.qr_code;
             if (qr) setQrCode(qr);
             
@@ -243,6 +249,7 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                 console.log("📡 Status Update via Socket:", data.status);
                 const nextStatus = (data.status || '').toUpperCase();
                 setStatus(nextStatus);
+                setStatusMessage(data.error || null);
                 if (nextStatus === 'READY' || nextStatus === 'ONLINE') {
                     setQrCode(null);
                     stopPolling();
@@ -527,6 +534,25 @@ const WhatsAppConnect = ({ instanceId, initialCompanyName }) => {
                                                     si el intento anterior tardaba o quedaba trabado, no había
                                                     forma de salir sin esperar. Mismo botón que ya usa el estado
                                                     online (handleForceRestart), para cancelar y arrancar de cero. */}
+                                                <button
+                                                    onClick={handleForceRestart}
+                                                    className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-rose-400 bg-rose-500/8 border border-rose-500/20 px-5 py-2.5 rounded-xl hover:bg-rose-500/15 transition-all"
+                                                >
+                                                    <RefreshCw size={12} />
+                                                    Cancelar y reintentar
+                                                </button>
+                                            </div>
+                                        ) : status === 'CONFLICT' ? (
+                                            // 18 nov 2026 (BB2): código 440 de Baileys -- el número está
+                                            // conectado en otro dispositivo. Distinto de "reconectando" a
+                                            // propósito, para que no se confunda con una caída de red.
+                                            <div className="flex flex-col items-center gap-4">
+                                                <div className="w-56 h-56 bg-amber-500/10 rounded-[3rem] flex flex-col items-center justify-center border border-amber-500/30 gap-3 px-4">
+                                                    <AlertCircle size={40} className="text-amber-400" />
+                                                    <span className="text-[10px] font-black uppercase tracking-widest text-amber-300 text-center">
+                                                        {statusMessage || 'El número está conectado en otro dispositivo.'}
+                                                    </span>
+                                                </div>
                                                 <button
                                                     onClick={handleForceRestart}
                                                     className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-rose-400 bg-rose-500/8 border border-rose-500/20 px-5 py-2.5 rounded-xl hover:bg-rose-500/15 transition-all"

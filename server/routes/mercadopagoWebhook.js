@@ -134,8 +134,15 @@ async function processPayment(paymentId) {
             ? 1
             : (metadata.credits && !isNaN(parseInt(metadata.credits)) ? parseInt(metadata.credits) : 0);
 
+        // 18 nov 2026 (A18, tanda 1): ninguna de las escrituras de abajo
+        // chequeaba `error` -- mismo patrón que stripeWebhook.js. Ambas
+        // funciones de este archivo ya tienen un try/catch real
+        // envolviéndolas (ver el catch de más abajo); tirar el error acá
+        // alcanza para que llegue a ese catch, donde ahora se loguea el
+        // detalle completo (antes solo `err.message`).
+
         // Log payment
-        await supabaseAdmin.from('payments').insert({
+        const { error: paymentInsertErr } = await supabaseAdmin.from('payments').insert({
             tenant_id: tenantId,
             user_id: userId,
             provider: 'mercadopago',
@@ -146,13 +153,15 @@ async function processPayment(paymentId) {
             plan_activated: metadata.plan || null,
             status: 'completed'
         });
+        if (paymentInsertErr) throw paymentInsertErr;
 
         if (metadata.type === 'campaign_credits') {
             const credits = parseInt(metadata.credits || 0);
             if (credits > 0) {
                 const { data: user } = await supabaseAdmin.from('users').select('campaign_credits_balance').eq('id', userId).single();
                 const newBalance = (user?.campaign_credits_balance || 0) + credits;
-                await supabaseAdmin.from('users').update({ campaign_credits_balance: newBalance }).eq('id', userId);
+                const { error: creditsErr } = await supabaseAdmin.from('users').update({ campaign_credits_balance: newBalance }).eq('id', userId);
+                if (creditsErr) throw creditsErr;
             }
         } else if (metadata.type === 'closer_campaign_pass') {
             // Pase de campaña Closer -- pago flat, no créditos por lead
@@ -160,19 +169,22 @@ async function processPayment(paymentId) {
             // en leadsAndBroadcast.js una vez que el tenant supera su tope
             // gratis de 2.000 leads.
             const { data: bs } = await supabaseAdmin.from('business_settings').select('closer_paid_campaign_credits').eq('tenant_id', tenantId).maybeSingle();
-            await supabaseAdmin.from('business_settings').upsert(
+            const { error: closerPassErr } = await supabaseAdmin.from('business_settings').upsert(
                 { tenant_id: tenantId, closer_paid_campaign_credits: (bs?.closer_paid_campaign_credits || 0) + 1 },
                 { onConflict: 'tenant_id' }
             );
+            if (closerPassErr) throw closerPassErr;
         } else if (metadata.type === 'subscription' && metadata.plan) {
             // First time sub via checkout
-            await supabaseAdmin.from('tenants').update({ plan: metadata.plan }).eq('tenant_id', tenantId);
+            const { error: tenantPlanErr } = await supabaseAdmin.from('tenants').update({ plan: metadata.plan }).eq('tenant_id', tenantId);
+            if (tenantPlanErr) throw tenantPlanErr;
             // 1 sep 2026: los límites hardcodeados acá no coincidían con los
             // reales ($39/$147/$297, 1500/15000/40000) -- ahora salen de
             // config/plans.js, la única fuente real del proyecto.
             const realPlan = PLANS.getPlan(metadata.plan);
             const limit = realPlan ? realPlan.max_messages_monthly : PLANS.STARTER.max_messages_monthly;
-            await supabaseAdmin.from('users').update({ monthly_message_limit: limit, plan: metadata.plan }).eq('id', userId);
+            const { error: userLimitErr } = await supabaseAdmin.from('users').update({ monthly_message_limit: limit, plan: metadata.plan }).eq('id', userId);
+            if (userLimitErr) throw userLimitErr;
 
             // 1 sep 2026: esta URL nunca generaba comisión de afiliado --
             // mismo motor real (commissionEngine.js) ya conectado en
@@ -193,11 +205,18 @@ async function processPayment(paymentId) {
                 console.error('❌ MP processPayment: error generando comisión de afiliado:', commErr.message);
             }
         } else if (metadata.type === 'addon_webchat') {
-            await supabaseAdmin.from('users').update({ webchat_enabled: true }).eq('id', userId);
+            const { error: webchatErr } = await supabaseAdmin.from('users').update({ webchat_enabled: true }).eq('id', userId);
+            if (webchatErr) throw webchatErr;
         }
 
     } catch (err) {
-        console.error('❌ MP processPayment Error:', err.message);
+        console.error('❌ MP processPayment Error:', {
+            message: err?.message,
+            code:    err?.code,
+            details: err?.details,
+            hint:    err?.hint,
+            stack:   err?.stack
+        });
     }
 }
 
@@ -219,18 +238,22 @@ async function processSubscription(preapprovalId) {
         const { data: existingSub } = await supabaseAdmin.from('subscriptions').select('*').eq('provider_sub_id', preapprovalId).single();
         
         if (existingSub) {
-            await supabaseAdmin.from('subscriptions').update({
+            const { error: subUpdateErr } = await supabaseAdmin.from('subscriptions').update({
                 status,
                 current_period_start: sub.auto_recurring?.start_date,
                 current_period_end: sub.auto_recurring?.end_date,
             }).eq('provider_sub_id', preapprovalId);
+            if (subUpdateErr) throw subUpdateErr;
 
             if (status === 'cancelled') {
                 if (existingSub.addon_webchat) {
-                    await supabaseAdmin.from('users').update({ webchat_enabled: false }).eq('id', existingSub.user_id);
+                    const { error: webchatDisableErr } = await supabaseAdmin.from('users').update({ webchat_enabled: false }).eq('id', existingSub.user_id);
+                    if (webchatDisableErr) throw webchatDisableErr;
                 } else {
-                    await supabaseAdmin.from('tenants').update({ plan: 'starter' }).eq('tenant_id', tenantId);
-                    await supabaseAdmin.from('users').update({ monthly_message_limit: PLANS.STARTER.max_messages_monthly, plan: 'starter' }).eq('id', existingSub.user_id);
+                    const { error: tenantStarterErr } = await supabaseAdmin.from('tenants').update({ plan: 'starter' }).eq('tenant_id', tenantId);
+                    if (tenantStarterErr) throw tenantStarterErr;
+                    const { error: userStarterErr } = await supabaseAdmin.from('users').update({ monthly_message_limit: PLANS.STARTER.max_messages_monthly, plan: 'starter' }).eq('id', existingSub.user_id);
+                    if (userStarterErr) throw userStarterErr;
 
                     try {
                         const { handleChurn } = require('../services/commissionEngine');
@@ -243,8 +266,16 @@ async function processSubscription(preapprovalId) {
         }
 
     } catch (err) {
-         console.error('❌ MP processSubscription Error:', err.message);
+        console.error('❌ MP processSubscription Error:', {
+            message: err?.message,
+            code:    err?.code,
+            details: err?.details,
+            hint:    err?.hint,
+            stack:   err?.stack
+        });
     }
 }
 
 module.exports = router;
+// 18 nov 2026 (A18, tanda 1): expuesto solo para tests.
+module.exports.__testables = { processPayment, processSubscription };

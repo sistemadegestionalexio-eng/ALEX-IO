@@ -17,8 +17,37 @@ const {
     sendFollowUp,
     logCampaignJob
 } = require('./followUpHelpers');
+const { createNotification } = require('../notificationService');
 
 const db = () => supabaseAdmin || supabase;
+
+// 18 nov 2026 (A18, tanda 2): las 6 escrituras de "marcar como
+// contactado" de este archivo corren DENTRO de un for-loop sobre hasta
+// 500 filas por corrida -- un throw acá tiraría toda la corrida abajo
+// por una sola fila con error, dejando sin procesar al resto. Se loguea
+// y se sigue con el próximo item, nunca se tira. Cuando la escritura
+// sigue a un mensaje YA enviado de verdad (sendFollowUp con sent:true),
+// además se notifica -- si no queda registrado, el próximo poll (cada
+// pocas horas, ver followUpAgentService.js) vuelve a pasar el cooldown y
+// manda el mismo mensaje de nuevo al mismo lead/cliente.
+function logFollowUpWriteError(label, table, rowId, error) {
+    console.error(`❌ [FollowUpAgent] ${label} (tabla=${table}, id=${rowId}):`, {
+        message: error.message, code: error.code, details: error.details, hint: error.hint
+    });
+}
+function notifyFollowUpLogFailed(tenantId, label, link = 'followups') {
+    try {
+        createNotification({
+            tenantId,
+            type: 'followup_mark_sent_failed',
+            title: '⚠️ Seguimiento enviado sin registrar',
+            message: `${label} -- no se pudo marcar como enviado. Puede reenviarse en el próximo ciclo si no se corrige.`,
+            link
+        });
+    } catch (notifyErr) {
+        console.warn('[FollowUpAgent] No se pudo mandar la notificación de log de envío fallido:', notifyErr.message);
+    }
+}
 
 // --- Ítems 1, 3, 4, 5: seguimiento de leads por temperatura/inactividad,
 // más reactivación de clientes convertidos inactivos (ítem 5, Fase 2 --
@@ -90,10 +119,14 @@ async function checkLeadEngagement(tenantIds, sessionCache, templateCache, rules
         await logCampaignJob({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         if (result.sent) {
-            await db().from('leads').update({
+            const { error: markErr } = await db().from('leads').update({
                 last_followup_at: new Date().toISOString(),
                 followup_count: (lead.followup_count || 0) + 1
             }).eq('id', lead.id);
+            if (markErr) {
+                logFollowUpWriteError("No se pudo marcar el followup de engagement", 'leads', lead.id, markErr);
+                notifyFollowUpLogFailed(lead.tenant_id, `Seguimiento de engagement a ${phone}`);
+            }
         }
     }
 }
@@ -149,7 +182,11 @@ async function checkSpecialDates(tenantIds, sessionCache, templateCache, rulesBy
         await logCampaignJob({ tenantId: lead.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
         if (result.sent) {
-            await db().from('leads').update({ last_followup_at: new Date().toISOString() }).eq('id', lead.id);
+            const { error: markErr } = await db().from('leads').update({ last_followup_at: new Date().toISOString() }).eq('id', lead.id);
+            if (markErr) {
+                logFollowUpWriteError("No se pudo marcar el saludo de cumpleaños", 'leads', lead.id, markErr);
+                notifyFollowUpLogFailed(lead.tenant_id, `Saludo de cumpleaños a ${phone}`);
+            }
         }
     }
 }
@@ -191,7 +228,13 @@ async function checkCrossSell(tenantIds, sessionCache, templateCache, rulesByTen
             .limit(1)
             .maybeSingle();
         if (futureAppt) {
-            await db().from('appointments').update({ cross_sell_sent_at: new Date().toISOString() }).eq('id', apt.id);
+            // No se manda ningún mensaje acá -- es solo bookkeeping ("ya
+            // tiene turno futuro, no ofrecerle de nuevo"). Si falla, el
+            // próximo poll vuelve a ver cross_sell_sent_at en null y
+            // re-evalúa la misma condición -- autocorrectivo, sin riesgo
+            // de mensaje duplicado.
+            const { error: markErr } = await db().from('appointments').update({ cross_sell_sent_at: new Date().toISOString() }).eq('id', apt.id);
+            if (markErr) logFollowUpWriteError('No se pudo marcar cross_sell_sent_at (turno futuro ya existente)', 'appointments', apt.id, markErr);
             continue;
         }
 
@@ -218,7 +261,11 @@ async function checkCrossSell(tenantIds, sessionCache, templateCache, rulesByTen
         });
         await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
-        await db().from('appointments').update({ cross_sell_sent_at: new Date().toISOString() }).eq('id', apt.id);
+        const { error: crossSellMarkErr } = await db().from('appointments').update({ cross_sell_sent_at: new Date().toISOString() }).eq('id', apt.id);
+        if (crossSellMarkErr) {
+            logFollowUpWriteError('No se pudo marcar cross_sell_sent_at tras el envío', 'appointments', apt.id, crossSellMarkErr);
+            if (result.sent) notifyFollowUpLogFailed(apt.tenant_id, `Cross-sell a ${phone}`);
+        }
     }
 }
 
@@ -265,7 +312,11 @@ async function checkReviewRequest(tenantIds, sessionCache, templateCache, rulesB
         });
         await logCampaignJob({ tenantId: apt.tenant_id, instanceId: apt.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
-        await db().from('appointments').update({ review_requested_at: new Date().toISOString() }).eq('id', apt.id);
+        const { error: reviewMarkErr } = await db().from('appointments').update({ review_requested_at: new Date().toISOString() }).eq('id', apt.id);
+        if (reviewMarkErr) {
+            logFollowUpWriteError('No se pudo marcar review_requested_at tras el envío', 'appointments', apt.id, reviewMarkErr);
+            if (result.sent) notifyFollowUpLogFailed(apt.tenant_id, `Pedido de reseña a ${phone}`);
+        }
     }
 }
 
@@ -317,7 +368,11 @@ async function checkRenewalAlert(tenantIds, sessionCache, templateCache, rulesBy
         });
         await logCampaignJob({ tenantId: sub.tenant_id, instanceId: lead.instance_id, phone, message: message || `[template:${reengagementTemplate}]`, status: result.sent ? 'sent' : (result.deferred ? 'deferred' : 'skipped'), error: result.reason });
 
-        await db().from('customer_subscriptions').update({ last_renewal_reminder_at: new Date().toISOString() }).eq('id', sub.id);
+        const { error: renewalMarkErr } = await db().from('customer_subscriptions').update({ last_renewal_reminder_at: new Date().toISOString() }).eq('id', sub.id);
+        if (renewalMarkErr) {
+            logFollowUpWriteError('No se pudo marcar last_renewal_reminder_at tras el envío', 'customer_subscriptions', sub.id, renewalMarkErr);
+            if (result.sent) notifyFollowUpLogFailed(sub.tenant_id, `Alerta de renovación a ${phone}`);
+        }
     }
 }
 

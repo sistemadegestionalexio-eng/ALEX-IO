@@ -1,4 +1,4 @@
-/**
+﻿/**
  * tests/supabaseWriteErrorGuard.test.js — A18/A19, guardia de regresión
  * (18 nov 2026, pedido explícito del dueño: "agregá un test guardia que
  * falle si aparece un .insert/.update/.upsert/.rpc cuyo resultado se
@@ -18,17 +18,22 @@
  * criterio que usó el audit manual: "¿hay un `error` referenciado cerca
  * de este call, o el resultado se tira directo?".
  *
- * ESTADO POR RAMA: este archivo se escribió en fix/A18-tanda1-claude y
- * viaja a cada rama hermana (tanda 2, tanda 3, A19) SIN mergear las
- * demás -- así que en cualquier rama individual, los arreglos de las
- * OTRAS ramas todavía no están presentes. Por eso cobros, campañas y
- * citas están en SKIP_LIST en esta rama (A19): no es que estén rotos de
- * verdad, es que esta rama no incluye esos commits. Solo utils/ (lo que
- * arregló A19) y costos (ya en `main` desde antes de A19, por eso SÍ se
- * puede verificar acá) se chequean de verdad.
+ * ESTADO POR RAMA: la versión canónica de este archivo se escribió en
+ * fix/A19-claude (escanea utils/ por directorio completo, con el
+ * heurístico FROM_RE corregido contra el falso positivo de
+ * `Buffer.from()`). Pedido explícito del dueño (18 nov 2026): "las 4
+ * copias del guard test: reconcilialas AHORA... la canónica es la de
+ * A19... Rebaseá Tanda 1, 2 y 3 sobre A19 y borrá sus copias del guard."
+ * Esta rama (fix/A18-tanda1-claude) ya se rebasó sobre A19, así que trae
+ * la versión canónica + sus propios commits de cobros -- por eso cobros
+ * salió de SKIP_FILES acá (ver comentario sobre SKIP_FILES). Campañas y
+ * citas siguen en ramas hermanas (fix/A18-tanda2-claude,
+ * fix/A18-tanda3-claude) todavía no rebasadas/mergeadas acá, así que
+ * siguen en SKIP_FILES EN ESTA RAMA -- no por estar rotos de verdad,
+ * sino porque esos commits no están acá todavía.
  *
- * CUANDO SE MERGEN TODAS LAS RAMAS JUNTAS: hay que sacar TODAS las
- * entradas de SKIP_LIST -- en ese punto los 4 buckets + utils/ deberían
+ * CUANDO SE MERGEN TODAS LAS RAMAS JUNTAS: hay que sacar las entradas de
+ * SKIP_FILES que queden -- en ese punto los 4 buckets + utils/ deberían
  * estar reales y simultáneamente limpios, y el test deja de necesitar
  * ninguna excepción. El test de "skip list vieja" de abajo ayuda a
  * detectar ESO (una entrada sin violación real detrás), pero no puede
@@ -90,34 +95,19 @@ const UTILS_AUDIT_FILES = [
     'routes/admin/marketingAssetsRoutes.js',
 ];
 
-// Archivos con violaciones conocidas que esta rama (A19) NO arregla --
-// cobros/campañas/citas viven en ramas hermanas (fix/A18-tanda1-claude,
-// fix/A18-tanda2-claude, fix/A18-tanda3-claude) todavía no mergeadas acá.
-// No es que estén rotos de verdad -- es que esos commits no están en
-// esta rama. Ver la nota de "ESTADO POR RAMA" al principio del archivo.
+// Archivos con violaciones conocidas que esta rama NO arregla --
+// campañas/citas viven en ramas hermanas (fix/A18-tanda2-claude,
+// fix/A18-tanda3-claude) todavía no mergeadas acá. No es que estén rotos
+// de verdad -- es que esos commits no están en esta rama. Ver la nota de
+// "ESTADO POR RAMA" al principio del archivo.
+//
+// 18 nov 2026: cobros (tanda 1) salió de esta lista -- esta rama
+// (fix/A18-tanda1-claude) se rebasó sobre A19 y ahora SÍ tiene esos
+// commits, así que el guardia los verifica de verdad en vez de
+// asumirlos. Pedido explícito del dueño: "si las dejás, vas a resolver
+// el mismo conflicto tres veces y en una se pierde cobertura sin que
+// nadie lo note."
 const SKIP_FILES = {
-    'routes/stripeWebhook.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
-    'routes/mercadopagoWebhook.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
-    'routes/webhooks-billing.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
-    'routes/superadmin/billingRoutes.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
-    'services/cron-billing.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
-    'services/commissionEngine.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
-    'services/dialerAgentService.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
-    'services/paymentReminderService.js': 'tanda 1 (cobros) -- en fix/A18-tanda1-claude, no mergeada en A19',
-    'services/campaignQueueService.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/dialerQueueService.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/dialerConversationRelayService.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/followUp/followUpHelpers.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/followUp/followUpApproval.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/followUp/followUpSalesChecks.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'services/followUp/followUpSensitiveChecks.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'routes/saas/campaignRoutes.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    'routes/saas/dialerRoutes.js': 'tanda 2 (campañas) -- en fix/A18-tanda2-claude, no mergeada en A19',
-    // 18 nov 2026: citas (tanda 3) salió de esta lista -- esta rama
-    // (fix/A18-tanda3-claude) se rebasó sobre A19 y ahora SÍ tiene esos
-    // commits. A diferencia de tanda 1 y tanda 2, acá los 5 archivos
-    // dieron limpios de entrada con el guardia ya corregido -- sin
-    // sitios nuevos que el audit/fork hubieran pasado por alto.
 };
 
 const WRITE_METHOD_RE = /\.(insert|update|upsert|rpc)\(/;
@@ -261,10 +251,11 @@ test('A19 guardia -- ningún archivo de utils/ (arreglado en A19) aparece por er
     assert.deepEqual(leaked, [], `Archivo de A19 colado en la skip list de otra tanda: ${JSON.stringify(leaked)}`);
 });
 
-// Documenta (sin bloquear) el estado de las otras tandas EN ESTA RAMA --
-// útil para ver de un vistazo qué trae esta rama y qué no. En la rama
-// A19 estos tres buckets muestran violaciones a propósito (viven en
-// ramas hermanas no mergeadas acá) -- no es una alarma, es el inventario.
+// Documenta (sin bloquear) el estado de los 3 buckets EN ESTA RAMA --
+// útil para ver de un vistazo qué trae esta rama y qué no. Cobros ya es
+// nativo de esta rama (fix/A18-tanda1-claude, rebasada sobre A19) y
+// debería dar 0; campañas y citas siguen en ramas hermanas no
+// rebasadas/mergeadas acá todavía -- no es una alarma, es el inventario.
 test('A18/A19 guardia -- reporte informativo de cobros/campañas/citas en esta rama (no bloqueante)', () => {
     const cobros = scanFiles(COBROS_FILES);
     const campanas = scanFiles(CAMPANAS_FILES);
@@ -272,8 +263,6 @@ test('A18/A19 guardia -- reporte informativo de cobros/campañas/citas en esta r
     const totalCobros = Object.values(cobros).reduce((n, v) => n + v.length, 0);
     const totalCampanas = Object.values(campanas).reduce((n, v) => n + v.length, 0);
     const totalCitas = Object.values(citas).reduce((n, v) => n + v.length, 0);
-    console.log(`[A18/A19 guardia] Cobros (tanda 1, rama hermana): ${totalCobros} sitios sin chequear EN ESTA RAMA.`);
-    console.log(`[A18/A19 guardia] Campañas (tanda 2, rama hermana): ${totalCampanas} sitios sin chequear EN ESTA RAMA.`);
-    console.log(`[A18/A19 guardia] Citas (tanda 3, nativo de esta rama): ${totalCitas} sitios sin chequear EN ESTA RAMA.`);
+    console.log('[A18/A19 guardia] Cobros + Campanas + Citas: ' + (totalCobros + totalCampanas + totalCitas) + ' sitios sin chequear EN ESTA RAMA.');
     assert.ok(true);
 });

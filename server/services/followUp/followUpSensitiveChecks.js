@@ -25,6 +25,19 @@ const { enqueueApproval } = require('./followUpApproval');
 
 const db = () => supabaseAdmin || supabase;
 
+// 18 nov 2026 (A18, tanda 2): mismo criterio que followUpSalesChecks.js
+// -- estas escrituras corren DENTRO de for-loops sobre hasta 200 filas
+// por corrida, nunca se tira (tumbaría el resto del lote por una sola
+// fila con error). Duplicado acá en vez de importar desde
+// followUpSalesChecks.js -- mismo motivo que el resto de los helpers
+// chicos de este paquete: no acoplar este archivo a los exports
+// internos de otro que no los expone hoy.
+function logFollowUpWriteError(label, table, rowId, error) {
+    console.error(`❌ [FollowUpAgent] ${label} (tabla=${table}, id=${rowId}):`, {
+        message: error.message, code: error.code, details: error.details, hint: error.hint
+    });
+}
+
 // --- Ítem 19: escalar conversaciones pausadas sin respuesta humana ---
 
 async function checkStaleEscalation(tenantIds, sessionCache, rulesByTenant) {
@@ -62,7 +75,14 @@ async function checkStaleEscalation(tenantIds, sessionCache, rulesByTenant) {
             tenantId: conv.tenant_id
         }).catch(e => console.error('[FollowUpAgent] Falló email de escalado:', e.message));
 
-        await db().from('conversation_states').update({ escalated_at: new Date().toISOString() }).eq('id', conv.id);
+        const { error: escalateErr } = await db().from('conversation_states').update({ escalated_at: new Date().toISOString() }).eq('id', conv.id);
+        if (escalateErr) {
+            // Si falla, el próximo poll puede volver a mandar el mismo
+            // mail de escalado al dueño -- molesto (email interno
+            // repetido), no un riesgo de dato/plata. Se loguea, no se
+            // tira (no cortar el resto del lote).
+            logFollowUpWriteError('No se pudo marcar escalated_at (puede repetirse el email de escalado)', 'conversation_states', conv.id, escalateErr);
+        }
     }
 }
 
@@ -233,7 +253,13 @@ async function checkDailySummary(tenantIds, sessionCache, rulesByTenant) {
             link: 'leads'
         });
 
-        await db().from('business_settings').update({ last_followup_summary_at: new Date().toISOString() }).eq('tenant_id', s.tenant_id);
+        const { error: summaryMarkErr } = await db().from('business_settings').update({ last_followup_summary_at: new Date().toISOString() }).eq('tenant_id', s.tenant_id);
+        if (summaryMarkErr) {
+            // Mismo criterio: email/notificación interna al dueño podría
+            // repetirse en el próximo poll -- molesto, no un riesgo de
+            // dato/plata. Se loguea, no se tira.
+            logFollowUpWriteError('No se pudo marcar last_followup_summary_at (puede repetirse el resumen diario)', 'business_settings', s.tenant_id, summaryMarkErr);
+        }
     }
 }
 
@@ -283,7 +309,12 @@ async function checkChurnIntent(tenantIds, sessionCache, rulesByTenant) {
         if (!classification) continue; // falló la clasificación -- reintentar el próximo ciclo, no marcar como evaluado
 
         if (!classification.at_risk) {
-            await db().from('leads').update({ churn_alerted_at: new Date().toISOString() }).eq('id', lead.id);
+            // Sin riesgo detectado -- si falla, el lead se re-clasifica en
+            // el próximo poll (vuelve a llamar classifyChurnRisk, un gasto
+            // de IA de más, no un riesgo de dato/plata). Se loguea, no se
+            // tira.
+            const { error: notAtRiskErr } = await db().from('leads').update({ churn_alerted_at: new Date().toISOString() }).eq('id', lead.id);
+            if (notAtRiskErr) logFollowUpWriteError('No se pudo marcar churn_alerted_at (sin riesgo) -- se re-clasificará de más', 'leads', lead.id, notAtRiskErr);
             continue;
         }
 
@@ -295,7 +326,14 @@ async function checkChurnIntent(tenantIds, sessionCache, rulesByTenant) {
             tenantId: lead.tenant_id
         }).catch(e => console.error('[FollowUpAgent] Falló email de intención de baja:', e.message));
 
-        await db().from('leads').update({ churn_alerted_at: new Date().toISOString() }).eq('id', lead.id);
+        const { error: churnAlertErr } = await db().from('leads').update({ churn_alerted_at: new Date().toISOString() }).eq('id', lead.id);
+        if (churnAlertErr) {
+            // Email interno al dueño ya se mandó -- si esto falla, el
+            // próximo poll puede repetir la misma alerta para el mismo
+            // lead. Molesto, no un riesgo de dato/plata. Se loguea, no se
+            // tira.
+            logFollowUpWriteError('No se pudo marcar churn_alerted_at (puede repetirse la alerta de baja)', 'leads', lead.id, churnAlertErr);
+        }
     }
 }
 
@@ -342,7 +380,11 @@ async function checkPostConsultCheckIn(tenantIds, sessionCache, templateCache, r
             continue;
         }
         if (optedOut) {
-            await db().from('appointments').update({ checkin_queued_at: new Date().toISOString() }).eq('id', apt.id);
+            // No se encoló nada -- si falla, el próximo poll vuelve a
+            // chequear opt-out para el mismo turno (seguro, el opt-out lo
+            // bloquea de nuevo igual). Se loguea, no se tira.
+            const { error: optOutMarkErr } = await db().from('appointments').update({ checkin_queued_at: new Date().toISOString() }).eq('id', apt.id);
+            if (optOutMarkErr) logFollowUpWriteError('No se pudo marcar checkin_queued_at (opt-out)', 'appointments', apt.id, optOutMarkErr);
             continue;
         }
 
@@ -367,7 +409,33 @@ async function checkPostConsultCheckIn(tenantIds, sessionCache, templateCache, r
             });
         }
 
-        await db().from('appointments').update({ checkin_queued_at: new Date().toISOString() }).eq('id', apt.id);
+        // 18 nov 2026 (A18, tanda 2): el sitio más delicado de este
+        // archivo. Si `message` existía, enqueueApproval() YA creó un
+        // ítem en la cola + mandó el email de aprobación al dueño. Si
+        // este update falla, checkin_queued_at queda null -- el próximo
+        // poll vuelve a entrar a este mismo turno (pasa el filtro
+        // `.is('checkin_queued_at', null)` de la query de arriba) y llama
+        // enqueueApproval() DE NUEVO: un segundo ítem duplicado en la
+        // cola + un segundo email con links de aprobación distintos para
+        // la MISMA cita. Si el dueño aprueba los dos, el check-in se le
+        // manda dos veces al cliente. Se loguea fuerte + se notifica.
+        const { error: checkinMarkErr } = await db().from('appointments').update({ checkin_queued_at: new Date().toISOString() }).eq('id', apt.id);
+        if (checkinMarkErr) {
+            logFollowUpWriteError('No se pudo marcar checkin_queued_at tras encolar la aprobación', 'appointments', apt.id, checkinMarkErr);
+            if (message) {
+                try {
+                    createNotification({
+                        tenantId: apt.tenant_id,
+                        type: 'followup_mark_sent_failed',
+                        title: '⚠️ Check-in post-consulta encolado dos veces (riesgo)',
+                        message: `Se encoló una aprobación de check-in para ${phone} pero no se pudo marcar el turno como procesado (id ${apt.id}). Puede duplicarse en el próximo ciclo -- revisar la cola de aprobación.`,
+                        link: 'followups'
+                    });
+                } catch (notifyErr) {
+                    console.warn('[FollowUpAgent] No se pudo mandar la notificación de checkin duplicado:', notifyErr.message);
+                }
+            }
+        }
     }
 }
 

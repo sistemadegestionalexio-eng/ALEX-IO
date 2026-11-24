@@ -17,6 +17,7 @@ const Queue = require('bull');
 const { supabase, supabaseAdmin } = require('./supabaseClient');
 const optOutService = require('./optOutService');
 const { initiateOutboundCall } = require('./outboundDialerService');
+const { createNotification } = require('./notificationService');
 
 const db = () => supabaseAdmin || supabase;
 const REDIS_URL = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
@@ -122,11 +123,26 @@ dialerQueue.process(DIALER_CALL_CONCURRENCY, async (job) => {
     try {
         optedOut = await optOutService.isOptedOut(tenantId, 'phone', toPhone, { failClosed: true });
     } catch (e) {
-        await client.from('dialer_call_log').update({ status: 'deferred', outcome: { type: 'deferred', reason: 'optout_check_failed', detail: e.message } }).eq('id', callId);
+        // 18 nov 2026 (A18, tanda 2): este update nunca chequeaba su
+        // PROPIO error (distinto del `e` de abajo) -- se loguea aparte,
+        // sin cambiar que siempre se tira `e` (Bull debe reintentar igual,
+        // y acá todavía no se hizo ninguna llamada real).
+        const { error: deferredErr } = await client.from('dialer_call_log').update({ status: 'deferred', outcome: { type: 'deferred', reason: 'optout_check_failed', detail: e.message } }).eq('id', callId);
+        if (deferredErr) {
+            console.error(`❌ [DialerQueue] No se pudo marcar 'deferred' el call_log ${callId} (opt-out no verificable):`, {
+                message: deferredErr.message, code: deferredErr.code, details: deferredErr.details, hint: deferredErr.hint
+            });
+        }
         throw e;
     }
     if (optedOut) {
-        await client.from('dialer_call_log').update({ status: 'skipped', outcome: { type: 'skipped', reason: 'opt_out' } }).eq('id', callId);
+        // 18 nov 2026 (A18, tanda 2): antes devolvía éxito aunque este
+        // update fallara -- Bull da el job por terminado
+        // (removeOnComplete) y la fila queda 'pending' para siempre, sin
+        // reintento posible. Todavía no se hizo ninguna llamada real acá,
+        // así que reintentar es seguro -- se tira en vez de fingir éxito.
+        const { error: skipErr } = await client.from('dialer_call_log').update({ status: 'skipped', outcome: { type: 'skipped', reason: 'opt_out' } }).eq('id', callId);
+        if (skipErr) throw skipErr;
         return { status: 'skipped', reason: 'opt_out' };
     }
 
@@ -141,10 +157,41 @@ dialerQueue.process(DIALER_CALL_CONCURRENCY, async (job) => {
     // creada por enqueueCall() como 'skipped' y se deja que la real quede
     // como el registro vigente, para no duplicar filas de la misma llamada.
     const result = await initiateOutboundCall({ tenantId, toPhone, campaignId, scriptType, leadId, collectionsAccountId });
-    await client.from('dialer_call_log').update({
+    // 18 nov 2026 (A18, tanda 2): el sitio más delicado del lote. Si
+    // result.initiated es true, YA SE HIZO una llamada telefónica real
+    // (Telnyx) antes de esta línea -- si este update falla y se tira, Bull
+    // reintenta el job ENTERO, lo que vuelve a llamar al mismo número
+    // (peor que un mensaje duplicado: cuesta dinero real por minuto y
+    // puede ser una segunda llamada real no deseada, riesgo TCPA). Si
+    // result.initiated es false, no se hizo ninguna llamada -- ahí sí es
+    // seguro tirar y dejar que Bull reintente.
+    const { error: updateErr } = await client.from('dialer_call_log').update({
         status: result.initiated ? 'skipped' : 'failed',
         outcome: { type: result.initiated ? 'superseded_by_real_call_log' : 'failed', reason: result.reason || null }
     }).eq('id', callId);
+    if (updateErr) {
+        console.error(`❌ [DialerQueue] No se pudo actualizar el placeholder ${callId} (initiated=${result.initiated}):`, {
+            message: updateErr.message, code: updateErr.code, details: updateErr.details, hint: updateErr.hint
+        });
+        if (result.initiated) {
+            // Ya se llamó de verdad -- no se puede reintentar sin riesgo
+            // de llamar dos veces. Se loguea fuerte + se notifica; queda
+            // para revisión manual, no para un intento automático.
+            try {
+                createNotification({
+                    tenantId,
+                    type: 'dialer_call_log_failed',
+                    title: '⚠️ Llamada realizada sin registrar',
+                    message: `Se llamó a ${toPhone} pero no se pudo actualizar el placeholder del job (callId ${callId}). Revisar manualmente -- no se reintenta solo para evitar llamar dos veces.`,
+                    link: 'dialer'
+                });
+            } catch (notifyErr) {
+                console.warn('[DialerQueue] No se pudo mandar la notificación de placeholder sin actualizar:', notifyErr.message);
+            }
+        } else {
+            throw updateErr;
+        }
+    }
 
     return result;
 });
