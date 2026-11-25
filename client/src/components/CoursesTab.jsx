@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { GraduationCap, Plus, X, Search, RefreshCw, Trash2, Phone, Mail } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { GraduationCap, Plus, X, Search, RefreshCw, Trash2, Phone, Mail, Upload, Send } from 'lucide-react';
 import apiClient from '../api/apiClient';
 
 const EMPTY_FORM = { name: '', phone: '', email: '', course_name: '', expires_at: '' };
@@ -41,6 +41,12 @@ export default function CoursesTab() {
     const [showNewForm, setShowNewForm] = useState(false);
     const [newForm, setNewForm] = useState(EMPTY_FORM);
     const [saving, setSaving] = useState(false);
+    // 25 nov 2026 (demo de recordatorios de curso): carga por CSV + botón
+    // de envío manual -- ver POST /enrollees/bulk (ahora también acepta
+    // multipart con un archivo) y POST /enrollees/send-now.
+    const [uploadingCsv, setUploadingCsv] = useState(false);
+    const [sendingNow, setSendingNow] = useState(false);
+    const fileInputRef = useRef(null);
 
     useEffect(() => {
         fetchEnrollees();
@@ -83,6 +89,45 @@ export default function CoursesTab() {
         }
     };
 
+    const handleCsvSelected = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = ''; // permite re-subir el mismo archivo dos veces seguidas
+        if (!file) return;
+
+        setUploadingCsv(true);
+        try {
+            const formData = new FormData();
+            formData.append('file', file);
+            const { data } = await apiClient.post('/api/saas/courses/enrollees/bulk', formData);
+            alert(
+                `CSV procesado: ${data.created} cargado(s), ${data.skipped} duplicado(s), ${data.failed} con error` +
+                    (data.recordatorios_fallidos ? ` (${data.recordatorios_fallidos} recordatorio(s) no se pudieron agendar)` : '')
+            );
+            fetchEnrollees();
+        } catch (err) {
+            alert('Error subiendo el CSV: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setUploadingCsv(false);
+        }
+    };
+
+    const handleSendNow = async () => {
+        if (!window.confirm('¿Enviar YA los recordatorios pendientes a todos los alumnos de la lista? Sale un WhatsApp real a cada uno, sin esperar su fecha programada.')) return;
+        setSendingNow(true);
+        try {
+            const { data } = await apiClient.post('/api/saas/courses/enrollees/send-now');
+            if (data.total === 0) {
+                alert('No hay recordatorios pendientes para enviar.');
+            } else {
+                alert(`Enviados: ${data.sent} de ${data.total}${data.failed ? ` (${data.failed} fallaron)` : ''}.`);
+            }
+        } catch (err) {
+            alert('Error enviando los recordatorios: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setSendingNow(false);
+        }
+    };
+
     const filtered = useMemo(() => {
         const term = search.toLowerCase();
         return enrollees.filter(e => {
@@ -104,14 +149,33 @@ export default function CoursesTab() {
                     </h2>
                     <p className="text-slate-500 mt-1 text-sm">Alumnos con un curso que vence, y los recordatorios automáticos por WhatsApp y mail antes de la fecha.</p>
                 </div>
-                {!showNewForm && (
+                <div className="flex gap-2 flex-wrap shrink-0">
+                    <input ref={fileInputRef} type="file" accept=".csv" onChange={handleCsvSelected} className="hidden" />
                     <button
-                        onClick={() => setShowNewForm(true)}
-                        className="px-4 py-2.5 bg-[#F97316] hover:bg-orange-600 text-white rounded-xl flex items-center gap-2 font-semibold transition-all shrink-0"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={uploadingCsv}
+                        title="CSV con columnas: name,phone,email,course_name,expires_at"
+                        className="px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-[#0F172A] rounded-xl flex items-center gap-2 font-semibold transition-all disabled:opacity-60"
                     >
-                        <Plus size={16} /> Cargar Alumno
+                        <Upload size={16} /> {uploadingCsv ? 'Subiendo...' : 'Subir CSV'}
                     </button>
-                )}
+                    <button
+                        onClick={handleSendNow}
+                        disabled={sendingNow}
+                        title="Manda ya los recordatorios pendientes, sin esperar su fecha programada"
+                        className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl flex items-center gap-2 font-semibold transition-all disabled:opacity-60"
+                    >
+                        <Send size={16} /> {sendingNow ? 'Enviando...' : 'Enviar Recordatorios Ahora'}
+                    </button>
+                    {!showNewForm && (
+                        <button
+                            onClick={() => setShowNewForm(true)}
+                            className="px-4 py-2.5 bg-[#F97316] hover:bg-orange-600 text-white rounded-xl flex items-center gap-2 font-semibold transition-all shrink-0"
+                        >
+                            <Plus size={16} /> Cargar Alumno
+                        </button>
+                    )}
+                </div>
             </div>
 
             {showNewForm && (

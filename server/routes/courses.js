@@ -15,10 +15,18 @@
  */
 const express = require('express');
 const router = express.Router();
+const multer = require('multer');
 const { supabaseAdmin, supabase } = require('../services/supabaseClient');
 const { authenticateTenant } = require('../middleware/auth');
-const { scheduleCourseReminders } = require('../services/courseReminderService');
+const { scheduleCourseReminders, sendCourseRemindersNow } = require('../services/courseReminderService');
 const { prepararLote, enTrozos } = require('../utils/courseEnrolleeBulk');
+const { parseCsv } = require('../utils/csvParse');
+
+// 25 nov 2026 (demo de recordatorios de curso): memoryStorage, mismo
+// patrón que knowledgeRoutes.js/upload-media -- el archivo nunca toca
+// disco, se parsea directo del buffer. 2MB alcanza de sobra para el
+// tope de 500 filas de prepararLote().
+const uploadCsv = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } });
 
 const db = () => supabaseAdmin || supabase;
 
@@ -76,15 +84,32 @@ router.post('/enrollees', authenticateTenant, async (req, res) => {
 
 // POST /api/saas/courses/enrollees/bulk -- alta masiva. Una fila mala NO
 // aborta el lote: se cargan las válidas y se reporta el detalle por línea.
+// Acepta DOS formas de mandar el lote (25 nov 2026, demo): JSON normal
+// ({ enrollees: [...] }) o un archivo CSV adjunto (multipart, campo
+// "file", encabezados name,phone,email,course_name,expires_at,instance_id)
+// -- uploadCsv.single('file') no hace nada si el request no es multipart,
+// así que el camino JSON de siempre sigue exactamente igual.
 //
 // Nota de rendimiento (pendiente, ver bloques-cursos-2-y-3.md): agenda los
 // recordatorios llamando a scheduleCourseReminders() por alumno, que lee
 // business_settings cada vez. Con 200 alumnos son 200 lecturas extra. El
 // camino correcto es calcular los inserts una sola vez por lote; se deja así
 // porque primero se necesitaba la cobertura de tests del endpoint.
-router.post('/enrollees/bulk', authenticateTenant, async (req, res) => {
+router.post('/enrollees/bulk', authenticateTenant, uploadCsv.single('file'), async (req, res) => {
     try {
-        const { enrollees } = req.body;
+        let enrollees = req.body.enrollees;
+        if (req.file) {
+            try {
+                enrollees = parseCsv(req.file.buffer.toString('utf8'));
+            } catch (csvErr) {
+                return res.status(400).json({ error: `CSV inválido: ${csvErr.message}` });
+            }
+        } else if (typeof enrollees === 'string') {
+            // multipart sin archivo (ej. un form que mandó "enrollees" como
+            // campo de texto en vez de JSON) -- se intenta parsear; si no es
+            // JSON válido, prepararLote lo rechaza igual más abajo.
+            try { enrollees = JSON.parse(enrollees); } catch { /* deja que prepararLote lo rechace con un mensaje claro */ }
+        }
         const preparado = prepararLote(enrollees);
 
         if (preparado.error) {
@@ -171,6 +196,28 @@ router.put('/enrollees/:id/deactivate', authenticateTenant, async (req, res) => 
     } catch (err) {
         console.error('[Courses Route] Error desactivando alumno:', err.message);
         res.status(500).json({ error: safeError(err, 'Error al desactivar el alumno') });
+    }
+});
+
+// POST /api/saas/courses/enrollees/send-now -- botón de demo (25 nov
+// 2026, pedido del dueño): manda YA todos los recordatorios pendientes
+// del tenant, sin esperar la fecha programada ni el ciclo de 60s del
+// processor automático. Sale un WhatsApp real a cada alumno con un
+// recordatorio sin enviar -- no es para producción normal, es para
+// mostrar el flujo completo en una presentación.
+router.post('/enrollees/send-now', authenticateTenant, async (req, res) => {
+    try {
+        const resultado = await sendCourseRemindersNow(req.tenant.id);
+        if (resultado === null) {
+            // withLock devuelve null si ya hay un envío en curso para este
+            // tenant (doble click) o si Redis no está disponible en
+            // producción (fail-closed, ver utils/redisLock.js).
+            return res.status(409).json({ error: 'Ya hay un envío en curso para este tenant (o Redis no está disponible) -- esperá unos segundos y probá de nuevo.' });
+        }
+        res.json({ success: true, ...resultado });
+    } catch (err) {
+        console.error('[Courses Route] Error en envío manual de recordatorios:', err.message);
+        res.status(500).json({ error: safeError(err, 'Error al enviar los recordatorios') });
     }
 });
 
