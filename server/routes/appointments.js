@@ -3,6 +3,7 @@ const router = express.Router();
 const { supabase } = require('../services/supabaseClient');
 const { getAvailability } = require('../services/availabilityService');
 const { createAppointment, rescheduleAppointment } = require('../services/appointmentService');
+const { sendRemindersNow, getReminderHealthForTenant } = require('../services/reminderService');
 
 // Middleware to ensure the user is authenticated and part of a tenant
 const { authenticateTenant } = require('../middleware/auth');
@@ -202,6 +203,44 @@ router.post('/settings', authenticateTenant, async (req, res) => {
         if (error) throw error;
         res.json({ success: true, settings: data });
     } catch (err) { res.status(500).json({ error: safeError(err) }); }
+});
+
+// --- RECORDATORIOS (25 nov 2026, pedido del dueño) ---
+// Mismo botón de demo que courses.js, aplicado a turnos -- sirve para
+// cualquier negocio que use agenda (médico, restaurante, etc.), porque
+// appointment_reminders no es específico de un rubro.
+
+// GET /api/saas/appointments/reminders/status -- "cuando entra el
+// operador a la mañana, mira el estado": cuántos recordatorios están
+// vencidos (deberían haber salido y no salieron todavía) o fallidos
+// (agotaron los reintentos). Pensado para chequearse al abrir la
+// pantalla, no un cron de horario fijo.
+router.get('/reminders/status', authenticateTenant, async (req, res) => {
+    try {
+        const health = await getReminderHealthForTenant(req.tenant.id);
+        res.json(health);
+    } catch (err) {
+        console.error('[Appointments Route] Error consultando estado de recordatorios:', err.message);
+        res.status(500).json({ error: safeError(err, 'Error al consultar el estado de los recordatorios') });
+    }
+});
+
+// POST /api/saas/appointments/reminders/send-now -- manda YA todos los
+// recordatorios pendientes del tenant, ignorando scheduled_at.
+router.post('/reminders/send-now', authenticateTenant, async (req, res) => {
+    try {
+        const resultado = await sendRemindersNow(req.tenant.id);
+        if (resultado === null) {
+            // withLock devuelve null si ya hay un envío en curso para este
+            // tenant o si Redis no está disponible en producción
+            // (fail-closed, ver utils/redisLock.js).
+            return res.status(409).json({ error: 'Ya hay un envío en curso para este tenant (o Redis no está disponible) -- esperá unos segundos y probá de nuevo.' });
+        }
+        res.json({ success: true, ...resultado });
+    } catch (err) {
+        console.error('[Appointments Route] Error en envío manual de recordatorios:', err.message);
+        res.status(500).json({ error: safeError(err, 'Error al enviar los recordatorios') });
+    }
 });
 
 // --- APPOINTMENTS PUT ACTIONS ---

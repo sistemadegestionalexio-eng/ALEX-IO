@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Calendar, Clock, BookOpen, Settings, Code, CheckCircle, XCircle, Search, RefreshCw, Users, LayoutList, CalendarDays, Wand2 } from 'lucide-react';
+import { Calendar, Clock, BookOpen, Settings, Code, CheckCircle, XCircle, Search, RefreshCw, Users, LayoutList, CalendarDays, Wand2, AlertTriangle, Send } from 'lucide-react';
 import apiClient from '../api/apiClient';
 import ServicesTab from './ServicesTab';
 import ProvidersTab from './ProvidersTab';
@@ -32,11 +32,46 @@ export default function AppointmentsTab({ instanceId }) {
     const [hasServices, setHasServices] = useState(null);
     const [showWizard, setShowWizard] = useState(false);
 
+    // 25 nov 2026 (pedido del dueño): "cuando entra el operador a la
+    // mañana, mira el estado, si no fue enviado se le avisa". Se chequea
+    // al abrir esta pantalla (no hay forma de saber desde el backend
+    // "cuándo es la mañana" de cada operador, pero sí el estado real en
+    // el momento en que la abre). reminderHealth queda null mientras no
+    // se sabe todavía -- evita mostrar/ocultar el banner de golpe.
+    const [reminderHealth, setReminderHealth] = useState(null);
+    const [sendingReminders, setSendingReminders] = useState(false);
+
     useEffect(() => {
         apiClient.get('/api/saas/appointments/services')
             .then(({ data }) => setHasServices((data.services || []).length > 0))
             .catch(() => setHasServices(true)); // si falla la consulta, no insistir con el banner
+        fetchReminderHealth();
     }, []);
+
+    const fetchReminderHealth = async () => {
+        try {
+            const { data } = await apiClient.get('/api/saas/appointments/reminders/status');
+            setReminderHealth(data);
+        } catch (err) {
+            console.error('Failed to fetch reminder health:', err.message);
+        }
+    };
+
+    const handleSendRemindersNow = async () => {
+        if (!window.confirm('¿Enviar YA los recordatorios pendientes a todos los clientes con cita? Sale un WhatsApp real a cada uno, sin esperar su horario programado.')) return;
+        setSendingReminders(true);
+        try {
+            const { data } = await apiClient.post('/api/saas/appointments/reminders/send-now');
+            alert(data.total === 0
+                ? 'No hay recordatorios pendientes para enviar.'
+                : `Enviados: ${data.sent} de ${data.total}${data.failed ? ` (${data.failed} fallaron)` : ''}.`);
+            fetchReminderHealth();
+        } catch (err) {
+            alert('Error enviando los recordatorios: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setSendingReminders(false);
+        }
+    };
 
     useEffect(() => {
         if (activeSubTab === 'appointments') {
@@ -177,6 +212,35 @@ export default function AppointmentsTab({ instanceId }) {
                     </div>
                     <button onClick={() => setShowWizard(true)} className="px-4 py-2 bg-[#F97316] hover:bg-orange-600 text-white rounded-xl text-xs font-semibold shrink-0">
                         Empezar ahora
+                    </button>
+                </div>
+            )}
+
+            {/* 25 nov 2026: alerta de recordatorios sin enviar -- vencidos
+                (deberían haber salido y no salieron todavía) o fallidos
+                (agotaron los reintentos). Solo se muestra si hay algo que
+                mirar, nunca "todo bien" para no sumar ruido. */}
+            {reminderHealth && (reminderHealth.overdueCount > 0 || reminderHealth.failedCount > 0) && (
+                <div className="bg-gradient-to-r from-rose-50 to-amber-50 border border-rose-200 rounded-2xl p-5 flex items-center justify-between gap-4 flex-wrap">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center shrink-0">
+                            <AlertTriangle className="text-rose-600" size={18} />
+                        </div>
+                        <div>
+                            <h4 className="font-bold text-[#0F172A] text-sm">
+                                {reminderHealth.overdueCount > 0 && `${reminderHealth.overdueCount} recordatorio(s) sin enviar`}
+                                {reminderHealth.overdueCount > 0 && reminderHealth.failedCount > 0 && ', '}
+                                {reminderHealth.failedCount > 0 && `${reminderHealth.failedCount} fallido(s)`}
+                            </h4>
+                            <p className="text-xs text-slate-500">Revisá y mandalos ahora en vez de esperar al próximo ciclo automático.</p>
+                        </div>
+                    </div>
+                    <button
+                        onClick={handleSendRemindersNow}
+                        disabled={sendingReminders}
+                        className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold shrink-0 flex items-center gap-2 disabled:opacity-60"
+                    >
+                        <Send size={14} /> {sendingReminders ? 'Enviando...' : 'Enviar Recordatorios Ahora'}
                     </button>
                 </div>
             )}
