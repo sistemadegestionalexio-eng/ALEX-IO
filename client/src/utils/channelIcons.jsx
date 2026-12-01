@@ -12,7 +12,7 @@
 //   mensaje cuando no hay `channel` resuelto (ej. vistas que solo tienen
 //   el texto crudo del mensaje, no el lead completo).
 import React from 'react';
-import { MessageCircle, Facebook, Instagram, Globe as GlobeIcon, Smartphone, Send } from 'lucide-react';
+import { MessageCircle, Facebook, Instagram, Globe as GlobeIcon, Smartphone, Send, Phone } from 'lucide-react';
 
 const CHANNEL_ICON = {
     whatsapp: MessageCircle,
@@ -26,6 +26,11 @@ const CHANNEL_ICON = {
     discord: MessageCircle,
     kakao: MessageCircle,
     qq: MessageCircle,
+    // 1 dic 2026: dialer -- el único canal que no es un mensaje entrante,
+    // es una llamada saliente del dialer de IA (ver crmProService.js,
+    // inferChannelFromInstanceId). Sin esto caía en el ícono/label de
+    // WhatsApp por default, que es justo lo que se estaba corrigiendo.
+    dialer: Phone,
 };
 
 const CHANNEL_LABEL = {
@@ -40,6 +45,7 @@ const CHANNEL_LABEL = {
     discord: 'Discord',
     kakao: 'Kakao',
     qq: 'QQ',
+    dialer: 'Llamada',
 };
 
 export function getChannelIcon(channel, size = 14) {

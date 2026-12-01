@@ -17,6 +17,33 @@ const VALID_TEMPERATURES = ['HOT', 'WARM', 'COLD'];
 // canal (messenger, instagram, telegram, line, discord, tiktok, kakao...).
 const PROVIDER_TO_CHANNEL = { baileys: 'whatsapp' };
 
+// 1 dic 2026 (hallazgo real auditando el CRM): whatsapp_sessions solo
+// tiene una fila por instancia de WhatsApp/Telegram/etc. REGISTRADA
+// explícitamente -- en producción cubre 8 de 30 instance_id distintos
+// que aparecen en `leads` hoy. El resto (Instagram, TikTok, Kakao,
+// webchat, el dialer saliente) caía sin querer en el default
+// 'whatsapp' de getLeads() de abajo, aunque el propio instance_id ya
+// delata el canal real (confirmado con los datos reales: instance_id
+// como "instagram_tenant_superadmin_..." o "multi_web_default" nunca
+// tienen fila en whatsapp_sessions porque esos canales no pasan por esa
+// tabla). Este fallback por patrón de texto es el segundo intento,
+// ANTES de caer a 'whatsapp' -- nunca se usa si ya hay match real en
+// whatsapp_sessions.
+function inferChannelFromInstanceId(instanceId) {
+    const id = String(instanceId || '').toLowerCase();
+    if (!id) return null;
+    if (id.includes('instagram')) return 'instagram';
+    if (id.includes('messenger') || id.includes('facebook')) return 'messenger';
+    if (id.includes('tiktok')) return 'tiktok';
+    if (id.includes('kakao')) return 'kakao';
+    if (id.includes('telegram')) return 'telegram';
+    if (id.includes('discord')) return 'discord';
+    if (id.includes('line_') || id.startsWith('line')) return 'line';
+    if (id === 'outbound_dialer') return 'dialer';
+    if (id.startsWith('multi_web') || id.includes('_web_') || id.includes('soporte_dashboard')) return 'webchat';
+    return null; // sin pista real -- que siga cayendo al default 'whatsapp' de siempre
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function mapTempToStage(temperature) {
@@ -87,7 +114,7 @@ async function getLeads(tenantId, { stage, search, limit = 50, offset = 0 } = {}
         const profile = profilesByJid[l.remote_jid];
         return {
             ...l,
-            channel: channelByInstance[l.instance_id] || 'whatsapp',
+            channel: channelByInstance[l.instance_id] || inferChannelFromInstanceId(l.instance_id) || 'whatsapp',
             // 5 agosto 2026: `leads.last_message` nunca lo escribe ningún
             // proceso real (confirmado con grep -- solo existe la columna,
             // ver sql/09_FIX_LEADS_SCHEMA.sql) -- el frontend
@@ -437,4 +464,4 @@ async function getPipelineSummary(tenantId) {
     return summary;
 }
 
-module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, setLeadTemperature, addNote, addTag, removeTag, setLeadAccessibilityFlag, reviewDetectedAccessibility, setFollowupOptOut, getPipelineSummary };
+module.exports = { getLeads, getLeadDetail, upsertLeadPro, moveStage, setLeadTemperature, addNote, addTag, removeTag, setLeadAccessibilityFlag, reviewDetectedAccessibility, setFollowupOptOut, getPipelineSummary, inferChannelFromInstanceId };
