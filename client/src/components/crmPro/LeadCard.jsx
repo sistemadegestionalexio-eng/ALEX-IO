@@ -23,6 +23,11 @@ export default function LeadCard({
   onReviewAccessibility,
   onEscalateToHuman,
   onToggleFollowUpOptOut,
+  // columns/channelLabels: nombres ya personalizados por el tenant (ver
+  // GET /api/crm/labels) -- default a los textos de siempre si no vienen,
+  // así los tests/usos existentes que no pasan estas props no cambian.
+  columns = COLUMNS,
+  channelLabels,
 }) {
   const badge = TEMP_BADGE[lead.temperature] || TEMP_BADGE.COLD;
   const BadgeIcon = badge.icon;
@@ -88,8 +93,8 @@ export default function LeadCard({
       )}
 
       <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-100">
-        <span title={`Llegó por ${getChannelLabel(lead.channel)}`} className="flex items-center gap-1 text-[10px] font-semibold text-slate-500 shrink-0">
-          {getChannelIcon(lead.channel, 12)} {getChannelLabel(lead.channel)}
+        <span title={`Llegó por ${getChannelLabel(lead.channel, channelLabels)}`} className="flex items-center gap-1 text-[10px] font-semibold text-slate-500 shrink-0">
+          {getChannelIcon(lead.channel, 12)} {getChannelLabel(lead.channel, channelLabels)}
         </span>
         <select
           value={lead.stage || 'new'}
@@ -98,7 +103,7 @@ export default function LeadCard({
           aria-label="Mover lead a otra columna manualmente"
           className="text-[10px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1 focus:outline-none focus:border-[#F97316] max-w-[110px]"
         >
-          {COLUMNS.map(c => (
+          {columns.map(c => (
             <option key={c.id} value={c.id}>{c.label}</option>
           ))}
         </select>

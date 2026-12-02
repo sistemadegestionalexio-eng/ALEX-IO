@@ -23,6 +23,8 @@ export default function KanbanColumn({
   onReviewAccessibility,
   onEscalateToHuman,
   onToggleFollowUpOptOut,
+  columns,
+  channelLabels,
 }) {
   return (
     <div
@@ -54,6 +56,8 @@ export default function KanbanColumn({
             onReviewAccessibility={onReviewAccessibility}
             onEscalateToHuman={onEscalateToHuman}
             onToggleFollowUpOptOut={onToggleFollowUpOptOut}
+            columns={columns}
+            channelLabels={channelLabels}
           />
         ))}
         {leads.length === 0 && (

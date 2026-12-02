@@ -6,6 +6,7 @@
 const express = require('express');
 const router = express.Router();
 const crm = require('../services/crmProService');
+const crmLabels = require('../services/crmLabelsService');
 
 const isProd = process.env.NODE_ENV === 'production';
 const safeMsg = (e, msg = 'Error interno') => isProd ? msg : (e.message || msg);
@@ -173,6 +174,30 @@ router.get('/pipeline', async (req, res) => {
   try {
     const summary = await crm.getPipelineSummary(req.tenant.id);
     res.json({ success: true, pipeline: summary });
+  } catch (e) {
+    res.status(500).json({ error: safeMsg(e) });
+  }
+});
+
+// GET /api/crm/labels — Nombres de columna del Kanban + nombres de canal
+// que ve este tenant (defaults si nunca los personalizó). Ver
+// sql/86_CRM_CUSTOM_LABELS.sql y crmLabelsService.js -- pedido explícito
+// del dueño de que estos textos no vengan fijos en el código.
+router.get('/labels', async (req, res) => {
+  try {
+    const labels = await crmLabels.getCrmLabels(req.tenant.id);
+    res.json({ success: true, ...labels });
+  } catch (e) {
+    res.status(500).json({ error: safeMsg(e) });
+  }
+});
+
+// POST /api/crm/labels — Guarda overrides parciales (body: { columns?, channels? })
+router.post('/labels', async (req, res) => {
+  try {
+    const { columns, channels } = req.body || {};
+    const labels = await crmLabels.setCrmLabels(req.tenant.id, { columns, channels });
+    res.json({ success: true, ...labels });
   } catch (e) {
     res.status(500).json({ error: safeMsg(e) });
   }

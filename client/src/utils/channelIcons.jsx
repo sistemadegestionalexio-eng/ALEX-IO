@@ -53,8 +53,14 @@ export function getChannelIcon(channel, size = 14) {
     return <Icon size={size} />;
 }
 
-export function getChannelLabel(channel) {
-    return CHANNEL_LABEL[String(channel || '').toLowerCase()] || 'WhatsApp';
+// labelOverrides: mapa { channel: 'texto' } que vino de
+// GET /api/crm/labels (business_settings.crm_labels.channels) -- 2 dic
+// 2026, el dueño pidió que estos textos sean configurables, no fijos en
+// el código. Sin overrides (o si el canal no está en el mapa) cae en el
+// default de siempre.
+export function getChannelLabel(channel, labelOverrides) {
+    const key = String(channel || '').toLowerCase();
+    return labelOverrides?.[key] || CHANNEL_LABEL[key] || 'WhatsApp';
 }
 
 // Fallback legacy -- mismo comportamiento que LiveChat.jsx's

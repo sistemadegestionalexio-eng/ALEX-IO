@@ -12,7 +12,7 @@ import { getChannelLabel } from '../../utils/channelIcons';
 //
 // Extraído de CrmProTab.jsx (refactor de estructura, sin cambio de
 // comportamiento) -- ver CLAUDE.md.
-export default function ConversationDrawer({ lead, onClose, onSetTemperature }) {
+export default function ConversationDrawer({ lead, onClose, onSetTemperature, channelLabels }) {
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [composeChannel, setComposeChannel] = useState(null);
@@ -167,7 +167,7 @@ export default function ConversationDrawer({ lead, onClose, onSetTemperature }) 
 
           {composeChannel && (
             <div className="mt-2.5 pt-2.5 border-t border-slate-100">
-              <p className="text-[10px] font-semibold text-slate-500 mb-1.5">Mensaje por {getChannelLabel(composeChannel)}</p>
+              <p className="text-[10px] font-semibold text-slate-500 mb-1.5">Mensaje por {getChannelLabel(composeChannel, channelLabels)}</p>
               <textarea
                 value={composeText}
                 onChange={(e) => setComposeText(e.target.value)}

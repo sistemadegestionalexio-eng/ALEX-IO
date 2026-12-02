@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Target, Users } from 'lucide-react';
+import { Target, Users, Settings } from 'lucide-react';
 import { fetchJsonWithApiFallback, getAuthHeaders } from '../api';
 import { supabase } from '../supabaseClient';
 import ConversationInsights from './ConversationInsights';
@@ -11,6 +11,22 @@ import FilterBar from './crmPro/FilterBar';
 import DealValueCard from './crmPro/DealValueCard';
 import GeneralReportModal from './crmPro/GeneralReportModal';
 import ConversationDrawer from './crmPro/ConversationDrawer';
+import CrmLabelsSettingsModal from './crmPro/CrmLabelsSettingsModal';
+
+// Canales que el CRM efectivamente puede detectar hoy (ver
+// crmProService.js::inferChannelFromInstanceId + whatsapp_sessions.provider)
+// -- no se incluyen line/discord/kakao/qq porque channelIcons.jsx los
+// soporta a nivel de ícono pero ALEX IO no tiene ninguna integración real
+// contra ellos todavía, mostrar un campo para renombrarlos sería confuso.
+const CRM_CHANNEL_KEYS = [
+  { id: 'whatsapp', label: 'WhatsApp' },
+  { id: 'messenger', label: 'Messenger' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'webchat', label: 'Web' },
+  { id: 'telegram', label: 'Telegram' },
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'dialer', label: 'Llamada' },
+];
 
 // Rediseño enterprise del CRM (ver plan: C:\Users\Admin2\.claude\plans\
 // elegant-pondering-babbage.md) -- tablero Kanban de 5 columnas, mapeadas
@@ -40,6 +56,27 @@ export default function CrmProTab() {
   const [conversationLead, setConversationLead] = useState(null);
   const [dragOverColumn, setDragOverColumn] = useState(null);
   const [draggingLeadId, setDraggingLeadId] = useState(null);
+  const [crmLabels, setCrmLabels] = useState({ columns: {}, channels: {} });
+  const [showLabelsSettings, setShowLabelsSettings] = useState(false);
+
+  const fetchCrmLabels = async () => {
+    try {
+      const { data } = await fetchJsonWithApiFallback('/api/crm/labels', {
+        headers: getAuthHeaders()
+      });
+      setCrmLabels({ columns: data.columns || {}, channels: data.channels || {} });
+    } catch (err) {
+      console.error('Error fetching CRM labels:', err);
+    }
+  };
+
+  // Columnas con el nombre que el tenant eligió (o el de siempre si nunca
+  // lo personalizó) -- id/accent nunca cambian, son lógica real ligada a
+  // leads.stage.
+  const displayColumns = useMemo(
+    () => COLUMNS.map(c => ({ ...c, label: crmLabels.columns[c.id] || c.label })),
+    [crmLabels.columns]
+  );
 
   const fetchGeneralReport = async () => {
     setShowGeneralReport(true);
@@ -111,6 +148,7 @@ export default function CrmProTab() {
   useEffect(() => {
     fetchLeads();
     fetchTenantIndustry();
+    fetchCrmLabels();
 
     const tenantId = localStorage.getItem('alex_io_tenant') || '';
     if (!tenantId || !supabase) return;
@@ -262,7 +300,7 @@ export default function CrmProTab() {
   const handleExportCSV = () => {
     const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const headers = ['Nombre', 'Teléfono', 'Email', 'Temperatura', 'Score', 'Etapa', 'Canal', 'Último mensaje'];
-    const stageLabel = (id) => COLUMNS.find(c => c.id === id)?.label || id;
+    const stageLabel = (id) => displayColumns.find(c => c.id === id)?.label || id;
     const rows = filteredLeads.map(l => [
       l.name || 'desconocido',
       l.phone ? `+${l.phone}` : '',
@@ -308,6 +346,13 @@ export default function CrmProTab() {
             <h1 className="text-3xl font-extrabold text-[#0F172A] tracking-tight">CRM Pro Pipeline</h1>
             <p className="text-slate-500 mt-1 text-sm">Gestión inteligente de leads calificados por IA.</p>
         </div>
+        <button
+          onClick={() => setShowLabelsSettings(true)}
+          title="Personalizar los nombres de las columnas y los canales"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-500 bg-white border border-slate-200 hover:bg-slate-50 transition-all"
+        >
+          <Settings size={14} /> Personalizar nombres
+        </button>
       </div>
 
       {/* Stats Header */}
@@ -373,7 +418,7 @@ export default function CrmProTab() {
         <div className="py-20 text-center text-slate-400 text-sm italic">No se encontraron leads en la base de datos.</div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-start">
-          {COLUMNS.map(col => (
+          {displayColumns.map(col => (
             <KanbanColumn
               key={col.id}
               column={col}
@@ -393,6 +438,8 @@ export default function CrmProTab() {
               onReviewAccessibility={handleReviewAccessibility}
               onEscalateToHuman={handleEscalateToHuman}
               onToggleFollowUpOptOut={handleToggleFollowUpOptOut}
+              columns={displayColumns}
+              channelLabels={crmLabels.channels}
             />
           ))}
         </div>
@@ -407,6 +454,19 @@ export default function CrmProTab() {
             lead={conversationLead}
             onClose={() => setConversationLead(null)}
             onSetTemperature={handleSetTemperature}
+            channelLabels={crmLabels.channels}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showLabelsSettings && (
+          <CrmLabelsSettingsModal
+            onClose={() => setShowLabelsSettings(false)}
+            columnDefs={COLUMNS}
+            channelKeys={CRM_CHANNEL_KEYS}
+            labels={crmLabels}
+            onSaved={setCrmLabels}
           />
         )}
       </AnimatePresence>
