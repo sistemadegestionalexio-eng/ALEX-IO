@@ -60,6 +60,15 @@ function resolveLeadPhone(remoteJid, extractedPhone, existingPhone, platform) {
     return existingPhone || null;
 }
 
+// 2 dic 2026: ver nota larga en processLeadAsync -- barrera determinística
+// para que el nombre del NEGOCIO/BOT (ej. "Kardagar") nunca se guarde como
+// si fuera el nombre del cliente, aunque la extracción por IA lo confunda.
+function isBotsOwnName(candidateName, ownNames) {
+    if (!candidateName || !Array.isArray(ownNames) || ownNames.length === 0) return false;
+    const normalized = String(candidateName).trim().toLowerCase();
+    return ownNames.some(n => String(n).trim().toLowerCase() === normalized);
+}
+
 /**
  * Analiza una conversación usando IA para extraer información de contacto e intención de compra.
  * @param {string} tenantId
@@ -84,22 +93,56 @@ async function processLeadAsync(tenantId, instanceId, remoteJid, messageHistory,
 
     try {
         const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
-        
+
+        // 2 dic 2026: el dueño reportó en producción real leads guardados
+        // con el nombre de su PROPIO negocio (ej. "Kardagar") en vez del
+        // nombre real del cliente. Causa real: el bot se auto-presenta con
+        // el nombre del negocio ("Eres Kardagar", ver alexBrain.js botName),
+        // esa auto-presentación queda en el historial como turno
+        // "assistant:", y gpt-4o-mini a veces la confunde con el nombre del
+        // cliente cuando este nunca dijo el suyo. Se busca el nombre propio
+        // del bot ANTES de la extracción para poder excluirlo explícitamente
+        // del prompt (ver ownNames más abajo) y, como segunda barrera
+        // determinística, descartarlo después aunque el modelo igual lo
+        // devuelva (ver chequeo post-extracción).
+        let ownNames = [];
+        let customCriteria = null;
+        try {
+            const { data: botConfig } = await supabase
+                .from('bot_configs')
+                .select('bot_name, company_name, hot_lead_criteria')
+                .eq('instance_id', instanceId)
+                .maybeSingle();
+            ownNames = [botConfig?.bot_name, botConfig?.company_name]
+                .filter(Boolean)
+                .map(n => String(n).trim())
+                .filter(n => n && n.toLowerCase() !== 'alex io');
+            if (botConfig && botConfig.hot_lead_criteria) {
+                customCriteria = botConfig.hot_lead_criteria;
+            }
+        } catch (e) {
+            console.warn('⚠️ [LeadProcessor] No se pudo cargar bot_configs (nombre propio / criterios):', e.message);
+        }
+
         // Extraemos solo los últimos 10 mensajes para dar contexto al modelo
         const recentHistory = messageHistory.slice(-10).map(m => `${m.role}: ${m.content}`).join('\n');
+
+        const ownNameWarning = ownNames.length
+            ? `\nIMPORTANTE: "${ownNames.join('" / "')}" es el nombre del NEGOCIO/BOT (los turnos "assistant:" se presentan así), NUNCA es el nombre del cliente. Si el cliente (turnos "user:") nunca dijo su propio nombre, "name" debe ser "desconocido" aunque "${ownNames[0]}" aparezca en la conversación.`
+            : '';
 
         const systemPrompt = `
 Eres un asistente de ventas experto analizando conversaciones de un chat. Tu objetivo es extraer la información clave del cliente y determinar su "Temperatura de Venta".
 Analiza la siguiente conversación y extrae un JSON con este formato exacto:
 {
   "is_lead": boolean (true si demostró interés real en un servicio o producto, false si solo saludó o es spam),
-  "name": string (el nombre del cliente si lo mencionó, o "desconocido"),
+  "name": string (el nombre del cliente -- turnos "user:" -- si lo mencionó, o "desconocido"),
   "email": string (el correo si lo mencionó, o null),
   "phone": string (el número de teléfono o WhatsApp real que el cliente haya escrito explícitamente en el chat, en cualquier formato, o null si nunca lo dio),
   "temperature": string ("HOT" si quiere comprar ya, "WARM" si tiene dudas pero está interesado, "COLD" si solo investiga o se queja),
   "summary": string (un resumen muy breve de 1 frase del interés del cliente)
 }
-
+${ownNameWarning}
 Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         `;
 
@@ -121,19 +164,13 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         const extraction = JSON.parse(response.choices[0].message.content);
         console.log(`🤖 [LeadProcessor] Extracción IA para ${remoteJid}:`, JSON.stringify(extraction));
 
-        // Obtener criterios personalizados de bot_configs para el tenant
-        let customCriteria = null;
-        try {
-            const { data: botConfig } = await supabase
-                .from('bot_configs')
-                .select('hot_lead_criteria')
-                .eq('instance_id', instanceId)
-                .maybeSingle();
-            if (botConfig && botConfig.hot_lead_criteria) {
-                customCriteria = botConfig.hot_lead_criteria;
-            }
-        } catch (e) {
-            console.warn('⚠️ [LeadProcessor] No se pudieron cargar los criterios personalizados:', e.message);
+        // Segunda barrera (determinística, no depende de que el modelo haya
+        // obedecido ownNameWarning): si lo único que "extrajo" como nombre
+        // del cliente es literalmente el nombre del propio negocio/bot, se
+        // descarta -- nunca se guarda el negocio como si fuera el cliente.
+        if (isBotsOwnName(extraction.name, ownNames)) {
+            console.warn(`⚠️ [LeadProcessor] Extracción devolvió el nombre propio del bot ("${extraction.name}") como nombre del cliente -- descartado.`);
+            extraction.name = 'desconocido';
         }
 
         // Calcular Lead Score usando scoringService (señales de urgencia, dolor, intención)
@@ -325,4 +362,4 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
     }
 }
 
-module.exports = { processLeadAsync, resolveLeadPhone };
+module.exports = { processLeadAsync, resolveLeadPhone, isBotsOwnName };
