@@ -505,4 +505,142 @@ router.patch('/admin/payouts/:id/approve', authenticateTenant, requireRole('SUPE
   }
 });
 
+// ─── POST /api/partners/provision-tenant ─────────────────────────────────────
+// 3 dic 2026: aprovisionamiento automático pedido por el dueño ("Opción B")
+// para que una plataforma externa (primer caso: VibeCloud) cree un tenant +
+// bot de ALEX IO para cada uno de SUS comercios en el momento del alta, sin
+// que el comercio toque nada -- VibeCloud guarda el snippet devuelto directo
+// en su `assistant_embed_json` (ver services/assistant_embed.py del lado de
+// VibeCloud, que ya espera exactamente esta forma: {"src", "attrs"}).
+//
+// Auth: mismo patrón que /health/ready (healthRoutes.js) -- un secreto
+// compartido por header, NO el JWT de partner (requirePartner arriba), porque
+// quien llama acá es un sistema externo, no una persona logueada. Fail-closed
+// en producción si falta la variable, igual que ADMIN_HEALTH_TOKEN.
+//
+// v1 deliberadamente simple: no hay tabla de idempotencia todavía -- si
+// VibeCloud llama dos veces para el mismo comercio, se crean dos tenants
+// distintos. Hasta que haga falta de verdad, es responsabilidad de quien
+// llama no reintentar sin control (igual que el resto de este archivo no
+// tenía ninguna defensa de reintento antes de este endpoint).
+const crypto = require('crypto');
+const { supabaseAdmin: supabaseAdminForProvisioning } = require('../services/supabaseClient');
+
+function requireProvisionToken(req, res, next) {
+  const expected = process.env.PARTNER_PROVISION_TOKEN;
+  if (expected) {
+    const provided = req.headers['x-provision-token'];
+    if (provided !== expected) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+  } else if (process.env.NODE_ENV === 'production') {
+    return res.status(503).json({ error: 'PARTNER_PROVISION_TOKEN no configurada' });
+  } else {
+    console.warn('⚠️ [Partners] PARTNER_PROVISION_TOKEN no configurada -- /provision-tenant sin protección (solo fuera de producción).');
+  }
+  next();
+}
+
+router.post('/provision-tenant', requireProvisionToken, async (req, res) => {
+  if (!supabaseAdminForProvisioning) {
+    return res.status(503).json({ error: 'Falta SUPABASE_SERVICE_ROLE_KEY' });
+  }
+
+  const { company_name, email, partner_slug, external_ref, plan } = req.body || {};
+  if (!company_name || !email) {
+    return res.status(400).json({ error: 'Faltan parámetros: company_name, email' });
+  }
+
+  try {
+    // 1. Cuenta de ALEX IO para este comercio -- nunca inicia sesión
+    // directamente acá, así que la contraseña es descartable.
+    const randomPassword = crypto.randomBytes(24).toString('base64url');
+    const { data: authData, error: authError } = await supabaseAdminForProvisioning.auth.admin.createUser({
+      email,
+      password: randomPassword,
+      email_confirm: true,
+      user_metadata: { role: 'TENANT', provisioned_by: partner_slug || 'vibecloud', external_ref: external_ref || null }
+    });
+    if (authError) return res.status(400).json({ error: authError.message });
+
+    const tenantId = authData.user.id;
+
+    const { error: insertUserError } = await supabaseAdminForProvisioning.from('users').upsert({
+      id: tenantId,
+      email,
+      full_name: company_name,
+      company_name,
+      plan: plan || 'starter',
+      subscription_status: 'active',
+      monthly_message_limit: 1000,
+      monthly_messages_used: 0
+    });
+    if (insertUserError) {
+      console.warn('[Partners] provision-tenant: error insertando en users:', insertUserError.message);
+    }
+
+    // 2. Un bot web por defecto -- mismo patrón de 3 inserts que
+    // POST /api/saas/bots (leadsAndBroadcast.js), canal 'webchat' en vez de
+    // 'baileys' porque esto es para el widget embebido en la tienda, no WhatsApp.
+    const instanceId = 'v5_' + crypto.randomUUID();
+    const { error: sessErr } = await supabaseAdminForProvisioning.from('whatsapp_sessions').insert({
+      session_id: instanceId,
+      instance_id: instanceId,
+      key_type: 'metadata',
+      key_id: 'status',
+      value: '{}',
+      tenant_id: tenantId,
+      company_name,
+      provider: 'webchat',
+      status: 'pending',
+      updated_at: new Date().toISOString()
+    });
+    if (sessErr) {
+      console.error('[Partners] provision-tenant: error creando whatsapp_sessions:', sessErr.message);
+      return res.status(500).json({ error: 'No se pudo crear el bot' });
+    }
+
+    try {
+      await supabaseAdminForProvisioning.from('bot_configs').insert({
+        instance_id: instanceId,
+        tenant_id: tenantId,
+        name: company_name,
+        provider: 'webchat'
+      });
+    } catch (cfgErr) {
+      console.warn('[Partners] provision-tenant: bot_configs insert falló (no crítico):', cfgErr.message);
+    }
+
+    try {
+      await supabaseAdminForProvisioning.from('bots').insert({
+        name: company_name,
+        tenant_id: tenantId
+      });
+    } catch (botErr) {
+      console.warn('[Partners] provision-tenant: bots insert falló (no crítico):', botErr.message);
+    }
+
+    await supabaseAdminForProvisioning.from('partner_audit_logs').insert({
+      action: 'provision_tenant',
+      metadata: { tenant_id: tenantId, instance_id: instanceId, company_name, partner_slug: partner_slug || 'vibecloud', external_ref: external_ref || null }
+    }).then(null, (e) => console.warn('[Partners] provision-tenant: audit log falló (no crítico):', e.message));
+
+    // Misma forma que espera services/assistant_embed.py del lado de
+    // VibeCloud: {"src": enlace https, "attrs": {data-*: valor corto}}.
+    const widgetHost = process.env.PUBLIC_WIDGET_HOST || 'https://alexio.online';
+    res.status(201).json({
+      success: true,
+      tenant_id: tenantId,
+      instance_id: instanceId,
+      embed: {
+        src: `${widgetHost}/widget.js`,
+        attrs: { 'data-tenant': tenantId, 'data-instance': instanceId }
+      }
+    });
+  } catch (e) {
+    console.error('[Partners] /provision-tenant error:', e.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
 module.exports = router;
