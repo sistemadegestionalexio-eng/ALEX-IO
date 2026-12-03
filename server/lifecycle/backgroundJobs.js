@@ -61,9 +61,18 @@ function startBackgroundProcessors() {
 
     // Recordatorios de pago/cobranza (ver plan en
     // elegant-pondering-babbage.md) -- mismo intervalo que el de citas.
+    //
+    // 3 dic 2026 (incidente Supabase "Unhealthy"/Conns Unavailable, Nano):
+    // arrancaba con setInterval(60000) justo después del de citas, así que
+    // las dos queries (cada una con su propio LEFT JOIN LATERAL embebido)
+    // quedaban en fase para siempre y pegaban contra Postgres en el mismo
+    // instante cada 60s. Los logs de Postgres mostraron "canceling
+    // statement due to statement timeout" repetido en la query de
+    // appointment_reminders durante esa ventana. Delay de arranque para
+    // desfasarlo del de citas -- no cambia la cadencia, solo la fase.
     try {
         const { startPaymentReminderProcessor } = require('../services/paymentReminderService');
-        startPaymentReminderProcessor(60000);
+        setTimeout(() => startPaymentReminderProcessor(60000), 20000);
     } catch (payRemErr) {
         console.error('❌ Failed to start payment reminder processor:', payRemErr.message);
     }
@@ -93,7 +102,7 @@ function startBackgroundProcessors() {
     // mismo intervalo que el de pagos.
     try {
         const { startCourseReminderProcessor } = require('../services/courseReminderService');
-        startCourseReminderProcessor(60000);
+        setTimeout(() => startCourseReminderProcessor(60000), 40000);
     } catch (courseRemErr) {
         console.error('❌ Failed to start course reminder processor:', courseRemErr.message);
     }
