@@ -50,6 +50,53 @@ services:
     # producción real: alexio.online/login?modo=prueba-gratis -- el link
     # de campaña de la sección "Plan Closer" -- daba "Not Found".
     routes:
+      # 4 dic 2026: día 3 del plan de 8 días -- el script
+      # client/scripts/prerender-seo.js (corre en el build, ver
+      # "postbuild" en client/package.json) escribe un index.html por
+      # ruta con el <head> real para crawlers que no ejecutan JS
+      # (WhatsApp, Facebook, Twitter/X, LinkedIn). Probado en local con
+      # "vite preview" (mismo server estático que usa este sitio): pedir
+      # /en/med-spas (SIN barra final, que es como están todos los
+      # enlaces del sitio) NO encuentra dist/en/med-spas/index.html y cae
+      # al fallback genérico de abajo -- solo funciona con barra final o
+      # con ".html" explícito. La doc de Render confirma que un archivo
+      # existente le gana a una regla de rewrite, pero no that resuelva
+      # un directorio sin barra como índice implícito -- así que en vez
+      # de depender de eso, cada ruta tiene su propia regla explícita,
+      # evaluada en orden ANTES del catch-all de la SPA.
+      - type: rewrite
+        source: /es
+        destination: /es/index.html
+      - type: rewrite
+        source: /en
+        destination: /en/index.html
+      - type: rewrite
+        source: /pt
+        destination: /pt/index.html
+      - type: rewrite
+        source: /en/med-spas
+        destination: /en/med-spas/index.html
+      - type: rewrite
+        source: /en/dentists
+        destination: /en/dentists/index.html
+      - type: rewrite
+        source: /en/real-estate
+        destination: /en/real-estate/index.html
+      - type: rewrite
+        source: /en/gyms
+        destination: /en/gyms/index.html
+      - type: rewrite
+        source: /pt/clinicas-de-estetica
+        destination: /pt/clinicas-de-estetica/index.html
+      - type: rewrite
+        source: /pt/dentistas
+        destination: /pt/dentistas/index.html
+      - type: rewrite
+        source: /pt/imobiliarias
+        destination: /pt/imobiliarias/index.html
+      - type: rewrite
+        source: /pt/academias
+        destination: /pt/academias/index.html
       - type: rewrite
         source: /*
         destination: /index.html
