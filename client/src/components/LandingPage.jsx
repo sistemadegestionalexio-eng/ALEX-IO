@@ -130,6 +130,16 @@ const LandingPage = () => {
   const [lang, setLang] = useState(() => langFromPath(location.pathname) || 'es');
   const [branding, setBranding] = useState(null);
 
+  // 4 dic 2026 -- selector de 3 estilos visuales (Cobalto/Noir/Ambar),
+  // mismo patron que el banner "Hecho con VibeCloud" de la propia landing
+  // de VibeCloud. Generados con Stitch (ver memoria de la sesion), no con
+  // Gemini -- a pedido explicito del dueño. Solo cambia tokens de color de
+  // :root (ver LandingPage.css), ningun componente necesita saber que el
+  // estilo cambio.
+  const [siteStyle, setSiteStyle] = useState(() => {
+    try { return localStorage.getItem('alexio_site_style') || 'ambar'; } catch { return 'ambar'; }
+  });
+
   // Si la URL cambia entre /es, /en y /pt (navegación, botón atrás,
   // click en un link hreflang), el idioma mostrado sigue a la URL.
   useEffect(() => {
@@ -194,6 +204,23 @@ const LandingPage = () => {
       .then(({ data }) => { if (data?.isWhiteLabel) setBranding(data); })
       .catch(() => {});
   }, []);
+
+  // El switcher de estilo es promocion propia de ALEX IO/VibeCloud -- un
+  // partner White Label (branding activo) nunca lo ve ni cambia sus
+  // colores, se queda con el look default que ya tenia.
+  useEffect(() => {
+    if (branding) return undefined;
+    document.documentElement.setAttribute('data-style', siteStyle);
+    try { localStorage.setItem('alexio_site_style', siteStyle); } catch {}
+    return () => document.documentElement.removeAttribute('data-style');
+  }, [siteStyle, branding]);
+
+  const STYLE_LABELS = { cobalto: 'Cobalto', noir: 'Noir', ambar: 'Ámbar' };
+  const STYLE_PHOTO = {
+    cobalto: { src: '/images/home-style-cobalto.jpg', caption: 'Pensado para inmobiliarias que no pueden perder un lead.' },
+    noir: { src: '/images/home-style-noir.jpg', caption: 'Pensado para clínicas estéticas que cuidan cada detalle.' },
+    ambar: { src: '/images/home-style-ambar.jpg', caption: 'Pensado para gimnasios que no quieren perder ni un prospecto.' }
+  };
 
   const brandName = branding?.brand_name || 'ALEX IO';
   const brandLogoUrl = branding?.logo_url || null;
@@ -286,7 +313,7 @@ const LandingPage = () => {
   const t = branding ? brandifyContent(rawT, brandName) : rawT;
 
   return (
-    <div className="landing-root" style={brandRootStyle}>
+    <div className={`landing-root${!branding ? ' with-style-banner' : ''}`} style={brandRootStyle}>
       <SeoHead
         title={t.seo.title}
         description={t.seo.description}
@@ -338,6 +365,24 @@ const LandingPage = () => {
           ]
         }}
       />
+
+      {!branding && (
+        <div className="style-banner">
+          <span>Esta web está hecha con VibeCloud. Pruébala en estilo:</span>
+          <div className="style-pills">
+            {['cobalto', 'noir', 'ambar'].map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={`style-pill${siteStyle === s ? ' active' : ''}`}
+                onClick={() => setSiteStyle(s)}
+              >
+                {STYLE_LABELS[s]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* NAV */}
       <nav id="nav">
@@ -474,17 +519,20 @@ const LandingPage = () => {
         )}
       </section>
 
-      {/* 4 dic 2026 -- prueba de la imagen generada con Gemini (mockup de
-          WhatsApp) para ver cómo queda en la página antes de decidir
-          dónde va definitivamente. Sin copy por idioma todavía -- es
-          solo para evaluar la ubicación visual en local. */}
-      <section className="section" style={{textAlign:'center'}}>
-        <img
-          src="/whatsapp-demo-mockup.png"
-          alt="ALEX IO respondiendo y agendando un turno por WhatsApp"
-          style={{maxWidth:'560px', width:'100%', borderRadius:'20px', boxShadow:'0 20px 60px rgba(0,0,0,0.35)'}}
-        />
-      </section>
+      {/* 4 dic 2026 -- reemplaza al mockup de chat duplicado (que a su vez
+          había reemplazado una foto generada con Gemini, rechazada por
+          parecer "hecha con IA"). Esta foto SÍ fue aprobada: generada con
+          Stitch junto con el rediseño de 3 estilos, una foto de negocio
+          real y distinta por estilo (Cobalto=inmobiliaria, Noir=clínica
+          estética, Ámbar=gimnasio), nunca el producto en sí -- el chat de
+          WhatsApp sigue siendo el mockup codeado de siempre, arriba en el
+          hero. No se muestra en sitios White Label (branding activo). */}
+      {!branding && (
+        <section className="style-photo-section">
+          <img src={STYLE_PHOTO[siteStyle].src} alt="" className="style-photo-img" />
+          <div className="style-photo-caption">{STYLE_PHOTO[siteStyle].caption}</div>
+        </section>
+      )}
 
       {lang !== 'es' ? (
         <>
