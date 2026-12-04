@@ -474,6 +474,18 @@ const LandingPage = () => {
         )}
       </section>
 
+      {/* 4 dic 2026 -- prueba de la imagen generada con Gemini (mockup de
+          WhatsApp) para ver cómo queda en la página antes de decidir
+          dónde va definitivamente. Sin copy por idioma todavía -- es
+          solo para evaluar la ubicación visual en local. */}
+      <section className="section" style={{textAlign:'center'}}>
+        <img
+          src="/whatsapp-demo-mockup.png"
+          alt="ALEX IO respondiendo y agendando un turno por WhatsApp"
+          style={{maxWidth:'560px', width:'100%', borderRadius:'20px', boxShadow:'0 20px 60px rgba(0,0,0,0.35)'}}
+        />
+      </section>
+
       {lang !== 'es' ? (
         <>
           {/* PRODUCTS / TIMELINE */}
