@@ -96,7 +96,7 @@ export default function WhiteLabelSettings({ partner, subTenants }) {
                     <div>
                         <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', marginBottom: 4 }}>Link de Registro (Tu Agencia)</div>
                         <div style={{ fontSize: 16, fontWeight: 'bold', color: '#3B82F6', marginTop: 8 }}>
-                            https://alexio.online/#/login?agency={partner?.referral_slug}
+                            https://alexio.online/login?agency={partner?.referral_slug}
                         </div>
                     </div>
                 </div>

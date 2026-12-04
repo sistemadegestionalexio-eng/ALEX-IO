@@ -102,7 +102,7 @@ const CloserTrialSection = ({ brandName = 'ALEX IO' }) => {
           </div>
         ) : (
           <a
-            href="/#/login?modo=prueba-gratis"
+            href="/login?modo=prueba-gratis"
             className="glass-btn"
             style={{ display: 'inline-block', padding: '18px 44px', fontSize: '15px', textDecoration: 'none' }}
           >
@@ -148,19 +148,11 @@ const LandingPage = () => {
   const brandColor = branding?.brand_color || null;
   const brandRootStyle = brandColor ? { '--gold': brandColor, '--gold2': brandColor, '--gold3': brandColor } : undefined;
 
-  // 15 sep 2026: la app usa HashRouter -- un link de campaña compartido
-  // como path plano (.../login?modo=prueba-gratis, sin el # antes de
-  // /login) hace que el router nunca vea esa ruta (hash vacío = "/") y
-  // esta misma LandingPage es lo que termina renderizando. Red de
-  // seguridad: si alguien llega así (ads viejos, alguien tipeando la URL
-  // a mano), se redirige una sola vez al formato correcto con hash.
-  useEffect(() => {
-    if (window.location.hash) return; // ya viene con hash, nada que arreglar
-    const plainParams = new URLSearchParams(window.location.search);
-    if (plainParams.get('modo') === 'prueba-gratis') {
-      window.location.replace('/#/login?modo=prueba-gratis');
-    }
-  }, []);
+  // 4 dic 2026: la app pasó de HashRouter a BrowserRouter -- un link de
+  // campaña como .../login?modo=prueba-gratis ya es una ruta real que el
+  // router matchea directo, no hace falta ninguna red de seguridad acá
+  // (la tenía antes, cuando esa misma URL caía siempre en "/" por el hash
+  // vacío). Se retira este efecto, que ya no tiene nada que corregir.
 
   useEffect(() => {
     const handleScroll = () => {

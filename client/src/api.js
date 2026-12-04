@@ -113,8 +113,8 @@ export const fetchWithApiFallback = async (path, options = {}) => {
 
           // Important: do NOT force reload() here, it can trigger repeated mount/unmount
           // loops while multiple requests fail simultaneously.
-          if (typeof window !== 'undefined' && !window.location.hash.includes('/login')) {
-            window.location.replace(`${window.location.pathname}#/login`);
+          if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+            window.location.replace('/login');
           }
         }
       }
