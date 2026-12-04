@@ -468,3 +468,121 @@
             margin-top: 32px;
           }
         }
+
+        /* 4 dic 2026 -- selector de 3 estilos visuales (Cobalto/Noir/Ambar),
+           generados con Stitch junto con el rediseño completo (no con
+           Gemini -- pedido explícito del dueño), replicando el patrón del
+           propio banner "Hecho con VibeCloud" de la landing de VibeCloud.
+           Cada bloque solo redefine los tokens de :root que ya existen
+           arriba (--bg/--tx/--gold/etc.) -- ningún componente de abajo
+           necesita enterarse de que el estilo cambió. Colores tomados
+           directo del HTML real que generó Stitch para cada variante, no
+           inventados a mano. Ámbar == paleta default de arriba, por eso no
+           tiene bloque propio. */
+        :root { --banner-h: 0px; }
+
+        :root[data-style="cobalto"] {
+          --gold:#1E3A8A;
+          --gold2:#172554;
+          --gold3:#3B5BDB;
+          --gold-glow:rgba(30,58,138,0.35);
+          --gold-dim:rgba(30,58,138,0.06);
+          --gold-mid:rgba(30,58,138,0.15);
+          --bg:#F8FAFC;
+          --bg2:#F1F5F9;
+          --bg3:#E2E8F0;
+          --tx:#0F172A;
+          --tm:#334155;
+          --td:#64748B;
+          --glass:rgba(15,23,42,0.03);
+          --glass-h:rgba(15,23,42,0.05);
+        }
+
+        :root[data-style="noir"] {
+          --gold:#FF6A00;
+          --gold2:#E05E00;
+          --gold3:#FF8A33;
+          --gold-glow:rgba(255,106,0,0.35);
+          --gold-dim:rgba(255,106,0,0.08);
+          --gold-mid:rgba(255,106,0,0.18);
+          --bg:#0B0B0C;
+          --bg2:#141416;
+          --bg3:#232326;
+          --tx:#FAFAFA;
+          --tm:#D4D4D8;
+          --td:#A1A1AA;
+          --glass:rgba(255,255,255,0.04);
+          --glass-h:rgba(255,255,255,0.07);
+        }
+
+        .style-banner {
+          position: fixed;
+          top: 0; left: 0; right: 0;
+          z-index: 102;
+          min-height: 38px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 12px;
+          flex-wrap: wrap;
+          background: var(--bg2);
+          border-bottom: 1px solid var(--bg3);
+          font-family: var(--fm);
+          font-size: 11px;
+          color: var(--tm);
+          padding: 8px 16px;
+          text-align: center;
+        }
+        .landing-root.with-style-banner { --banner-h: 38px; }
+        .style-pills { display: inline-flex; gap: 6px; }
+        .style-pill {
+          padding: 4px 14px;
+          border-radius: 100px;
+          border: 1px solid var(--bg3);
+          background: transparent;
+          color: var(--tm);
+          font-family: var(--fm);
+          font-size: 11px;
+          cursor: pointer;
+          transition: all .2s;
+        }
+        .style-pill:hover { border-color: var(--gold); color: var(--tx); }
+        .style-pill.active { background: var(--gold); border-color: var(--gold); color: #fff; }
+
+        .landing-root.with-style-banner nav { top: var(--banner-h); }
+        .landing-root.with-style-banner .hero { padding-top: calc(120px + var(--banner-h)); }
+
+        .style-photo-section {
+          position: relative;
+          width: 100%;
+          height: 440px;
+          overflow: hidden;
+        }
+        .style-photo-img {
+          width: 100%; height: 100%;
+          object-fit: cover;
+          display: block;
+        }
+        .style-photo-caption {
+          position: absolute;
+          left: 5vw; bottom: 36px;
+          max-width: 520px;
+          font-family: var(--ff);
+          font-weight: 800;
+          font-size: clamp(20px, 2.4vw, 32px);
+          line-height: 1.15;
+          color: #fff;
+          text-shadow: 0 2px 16px rgba(0,0,0,0.55);
+        }
+        .style-photo-section::after {
+          content: '';
+          position: absolute; inset: 0;
+          background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.65) 100%);
+          pointer-events: none;
+        }
+
+        @media (max-width: 768px) {
+          .landing-root.with-style-banner .hero{padding-top:calc(140px + var(--banner-h));}
+          .style-banner { font-size: 10px; }
+          .style-photo-section { height: 280px; }
+        }
