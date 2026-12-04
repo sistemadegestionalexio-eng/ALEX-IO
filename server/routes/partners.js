@@ -643,4 +643,111 @@ router.post('/provision-tenant', requireProvisionToken, async (req, res) => {
   }
 });
 
+// ─── PARTNER API: Inbox nativo para cualquier plataforma externa ─────────────
+// 4 dic 2026, a pedido del dueño ("una sola API de ALEX IO para todos"): en
+// vez de que el comercio de un partner tenga que loguearse en el dashboard de
+// ALEX IO (otra marca, otra contraseña) para ver sus chats, el partner puede
+// construir su propia bandeja nativa llamando esta API con el mismo
+// `x-provision-token` que ya usa /provision-tenant, pasando el `tenant_id`
+// que ese endpoint le devolvió. Mismos datos y mismas tablas que usa el
+// dashboard real (saas/conversationsMemoriesRoutes.js, leadsAndBroadcast.js,
+// saas/messagingRoutes.js) -- no es un modelo de datos paralelo, solo una
+// puerta de entrada distinta a los mismos datos, escopeada por tenant_id de
+// la URL en vez de por sesión.
+//
+// v1 deliberadamente simple (mismo criterio que /provision-tenant arriba):
+// cualquier caller con el token compartido puede pedir cualquier tenant_id,
+// no solo los que él mismo provisionó -- no hay todavía una tabla que ligue
+// tenant_id -> partner_slug para validar esa pertenencia. Mismo modelo de
+// confianza que ya existe (el token ya permite crear tenants libremente);
+// endurecer esto es una decisión aparte del dueño si hace falta más adelante.
+const { activeSessions } = require('../services/whatsapp/whatsappRuntimeState');
+
+// GET /api/partners/tenants/:tenant_id/conversations
+router.get('/tenants/:tenant_id/conversations', requireProvisionToken, async (req, res) => {
+  try {
+    const { tenant_id } = req.params;
+    const limit = Number(req.query.limit) || 50;
+    const { data, error } = await supabase.rpc('get_conversations', {
+      p_tenant_id: tenant_id,
+      p_limit: limit
+    });
+    if (error) throw error;
+    res.json({ conversations: data || [] });
+  } catch (err) {
+    console.error('[Partners] tenants/:tenant_id/conversations error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
+// GET /api/partners/tenants/:tenant_id/messages?instance_id=&remote_jid=&limit=
+router.get('/tenants/:tenant_id/messages', requireProvisionToken, async (req, res) => {
+  try {
+    const { tenant_id } = req.params;
+    const { instance_id, remote_jid, limit = 50 } = req.query;
+
+    let query = supabase
+      .from('messages')
+      .select('id, instance_id, tenant_id, remote_jid, direction, message_type, content, created_at')
+      .eq('tenant_id', tenant_id)
+      .order('created_at', { ascending: false })
+      .limit(Number(limit));
+
+    if (instance_id) query = query.eq('instance_id', instance_id);
+    if (remote_jid) query = query.eq('remote_jid', remote_jid);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    res.json({ success: true, messages: data || [] });
+  } catch (err) {
+    console.error('[Partners] tenants/:tenant_id/messages error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
+// POST /api/partners/tenants/:tenant_id/messages/send  { instanceId, remoteJid, text }
+// A diferencia de /api/saas/messages/send (LiveChat del dashboard), esta
+// versión NO auto-traduce con IA (Gemini/OpenAI) -- v1 simple, texto plano
+// tal cual lo manda el partner. Se puede agregar después si hace falta.
+router.post('/tenants/:tenant_id/messages/send', requireProvisionToken, async (req, res) => {
+  try {
+    const { tenant_id } = req.params;
+    const { instanceId, remoteJid, text } = req.body || {};
+    if (!instanceId || !remoteJid || !text) {
+      return res.status(400).json({ error: 'Faltan parámetros: instanceId, remoteJid, text' });
+    }
+
+    // Confirma que ese instance_id realmente pertenece al tenant_id pedido
+    // -- sin esto, cualquier instanceId adivinado mandaría mensajes como
+    // si fueran de otro tenant.
+    const { data: session } = await supabase
+      .from('whatsapp_sessions')
+      .select('instance_id')
+      .eq('instance_id', instanceId)
+      .eq('tenant_id', tenant_id)
+      .maybeSingle();
+    if (!session) return res.status(404).json({ error: 'instanceId no pertenece a ese tenant_id' });
+
+    const adapter = activeSessions.get(instanceId);
+    if (!adapter) return res.status(404).json({ error: 'El bot no está en línea' });
+
+    await adapter.sendMessage(remoteJid, text);
+
+    await supabase.from('messages').insert({
+      instance_id: instanceId,
+      tenant_id,
+      remote_jid: remoteJid,
+      direction: 'OUTBOUND',
+      message_type: 'text',
+      content: text
+    });
+
+    res.json({ success: true, text });
+  } catch (err) {
+    console.error('[Partners] tenants/:tenant_id/messages/send error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
 module.exports = router;
