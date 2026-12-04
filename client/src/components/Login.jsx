@@ -157,7 +157,8 @@ export default function Login() {
             try {
                 // Determine if we are under a White Label custom domain or have an ?agency=slug param
                 const urlParams = new URLSearchParams(window.location.search);
-                // Hash router fix: The search params might be empty if we're using /#/login?agency=...
+                // 4 dic 2026: fallback a location.hash solo por links viejos (pre-BrowserRouter)
+                // tipo /#/login?agency=... que puedan seguir circulando; el formato real hoy es /login?agency=...
                 const hashStr = window.location.hash;
                 const urlObj = new URL(window.location.href);
                 let slug = urlObj.searchParams.get('agency') || 
@@ -216,7 +217,7 @@ export default function Login() {
         try {
             const { error } = await supabase.auth.signInWithOAuth({
                 provider: 'google',
-                options: { redirectTo: window.location.origin + '/#/dashboard' }
+                options: { redirectTo: window.location.origin + '/dashboard' }
             });
             if (error) throw error;
         } catch (error) {
@@ -248,7 +249,7 @@ export default function Login() {
             if (isResetting) {
                 const normalizedEmail = email.trim().toLowerCase();
                 const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-                    redirectTo: window.location.origin + '/#/login',
+                    redirectTo: window.location.origin + '/login',
                 });
                 if (error) throw error;
                 showMsg('✅ ¡Link de recuperación enviado! Revisá tu casilla de email.', 'success');

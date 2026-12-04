@@ -20,7 +20,14 @@ export default function AcceptInvite() {
     const [submitting, setSubmitting] = useState(false);
 
     useEffect(() => {
-        const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
+        // 4 dic 2026: la app pasó de HashRouter a BrowserRouter -- el link real
+        // ahora es /accept-invite?token=... (va en location.search). El fallback
+        // a location.hash queda solo por los links de invitación ya enviados por
+        // email antes de este cambio, con el formato viejo /#/accept-invite?token=...
+        const plainParams = new URLSearchParams(window.location.search);
+        const params = plainParams.get('token')
+            ? plainParams
+            : new URLSearchParams(window.location.hash.split('?')[1] || '');
         const t = params.get('token');
         setToken(t);
 

@@ -1,4 +1,4 @@
-import { HashRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
 import { AuthProvider } from './auth/AuthContext';
@@ -8,6 +8,7 @@ const Login = lazy(() => import('./components/Login'));
 const AcceptInvite = lazy(() => import('./components/AcceptInvite'));
 const LandingPage = lazy(() => import('./components/LandingPage'));
 const ComparisonPage = lazy(() => import('./components/ComparisonPage'));
+const VerticalLandingPage = lazy(() => import('./components/VerticalLandingPage'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const OnboardingWizard = lazy(() => import('./components/Onboarding/OnboardingWizard'));
 const PaymentSetup = lazy(() => import('./components/PaymentSetup'));
@@ -389,6 +390,12 @@ function App() {
               />
 
               <Route path="/" element={<LandingPage />} />
+              {/* 4 dic 2026: /es, /en, /pt -- mismo LandingPage, lang tomado de
+                  la URL (ver LandingPage.jsx). "/" sigue existiendo tal cual
+                  (es el mismo contenido que /es, canonical apunta a /es). */}
+              <Route path="/es" element={<LandingPage />} />
+              <Route path="/en" element={<LandingPage />} />
+              <Route path="/pt" element={<LandingPage />} />
               <Route path="/tutor/:tenantId" element={<StudentApp />} />
               <Route path="/entrevistas/:tenantId" element={<InterviewCoachApp />} />
               <Route path="/ia-gratis-de-whatsapp-vs-alexio" element={<ComparisonPage pageKey="ia-gratis-whatsapp" />} />
@@ -396,6 +403,17 @@ function App() {
               <Route path="/comparativas/alexio-vs-cliengo" element={<ComparisonPage pageKey="vs-cliengo" />} />
               <Route path="/comparativas/alexio-vs-whaticket" element={<ComparisonPage pageKey="vs-whaticket" />} />
               <Route path="/comparativas/alexio-vs-wati" element={<ComparisonPage pageKey="vs-wati" />} />
+              {/* 4 dic 2026: landings de adquisición por vertical (copy real
+                  de server/config/plans.js + capacidades confirmadas, ver
+                  data/verticalPagesContent.js) -- en: EE.UU., pt: Brasil. */}
+              <Route path="/en/med-spas" element={<VerticalLandingPage pageKey="en/med-spas" />} />
+              <Route path="/en/dentists" element={<VerticalLandingPage pageKey="en/dentists" />} />
+              <Route path="/en/real-estate" element={<VerticalLandingPage pageKey="en/real-estate" />} />
+              <Route path="/en/gyms" element={<VerticalLandingPage pageKey="en/gyms" />} />
+              <Route path="/pt/clinicas-de-estetica" element={<VerticalLandingPage pageKey="pt/clinicas-de-estetica" />} />
+              <Route path="/pt/dentistas" element={<VerticalLandingPage pageKey="pt/dentistas" />} />
+              <Route path="/pt/imobiliarias" element={<VerticalLandingPage pageKey="pt/imobiliarias" />} />
+              <Route path="/pt/academias" element={<VerticalLandingPage pageKey="pt/academias" />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
             <BotManager />

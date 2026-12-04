@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import SeoHead from './SeoHead';
 import SignupVerification from './SignupVerification';
 import { fetchJsonWithApiFallback } from '../api';
@@ -102,7 +102,7 @@ const CloserTrialSection = ({ brandName = 'ALEX IO' }) => {
           </div>
         ) : (
           <a
-            href="/#/login?modo=prueba-gratis"
+            href="/login?modo=prueba-gratis"
             className="glass-btn"
             style={{ display: 'inline-block', padding: '18px 44px', fontSize: '15px', textDecoration: 'none' }}
           >
@@ -114,10 +114,62 @@ const CloserTrialSection = ({ brandName = 'ALEX IO' }) => {
   );
 };
 
+// 4 dic 2026: los 3 idiomas que ya tienen URL propia para SEO (hreflang,
+// indexación separada) -- fr/de siguen existiendo solo como idioma de
+// UI (selector), sin ruta propia todavía, ver día 4+ del plan de 8 días.
+const URL_LANGS = ['es', 'en', 'pt'];
+
+const langFromPath = (pathname) => {
+  const seg = pathname.split('/').filter(Boolean)[0];
+  return URL_LANGS.includes(seg) ? seg : null;
+};
+
 const LandingPage = () => {
   const navigate = useNavigate();
-  const [lang, setLang] = useState('es');
+  const location = useLocation();
+  const [lang, setLang] = useState(() => langFromPath(location.pathname) || 'es');
   const [branding, setBranding] = useState(null);
+
+  // Si la URL cambia entre /es, /en y /pt (navegación, botón atrás,
+  // click en un link hreflang), el idioma mostrado sigue a la URL.
+  useEffect(() => {
+    const urlLang = langFromPath(location.pathname);
+    if (urlLang) setLang(urlLang);
+  }, [location.pathname]);
+
+  // El selector de idioma: para es/en/pt (con ruta propia) navega a esa
+  // URL, para que la SPA y el SEO queden consistentes. fr/de no tienen
+  // ruta propia aún -- se quedan como antes, solo cambian el estado.
+  const handleLangChange = (newLang) => {
+    if (URL_LANGS.includes(newLang)) {
+      navigate(`/${newLang}`);
+    } else {
+      setLang(newLang);
+    }
+  };
+
+  // 4 dic 2026 -- día 4 del plan: unifica los 6 CTA de esta página en un
+  // solo handler. Mismo motivo que en VerticalLandingPage.jsx (día 2):
+  // el widget de chat (`open-alex-chat`) tiene el mensaje de bienvenida
+  // hardcodeado en español sin importar el idioma del visitante, así que
+  // para en/fr/de/pt se usa el link real de WhatsApp en su lugar. Se
+  // mantiene el widget para 'es' (sin cambios, comportamiento ya probado)
+  // y para cualquier partner White Label (`branding` seteado) -- el
+  // número de WhatsApp de abajo es el de ALEX IO, no el del partner.
+  const WA_MESSAGE_BY_LANG = {
+    en: "Hi! I'd like to know more about ALEX IO.",
+    fr: "Bonjour ! J'aimerais en savoir plus sur ALEX IO.",
+    de: 'Hallo! Ich möchte mehr über ALEX IO erfahren.',
+    pt: 'Olá! Gostaria de saber mais sobre a ALEX IO.'
+  };
+  const handleCtaClick = () => {
+    if (lang === 'es' || branding) {
+      window.dispatchEvent(new CustomEvent('open-alex-chat'));
+      return;
+    }
+    const msg = WA_MESSAGE_BY_LANG[lang] || WA_MESSAGE_BY_LANG.en;
+    window.open(`https://wa.me/541151043050?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
 
   // 5 nov 2026: a pedido del dueño -- un partner White Label (ej. FEBA)
   // con `custom_domain` configurado ve SU logo/nombre/color acá, no los
@@ -148,19 +200,11 @@ const LandingPage = () => {
   const brandColor = branding?.brand_color || null;
   const brandRootStyle = brandColor ? { '--gold': brandColor, '--gold2': brandColor, '--gold3': brandColor } : undefined;
 
-  // 15 sep 2026: la app usa HashRouter -- un link de campaña compartido
-  // como path plano (.../login?modo=prueba-gratis, sin el # antes de
-  // /login) hace que el router nunca vea esa ruta (hash vacío = "/") y
-  // esta misma LandingPage es lo que termina renderizando. Red de
-  // seguridad: si alguien llega así (ads viejos, alguien tipeando la URL
-  // a mano), se redirige una sola vez al formato correcto con hash.
-  useEffect(() => {
-    if (window.location.hash) return; // ya viene con hash, nada que arreglar
-    const plainParams = new URLSearchParams(window.location.search);
-    if (plainParams.get('modo') === 'prueba-gratis') {
-      window.location.replace('/#/login?modo=prueba-gratis');
-    }
-  }, []);
+  // 4 dic 2026: la app pasó de HashRouter a BrowserRouter -- un link de
+  // campaña como .../login?modo=prueba-gratis ya es una ruta real que el
+  // router matchea directo, no hace falta ninguna red de seguridad acá
+  // (la tenía antes, cuando esa misma URL caía siempre en "/" por el hash
+  // vacío). Se retira este efecto, que ya no tiene nada que corregir.
 
   useEffect(() => {
     const handleScroll = () => {
@@ -244,10 +288,17 @@ const LandingPage = () => {
   return (
     <div className="landing-root" style={brandRootStyle}>
       <SeoHead
-        title={lang === 'es' ? t.seo.title : undefined}
-        description={lang === 'es' ? t.seo.description : undefined}
-        canonical={lang === 'es' ? t.seo.canonical : undefined}
-        jsonLd={lang === 'es' ? {
+        title={t.seo.title}
+        description={t.seo.description}
+        canonical={`https://alexio.online/${URL_LANGS.includes(lang) ? lang : 'es'}`}
+        locale={lang}
+        alternates={[
+          { hreflang: 'es', href: 'https://alexio.online/es' },
+          { hreflang: 'en', href: 'https://alexio.online/en' },
+          { hreflang: 'pt', href: 'https://alexio.online/pt' },
+          { hreflang: 'x-default', href: 'https://alexio.online/es' }
+        ]}
+        jsonLd={{
           '@context': 'https://schema.org',
           '@graph': [
             {
@@ -271,16 +322,21 @@ const LandingPage = () => {
                 { '@type': 'Offer', name: 'Enterprise', price: '297', priceCurrency: 'USD', url: 'https://alexio.online/#inversion' }
               ]
             },
-            {
+            // 4 dic 2026: t.faq.items solo existe en el bloque `es` de
+            // landingPageContent.js -- antes esto no explotaba en en/fr/de/pt
+            // porque el jsonLd entero quedaba gateado a lang==='es' (el bug
+            // que este cambio corrige). Ahora que SeoHead recibe jsonLd
+            // siempre, el bloque FAQPage se agrega solo cuando hay FAQ real.
+            ...(t.faq?.items ? [{
               '@type': 'FAQPage',
               mainEntity: t.faq.items.map(item => ({
                 '@type': 'Question',
                 name: item.q,
                 acceptedAnswer: { '@type': 'Answer', text: item.a }
               }))
-            }
+            }] : [])
           ]
-        } : null}
+        }}
       />
 
       {/* NAV */}
@@ -292,7 +348,7 @@ const LandingPage = () => {
           <div style={{position:'relative', display:'inline-block'}}>
             <select
               value={lang}
-              onChange={e => setLang(e.target.value)}
+              onChange={e => handleLangChange(e.target.value)}
               style={{
                 background:'var(--bg2)',
                 border:'1px solid var(--gold-mid)',
@@ -333,7 +389,7 @@ const LandingPage = () => {
               <button 
                 className="btn-gd" 
                 style={{padding:'18px 44px', fontSize:'14px'}}
-                onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}
+                onClick={handleCtaClick}
               >
                 {t.btns[0]}
               </button>
@@ -392,13 +448,13 @@ const LandingPage = () => {
               </div>
               <div className="chat-input-wrapper">
                 <input type="text" placeholder={t.chatDemo?.input} readOnly />
-                <button type="button" className="send-btn" onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>
+                <button type="button" className="send-btn" onClick={handleCtaClick}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
                 </button>
               </div>
               <button 
                 className="chat-cta-btn"
-                onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}
+                onClick={handleCtaClick}
               >
                 {t.chatDemo?.cta}
               </button>
@@ -416,6 +472,18 @@ const LandingPage = () => {
             ))}
           </div>
         )}
+      </section>
+
+      {/* 4 dic 2026 -- prueba de la imagen generada con Gemini (mockup de
+          WhatsApp) para ver cómo queda en la página antes de decidir
+          dónde va definitivamente. Sin copy por idioma todavía -- es
+          solo para evaluar la ubicación visual en local. */}
+      <section className="section" style={{textAlign:'center'}}>
+        <img
+          src="/whatsapp-demo-mockup.png"
+          alt="ALEX IO respondiendo y agendando un turno por WhatsApp"
+          style={{maxWidth:'560px', width:'100%', borderRadius:'20px', boxShadow:'0 20px 60px rgba(0,0,0,0.35)'}}
+        />
       </section>
 
       {lang !== 'es' ? (
@@ -563,7 +631,7 @@ const LandingPage = () => {
                   <li key={fIdx} className="price-feature">{feat}</li>
                 ))}
               </ul>
-              <button className="price-btn" onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>
+              <button className="price-btn" onClick={handleCtaClick}>
                 {t.pricing.cta}
               </button>
             </div>
@@ -600,7 +668,7 @@ const LandingPage = () => {
           <section className="section" style={{textAlign:'center', background:'var(--bg2)'}}>
             <h2 className="sec-h" style={{fontSize:'clamp(52px,7vw,96px)'}}>{t.cta.h}</h2>
             <p className="cta-p" style={{fontSize:'17px', color:'var(--tm)', maxWidth:'500px', margin:'40px auto'}}>{t.cta.p}</p>
-            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>{t.cta.btn}</button>
+            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={handleCtaClick}>{t.cta.btn}</button>
           </section>
         </>
       ) : (
@@ -618,7 +686,7 @@ const LandingPage = () => {
             <p style={{fontSize:'18px', fontWeight:700, maxWidth:'620px', margin:'0 auto 24px'}}>{t.closing.p1}</p>
             <p style={{fontSize:'16px', color:'var(--tm)', maxWidth:'560px', margin:'0 auto 4px'}}>{t.closing.p2}</p>
             <p style={{fontSize:'16px', color:'var(--tm)', maxWidth:'560px', margin:'0 auto 32px'}}>{t.closing.p3}</p>
-            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>{t.closing.btn}</button>
+            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={handleCtaClick}>{t.closing.btn}</button>
             <p style={{fontSize:'14px', fontWeight:800, color:'var(--gold)', marginTop:'36px', fontFamily:'var(--fm)', letterSpacing:'.02em'}}>{t.closing.tagline}</p>
           </section>
 
@@ -633,9 +701,13 @@ const LandingPage = () => {
             <AlexIoLogo size={38} logoUrl={brandLogoUrl} borderColor={brandColor} alt={brandName} />
           </div>
           <div style={{display:'flex', gap:'20px', flexWrap:'wrap', justifyContent:'center'}}>
-            <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Política de Privacidad</a>
-            <a href="/condicionesdelservicio/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Condiciones del Servicio</a>
-            <a href="/eliminaciondedatosdelusuario/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Eliminación de Datos</a>
+            {/* 4 dic 2026 -- día 4: las etiquetas siguen al idioma de la
+                página (antes decían "Política de Privacidad" también para
+                en/fr/de/pt); los documentos en sí solo existen en español
+                hoy -- no se tradujo el contenido legal, solo el link. */}
+            <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>{t.footer.privacy}</a>
+            <a href="/condicionesdelservicio/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>{t.footer.terms}</a>
+            <a href="/eliminaciondedatosdelusuario/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>{t.footer.dataDeletion}</a>
           </div>
           <div style={{fontFamily:'var(--fm)', fontSize:'9px', color:'var(--td)'}}>© 2026 {branding ? brandName : 'ALEX IO SYSTEMS'}</div>
         </div>

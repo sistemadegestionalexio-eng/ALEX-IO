@@ -86,7 +86,7 @@ export default function AgencySubPanel({ partner }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, gridColumn: 'span 2' }}>
             <label style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13 }}>Dominio Personalizado (Ej. app.miagencia.com)</label>
             <input type="text" value={customDomain} onChange={e => setCustomDomain(e.target.value)} placeholder="Opcional. Si no tienes uno, usa el link base con tu código de referido." style={{ padding: 10, background: '#000', border: '1px solid #333', color: '#fff', borderRadius: 8 }} />
-            <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)' }}>Tus clientes verán tu marca al entrar a: {customDomain ? `https://${customDomain}` : `https://app.alex.io/#/login?agency=${partner.referral_slug}`}</span>
+            <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)' }}>Tus clientes verán tu marca al entrar a: {customDomain ? `https://${customDomain}` : `https://app.alex.io/login?agency=${partner.referral_slug}`}</span>
           </div>
           <div style={{ gridColumn: 'span 2', textAlign: 'right' }}>
             <button type="submit" disabled={savingSettings} style={{ padding: '10px 20px', background: brandColor, color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 'bold' }}>
