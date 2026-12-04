@@ -148,6 +148,29 @@ const LandingPage = () => {
     }
   };
 
+  // 4 dic 2026 -- día 4 del plan: unifica los 6 CTA de esta página en un
+  // solo handler. Mismo motivo que en VerticalLandingPage.jsx (día 2):
+  // el widget de chat (`open-alex-chat`) tiene el mensaje de bienvenida
+  // hardcodeado en español sin importar el idioma del visitante, así que
+  // para en/fr/de/pt se usa el link real de WhatsApp en su lugar. Se
+  // mantiene el widget para 'es' (sin cambios, comportamiento ya probado)
+  // y para cualquier partner White Label (`branding` seteado) -- el
+  // número de WhatsApp de abajo es el de ALEX IO, no el del partner.
+  const WA_MESSAGE_BY_LANG = {
+    en: "Hi! I'd like to know more about ALEX IO.",
+    fr: "Bonjour ! J'aimerais en savoir plus sur ALEX IO.",
+    de: 'Hallo! Ich möchte mehr über ALEX IO erfahren.',
+    pt: 'Olá! Gostaria de saber mais sobre a ALEX IO.'
+  };
+  const handleCtaClick = () => {
+    if (lang === 'es' || branding) {
+      window.dispatchEvent(new CustomEvent('open-alex-chat'));
+      return;
+    }
+    const msg = WA_MESSAGE_BY_LANG[lang] || WA_MESSAGE_BY_LANG.en;
+    window.open(`https://wa.me/541151043050?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
+
   // 5 nov 2026: a pedido del dueño -- un partner White Label (ej. FEBA)
   // con `custom_domain` configurado ve SU logo/nombre/color acá, no los
   // de ALEX IO.
@@ -366,7 +389,7 @@ const LandingPage = () => {
               <button 
                 className="btn-gd" 
                 style={{padding:'18px 44px', fontSize:'14px'}}
-                onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}
+                onClick={handleCtaClick}
               >
                 {t.btns[0]}
               </button>
@@ -425,13 +448,13 @@ const LandingPage = () => {
               </div>
               <div className="chat-input-wrapper">
                 <input type="text" placeholder={t.chatDemo?.input} readOnly />
-                <button type="button" className="send-btn" onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>
+                <button type="button" className="send-btn" onClick={handleCtaClick}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
                 </button>
               </div>
               <button 
                 className="chat-cta-btn"
-                onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}
+                onClick={handleCtaClick}
               >
                 {t.chatDemo?.cta}
               </button>
@@ -596,7 +619,7 @@ const LandingPage = () => {
                   <li key={fIdx} className="price-feature">{feat}</li>
                 ))}
               </ul>
-              <button className="price-btn" onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>
+              <button className="price-btn" onClick={handleCtaClick}>
                 {t.pricing.cta}
               </button>
             </div>
@@ -633,7 +656,7 @@ const LandingPage = () => {
           <section className="section" style={{textAlign:'center', background:'var(--bg2)'}}>
             <h2 className="sec-h" style={{fontSize:'clamp(52px,7vw,96px)'}}>{t.cta.h}</h2>
             <p className="cta-p" style={{fontSize:'17px', color:'var(--tm)', maxWidth:'500px', margin:'40px auto'}}>{t.cta.p}</p>
-            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>{t.cta.btn}</button>
+            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={handleCtaClick}>{t.cta.btn}</button>
           </section>
         </>
       ) : (
@@ -651,7 +674,7 @@ const LandingPage = () => {
             <p style={{fontSize:'18px', fontWeight:700, maxWidth:'620px', margin:'0 auto 24px'}}>{t.closing.p1}</p>
             <p style={{fontSize:'16px', color:'var(--tm)', maxWidth:'560px', margin:'0 auto 4px'}}>{t.closing.p2}</p>
             <p style={{fontSize:'16px', color:'var(--tm)', maxWidth:'560px', margin:'0 auto 32px'}}>{t.closing.p3}</p>
-            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={() => window.dispatchEvent(new CustomEvent('open-alex-chat'))}>{t.closing.btn}</button>
+            <button className="btn-gd" style={{padding:'18px 44px', fontSize:'15px'}} onClick={handleCtaClick}>{t.closing.btn}</button>
             <p style={{fontSize:'14px', fontWeight:800, color:'var(--gold)', marginTop:'36px', fontFamily:'var(--fm)', letterSpacing:'.02em'}}>{t.closing.tagline}</p>
           </section>
 
@@ -666,9 +689,13 @@ const LandingPage = () => {
             <AlexIoLogo size={38} logoUrl={brandLogoUrl} borderColor={brandColor} alt={brandName} />
           </div>
           <div style={{display:'flex', gap:'20px', flexWrap:'wrap', justifyContent:'center'}}>
-            <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Política de Privacidad</a>
-            <a href="/condicionesdelservicio/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Condiciones del Servicio</a>
-            <a href="/eliminaciondedatosdelusuario/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>Eliminación de Datos</a>
+            {/* 4 dic 2026 -- día 4: las etiquetas siguen al idioma de la
+                página (antes decían "Política de Privacidad" también para
+                en/fr/de/pt); los documentos en sí solo existen en español
+                hoy -- no se tradujo el contenido legal, solo el link. */}
+            <a href="/politicadeprivacidad/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>{t.footer.privacy}</a>
+            <a href="/condicionesdelservicio/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>{t.footer.terms}</a>
+            <a href="/eliminaciondedatosdelusuario/" style={{color:'var(--tm)', textDecoration:'none', fontSize:'11px', transition:'color .2s'}} onMouseEnter={e=>e.target.style.color='var(--gold)'} onMouseLeave={e=>e.target.style.color='var(--tm)'}>{t.footer.dataDeletion}</a>
           </div>
           <div style={{fontFamily:'var(--fm)', fontSize:'9px', color:'var(--td)'}}>© 2026 {branding ? brandName : 'ALEX IO SYSTEMS'}</div>
         </div>

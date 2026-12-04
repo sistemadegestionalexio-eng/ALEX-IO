@@ -109,6 +109,7 @@ export const landingPageContent = {
         tagline: 'ALEX IO — IA que no solo responde. Vende.'
       },
       access: 'Comienza Ahora',
+      footer: { privacy: 'Política de Privacidad', terms: 'Condiciones del Servicio', dataDeletion: 'Eliminación de Datos' },
       pricing: {
         promoBadge: '🔥 Precios de lanzamiento',
         title: '🔥 Precios — de lanzamiento',
@@ -119,7 +120,7 @@ export const landingPageContent = {
         limitDesc: 'al mes por canal',
         convs: 'mensajes',
         cta: 'Empezar ahora',
-        freeNote: 'Empezá gratis con 200 mensajes en total: 1 bot, WhatsApp (Baileys) y bot en tu web.',
+        freeNote: 'Empezá gratis con 200 mensajes en total: 1 bot, WhatsApp (QR) y bot en tu web.',
         plans: [
           {
             title: 'Starter',
@@ -128,7 +129,7 @@ export const landingPageContent = {
             desc: 'Para profesionales y negocios chicos que quieren automatizar sus primeros canales.',
             features: [
               '1 Bot de IA con conocimiento de tu negocio',
-              'Canales: WhatsApp (Baileys y oficial) + Bot en tu web',
+              'Canales: WhatsApp (QR y oficial) + Bot en tu web',
               'Base de conocimientos propia (RAG)',
               'Soporte por email'
             ]
@@ -140,7 +141,7 @@ export const landingPageContent = {
             desc: 'Para negocios en crecimiento que necesitan centralizar canales y cerrar más ventas.',
             features: [
               'Hasta 5 Bots de IA activos',
-              'Canales: WhatsApp (Baileys y oficial) + Bot en tu web + Instagram y Facebook + Discord + Telegram + Email',
+              'Canales: WhatsApp (QR y oficial) + Bot en tu web + Instagram y Facebook + Discord + Telegram + Email',
               'CRM nativo con lead scoring automático',
               'Auditoría inteligente en segundo plano',
               'Soporte prioritario 24/7',
@@ -266,6 +267,7 @@ export const landingPageContent = {
         btn: 'I want to automate my sales now' 
       },
       access: 'Get Started',
+      footer: { privacy: 'Privacy Policy', terms: 'Terms of Service', dataDeletion: 'Data Deletion' },
       pricing: {
         promoBadge: '🔥 Launch pricing',
         title: '🔥 Prices — Launch pricing',
@@ -276,7 +278,7 @@ export const landingPageContent = {
         limitDesc: 'per month, per channel',
         convs: 'messages',
         cta: 'Get Started Now',
-        freeNote: 'Start free with 200 messages in total: 1 bot, WhatsApp (Baileys) and a web bot.',
+        freeNote: 'Start free with 200 messages in total: 1 bot, WhatsApp (QR) and a web bot.',
         plans: [
           {
             title: 'Starter',
@@ -285,7 +287,7 @@ export const landingPageContent = {
             desc: 'For professionals and small businesses looking to automate their first channels.',
             features: [
               '1 Active AI Bot',
-              'Channels: WhatsApp (Baileys and official) + Web bot',
+              'Channels: WhatsApp (QR and official) + Web bot',
               'Own Knowledge Base (RAG)',
               'Standard email support'
             ]
@@ -297,7 +299,7 @@ export const landingPageContent = {
             desc: 'For growing businesses that need to centralize channels and close more sales.',
             features: [
               'Up to 5 Active AI Bots',
-              'Channels: WhatsApp (Baileys and official) + Web bot + Instagram and Facebook + Discord + Telegram + Email',
+              'Channels: WhatsApp (QR and official) + Web bot + Instagram and Facebook + Discord + Telegram + Email',
               'Native CRM with auto lead scoring',
               'Intelligent background auditing',
               '24/7 priority support',
@@ -421,6 +423,7 @@ export const landingPageContent = {
         btn: 'Je veux automatiser mes ventes maintenant' 
       },
       access: 'Démarrer',
+      footer: { privacy: 'Politique de confidentialité', terms: "Conditions d'utilisation", dataDeletion: 'Suppression des données' },
       pricing: {
         promoBadge: '🔥 Tarifs de lancement',
         title: '🔥 Tarifs — de lancement',
@@ -431,7 +434,7 @@ export const landingPageContent = {
         limitDesc: 'par mois et par canal',
         convs: 'messages',
         cta: 'Commencer maintenant',
-        freeNote: 'Commencez gratuitement avec 200 messages au total : 1 bot, WhatsApp (Baileys) et un bot sur votre site.',
+        freeNote: 'Commencez gratuitement avec 200 messages au total : 1 bot, WhatsApp (QR) et un bot sur votre site.',
         plans: [
           {
             title: 'Starter',
@@ -440,7 +443,7 @@ export const landingPageContent = {
             desc: 'Pour les professionnels et petites entreprises qui souhaitent automatiser leurs premiers canaux.',
             features: [
               '1 Bot d’IA avec connaissance de votre entreprise',
-              'Canaux : WhatsApp (Baileys et officiel) + Bot sur votre site web',
+              'Canaux : WhatsApp (QR et officiel) + Bot sur votre site web',
               'Base de connaissances propre (RAG)',
               'Soutien par e-mail standard'
             ]
@@ -452,7 +455,7 @@ export const landingPageContent = {
             desc: 'Pour les entreprises en croissance qui ont besoin de centraliser leurs canaux et de conclure plus de ventes.',
             features: [
               'Jusqu’à 5 Bots d’IA actifs',
-              'Canaux : WhatsApp (Baileys et officiel) + Bot sur votre site web + Instagram et Facebook + Discord + Telegram + Email',
+              'Canaux : WhatsApp (QR et officiel) + Bot sur votre site web + Instagram et Facebook + Discord + Telegram + Email',
               'CRM natif avec lead scoring automatique',
               'Audit intelligent en arrière-plan',
               'Support prioritaire 24h/24, 7j/7',
@@ -573,6 +576,7 @@ export const landingPageContent = {
         btn: 'Ich will meinen Vertrieb jetzt automatisieren' 
       },
       access: 'Starten',
+      footer: { privacy: 'Datenschutzrichtlinie', terms: 'Nutzungsbedingungen', dataDeletion: 'Datenlöschung' },
       pricing: {
         promoBadge: '🔥 Einführungspreise',
         title: '🔥 Preise — Einführungspreise',
@@ -583,7 +587,7 @@ export const landingPageContent = {
         limitDesc: 'pro Monat und Kanal',
         convs: 'Nachrichten',
         cta: 'Jetzt starten',
-        freeNote: 'Starten Sie kostenlos mit insgesamt 200 Nachrichten: 1 Bot, WhatsApp (Baileys) und ein Web-Bot.',
+        freeNote: 'Starten Sie kostenlos mit insgesamt 200 Nachrichten: 1 Bot, WhatsApp (QR) und ein Web-Bot.',
         plans: [
           {
             title: 'Starter',
@@ -592,7 +596,7 @@ export const landingPageContent = {
             desc: 'Für Freiberufler und kleine Unternehmen, die ihre ersten Kanäle automatisieren möchten.',
             features: [
               '1 aktiver KI-Bot mit Unternehmenswissen',
-              'Kanäle: WhatsApp (Baileys und offiziell) + Web-Bot',
+              'Kanäle: WhatsApp (QR und offiziell) + Web-Bot',
               'Eigene Wissensdatenbank (RAG)',
               'Standard-E-Mail-Support'
             ]
@@ -604,7 +608,7 @@ export const landingPageContent = {
             desc: 'Für wachsende Unternehmen, die Kanäle zentralisieren und mehr Verkäufe abschließen müssen.',
             features: [
               'Bis zu 5 aktive KI-Bots',
-              'Kanäle: WhatsApp (Baileys und offiziell) + Web-Bot + Instagram und Facebook + Discord + Telegram + E-Mail',
+              'Kanäle: WhatsApp (QR und offiziell) + Web-Bot + Instagram und Facebook + Discord + Telegram + E-Mail',
               'Natives CRM mit automatischem Lead Scoring',
               'Intelligentes Hintergrund-Audit',
               'Priorisierter Support rund um die Uhr, 7 Tage die Woche',
@@ -725,6 +729,7 @@ export const landingPageContent = {
         btn: 'Quero automatizar minhas vendas agora' 
       },
       access: 'Começar',
+      footer: { privacy: 'Política de Privacidade', terms: 'Termos de Serviço', dataDeletion: 'Exclusão de Dados' },
       pricing: {
         promoBadge: '🔥 Preços de lançamento',
         title: '🔥 Preços — de lançamento',
@@ -735,7 +740,7 @@ export const landingPageContent = {
         limitDesc: 'por mês, por canal',
         convs: 'mensagens',
         cta: 'Começar Agora',
-        freeNote: 'Comece grátis com 200 mensagens no total: 1 bot, WhatsApp (Baileys) e um bot no seu site.',
+        freeNote: 'Comece grátis com 200 mensagens no total: 1 bot, WhatsApp (QR) e um bot no seu site.',
         plans: [
           {
             title: 'Starter',
@@ -744,7 +749,7 @@ export const landingPageContent = {
             desc: 'Para profissionais e pequenas empresas que buscam automatizar seus primeiros canais.',
             features: [
               '1 Bot de IA ativo com conhecimento da sua empresa',
-              'Canais: WhatsApp (Baileys e oficial) + Bot no seu site',
+              'Canais: WhatsApp (QR e oficial) + Bot no seu site',
               'Base de conhecimento própria (RAG)',
               'Suporte básico por e-mail'
             ]
@@ -756,7 +761,7 @@ export const landingPageContent = {
             desc: 'Para empresas em crescimento que precisam centralizar canais e fechar mais vendas.',
             features: [
               'Até 5 Bots de IA ativos',
-              'Canais: WhatsApp (Baileys e oficial) + Bot no seu site + Instagram e Facebook + Discord + Telegram + E-mail',
+              'Canais: WhatsApp (QR e oficial) + Bot no seu site + Instagram e Facebook + Discord + Telegram + E-mail',
               'CRM nativo com lead scoring automático',
               'Auditoria inteligente em segundo plano',
               'Suporte prioritário 24/7',
