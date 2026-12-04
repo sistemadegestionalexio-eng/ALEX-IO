@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import SeoHead from './SeoHead';
 import SignupVerification from './SignupVerification';
 import { fetchJsonWithApiFallback } from '../api';
@@ -114,10 +114,39 @@ const CloserTrialSection = ({ brandName = 'ALEX IO' }) => {
   );
 };
 
+// 4 dic 2026: los 3 idiomas que ya tienen URL propia para SEO (hreflang,
+// indexación separada) -- fr/de siguen existiendo solo como idioma de
+// UI (selector), sin ruta propia todavía, ver día 4+ del plan de 8 días.
+const URL_LANGS = ['es', 'en', 'pt'];
+
+const langFromPath = (pathname) => {
+  const seg = pathname.split('/').filter(Boolean)[0];
+  return URL_LANGS.includes(seg) ? seg : null;
+};
+
 const LandingPage = () => {
   const navigate = useNavigate();
-  const [lang, setLang] = useState('es');
+  const location = useLocation();
+  const [lang, setLang] = useState(() => langFromPath(location.pathname) || 'es');
   const [branding, setBranding] = useState(null);
+
+  // Si la URL cambia entre /es, /en y /pt (navegación, botón atrás,
+  // click en un link hreflang), el idioma mostrado sigue a la URL.
+  useEffect(() => {
+    const urlLang = langFromPath(location.pathname);
+    if (urlLang) setLang(urlLang);
+  }, [location.pathname]);
+
+  // El selector de idioma: para es/en/pt (con ruta propia) navega a esa
+  // URL, para que la SPA y el SEO queden consistentes. fr/de no tienen
+  // ruta propia aún -- se quedan como antes, solo cambian el estado.
+  const handleLangChange = (newLang) => {
+    if (URL_LANGS.includes(newLang)) {
+      navigate(`/${newLang}`);
+    } else {
+      setLang(newLang);
+    }
+  };
 
   // 5 nov 2026: a pedido del dueño -- un partner White Label (ej. FEBA)
   // con `custom_domain` configurado ve SU logo/nombre/color acá, no los
@@ -236,10 +265,17 @@ const LandingPage = () => {
   return (
     <div className="landing-root" style={brandRootStyle}>
       <SeoHead
-        title={lang === 'es' ? t.seo.title : undefined}
-        description={lang === 'es' ? t.seo.description : undefined}
-        canonical={lang === 'es' ? t.seo.canonical : undefined}
-        jsonLd={lang === 'es' ? {
+        title={t.seo.title}
+        description={t.seo.description}
+        canonical={`https://alexio.online/${URL_LANGS.includes(lang) ? lang : 'es'}`}
+        locale={lang}
+        alternates={[
+          { hreflang: 'es', href: 'https://alexio.online/es' },
+          { hreflang: 'en', href: 'https://alexio.online/en' },
+          { hreflang: 'pt', href: 'https://alexio.online/pt' },
+          { hreflang: 'x-default', href: 'https://alexio.online/es' }
+        ]}
+        jsonLd={{
           '@context': 'https://schema.org',
           '@graph': [
             {
@@ -263,16 +299,21 @@ const LandingPage = () => {
                 { '@type': 'Offer', name: 'Enterprise', price: '297', priceCurrency: 'USD', url: 'https://alexio.online/#inversion' }
               ]
             },
-            {
+            // 4 dic 2026: t.faq.items solo existe en el bloque `es` de
+            // landingPageContent.js -- antes esto no explotaba en en/fr/de/pt
+            // porque el jsonLd entero quedaba gateado a lang==='es' (el bug
+            // que este cambio corrige). Ahora que SeoHead recibe jsonLd
+            // siempre, el bloque FAQPage se agrega solo cuando hay FAQ real.
+            ...(t.faq?.items ? [{
               '@type': 'FAQPage',
               mainEntity: t.faq.items.map(item => ({
                 '@type': 'Question',
                 name: item.q,
                 acceptedAnswer: { '@type': 'Answer', text: item.a }
               }))
-            }
+            }] : [])
           ]
-        } : null}
+        }}
       />
 
       {/* NAV */}
@@ -284,7 +325,7 @@ const LandingPage = () => {
           <div style={{position:'relative', display:'inline-block'}}>
             <select
               value={lang}
-              onChange={e => setLang(e.target.value)}
+              onChange={e => handleLangChange(e.target.value)}
               style={{
                 background:'var(--bg2)',
                 border:'1px solid var(--gold-mid)',

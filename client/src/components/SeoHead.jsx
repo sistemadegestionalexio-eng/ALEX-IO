@@ -28,8 +28,14 @@ function upsertLink(rel, href) {
   return el;
 }
 
+// 4 dic 2026: `og:locale` quedaba fijo en 'es_LA' sin importar el idioma
+// real de la página -- lo mapeamos a partir de `locale` (bcp47 simple:
+// 'es'/'en'/'pt'), con el mismo default de siempre si no se pasa nada.
+const OG_LOCALE_BY_LANG = { es: 'es_LA', en: 'en_US', pt: 'pt_BR', fr: 'fr_FR', de: 'de_DE' };
+
 /**
- * Bloque de SEO por ruta (title/description/canonical/OG/Twitter/JSON-LD).
+ * Bloque de SEO por ruta (title/description/canonical/hreflang/OG/
+ * Twitter/JSON-LD).
  *
  * No usa `react-helmet-async` a propósito -- esa librería programa su
  * commit al DOM real vía `requestAnimationFrame`, que solo dispara con
@@ -41,9 +47,16 @@ function upsertLink(rel, href) {
  * Como en esta app nunca hay más de una instancia de <SeoHead> montada
  * a la vez (una por ruta), no hace falta lógica de "merge" entre pares
  * -- cada corrida limpia sus propios tags antes de escribir los nuevos.
+ *
+ * `alternates`: array opcional de {hreflang, href} -- un <link
+ * rel="alternate" hreflang="..."> por entrada (incluida la propia
+ * página, como pide la spec). Varias entradas pueden compartir el
+ * mismo `rel="alternate"`, así que se identifican por el par
+ * rel+hreflang, no solo por rel.
  */
-const SeoHead = ({ title, description, canonical, ogImage = 'https://alexio.online/og-image.png', jsonLd }) => {
+const SeoHead = ({ title, description, canonical, ogImage = 'https://alexio.online/og-image.png', locale = 'es', alternates, jsonLd }) => {
   const jsonLdKey = jsonLd ? JSON.stringify(jsonLd) : null;
+  const alternatesKey = alternates && alternates.length ? JSON.stringify(alternates) : null;
 
   useEffect(() => {
     if (title) document.title = title;
@@ -57,9 +70,22 @@ const SeoHead = ({ title, description, canonical, ogImage = 'https://alexio.onli
       upsertMeta('property', 'og:title', title),
       upsertMeta('property', 'og:description', description),
       hasContent ? upsertMeta('property', 'og:image', ogImage) : null,
-      hasContent ? upsertMeta('property', 'og:locale', 'es_LA') : null,
+      hasContent ? upsertMeta('property', 'og:locale', OG_LOCALE_BY_LANG[locale] || OG_LOCALE_BY_LANG.es) : null,
       hasContent ? upsertMeta('name', 'twitter:card', 'summary_large_image') : null
     ];
+
+    const altEls = (alternates || []).map(({ hreflang, href }) => {
+      if (!href || !hreflang) return null;
+      let el = document.head.querySelector(`link[rel="alternate"][hreflang="${hreflang}"]`);
+      if (!el) {
+        el = document.createElement('link');
+        el.setAttribute('rel', 'alternate');
+        el.setAttribute('hreflang', hreflang);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('href', href);
+      return el;
+    });
 
     let scriptEl = null;
     if (jsonLdKey) {
@@ -72,9 +98,10 @@ const SeoHead = ({ title, description, canonical, ogImage = 'https://alexio.onli
     return () => {
       document.title = DEFAULT_TITLE;
       els.forEach(el => el?.parentNode?.removeChild(el));
+      altEls.forEach(el => el?.parentNode?.removeChild(el));
       scriptEl?.parentNode?.removeChild(scriptEl);
     };
-  }, [title, description, canonical, ogImage, jsonLdKey]);
+  }, [title, description, canonical, ogImage, locale, alternatesKey, jsonLdKey]);
 
   return null;
 };

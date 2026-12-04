@@ -177,6 +177,14 @@ export const landingPageContent = {
       }
     },
     en: {
+      // 4 dic 2026: faltaba por completo -- LandingPage.jsx le pasaba a
+      // SeoHead siempre `undefined` para todo lo que no fuera 'es' (bug
+      // de origen), así que nunca hizo falta este bloque hasta ahora.
+      seo: {
+        title: 'WhatsApp AI Chatbot for Your Business | ALEX IO',
+        description: 'AI sales agent for WhatsApp: answers, qualifies and follows up with customers, 24/7. Try it free.',
+        canonical: 'https://alexio.online/en'
+      },
       badge: 'We use it in our own businesses',
       h1: ['Every unanswered message', 'is a customer leaving', 'for your competitor.'],
       sub: 'ALEX IO answers, qualifies and closes customers on WhatsApp, Instagram and Email — 24 hours a day, without you touching anything.',
@@ -324,6 +332,14 @@ export const landingPageContent = {
       }
     },
     fr: {
+      // 4 dic 2026: fr no tiene ruta propia (/fr) todavía -- canonical
+      // apunta a la raíz, que es donde hoy se puede llegar a este idioma
+      // (selector), para no declarar una URL indexable que no existe.
+      seo: {
+        title: 'Chatbot WhatsApp avec IA pour votre entreprise | ALEX IO',
+        description: 'Agent commercial IA pour WhatsApp : répond, qualifie et assure le suivi des clients, 24h/24. Essai gratuit.',
+        canonical: 'https://alexio.online/'
+      },
       badge: 'Nous l\'utilisons dans nos propres entreprises',
       h1: ['Chaque message sans réponse', 'est un client qui part', 'chez votre concurrent.'],
       sub: 'ALEX IO répond, qualifie et convertit les clients sur WhatsApp, Instagram et Email — 24h/24, sans que vous ayez à intervenir.',
@@ -470,6 +486,12 @@ export const landingPageContent = {
       }
     },
     de: {
+      // 4 dic 2026: de tampoco tiene ruta propia todavía -- mismo criterio que fr.
+      seo: {
+        title: 'WhatsApp KI-Chatbot für Ihr Unternehmen | ALEX IO',
+        description: 'KI-Vertriebsassistent für WhatsApp: antwortet, qualifiziert und folgt bei Kunden nach, 24/7. Kostenlos testen.',
+        canonical: 'https://alexio.online/'
+      },
       badge: 'Wir nutzen es in unseren eigenen Unternehmen',
       h1: ['Jede unbeantwortete Nachricht', 'ist ein Kunde, der geht', '– direkt zu Ihrer Konkurrenz.'],
       sub: 'ALEX IO beantwortet, qualifiziert und gewinnt Kunden auf WhatsApp, Instagram und per E-Mail – rund um die Uhr, ohne Ihr Zutun.',
@@ -617,6 +639,11 @@ export const landingPageContent = {
       }
     },
     pt: {
+      seo: {
+        title: 'Chatbot de WhatsApp com IA para o seu negócio | ALEX IO',
+        description: 'Agente de vendas com IA para WhatsApp: responde, qualifica e faz follow-up com clientes, 24 horas por dia. Experimente grátis.',
+        canonical: 'https://alexio.online/pt'
+      },
       badge: 'Nós usamos nos nossos próprios negócios',
       h1: ['Cada mensagem sem resposta', 'é um cliente que vai embora', 'para o seu concorrente.'],
       sub: 'O ALEX IO responde, qualifica e fecha clientes no WhatsApp, Instagram e E-mail — 24 horas por dia, sem você precisar fazer nada.',
