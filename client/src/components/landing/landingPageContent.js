@@ -13,7 +13,8 @@ export const landingPageContent = {
       badge: 'Lo usamos en nuestros propios negocios',
       h1: ['Cada mensaje sin respuesta', 'es un cliente que se va', 'con tu competencia.'],
       sub: 'ALEX IO responde, califica y cierra clientes en WhatsApp, Instagram y Email — las 24 horas, sin que toques nada.',
-      p: 'Vende, cobra, agenda, atiende, da soporte y trabaja en tus grupos de WhatsApp. Y más.',
+      p: 'Vende, cobra, agenda, atiende, da soporte y trabaja en tus grupos de WhatsApp y Más.',
+      pMore: 'Y más: recupera leads fríos con el módulo de campañas y traduce tus conversaciones en vivo por Live Chat.',
       btns: ['Quiero automatizar mis ventas', 'Ver cómo funciona en 2 minutos →'],
       problem: {
         title: 'Lo que pasa cuando no respondés a tiempo',
@@ -189,7 +190,8 @@ export const landingPageContent = {
       badge: 'We use it in our own businesses',
       h1: ['Every unanswered message', 'is a customer leaving', 'for your competitor.'],
       sub: 'ALEX IO answers, qualifies and closes customers on WhatsApp, Instagram and Email — 24 hours a day, without you touching anything.',
-      p: 'ALEX IO answers, qualifies, and converts customers automatically on WhatsApp and social media, 24/7.',
+      p: 'It sells, collects, books appointments, supports customers, and even works inside your WhatsApp groups. And more.',
+      pMore: 'More: it recovers cold leads through the campaigns module and translates your live chat conversations in real time.',
       mini: [
         { icon: '⚡', txt: 'Responds in seconds, not hours' },
         { icon: '📈', txt: 'Qualifies leads and schedules appointments automatically' },
@@ -345,7 +347,8 @@ export const landingPageContent = {
       badge: 'Nous l\'utilisons dans nos propres entreprises',
       h1: ['Chaque message sans réponse', 'est un client qui part', 'chez votre concurrent.'],
       sub: 'ALEX IO répond, qualifie et convertit les clients sur WhatsApp, Instagram et Email — 24h/24, sans que vous ayez à intervenir.',
-      p: 'ALEX IO répond, qualifie et convertit les clients automatiquement sur WhatsApp et les réseaux sociaux, 24h/24 et 7j/7.',
+      p: 'Il vend, encaisse, prend des rendez-vous, assiste vos clients, offre du support et travaille même dans vos groupes WhatsApp. Et plus encore.',
+      pMore: 'Et plus : il récupère les leads froids grâce au module de campagnes et traduit vos conversations en direct sur le Live Chat.',
       mini: [
         { icon: '⚡', txt: 'Répond en quelques secondes, pas en heures' },
         { icon: '📈', txt: 'Qualifie les leads et prend des rendez-vous automatiquement' },
@@ -498,7 +501,8 @@ export const landingPageContent = {
       badge: 'Wir nutzen es in unseren eigenen Unternehmen',
       h1: ['Jede unbeantwortete Nachricht', 'ist ein Kunde, der geht', '– direkt zu Ihrer Konkurrenz.'],
       sub: 'ALEX IO beantwortet, qualifiziert und gewinnt Kunden auf WhatsApp, Instagram und per E-Mail – rund um die Uhr, ohne Ihr Zutun.',
-      p: 'ALEX IO antwortet, qualifiziert und konvertiert Kunden automatisch auf WhatsApp und in sozialen Medien, 24/7.',
+      p: 'Er verkauft, treibt Zahlungen ein, vereinbart Termine, unterstützt Kunden, bietet Support und arbeitet sogar in Ihren WhatsApp-Gruppen. Und mehr.',
+      pMore: 'Und mehr: Er gewinnt kalte Leads über das Kampagnen-Modul zurück und übersetzt Ihre Live-Chat-Gespräche in Echtzeit.',
       mini: [
         { icon: '⚡', txt: 'Antwortet in Sekunden, nicht in Stunden' },
         { icon: '📈', txt: 'Qualifiziert Leads und bucht Termine automatisch' },
@@ -651,7 +655,8 @@ export const landingPageContent = {
       badge: 'Nós usamos nos nossos próprios negócios',
       h1: ['Cada mensagem sem resposta', 'é um cliente que vai embora', 'para o seu concorrente.'],
       sub: 'O ALEX IO responde, qualifica e fecha clientes no WhatsApp, Instagram e E-mail — 24 horas por dia, sem você precisar fazer nada.',
-      p: 'O ALEX IO responde, qualifica e converte clientes automaticamente no WhatsApp e redes sociais, 24 horas por dia, 7 dias por semana.',
+      p: 'Vende, cobra, agenda, atende, dá suporte e funciona nos seus grupos de WhatsApp. E muito mais.',
+      pMore: 'E mais: recupera leads frios com o módulo de campanhas e traduz suas conversas em tempo real pelo Live Chat.',
       mini: [
         { icon: '⚡', txt: 'Responde em segundos, não em horas' },
         { icon: '📈', txt: 'Qualifica leads e agenda reuniões automaticamente' },
