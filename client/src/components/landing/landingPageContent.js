@@ -13,7 +13,7 @@ export const landingPageContent = {
       badge: 'Lo usamos en nuestros propios negocios',
       h1: ['Cada mensaje sin respuesta', 'es un cliente que se va', 'con tu competencia.'],
       sub: 'ALEX IO responde, califica y cierra clientes en WhatsApp, Instagram y Email — las 24 horas, sin que toques nada.',
-      p: 'La IA gratis de WhatsApp contesta catálogo. ALEX IO vende, agenda y hace seguimiento.',
+      p: 'Vende, cobra, agenda, atiende, da soporte y trabaja en tus grupos de WhatsApp. Y más.',
       btns: ['Quiero automatizar mis ventas', 'Ver cómo funciona en 2 minutos →'],
       problem: {
         title: 'Lo que pasa cuando no respondés a tiempo',
