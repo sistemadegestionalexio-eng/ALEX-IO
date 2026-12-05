@@ -429,6 +429,7 @@ const LandingPage = () => {
             <h1 className="hero-h1">{t.h1[0]}<br/>{t.h1[1]}<br/><em>{t.h1[2]}</em></h1>
             <p className="hero-sub">{t.sub}</p>
             <p className="hero-p">{t.p}</p>
+            {t.pMore && <p className="hero-more">{t.pMore}</p>}
 
             <div className="hero-btns" style={{marginTop:'30px', display:'flex', gap:'14px', flexWrap:'wrap'}}>
               <button 
