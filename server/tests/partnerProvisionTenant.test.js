@@ -126,7 +126,7 @@ test('provision-tenant: camino feliz -- 201 con {tenant_id, instance_id, embed:{
         assert.ok(body.instance_id.startsWith('v5_'));
         assert.deepEqual(body.embed, {
             src: 'https://alexio.online/widget.js',
-            attrs: { 'data-tenant': 'tenant-abc-123', 'data-instance': body.instance_id }
+            attrs: { 'data-tenant': 'tenant-abc-123', 'data-instance': body.instance_id, 'data-api-url': 'https://whatsapp-fullstack-ylsx.onrender.com' }
         });
     } finally {
         close();
