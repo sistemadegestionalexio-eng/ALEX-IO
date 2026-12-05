@@ -750,4 +750,72 @@ router.post('/tenants/:tenant_id/messages/send', requireProvisionToken, async (r
   }
 });
 
+// ─── PARTNER API: Alimentar el RAG (knowledge base) de un tenant ─────────────
+// 5 dic 2026, mismo motivo que el inbox de arriba: subir documentos hoy
+// requiere loguearse en el dashboard de ALEX IO (routes/saas/knowledgeRoutes.js,
+// JWT vía req.tenant.id). Estas 3 rutas son ESA MISMA lógica (ragService.js:
+// chunking + embeddings OpenAI + tabla document_chunks), solo que escopeada
+// por tenant_id de la URL + el token compartido, igual que el resto de esta
+// sección. v1 texto plano -- el partner extrae el texto de su lado (PDF,
+// CMS, lo que sea) y lo manda ya como string; no hay upload de archivo acá.
+const ragService = require('../services/ragService');
+
+// GET /api/partners/tenants/:tenant_id/knowledge?instance_id=
+router.get('/tenants/:tenant_id/knowledge', requireProvisionToken, async (req, res) => {
+  try {
+    const { tenant_id } = req.params;
+    const { instance_id } = req.query;
+    if (!instance_id) return res.status(400).json({ error: 'Falta el parámetro instance_id' });
+
+    const docs = await ragService.listDocuments(tenant_id, instance_id);
+    res.json({ success: true, documents: docs });
+  } catch (err) {
+    console.error('[Partners] tenants/:tenant_id/knowledge GET error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
+// POST /api/partners/tenants/:tenant_id/knowledge  { instanceId, documentName, text }
+router.post('/tenants/:tenant_id/knowledge', requireProvisionToken, async (req, res) => {
+  try {
+    const { tenant_id } = req.params;
+    const { instanceId, documentName, text } = req.body || {};
+    if (!instanceId || !documentName || !text) {
+      return res.status(400).json({ error: 'Faltan parámetros: instanceId, documentName, text' });
+    }
+
+    // Mismo chequeo de pertenencia que /messages/send -- evita que un
+    // instanceId adivinado le mezcle documentos a otro tenant.
+    const { data: session } = await supabase
+      .from('whatsapp_sessions')
+      .select('instance_id')
+      .eq('instance_id', instanceId)
+      .eq('tenant_id', tenant_id)
+      .maybeSingle();
+    if (!session) return res.status(404).json({ error: 'instanceId no pertenece a ese tenant_id' });
+
+    const result = await ragService.ingestDocument(tenant_id, instanceId, documentName, text);
+    res.status(201).json({ success: true, ...result });
+  } catch (err) {
+    console.error('[Partners] tenants/:tenant_id/knowledge POST error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
+// DELETE /api/partners/tenants/:tenant_id/knowledge/:documentName?instance_id=
+router.delete('/tenants/:tenant_id/knowledge/:documentName', requireProvisionToken, async (req, res) => {
+  try {
+    const { tenant_id, documentName } = req.params;
+    const { instance_id } = req.query;
+    if (!instance_id) return res.status(400).json({ error: 'Falta el parámetro instance_id' });
+
+    const ok = await ragService.deleteDocument(tenant_id, instance_id, documentName);
+    if (!ok) return res.status(500).json({ error: 'No se pudo eliminar el documento' });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('[Partners] tenants/:tenant_id/knowledge DELETE error:', err.message);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
 module.exports = router;
