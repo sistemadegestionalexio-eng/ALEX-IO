@@ -627,14 +627,22 @@ router.post('/provision-tenant', requireProvisionToken, async (req, res) => {
 
     // Misma forma que espera services/assistant_embed.py del lado de
     // VibeCloud: {"src": enlace https, "attrs": {data-*: valor corto}}.
+    // widgetHost solo decide de dónde se descarga el archivo widget.js (puede
+    // ser el estático alexio.online, que sirve ese archivo bien). apiHost es
+    // DISTINTO a propósito: alexio.online no tiene backend detrás de /api/*
+    // (es un sitio estático con fallback de SPA que devuelve 200 vacío para
+    // cualquier ruta), así que el widget.js necesita que se le pase
+    // data-api-url explícito para que sus fetch() a /api/widget/message
+    // vayan al backend real y no al estático.
     const widgetHost = process.env.PUBLIC_WIDGET_HOST || 'https://alexio.online';
+    const apiHost = process.env.PUBLIC_API_HOST || 'https://whatsapp-fullstack-ylsx.onrender.com';
     res.status(201).json({
       success: true,
       tenant_id: tenantId,
       instance_id: instanceId,
       embed: {
         src: `${widgetHost}/widget.js`,
-        attrs: { 'data-tenant': tenantId, 'data-instance': instanceId }
+        attrs: { 'data-tenant': tenantId, 'data-instance': instanceId, 'data-api-url': apiHost }
       }
     });
   } catch (e) {
