@@ -561,7 +561,44 @@ router.post('/provision-tenant', requireProvisionToken, async (req, res) => {
       email_confirm: true,
       user_metadata: { role: 'TENANT', provisioned_by: partner_slug || 'vibecloud', external_ref: external_ref || null }
     });
-    if (authError) return res.status(400).json({ error: authError.message });
+    if (authError) {
+      // Idempotencia: si el partner reintenta (timeout, doble clic, un alta
+      // que se cortó después de crear el usuario pero antes de guardar el
+      // embed del lado del partner), no hay que fallar duro -- hay que
+      // devolver el mismo tenant/bot que ya existe para ese email.
+      const yaRegistrado = /already.{0,20}registered/i.test(authError.message || '');
+      if (yaRegistrado) {
+        const { data: existingUser } = await supabaseAdminForProvisioning
+          .from('users')
+          .select('id')
+          .eq('email', email)
+          .maybeSingle();
+        if (existingUser) {
+          const { data: existingSession } = await supabaseAdminForProvisioning
+            .from('whatsapp_sessions')
+            .select('instance_id')
+            .eq('tenant_id', existingUser.id)
+            .eq('provider', 'webchat')
+            .order('updated_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (existingSession) {
+            const widgetHostExistente = process.env.PUBLIC_WIDGET_HOST || 'https://alexio.online';
+            const apiHostExistente = process.env.PUBLIC_API_HOST || 'https://whatsapp-fullstack-ylsx.onrender.com';
+            return res.status(200).json({
+              success: true,
+              tenant_id: existingUser.id,
+              instance_id: existingSession.instance_id,
+              embed: {
+                src: `${widgetHostExistente}/widget.js`,
+                attrs: { 'data-tenant': existingUser.id, 'data-instance': existingSession.instance_id, 'data-api-url': apiHostExistente }
+              }
+            });
+          }
+        }
+      }
+      return res.status(400).json({ error: authError.message });
+    }
 
     const tenantId = authData.user.id;
 

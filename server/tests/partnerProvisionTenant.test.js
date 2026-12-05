@@ -22,7 +22,7 @@ function freshRequire(relFromServer) {
     return require(full);
 }
 
-function fakeSupabaseAdmin({ createUserError = null } = {}) {
+function fakeSupabaseAdmin({ createUserError = null, existingUser = null, existingSession = null } = {}) {
     return {
         auth: {
             admin: {
@@ -37,6 +37,21 @@ function fakeSupabaseAdmin({ createUserError = null } = {}) {
                 // whatsapp_sessions/partner_audit_logs se llaman con await directo;
                 // bot_configs/bots con .insert(...) sin encadenar nada más acá.
                 return Promise.resolve({ data: null, error: null });
+            },
+            // Cadena select().eq(...).maybeSingle() / .eq(...).eq(...).order(...).limit(...).maybeSingle(),
+            // usada solo en la rama de idempotencia (email ya registrado en ALEX IO).
+            select: () => {
+                const chain = {
+                    eq: () => chain,
+                    order: () => chain,
+                    limit: () => chain,
+                    maybeSingle: async () => {
+                        if (table === 'users') return { data: existingUser };
+                        if (table === 'whatsapp_sessions') return { data: existingSession };
+                        return { data: null };
+                    }
+                };
+                return chain;
             }
         })
     };
@@ -144,6 +159,52 @@ test('provision-tenant: createUser falla -- 400 con el mensaje de Supabase Auth'
         assert.equal(res.status, 400);
         const body = await res.json();
         assert.equal(body.error, 'email ya registrado');
+    } finally {
+        close();
+    }
+});
+
+test('provision-tenant: email ya registrado pero con tenant+bot existentes -- 200 idempotente, mismo embed', async () => {
+    const { port, close } = await startApp(fakeSupabaseAdmin({
+        createUserError: { message: 'A user with this email address has already been registered' },
+        existingUser: { id: 'tenant-ya-existe' },
+        existingSession: { instance_id: 'v5_ya-existe' }
+    }));
+    try {
+        const res = await fetch(`http://127.0.0.1:${port}/api/partners/provision-tenant`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-provision-token': 'secret-123' },
+            body: JSON.stringify({ company_name: 'Tienda X', email: 'tienda@example.com' })
+        });
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.deepEqual(body, {
+            success: true,
+            tenant_id: 'tenant-ya-existe',
+            instance_id: 'v5_ya-existe',
+            embed: {
+                src: 'https://alexio.online/widget.js',
+                attrs: { 'data-tenant': 'tenant-ya-existe', 'data-instance': 'v5_ya-existe', 'data-api-url': 'https://whatsapp-fullstack-ylsx.onrender.com' }
+            }
+        });
+    } finally {
+        close();
+    }
+});
+
+test('provision-tenant: email ya registrado pero sin bot existente -- sigue siendo 400', async () => {
+    const { port, close } = await startApp(fakeSupabaseAdmin({
+        createUserError: { message: 'A user with this email address has already been registered' },
+        existingUser: null,
+        existingSession: null
+    }));
+    try {
+        const res = await fetch(`http://127.0.0.1:${port}/api/partners/provision-tenant`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-provision-token': 'secret-123' },
+            body: JSON.stringify({ company_name: 'Tienda X', email: 'tienda@example.com' })
+        });
+        assert.equal(res.status, 400);
     } finally {
         close();
     }
