@@ -313,7 +313,7 @@ const LandingPage = () => {
   const t = branding ? brandifyContent(rawT, brandName) : rawT;
 
   return (
-    <div className={`landing-root${!branding ? ' with-style-banner' : ''}`} style={brandRootStyle}>
+    <div className="landing-root" style={brandRootStyle}>
       <SeoHead
         title={t.seo.title}
         description={t.seo.description}
@@ -365,24 +365,6 @@ const LandingPage = () => {
           ]
         }}
       />
-
-      {!branding && (
-        <div className="style-banner">
-          <span>Esta web está hecha con VibeCloud. Pruébala en estilo:</span>
-          <div className="style-pills">
-            {['cobalto', 'noir', 'ambar'].map((s) => (
-              <button
-                key={s}
-                type="button"
-                className={`style-pill${siteStyle === s ? ' active' : ''}`}
-                onClick={() => setSiteStyle(s)}
-              >
-                {STYLE_LABELS[s]}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* NAV */}
       <nav id="nav">
@@ -761,6 +743,24 @@ const LandingPage = () => {
           <div style={{fontFamily:'var(--fm)', fontSize:'9px', color:'var(--td)'}}>© 2026 {branding ? brandName : 'ALEX IO SYSTEMS'}</div>
         </div>
       </footer>
+
+      {!branding && (
+        <div className="style-banner">
+          <span>Esta web está hecha con VibeCloud. Pruébala en estilo:</span>
+          <div className="style-pills">
+            {['cobalto', 'noir', 'ambar'].map((s) => (
+              <button
+                key={s}
+                type="button"
+                className={`style-pill${siteStyle === s ? ' active' : ''}`}
+                onClick={() => setSiteStyle(s)}
+              >
+                {STYLE_LABELS[s]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
