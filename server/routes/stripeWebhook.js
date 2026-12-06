@@ -90,7 +90,7 @@ async function processStripeEvent(event) {
             const { error: tenantPlanErr } = await supabaseAdmin.from('tenants').update({ plan: metadata.plan }).eq('tenant_id', tenantId);
             if (tenantPlanErr) throw tenantPlanErr;
 
-            const limit = metadata.plan === 'pro' ? 15000 : (metadata.plan === 'enterprise' ? 40000 : 1500);
+            const limit = metadata.plan === 'pro' ? 30000 : (metadata.plan === 'enterprise' ? 50000 : 3000);
             const { error: userLimitErr } = await supabaseAdmin.from('users').update({ monthly_message_limit: limit, plan: metadata.plan }).eq('id', userId);
             if (userLimitErr) throw userLimitErr;
 
@@ -167,7 +167,7 @@ async function processStripeEvent(event) {
 
         if (!sub.addon_webchat && sub.user_id) {
             // Reset monthly limit for main plans
-            const limit = sub.plan === 'pro' ? 15000 : (sub.plan === 'enterprise' ? 40000 : 1500);
+            const limit = sub.plan === 'pro' ? 30000 : (sub.plan === 'enterprise' ? 50000 : 3000);
             const { error: resetLimitErr } = await supabaseAdmin.from('users').update({ monthly_message_limit: limit }).eq('id', sub.user_id);
             if (resetLimitErr) throw resetLimitErr;
         }
@@ -194,7 +194,7 @@ async function processStripeEvent(event) {
         } else {
             const { error: tenantStarterErr } = await supabaseAdmin.from('tenants').update({ plan: 'starter' }).eq('tenant_id', sub.tenant_id);
             if (tenantStarterErr) throw tenantStarterErr;
-            const { error: userStarterErr } = await supabaseAdmin.from('users').update({ monthly_message_limit: 1500, plan: 'starter' }).eq('id', sub.user_id);
+            const { error: userStarterErr } = await supabaseAdmin.from('users').update({ monthly_message_limit: 3000, plan: 'starter' }).eq('id', sub.user_id);
             if (userStarterErr) throw userStarterErr;
         }
     }

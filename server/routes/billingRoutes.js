@@ -126,7 +126,7 @@ router.get('/status', authenticateTenant, async (req, res) => {
         // en la rama SUPERADMIN de arriba.
         const endsAt = user?.subscription_ends_at ? new Date(user.subscription_ends_at) : null;
         const daysLeft = endsAt ? Math.max(0, Math.ceil((endsAt - Date.now()) / 86_400_000)) : null;
-        const messageLimit = user?.monthly_message_limit || 1500;
+        const messageLimit = user?.monthly_message_limit || 3000;
         const usagePct = messageLimit ? Math.round(((user?.monthly_messages_used || 0) / messageLimit) * 100) : 0;
 
         res.json({

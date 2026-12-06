@@ -82,7 +82,7 @@ router.post('/partners/create-full', async (req, res) => {
             company_name,
             plan: 'pro',
             subscription_status: 'active',
-            monthly_message_limit: 15000,
+            monthly_message_limit: 30000,
             monthly_messages_used: 0
         });
 

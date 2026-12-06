@@ -26,7 +26,7 @@ const PLANS = {
         price_monthly: 39,
         price_ars: 39000,
         max_bots: 1,
-        max_messages_monthly: 1500,
+        max_messages_monthly: 3000,
         features: ['basic_ai', 'whatsapp_broadcast']
     },
     PRO: {
@@ -35,7 +35,7 @@ const PLANS = {
         price_monthly: 147,
         price_ars: 147000,
         max_bots: 5,
-        max_messages_monthly: 15000,
+        max_messages_monthly: 30000,
         features: ['rag_knowledge', 'whatsapp_broadcast', 'crm_sync', 'voice_ai']
     },
     ENTERPRISE: {
@@ -44,7 +44,7 @@ const PLANS = {
         price_monthly: 297,
         price_ars: 297000,
         max_bots: 20,
-        max_messages_monthly: 40000,
+        max_messages_monthly: 50000,
         features: ['rag_knowledge', 'whatsapp_broadcast', 'crm_sync', 'voice_ai', 'audit_logs', 'dedicated_redis', 'priority_support']
     }
 };

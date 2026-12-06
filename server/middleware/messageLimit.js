@@ -27,9 +27,9 @@ const supabase     = (supabaseUrl && supabaseKey)
 // cambia el límite real de nadie.
 const PLAN_CONFIG = {
     free:       { limit: 200    },
-    starter:    { limit: 5000   },
-    pro:        { limit: 25000  },
-    enterprise: { limit: 100000 },
+    starter:    { limit: 3000   },
+    pro:        { limit: 30000  },
+    enterprise: { limit: 50000  },
 };
 
 // ── In-memory cache: tenantId → { limit, used, expiresAt } ───────────────────

@@ -18,9 +18,9 @@ const PRECIOS_EN = {
   titulo: 'Simple pricing, in US dollars',
   intro: 'Pick a plan by size. Prices are per month, in USD.',
   planes: [
-    { nombre: 'Starter', precio: 'US$39/month', incluye: ['1 assistant', '1,500 messages per month', 'AI assistant on WhatsApp'] },
-    { nombre: 'Pro', precio: 'US$147/month', incluye: ['Everything in Starter', '5 assistants', '15,000 messages per month', 'Knowledge base (your documents and service details)', 'Built-in CRM', 'AI voice'] },
-    { nombre: 'Enterprise', precio: 'US$297/month', incluye: ['Everything in Pro', '20 assistants', '40,000 messages per month', 'Activity audit logs', 'Dedicated infrastructure', 'Priority support', 'Automatic lead follow-up add-on included'] }
+    { nombre: 'Starter', precio: 'US$39/month', incluye: ['1 assistant', '3,000 messages per month', 'AI assistant on WhatsApp'] },
+    { nombre: 'Pro', precio: 'US$147/month', incluye: ['Everything in Starter', '5 assistants', '30,000 messages per month', 'Knowledge base (your documents and service details)', 'Built-in CRM', 'AI voice'] },
+    { nombre: 'Enterprise', precio: 'US$297/month', incluye: ['Everything in Pro', '20 assistants', '50,000 messages per month', 'Activity audit logs', 'Dedicated infrastructure', 'Priority support', 'Automatic lead follow-up add-on included'] }
   ],
   nota: 'The automatic lead follow-up add-on (19 triggers across 3 phases) is optional, and included in Enterprise.'
 };
@@ -29,9 +29,9 @@ const PRECIOS_PT = {
   titulo: 'Preços simples, em dólares',
   intro: 'Escolha o plano pelo tamanho do seu negócio. Valores mensais, em dólares americanos (USD).',
   planes: [
-    { nombre: 'Starter', precio: 'US$ 39/mês', incluye: ['1 assistente', '1.500 mensagens por mês', 'Assistente com IA no WhatsApp'] },
-    { nombre: 'Pro', precio: 'US$ 147/mês', incluye: ['Tudo do Starter', '5 assistentes', '15.000 mensagens por mês', 'Base de conhecimento (seus documentos e detalhes dos serviços)', 'CRM integrado', 'IA de voz'] },
-    { nombre: 'Enterprise', precio: 'US$ 297/mês', incluye: ['Tudo do Pro', '20 assistentes', '40.000 mensagens por mês', 'Registros de auditoria de atividade', 'Infraestrutura dedicada', 'Suporte prioritário', 'Complemento de acompanhamento automático de leads incluído'] }
+    { nombre: 'Starter', precio: 'US$ 39/mês', incluye: ['1 assistente', '3.000 mensagens por mês', 'Assistente com IA no WhatsApp'] },
+    { nombre: 'Pro', precio: 'US$ 147/mês', incluye: ['Tudo do Starter', '5 assistentes', '30.000 mensagens por mês', 'Base de conhecimento (seus documentos e detalhes dos serviços)', 'CRM integrado', 'IA de voz'] },
+    { nombre: 'Enterprise', precio: 'US$ 297/mês', incluye: ['Tudo do Pro', '20 assistentes', '50.000 mensagens por mês', 'Registros de auditoria de atividade', 'Infraestrutura dedicada', 'Suporte prioritário', 'Complemento de acompanhamento automático de leads incluído'] }
   ],
   nota: 'O complemento de acompanhamento automático de leads (19 gatilhos em 3 fases) é opcional e já vem incluído no Enterprise.'
 };
