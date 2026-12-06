@@ -109,7 +109,7 @@ router.post('/set-plan', async (req, res) => {
     // minúscula.
     const plan = String(req.body.plan || '').toUpperCase();
     const VALID_PLANS = ['FREE', 'STARTER', 'PRO', 'ENTERPRISE'];
-    const PLAN_LIMITS = { FREE: 0, STARTER: 1500, PRO: 15000, ENTERPRISE: 40000 };
+    const PLAN_LIMITS = { FREE: 0, STARTER: 3000, PRO: 30000, ENTERPRISE: 50000 };
 
     if (!tenantId || !VALID_PLANS.includes(plan)) {
         return res.status(400).json({ error: 'tenantId y plan válido requeridos' });
@@ -343,7 +343,7 @@ router.post('/apply-promo', async (req, res) => {
         const updates = { updated_at: new Date().toISOString() };
         if (type === 'webchat_free')   updates.webchat_enabled = true;
         if (type === 'extra_credits')  updates.campaign_credits_balance = db.rpc ? 0 : undefined; // use RPC below
-        if (type === 'discount_100')   { updates.plan = 'PRO'; updates.subscription_status = 'active'; updates.subscription_ends_at = expiresAt.toISOString(); updates.monthly_message_limit = 15000; }
+        if (type === 'discount_100')   { updates.plan = 'PRO'; updates.subscription_status = 'active'; updates.subscription_ends_at = expiresAt.toISOString(); updates.monthly_message_limit = 30000; }
         if (type === 'extra_messages') { /* handled via message limit bump */ }
 
         if (Object.keys(updates).length > 1) {

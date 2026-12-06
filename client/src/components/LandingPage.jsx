@@ -645,6 +645,9 @@ const LandingPage = () => {
           {t.pricing.freeNote && (
             <p style={{ color: 'var(--tm)', fontSize: '14px', marginTop: '8px', fontWeight: 600 }}>{t.pricing.freeNote}</p>
           )}
+          {t.pricing.setupNote && (
+            <p style={{ color: 'var(--gold)', fontSize: '14px', marginTop: '8px', fontWeight: 700 }}>{t.pricing.setupNote}</p>
+          )}
         </div>
         
         <div className="pricing-grid">

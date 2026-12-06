@@ -122,11 +122,12 @@ export const landingPageContent = {
         convs: 'mensajes',
         cta: 'Empezar ahora',
         freeNote: 'Empezá gratis con 200 mensajes en total: 1 bot, WhatsApp (QR) y bot en tu web.',
+        setupNote: 'Te lo configuramos con nuestro equipo — no es una prueba de 14 días para que lo resuelvas solo contra el reloj.',
         plans: [
           {
             title: 'Starter',
             price: '39',
-            limitNum: '1.500',
+            limitNum: '3.000',
             desc: 'Para profesionales y negocios chicos que quieren automatizar sus primeros canales.',
             features: [
               '1 Bot de IA con conocimiento de tu negocio',
@@ -138,7 +139,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
-            limitNum: '15.000',
+            limitNum: '30.000',
             desc: 'Para negocios en crecimiento que necesitan centralizar canales y cerrar más ventas.',
             features: [
               'Hasta 5 Bots de IA activos',
@@ -152,7 +153,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
-            limitNum: '40.000',
+            limitNum: '50.000',
             desc: 'Para operaciones a gran escala con múltiples bots, equipos y clientes propios.',
             features: [
               'Hasta 10 Bots de IA activos',
@@ -281,11 +282,12 @@ export const landingPageContent = {
         convs: 'messages',
         cta: 'Get Started Now',
         freeNote: 'Start free with 200 messages in total: 1 bot, WhatsApp (QR) and a web bot.',
+        setupNote: 'Our team sets it up with you — not a 14-day trial where you figure it out alone against the clock.',
         plans: [
           {
             title: 'Starter',
             price: '39',
-            limitNum: '1,500',
+            limitNum: '3,000',
             desc: 'For professionals and small businesses looking to automate their first channels.',
             features: [
               '1 Active AI Bot',
@@ -297,7 +299,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
-            limitNum: '15,000',
+            limitNum: '30,000',
             desc: 'For growing businesses that need to centralize channels and close more sales.',
             features: [
               'Up to 5 Active AI Bots',
@@ -311,7 +313,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
-            limitNum: '40,000',
+            limitNum: '50,000',
             desc: 'For large-scale operations with multiple bots, teams and own clients.',
             features: [
               'Up to 10 Active AI Bots',
@@ -438,11 +440,12 @@ export const landingPageContent = {
         convs: 'messages',
         cta: 'Commencer maintenant',
         freeNote: 'Commencez gratuitement avec 200 messages au total : 1 bot, WhatsApp (QR) et un bot sur votre site.',
+        setupNote: 'Notre équipe le configure avec vous — pas un essai de 14 jours où vous devez vous débrouiller seul contre la montre.',
         plans: [
           {
             title: 'Starter',
             price: '39',
-            limitNum: '1 500',
+            limitNum: '3 000',
             desc: 'Pour les professionnels et petites entreprises qui souhaitent automatiser leurs premiers canaux.',
             features: [
               '1 Bot d’IA avec connaissance de votre entreprise',
@@ -454,7 +457,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
-            limitNum: '15 000',
+            limitNum: '30 000',
             desc: 'Pour les entreprises en croissance qui ont besoin de centraliser leurs canaux et de conclure plus de ventes.',
             features: [
               'Jusqu’à 5 Bots d’IA actifs',
@@ -468,7 +471,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
-            limitNum: '40 000',
+            limitNum: '50 000',
             desc: 'Pour les opérations à grande échelle avec plusieurs bots, équipes et clients propres.',
             features: [
               'Jusqu’à 10 Bots d’IA actifs',
@@ -592,11 +595,12 @@ export const landingPageContent = {
         convs: 'Nachrichten',
         cta: 'Jetzt starten',
         freeNote: 'Starten Sie kostenlos mit insgesamt 200 Nachrichten: 1 Bot, WhatsApp (QR) und ein Web-Bot.',
+        setupNote: 'Unser Team richtet es gemeinsam mit Ihnen ein — keine 14-tägige Testphase, in der Sie alleine gegen die Uhr kämpfen.',
         plans: [
           {
             title: 'Starter',
             price: '39',
-            limitNum: '1.500',
+            limitNum: '3.000',
             desc: 'Für Freiberufler und kleine Unternehmen, die ihre ersten Kanäle automatisieren möchten.',
             features: [
               '1 aktiver KI-Bot mit Unternehmenswissen',
@@ -608,7 +612,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
-            limitNum: '15.000',
+            limitNum: '30.000',
             desc: 'Für wachsende Unternehmen, die Kanäle zentralisieren und mehr Verkäufe abschließen müssen.',
             features: [
               'Bis zu 5 aktive KI-Bots',
@@ -622,7 +626,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
-            limitNum: '40.000',
+            limitNum: '50.000',
             desc: 'Für Großbetriebe mit mehreren Bots, Teams und eigenen Kunden.',
             features: [
               'Bis zu 10 aktive KI-Bots',
@@ -746,11 +750,12 @@ export const landingPageContent = {
         convs: 'mensagens',
         cta: 'Começar Agora',
         freeNote: 'Comece grátis com 200 mensagens no total: 1 bot, WhatsApp (QR) e um bot no seu site.',
+        setupNote: 'Nossa equipe configura tudo com você — não é um teste de 14 dias para você resolver sozinho contra o relógio.',
         plans: [
           {
             title: 'Starter',
             price: '39',
-            limitNum: '1.500',
+            limitNum: '3.000',
             desc: 'Para profissionais e pequenas empresas que buscam automatizar seus primeiros canais.',
             features: [
               '1 Bot de IA ativo com conhecimento da sua empresa',
@@ -762,7 +767,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
-            limitNum: '15.000',
+            limitNum: '30.000',
             desc: 'Para empresas em crescimento que precisam centralizar canais e fechar mais vendas.',
             features: [
               'Até 5 Bots de IA ativos',
@@ -776,7 +781,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
-            limitNum: '40.000',
+            limitNum: '50.000',
             desc: 'Para operações em grande escala com múltiplos bots, equipes e clientes próprios.',
             features: [
               'Até 10 Bots de IA ativos',

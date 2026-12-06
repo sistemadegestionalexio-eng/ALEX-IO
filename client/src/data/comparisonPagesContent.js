@@ -112,7 +112,7 @@ const comparisonPagesContent = {
     h1: '¿Buscás una alternativa a Whaticket? Mirá el costo real antes de migrar',
     intro: 'Whaticket es más barato en la superficie — pero la IA se factura aparte, directo a OpenAI, sin techo. Esto es lo que cambia con ALEX IO:',
     points: [
-      { type: 'feature', title: 'El precio no incluye la IA', body: 'Whaticket cuesta US$49/mes por "chats/mensajes ilimitados", pero los tokens de OpenAI se pagan aparte, sin panel de control ni techo — el costo real del mes es impredecible. ALEX IO Starter cuesta US$39/mes, con 1.500 mensajes incluidos por canal y un panel que mide el gasto de IA token a token, así que el número que ves es el que pagás.' },
+      { type: 'feature', title: 'El precio no incluye la IA', body: 'Whaticket cuesta US$49/mes por "chats/mensajes ilimitados", pero los tokens de OpenAI se pagan aparte, sin panel de control ni techo — el costo real del mes es impredecible. ALEX IO Starter cuesta US$39/mes, con 3.000 mensajes incluidos por canal y un panel que mide el gasto de IA token a token, así que el número que ves es el que pagás.' },
       { type: 'feature', title: 'Multi-IA con respaldo automático', body: 'Whaticket corre solo sobre OpenAI — si ese proveedor falla o se satura, no hay plan B documentado. ALEX IO prueba varios proveedores de IA en cascada con circuit breaker propio.' },
       { type: 'feature', title: 'Lead scoring numérico', body: 'No hay evidencia pública de que Whaticket dé un score de lead. ALEX IO da un score de 0 a 100 por conversación, con temperatura (frío/tibio/caliente).' },
       { type: 'feature', title: 'Seguimiento por triggers de comportamiento', body: 'Whaticket tiene campañas, pero no triggers de comportamiento confirmados (por ejemplo, "el cliente preguntó precio y no volvió a escribir"). ALEX IO tiene 19 disparadores reales en 3 fases (leads, turnos, post-venta).' },
@@ -138,7 +138,7 @@ const comparisonPagesContent = {
       { type: 'feature', title: 'Cotización en PDF con precios reales', body: 'No hay evidencia pública de que WATI genere cotizaciones en PDF con precios reales. ALEX IO sí, con cálculo de servidor.' },
       { type: 'feature', title: 'Test de estrés automático y diario', body: 'No hay evidencia pública de esto en WATI. ALEX IO se autoevalúa todos los días a las 4am.' },
       { type: 'feature', title: 'Panel de costo de IA', body: 'WATI muestra los créditos consumidos, pero no un dashboard de gasto real. ALEX IO mide el costo token a token.' },
-      { type: 'feature', title: 'La unidad de precio es distinta — ojo al comparar', body: 'WATI Growth cuesta US$25/mes por 250 créditos de AI Co-pilot, y Pro US$99/mes por 500 créditos — 1 crédito equivale a 1 respuesta de texto, no a una conversación completa, así que es difícil traducirlo a "cuántos clientes puedo atender". ALEX IO Starter cuesta US$39/mes por 1.500 mensajes/mes por canal — una unidad más simple de proyectar.' }
+      { type: 'feature', title: 'La unidad de precio es distinta — ojo al comparar', body: 'WATI Growth cuesta US$25/mes por 250 créditos de AI Co-pilot, y Pro US$99/mes por 500 créditos — 1 crédito equivale a 1 respuesta de texto, no a una conversación completa, así que es difícil traducirlo a "cuántos clientes puedo atender". ALEX IO Starter cuesta US$39/mes por 3.000 mensajes/mes por canal — una unidad más simple de proyectar.' }
     ],
     closing: null,
     finalParagraph: null,
