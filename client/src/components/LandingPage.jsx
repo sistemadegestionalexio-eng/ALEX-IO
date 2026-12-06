@@ -656,7 +656,19 @@ const LandingPage = () => {
               {idx === 1 && <div className="price-badge blue">{t.pricing.recommended}</div>}
               <div className="price-header">
                 <div className="price-title">{p.title}</div>
-                <div className="price-amount">${p.price}<span>{t.pricing.perMonth}</span></div>
+                <div className="price-amount">
+                  {p.promoPrice ? (
+                    <>
+                      <span style={{ textDecoration: 'line-through', opacity: 0.5, fontSize: '0.5em', marginRight: '8px' }}>${p.price}</span>
+                      ${p.promoPrice}<span>{t.pricing.perMonth}</span>
+                    </>
+                  ) : (
+                    <>${p.price}<span>{t.pricing.perMonth}</span></>
+                  )}
+                </div>
+                {p.promoPrice && t.pricing.promoEndNote && (
+                  <div style={{ fontSize: '11px', color: 'var(--gold)', fontWeight: 700, marginTop: '2px' }}>{t.pricing.promoEndNote}</div>
+                )}
                 <div className="price-limit">{t.pricing.limit} <strong>{p.limitNum}</strong> {t.pricing.convs} <small>{t.pricing.limitDesc}</small></div>
               </div>
               <p className="price-desc">{p.desc}</p>
