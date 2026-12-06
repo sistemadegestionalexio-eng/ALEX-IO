@@ -113,8 +113,8 @@ export const landingPageContent = {
       footer: { privacy: 'Política de Privacidad', terms: 'Condiciones del Servicio', dataDeletion: 'Eliminación de Datos' },
       pricing: {
         promoBadge: '🎄 Oferta de fin de año',
-        title: 'Cerrá el año armado — arrancá enero vendiendo',
-        sub: 'Precio especial de fin de año: 40% menos los primeros 3 meses, válido hasta el 31 de enero de 2027.',
+        title: 'Cerrá el año armado — arrancá Enero vendiendo',
+        sub: 'Precio especial de fin de año: 40% menos los primeros 3 meses, válido hasta el 31 de Enero de 2027.',
         recommended: 'Más elegido',
         perMonth: '/mes',
         limit: 'hasta',
