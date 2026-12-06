@@ -480,8 +480,6 @@
            directo del HTML real que generó Stitch para cada variante, no
            inventados a mano. Ámbar == paleta default de arriba, por eso no
            tiene bloque propio. */
-        :root { --banner-h: 0px; }
-
         :root[data-style="cobalto"] {
           --gold:#1E3A8A;
           --gold2:#172554;
@@ -517,9 +515,6 @@
         }
 
         .style-banner {
-          position: fixed;
-          top: 0; left: 0; right: 0;
-          z-index: 102;
           min-height: 38px;
           display: flex;
           align-items: center;
@@ -527,14 +522,13 @@
           gap: 12px;
           flex-wrap: wrap;
           background: var(--bg2);
-          border-bottom: 1px solid var(--bg3);
+          border-top: 1px solid var(--bg3);
           font-family: var(--fm);
           font-size: 11px;
           color: var(--tm);
           padding: 8px 16px;
           text-align: center;
         }
-        .landing-root.with-style-banner { --banner-h: 38px; }
         .style-pills { display: inline-flex; gap: 6px; }
         .style-pill {
           padding: 4px 14px;
@@ -549,9 +543,6 @@
         }
         .style-pill:hover { border-color: var(--gold); color: var(--tx); }
         .style-pill.active { background: var(--gold); border-color: var(--gold); color: #fff; }
-
-        .landing-root.with-style-banner nav { top: var(--banner-h); }
-        .landing-root.with-style-banner .hero { padding-top: calc(120px + var(--banner-h)); }
 
         .style-photo-section {
           position: relative;
@@ -583,7 +574,6 @@
         }
 
         @media (max-width: 768px) {
-          .landing-root.with-style-banner .hero{padding-top:calc(140px + var(--banner-h));}
           .style-banner { font-size: 10px; }
           .style-photo-section { height: 280px; }
         }
