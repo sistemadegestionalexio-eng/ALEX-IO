@@ -112,9 +112,9 @@ export const landingPageContent = {
       access: 'Comienza Ahora',
       footer: { privacy: 'Política de Privacidad', terms: 'Condiciones del Servicio', dataDeletion: 'Eliminación de Datos' },
       pricing: {
-        promoBadge: '🔥 Precios de lanzamiento',
-        title: '🔥 Precios — de lanzamiento',
-        sub: 'Cupos limitados al precio de lanzamiento. El precio sube cuando se completen los primeros 100 clientes.',
+        promoBadge: '🎄 Oferta de fin de año',
+        title: 'Cerrá el año armado — arrancá enero vendiendo',
+        sub: 'Precio especial de fin de año: 40% menos los primeros 3 meses, válido hasta el 31 de enero de 2027.',
         recommended: 'Más elegido',
         perMonth: '/mes',
         limit: 'hasta',
@@ -123,10 +123,12 @@ export const landingPageContent = {
         cta: 'Empezar ahora',
         freeNote: 'Empezá gratis con 200 mensajes en total: 1 bot, WhatsApp (QR) y bot en tu web.',
         setupNote: 'Te lo configuramos con nuestro equipo — no es una prueba de 14 días para que lo resuelvas solo contra el reloj.',
+        promoEndNote: 'Precio de los primeros 3 meses. Después, vuelve al precio de lista.',
         plans: [
           {
             title: 'Starter',
             price: '39',
+            promoPrice: '23,40',
             limitNum: '3.000',
             desc: 'Para profesionales y negocios chicos que quieren automatizar sus primeros canales.',
             features: [
@@ -139,6 +141,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
+            promoPrice: '88,20',
             limitNum: '30.000',
             desc: 'Para negocios en crecimiento que necesitan centralizar canales y cerrar más ventas.',
             features: [
@@ -153,6 +156,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
+            promoPrice: '178,20',
             limitNum: '50.000',
             desc: 'Para operaciones a gran escala con múltiples bots, equipos y clientes propios.',
             features: [
@@ -272,9 +276,9 @@ export const landingPageContent = {
       access: 'Get Started',
       footer: { privacy: 'Privacy Policy', terms: 'Terms of Service', dataDeletion: 'Data Deletion' },
       pricing: {
-        promoBadge: '🔥 Launch pricing',
-        title: '🔥 Prices — Launch pricing',
-        sub: 'Limited spots at the launch price. The price goes up when the first 100 customers are reached.',
+        promoBadge: '🎄 Year-end offer',
+        title: 'Close out the year set up — start January selling',
+        sub: 'Special year-end price: 40% off for the first 3 months, valid through January 31, 2027.',
         recommended: 'Most chosen',
         perMonth: '/mo',
         limit: 'up to',
@@ -283,10 +287,12 @@ export const landingPageContent = {
         cta: 'Get Started Now',
         freeNote: 'Start free with 200 messages in total: 1 bot, WhatsApp (QR) and a web bot.',
         setupNote: 'Our team sets it up with you — not a 14-day trial where you figure it out alone against the clock.',
+        promoEndNote: 'Price for the first 3 months. Then it returns to the list price.',
         plans: [
           {
             title: 'Starter',
             price: '39',
+            promoPrice: '23.40',
             limitNum: '3,000',
             desc: 'For professionals and small businesses looking to automate their first channels.',
             features: [
@@ -299,6 +305,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
+            promoPrice: '88.20',
             limitNum: '30,000',
             desc: 'For growing businesses that need to centralize channels and close more sales.',
             features: [
@@ -313,6 +320,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
+            promoPrice: '178.20',
             limitNum: '50,000',
             desc: 'For large-scale operations with multiple bots, teams and own clients.',
             features: [
@@ -430,9 +438,9 @@ export const landingPageContent = {
       access: 'Démarrer',
       footer: { privacy: 'Politique de confidentialité', terms: "Conditions d'utilisation", dataDeletion: 'Suppression des données' },
       pricing: {
-        promoBadge: '🔥 Tarifs de lancement',
-        title: '🔥 Tarifs — de lancement',
-        sub: 'Places limitées au prix de lancement. Le tarif augmentera une fois les 100 premiers clients atteints.',
+        promoBadge: '🎄 Offre de fin d\'année',
+        title: 'Terminez l\'année prêt — commencez janvier en vendant',
+        sub: 'Prix spécial de fin d\'année : 40% de réduction les 3 premiers mois, valable jusqu\'au 31 janvier 2027.',
         recommended: 'Le plus choisi',
         perMonth: '/mois',
         limit: 'jusqu’à',
@@ -441,10 +449,12 @@ export const landingPageContent = {
         cta: 'Commencer maintenant',
         freeNote: 'Commencez gratuitement avec 200 messages au total : 1 bot, WhatsApp (QR) et un bot sur votre site.',
         setupNote: 'Notre équipe le configure avec vous — pas un essai de 14 jours où vous devez vous débrouiller seul contre la montre.',
+        promoEndNote: 'Prix des 3 premiers mois. Ensuite, retour au prix de liste.',
         plans: [
           {
             title: 'Starter',
             price: '39',
+            promoPrice: '23,40',
             limitNum: '3 000',
             desc: 'Pour les professionnels et petites entreprises qui souhaitent automatiser leurs premiers canaux.',
             features: [
@@ -457,6 +467,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
+            promoPrice: '88,20',
             limitNum: '30 000',
             desc: 'Pour les entreprises en croissance qui ont besoin de centraliser leurs canaux et de conclure plus de ventes.',
             features: [
@@ -471,6 +482,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
+            promoPrice: '178,20',
             limitNum: '50 000',
             desc: 'Pour les opérations à grande échelle avec plusieurs bots, équipes et clients propres.',
             features: [
@@ -585,9 +597,9 @@ export const landingPageContent = {
       access: 'Starten',
       footer: { privacy: 'Datenschutzrichtlinie', terms: 'Nutzungsbedingungen', dataDeletion: 'Datenlöschung' },
       pricing: {
-        promoBadge: '🔥 Einführungspreise',
-        title: '🔥 Preise — Einführungspreise',
-        sub: 'Begrenzte Plätze zum Einführungspreis. Der Preis steigt, sobald die ersten 100 Kunden erreicht sind.',
+        promoBadge: '🎄 Jahresend-Angebot',
+        title: 'Schließen Sie das Jahr vorbereitet ab — starten Sie im Januar mit dem Verkauf',
+        sub: 'Spezialpreis zum Jahresende: 40% Rabatt in den ersten 3 Monaten, gültig bis zum 31. Januar 2027.',
         recommended: 'Am beliebtesten',
         perMonth: '/Monat',
         limit: 'bis zu',
@@ -596,10 +608,12 @@ export const landingPageContent = {
         cta: 'Jetzt starten',
         freeNote: 'Starten Sie kostenlos mit insgesamt 200 Nachrichten: 1 Bot, WhatsApp (QR) und ein Web-Bot.',
         setupNote: 'Unser Team richtet es gemeinsam mit Ihnen ein — keine 14-tägige Testphase, in der Sie alleine gegen die Uhr kämpfen.',
+        promoEndNote: 'Preis für die ersten 3 Monate. Danach gilt wieder der Listenpreis.',
         plans: [
           {
             title: 'Starter',
             price: '39',
+            promoPrice: '23,40',
             limitNum: '3.000',
             desc: 'Für Freiberufler und kleine Unternehmen, die ihre ersten Kanäle automatisieren möchten.',
             features: [
@@ -612,6 +626,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
+            promoPrice: '88,20',
             limitNum: '30.000',
             desc: 'Für wachsende Unternehmen, die Kanäle zentralisieren und mehr Verkäufe abschließen müssen.',
             features: [
@@ -626,6 +641,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
+            promoPrice: '178,20',
             limitNum: '50.000',
             desc: 'Für Großbetriebe mit mehreren Bots, Teams und eigenen Kunden.',
             features: [
@@ -740,9 +756,9 @@ export const landingPageContent = {
       access: 'Começar',
       footer: { privacy: 'Política de Privacidade', terms: 'Termos de Serviço', dataDeletion: 'Exclusão de Dados' },
       pricing: {
-        promoBadge: '🔥 Preços de lançamento',
-        title: '🔥 Preços — de lançamento',
-        sub: 'Vagas limitadas no preço de lançamento. O preço aumentará assim que preenchermos os primeiros 100 clientes.',
+        promoBadge: '🎄 Oferta de fim de ano',
+        title: 'Termine o ano organizado — comece janeiro vendendo',
+        sub: 'Preço especial de fim de ano: 40% de desconto nos primeiros 3 meses, válido até 31 de janeiro de 2027.',
         recommended: 'Mais escolhido',
         perMonth: '/mês',
         limit: 'até',
@@ -751,10 +767,12 @@ export const landingPageContent = {
         cta: 'Começar Agora',
         freeNote: 'Comece grátis com 200 mensagens no total: 1 bot, WhatsApp (QR) e um bot no seu site.',
         setupNote: 'Nossa equipe configura tudo com você — não é um teste de 14 dias para você resolver sozinho contra o relógio.',
+        promoEndNote: 'Preço dos primeiros 3 meses. Depois, volta ao preço de lista.',
         plans: [
           {
             title: 'Starter',
             price: '39',
+            promoPrice: '23,40',
             limitNum: '3.000',
             desc: 'Para profissionais e pequenas empresas que buscam automatizar seus primeiros canais.',
             features: [
@@ -767,6 +785,7 @@ export const landingPageContent = {
           {
             title: 'Pro',
             price: '147',
+            promoPrice: '88,20',
             limitNum: '30.000',
             desc: 'Para empresas em crescimento que precisam centralizar canais e fechar mais vendas.',
             features: [
@@ -781,6 +800,7 @@ export const landingPageContent = {
           {
             title: 'Enterprise',
             price: '297',
+            promoPrice: '178,20',
             limitNum: '50.000',
             desc: 'Para operações em grande escala com múltiplos bots, equipes e clientes próprios.',
             features: [
