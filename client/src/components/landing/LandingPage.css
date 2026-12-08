@@ -187,33 +187,53 @@
           box-shadow: 0 0 25px rgba(255, 106, 0, 0.6) !important;
         }
  
-        div[style*="zIndex: 9999"] > button {
-          background: var(--bg) !important;
+        div[style*="z-index: 9999"] > button {
+          background-color: var(--tx) !important;
+          background-image: url('/logo-alexio-icon.png') !important;
+          background-repeat: no-repeat !important;
+          background-position: center !important;
+          background-size: 58% !important;
           border: 2px solid var(--gold) !important;
           box-shadow: 0 0 18px rgba(255, 106, 0, 0.4) !important;
-          color: var(--gold) !important;
+          color: transparent !important;
           font-size: 24px !important;
           transition: all 0.3s ease !important;
+          position: relative !important;
+          overflow: visible !important;
         }
-        div[style*="zIndex: 9999"] > button:hover {
+        div[style*="z-index: 9999"] > button::after {
+          content: 'ALEX IO';
+          position: absolute;
+          top: calc(100% + 8px);
+          left: 50%;
+          transform: translateX(-50%);
+          font-family: var(--fm);
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.04em;
+          color: var(--gold);
+          white-space: nowrap;
+          pointer-events: none;
+        }
+        div[style*="z-index: 9999"] > button:hover {
           transform: scale(1.1) !important;
           box-shadow: 0 0 25px rgba(255, 106, 0, 0.6) !important;
         }
  
-        div[style*="zIndex: 9999"] > div[style*="width: 380px"] {
+        div[style*="z-index: 9999"] > div[style*="width: 380px"] {
           background-color: var(--bg2) !important;
           border: 2px solid var(--gold) !important;
           box-shadow: 0 10px 40px rgba(255, 106, 0, 0.25) !important;
         }
  
-        div[style*="zIndex: 9999"] > div[style*="width: 380px"] > div:first-child {
+        div[style*="z-index: 9999"] > div[style*="width: 380px"] > div:first-child {
           background-color: var(--bg) !important;
           border-bottom: 2px solid var(--gold) !important;
         }
-        div[style*="zIndex: 9999"] > div[style*="width: 380px"] > div:first-child span {
+        div[style*="z-index: 9999"] > div[style*="width: 380px"] > div:first-child span {
           color: var(--tx) !important;
         }
-        div[style*="zIndex: 9999"] > div[style*="width: 380px"] > div:first-child span:last-child {
+        div[style*="z-index: 9999"] > div[style*="width: 380px"] > div:first-child span:last-child {
           color: var(--gold) !important;
         }
  
@@ -229,16 +249,16 @@
           color: var(--tx) !important;
         }
  
-        div[style*="zIndex: 9999"] form {
+        div[style*="z-index: 9999"] form {
           background-color: var(--bg) !important;
           border-top: 2px solid var(--gold) !important;
         }
-        div[style*="zIndex: 9999"] form input {
+        div[style*="z-index: 9999"] form input {
           background-color: var(--bg2) !important;
           color: var(--tx) !important;
           border: 1px solid var(--bg3) !important;
         }
-        div[style*="zIndex: 9999"] form button {
+        div[style*="z-index: 9999"] form button {
           background-color: var(--gold) !important;
           color: #ffffff !important;
         }
