@@ -197,7 +197,7 @@ async function initiateCall({ tenantId, leadId, phone, instanceId }) {
 
         const callControlId = response.data?.data?.call_control_id || response.data?.data?.call_leg_id || null;
 
-        const { data: inserted } = await db()
+        const { data: inserted, error: insertError } = await db()
             .from('whatsapp_calls')
             .insert({
                 tenant_id: tenantId,
@@ -209,7 +209,16 @@ async function initiateCall({ tenantId, leadId, phone, instanceId }) {
             .select('id')
             .single();
 
-        return { initiated: true, callId: inserted?.id, telnyxCallControlId: callControlId };
+        // 10 dic 2026 (A18): antes esto no chequeaba `error` -- la llamada
+        // real a Telnyx ya salió, pero si este insert fallaba quedaba sin
+        // registro, y handleTelnyxCallEvent() nunca la encuentra por
+        // telnyx_call_control_id, así que answered/hangup/duration se
+        // pierden en silencio para una llamada que sí ocurrió de verdad.
+        if (insertError) {
+            console.error(`🚨 [Calling] Llamada ${callControlId} salió por Telnyx pero no se pudo registrar en whatsapp_calls: ${insertError.message}`);
+        }
+
+        return { initiated: true, callId: inserted?.id, telnyxCallControlId: callControlId, trackingFailed: !!insertError };
     } catch (err) {
         const errMsg = err.response?.data?.errors?.[0]?.detail || err.message;
         return { initiated: false, reason: errMsg };
