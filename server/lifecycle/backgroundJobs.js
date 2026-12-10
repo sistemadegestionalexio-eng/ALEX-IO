@@ -168,19 +168,20 @@ function startBackgroundProcessors() {
         console.error('❌ Failed to start WhatsApp group CSV export processor:', groupCsvErr.message);
     }
 
-    // Heartbeat del agente de ALEX IO en Moltbook (moltbook.com, red social
-    // de agentes de IA -- registrado y reclamado el 20 de octubre de 2026,
-    // handle "alexio"). Sin tenant/addon -- un solo agente para todo el
-    // negocio. Este processor SOLO redacta posts/comentarios en
-    // moltbook_agent_queue -- nunca publica nada en Moltbook sin que el
-    // dueño apruebe cada ítem desde SuperAdmin (ver resolveMoltbookQueueItem
-    // en moltbookAgentService.js). Se apaga solo si falta MOLTBOOK_API_KEY.
-    try {
-        const { startMoltbookAgentProcessor } = require('../services/moltbookAgentService');
-        startMoltbookAgentProcessor(5 * 60 * 1000); // 21 oct 2026: bajado de 30 a 5 min, a pedido explícito del dueño
-    } catch (moltbookErr) {
-        console.error('❌ Failed to start Moltbook agent processor:', moltbookErr.message);
-    }
+    // Moltbook (moltbook.com) desactivado 10 dic 2026 a pedido explícito del
+    // dueño -- "no lo usamos, no dio resultado". Las tablas que esperaba
+    // (moltbook_agent_queue, autores bloqueados) tampoco se migraron nunca
+    // (ver los "¿falta correr 68_MOLTBOOK_AGENT_QUEUE.sql?" repetidos en los
+    // logs), así que este processor venía reintentando cada 5 min contra
+    // tablas inexistentes sin ningún resultado real. No borrado -- si se
+    // quiere retomar, es descomentar este bloque (y correr esas migraciones).
+    //
+    // try {
+    //     const { startMoltbookAgentProcessor } = require('../services/moltbookAgentService');
+    //     startMoltbookAgentProcessor(5 * 60 * 1000);
+    // } catch (moltbookErr) {
+    //     console.error('❌ Failed to start Moltbook agent processor:', moltbookErr.message);
+    // }
 }
 
 // Cron de billing (expiración + reset mensual) + limpieza de sesiones stale
