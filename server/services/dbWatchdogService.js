@@ -1,21 +1,28 @@
-// Watchdog de salud de Supabase -- Fase 1 del pedido del dueño (10 dic 2026,
-// incidente de Disk IO Budget agotado): un bot que chequea la base 24/7 y,
-// ante errores sostenidos, "repara" lo único que el código de la app puede
-// reparar -- dejar de martillarla. No puede arreglar un límite de infra de
-// Supabase (eso lo resuelve "Upgrade compute" o que el budget se recargue
-// solo); lo que sí hace es parar los processors de fondo que vimos
-// reintentando en loop contra una base ya degradada (reminders, no-show,
-// dialer reconciliation, contenido/CSV de grupos de WhatsApp) para no
-// empeorar las cosas, avisar por el mismo canal de on-call que ya existe
-// (pager.js, con su propio cooldown anti-spam de 5 min), y reanudarlos solo
-// cuando la base vuelve a responder normal.
+// Watchdog de salud de Supabase -- 10 dic 2026, incidente de Disk IO Budget
+// agotado.
 //
-// Fase 2 (failover de lectura/escritura a Neon mientras Supabase está caído)
-// queda pendiente a propósito -- necesita que Neon ya exista, y un diseño de
-// reconciliación para no terminar con datos divergentes entre las dos bases
-// (split-brain) si se escribe en Neon mientras Supabase se recupera solo.
-const { supabase, isSupabaseEnabled } = require('./supabaseClient');
+// Fase 1 (pausa automática + alerta): chequea la base 24/7 y, ante errores
+// sostenidos, "repara" lo único que el código de la app puede reparar --
+// dejar de martillarla. No puede arreglar un límite de infra de Supabase
+// (eso lo resuelve "Upgrade compute" o que el budget se recargue solo); lo
+// que sí hace es parar los processors de fondo que vimos reintentando en
+// loop contra una base ya degradada (reminders, no-show, dialer
+// reconciliation, contenido/CSV de grupos de WhatsApp), avisar por el
+// mismo canal de on-call que ya existe (pager.js, con su propio cooldown
+// anti-spam de 5 min), y reanudarlos cuando la base vuelve a responder.
+//
+// Fase 2 (failover acotado a Neon, agregado el mismo día a pedido del
+// dueño -- ver dbFailoverClient.js y docs/NEON.md para el porqué de las
+// restricciones): al pausar, también activa el failover de lectura
+// (.select() a un espejo de Neon si NEON_POSTGREST_URL está configurado)
+// y de escritura (.insert() se encola localmente). Al recuperarse,
+// reproduce esa cola contra Supabase ANTES de reanudar los processors --
+// si algo queda sin reproducir, se mantienen pausados y se reintenta en
+// el siguiente chequeo exitoso, para no reanudar tráfico normal con
+// escrituras todavía pendientes.
+const { supabaseRaw, isSupabaseEnabled } = require('./supabaseClient');
 const { sendPagerAlert } = require('../utils/pager');
+const dbFailoverClient = require('./dbFailoverClient');
 
 const CHECK_INTERVAL_MS = Number(process.env.DB_WATCHDOG_INTERVAL_MS || 30000);
 const CHECK_TIMEOUT_MS = Number(process.env.DB_WATCHDOG_TIMEOUT_MS || 8000);
@@ -53,13 +60,16 @@ function withTimeout(promise, ms) {
 /**
  * Chequeo liviano: una sola fila de una tabla chica y conocida, con timeout
  * corto. No importa el dato en sí -- lo único que importa es si Supabase
- * responde a tiempo o no.
+ * responde a tiempo o no. Usa el cliente SIN envolver (supabaseRaw) a
+ * propósito -- si usara el envuelto y el failover ya está activo, estaría
+ * midiendo la salud del espejo de Neon, no la de Supabase, y nunca se
+ * enteraría de que Supabase se recuperó.
  */
 async function checkHealth() {
     if (!isSupabaseEnabled) return true; // nada que vigilar -- Supabase apagado a propósito
     try {
         const { error } = await withTimeout(
-            supabase.from('business_settings').select('tenant_id').limit(1),
+            supabaseRaw.from('business_settings').select('tenant_id').limit(1),
             CHECK_TIMEOUT_MS,
         );
         if (error) throw error;
@@ -99,14 +109,19 @@ async function tick() {
         consecutiveFailures = 0;
         consecutiveSuccesses += 1;
         if (isPaused && consecutiveSuccesses >= SUCCESSES_TO_RESUME) {
-            isPaused = false;
-            resumeManagedProcessors();
-            console.log('[DbWatchdog] ✅ Supabase recuperado -- processors de fondo reanudados.');
-            await sendPagerAlert(
-                'DB Watchdog: Recuperado',
-                '✅ Supabase volvió a responder normal -- se reanudaron los processors de fondo que se habían pausado.',
-                'INFO',
-            );
+            const drainResult = await dbFailoverClient.deactivateFailover(supabaseRaw);
+            if (!drainResult.failed) {
+                isPaused = false;
+                resumeManagedProcessors();
+                console.log('[DbWatchdog] ✅ Supabase recuperado -- processors de fondo reanudados.');
+                await sendPagerAlert(
+                    'DB Watchdog: Recuperado',
+                    `✅ Supabase volvió a responder normal -- se reanudaron los processors de fondo${drainResult.replayed > 0 ? ` y se reprodujeron ${drainResult.replayed} escritura(s) pendiente(s)` : ''}.`,
+                    'INFO',
+                );
+            } else {
+                console.warn(`[DbWatchdog] Supabase respondió bien pero quedan ${drainResult.remaining} escritura(s) sin reproducir -- se mantienen los processors pausados, se reintenta en el próximo chequeo.`);
+            }
         }
         return;
     }
@@ -117,10 +132,11 @@ async function tick() {
     if (!isPaused && consecutiveFailures >= FAILURES_TO_PAUSE) {
         isPaused = true;
         pauseManagedProcessors();
-        console.error(`[DbWatchdog] 🚨 Supabase degradado (${consecutiveFailures} chequeos seguidos fallaron) -- processors de fondo pausados.`);
+        dbFailoverClient.activateFailover();
+        console.error(`[DbWatchdog] 🚨 Supabase degradado (${consecutiveFailures} chequeos seguidos fallaron) -- processors de fondo pausados, failover de lectura/escritura a Neon activado.`);
         await sendPagerAlert(
             'DB Watchdog: Supabase degradado',
-            `🚨 ${consecutiveFailures} chequeos de salud seguidos fallaron -- se pausaron los processors de fondo (reminders, no-show, dialer reconciliation, grupos de WhatsApp) para no seguir cargando una base ya degradada. Revisá Supabase (Disk IO Budget / errores de conexión).`,
+            `🚨 ${consecutiveFailures} chequeos de salud seguidos fallaron -- se pausaron los processors de fondo (reminders, no-show, dialer reconciliation, grupos de WhatsApp) y se activó el failover acotado a Neon (lecturas .select() al espejo si está configurado, INSERTs encolados localmente). Revisá Supabase (Disk IO Budget / errores de conexión).`,
             'CRITICAL',
         );
     }

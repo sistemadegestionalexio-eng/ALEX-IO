@@ -34,6 +34,7 @@ server/.env
 server/.env.backup
 server/uploads/
 server/audio_cache/
+server/data/db-failover-queue.jsonl
 
 # Exclude config with potential secrets
 client/src/config.js
