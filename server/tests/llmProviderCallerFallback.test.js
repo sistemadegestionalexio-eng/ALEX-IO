@@ -84,3 +84,37 @@ test('callClaude -- usa el modelo pasado en opts.model en vez del Sonnet por def
     await callClaude('system', 'user', {});
     assert.equal(sentModel, MODELS.CLAUDE, 'sin override, debería seguir usando Sonnet (comportamiento previo intacto)');
 });
+
+test('callSequentialFallback -- si Claude Y OpenAI fallan, cae a OpenRouter (red de contención final)', async () => {
+    let openRouterBody = null;
+    let openRouterHeaders = null;
+    mockPackage('axios', {
+        post: async (url, body, config) => {
+            if (url.includes('anthropic.com')) throw new Error('ANTHROPIC_DOWN');
+            if (url.includes('api.openai.com')) throw new Error('OPENAI_DOWN');
+            if (url.includes('openrouter.ai')) {
+                openRouterBody = body;
+                openRouterHeaders = config?.headers;
+                return { data: { choices: [{ message: { content: 'respuesta de OpenRouter' } }] } };
+            }
+            throw new Error(`URL inesperada en el test: ${url}`);
+        },
+    });
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+    process.env.OPENAI_API_KEY = 'sk-openai-test';
+    process.env.OPENROUTER_API_KEY = 'sk-or-test';
+    const { callSequentialFallback } = freshRequire('services/llmProviderCaller.js');
+    const { MODELS, FALLBACK_CHAINS } = freshRequire('config/aiModels.js');
+
+    const result = await callSequentialFallback(
+        FALLBACK_CHAINS.CLAUDE_THEN_OPENAI,
+        'system prompt',
+        'user prompt',
+        { maxTokens: 150 },
+    );
+
+    assert.equal(result.provider, MODELS.OPENROUTER, 'debería haber caído a OpenRouter tras fallar Claude y OpenAI');
+    assert.equal(result.text, 'respuesta de OpenRouter');
+    assert.equal(openRouterBody.model, 'openrouter/auto', 'debería usar el router propio de OpenRouter, no un modelo hardcodeado');
+    assert.equal(openRouterHeaders.Authorization, 'Bearer sk-or-test');
+});

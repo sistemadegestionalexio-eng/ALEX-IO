@@ -94,6 +94,16 @@ const DEEPSEEK_KEY = (process.env.DEEPSEEK_API_KEY || '').trim();
 const MINIMAX_KEY = (process.env.MINIMAX_API_KEY || '').trim();
 const MINIMAX_GROUP_ID = (process.env.MINIMAX_GROUP_ID || '').trim();
 const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim(); // Para Shadow Audit
+// 10 dic 2026: red de contención FINAL del cascade principal de chat --
+// si deepseek/openai/minimax/gemini fallan TODOS (las 4 cuentas directas
+// caídas/sin saldo a la vez), antes el usuario recibía directo el mensaje
+// enlatado de "se cortó la señal" (ver SAFEGUARD más abajo). OpenRouter es
+// una cuenta/facturación totalmente aparte de las 4 de arriba, así que
+// sobrevive al caso que más preocupa (ej. se acabó el crédito de Anthropic
+// Y de paso OpenAI está caído) -- usa 'openrouter/auto', el router propio
+// de OpenRouter, para que elija el modelo disponible en vez de hardcodear
+// uno acá.
+const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || '').trim();
 const AI_BUDGETS = {
     gemini: Number.parseFloat(process.env.GEMINI_BUDGET_USD || ''),
     openai: Number.parseFloat(process.env.OPENAI_BUDGET_USD || ''),
@@ -335,9 +345,10 @@ function selectModel(complexity, estimatedTokens) {
     const minimaxOk = MINIMAX_KEY && circuitBreaker.isAvailable('MINIMAX');
     const deepseekOk = DEEPSEEK_KEY && circuitBreaker.isAvailable('DEEPSEEK');
     const openaiOk = OPENAI_KEY && circuitBreaker.isAvailable('OPENAI');
+    const openrouterOk = OPENROUTER_KEY && circuitBreaker.isAvailable('OPENROUTER');
 
-    const availability = { openai: openaiOk, minimax: minimaxOk, deepseek: deepseekOk, gemini: geminiOk };
-    const modelName = { openai: MODELS.OPENAI_CHAT, minimax: MODELS.MINIMAX, deepseek: MODELS.DEEPSEEK, gemini: MODELS.GEMINI };
+    const availability = { openai: openaiOk, minimax: minimaxOk, deepseek: deepseekOk, gemini: geminiOk, openrouter: openrouterOk };
+    const modelName = { openai: MODELS.OPENAI_CHAT, minimax: MODELS.MINIMAX, deepseek: MODELS.DEEPSEEK, gemini: MODELS.GEMINI, openrouter: MODELS.OPENROUTER };
 
     // Prioridad por tier: el más barato/rápido primero, siempre que esté
     // realmente disponible; OpenAI como red de contención confiable en cada
@@ -1179,6 +1190,28 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             return { text, model: MODELS.OPENAI_CHAT, usage: { tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 } };
         }
 
+        // --- OPENROUTER (red de contención final -- cuenta/facturación
+        // aparte de las 4 de arriba, ver comentario junto a OPENROUTER_KEY) ---
+        if (modelName === MODELS.OPENROUTER) {
+            if (!OPENROUTER_KEY || !circuitBreaker.isAvailable('OPENROUTER')) throw new Error('OPENROUTER_UNAVAILABLE');
+            const orRes = await axios.post('https://openrouter.ai/api/v1/chat/completions', {
+                model: MODELS.OPENROUTER,
+                messages: [{ role: 'system', content: systemPrompt }, ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text })), { role: 'user', content: normalizedUserMsg }]
+            }, {
+                headers: {
+                    Authorization: `Bearer ${OPENROUTER_KEY}`,
+                    'HTTP-Referer': 'https://alexio.online',
+                    'X-Title': 'ALEX IO'
+                },
+                timeout: 8000
+            });
+            const text = orRes.data.choices?.[0]?.message?.content;
+            if (!text) throw new Error('OPENROUTER_EMPTY_RESPONSE');
+            circuitBreaker.recordSuccess('OPENROUTER');
+            const orUsage = orRes.data.usage;
+            return { text, model: MODELS.OPENROUTER, usage: { tokensIn: orUsage?.prompt_tokens || 0, tokensOut: orUsage?.completion_tokens || 0 } };
+        }
+
         throw new Error('MODEL_NOT_SUPPORTED');
     };
 
@@ -1188,7 +1221,7 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
     // ver el comentario ahí arriba para el bug real que esto reemplaza.
     // Cada intento fallido registra su propio circuitBreaker.recordFailure,
     // no solo el primero.
-    const providerMap = { [MODELS.GEMINI]: 'GEMINI', [MODELS.MINIMAX]: 'MINIMAX', [MODELS.DEEPSEEK]: 'DEEPSEEK', [MODELS.OPENAI_CHAT]: 'OPENAI' };
+    const providerMap = { [MODELS.GEMINI]: 'GEMINI', [MODELS.MINIMAX]: 'MINIMAX', [MODELS.DEEPSEEK]: 'DEEPSEEK', [MODELS.OPENAI_CHAT]: 'OPENAI', [MODELS.OPENROUTER]: 'OPENROUTER' };
     for (let i = 0; i < decision.candidates.length; i++) {
         const candidateModel = decision.candidates[i];
         const label = i === 0 ? 'Target' : `Fallback #${i}`;
@@ -1893,6 +1926,7 @@ function getAiDiagnostics() {
         deepseek: { configured: !!(DEEPSEEK_KEY && DEEPSEEK_KEY.length > 10), dead: deadKeys.has('DEEPSEEK'), last_error: providerLastError['DEEPSEEK'] || null },
         minimax: { configured: !!(MINIMAX_KEY && MINIMAX_KEY.length > 10), dead: deadKeys.has('MINIMAX') },
         anthropic: { configured: !!(ANTHROPIC_KEY && ANTHROPIC_KEY.length > 10), dead: deadKeys.has('ANTHROPIC') },
+        openrouter: { configured: !!(OPENROUTER_KEY && OPENROUTER_KEY.length > 10), dead: deadKeys.has('OPENROUTER'), last_error: providerLastError['OPENROUTER'] || null },
         budgets_usd: normalizedBudgets,
         smart_router: { budget_per_request: BUDGET_PER_REQUEST, costs: MODEL_COST_PER_1K },
         cache: global.responseCache ? global.responseCache.getStats() : null
