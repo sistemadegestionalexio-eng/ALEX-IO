@@ -1935,6 +1935,17 @@ setInterval(async () => {
 // 2. SUPABASE HEARTBEAT LOG (every 10 minutes)
 // Writes a heartbeat record to Supabase so you can verify
 // uptime externally by querying the `system_heartbeats` table.
+//
+// 10 dic 2026: esta tabla nunca tuvo retención -- en ~5-6 meses de uptime
+// acumuló 24.935 filas (insert-only, cada 10 min, para siempre) e
+// infló a 5MB/~2MB de índices. No es un error de la base ni corrupción,
+// es matemática simple (144 inserts/día sin límite) -- pero en un Nano de
+// Supabase con Disk IO Budget ajustado, ese crecimiento sin freno sí
+// contribuye. Se podaron las filas viejas a mano una vez (10 dic 2026,
+// quedaron 4.158) y de acá en más se poda sola una vez por día (no en
+// cada tick de 10 min -- si no, el propio DELETE sumaría IO en cada
+// ciclo en vez de ahorrarlo).
+let lastHeartbeatPruneDate = null;
 setInterval(async () => {
     if (!supabase) return;
     try {
@@ -1959,6 +1970,16 @@ setInterval(async () => {
                 }
             }
         });
+
+        const today = new Date().toISOString().slice(0, 10);
+        if (lastHeartbeatPruneDate !== today) {
+            lastHeartbeatPruneDate = today;
+            const retentionDays = Number(process.env.HEARTBEAT_RETENTION_DAYS || 14);
+            const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
+            supabase.from('system_heartbeats').delete().lt('created_at', cutoff).then(({ error }) => {
+                if (error) console.warn(`⚠️ [HEARTBEAT-DB] no se pudo podar heartbeats viejos: ${error.message}`);
+            });
+        }
     } catch (e) {
         // Non-critical — never crash the server for monitoring
     }
