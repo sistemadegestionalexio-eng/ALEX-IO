@@ -182,6 +182,17 @@ function startBackgroundProcessors() {
     // } catch (moltbookErr) {
     //     console.error('❌ Failed to start Moltbook agent processor:', moltbookErr.message);
     // }
+
+    // Watchdog de salud de Supabase (Fase 1, 10 dic 2026 -- incidente de Disk
+    // IO Budget agotado, ver dbWatchdogService.js). Va al final a propósito:
+    // pausa/reanuda los processors de arriba, así que tienen que estar ya
+    // arrancados cuando esto empieza a chequear.
+    try {
+        const { startDbWatchdog } = require('../services/dbWatchdogService');
+        startDbWatchdog();
+    } catch (watchdogErr) {
+        console.error('❌ Failed to start DB watchdog:', watchdogErr.message);
+    }
 }
 
 // Cron de billing (expiración + reset mensual) + limpieza de sesiones stale

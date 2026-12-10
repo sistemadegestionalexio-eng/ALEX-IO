@@ -1256,30 +1256,31 @@ Devuelve SOLO JSON:
                 const userPayload = `USUARIO DIJO: ${normalizedUserMsg}\nBOT QUIERE RESPONDER: ${responseText}`;
 
                 console.log(`🛡️ [SYNC RISK GATE] Evaluando salida de ALTO RIESGO...`);
-                // El modelo real vive en config/aiModels.js (MODELS.CLAUDE_FAST)
-                // -- antes estaba escrito acá como literal ('claude-3-haiku-
-                // 20240307', luego 'claude-haiku-4-5' a mano), mismo tipo de bug
-                // ya encontrado y corregido dos veces esta sesión (modelo Claude
-                // retirado, sin aviso hasta que se investigaba a mano).
-                const complianceRes = await withTrace('compliance.sync', { complexity, hasPII }, () => axios.post('https://api.anthropic.com/v1/messages', {
-                    model: MODELS.CLAUDE_FAST,
-                    max_tokens: 150,
-                    temperature: 0,
-                    system: complianceSystemMessage,
-                    messages: [{ role: 'user', content: userPayload }]
-                }, {
-                    headers: { 'x-api-key': ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-                    timeout: 2500
-                }));
+                // 10 dic 2026: antes esto llamaba a Claude crudo vía axios,
+                // sin ningún respaldo -- si Anthropic se quedaba sin crédito
+                // (como pasó hoy, CircuitBreaker CLAUDE OPEN por saldo bajo),
+                // el catch de abajo dejaba pasar la respuesta SIN auditar en
+                // vez de probar otro proveedor. Mismo gap que el Shadow Audit
+                // (runComplianceAudit, más abajo) tenía hasta el 1 sep 2026 --
+                // ahora usa el mismo helper compartido (llmProviderCaller.js)
+                // con fallback real a OpenAI, en vez de fail-open directo.
+                const gateCall = await withTrace('compliance.sync', { complexity, hasPII }, () => llmCallSequentialFallback(
+                    FALLBACK_CHAINS.CLAUDE_THEN_OPENAI,
+                    complianceSystemMessage,
+                    userPayload,
+                    { maxTokens: 150, temperature: 0, timeout: 2500, jsonMode: true, model: MODELS.CLAUDE_FAST },
+                ));
 
-                let gateResult = complianceRes.data.content[0].text.replace(/^\`\`\`(json)?\n/, '').replace(/\n\`\`\`$/, '').trim();
-                const parsedGate = JSON.parse(gateResult);
-
-                if (!parsedGate.is_compliant) {
-                    console.warn(`🛑 [SYNC RISK GATE] Bloqueo Activo disparado. Razón: ${parsedGate.reason}`);
-                    responseText = "Por razones de seguridad corporativa, tu solicitud ha sido derivada a un asesor humano. Te contactaremos a la brevedad.";
-                    usedModel = 'compliance_blocked';
-                    finalBotPaused = true;
+                if (gateCall) {
+                    const parsedGate = JSON.parse(llmStripJsonFences(gateCall.text));
+                    if (!parsedGate.is_compliant) {
+                        console.warn(`🛑 [SYNC RISK GATE] Bloqueo Activo disparado (vía ${gateCall.provider}). Razón: ${parsedGate.reason}`);
+                        responseText = "Por razones de seguridad corporativa, tu solicitud ha sido derivada a un asesor humano. Te contactaremos a la brevedad.";
+                        usedModel = 'compliance_blocked';
+                        finalBotPaused = true;
+                    }
+                } else {
+                    console.warn('⚠️ [SYNC RISK GATE WARNING] Ni Claude ni OpenAI disponibles -- se deja pasar sin auditar (fail-open).');
                 }
             } catch (err) {
                 console.warn('⚠️ [SYNC RISK GATE WARNING] Falló evaluación:', err.message);

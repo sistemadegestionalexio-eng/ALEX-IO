@@ -34,11 +34,14 @@ function stripJsonFences(text) {
     return (text || '').trim().replace(/^```(json)?\n?/i, '').replace(/\n?```$/i, '').trim();
 }
 
-/** Claude Sonnet 5, vía api.anthropic.com/v1/messages. Devuelve texto crudo (sin parsear), recortado. Tira excepción si falla o viene vacío. */
-async function callClaude(systemMsg, userPrompt, { maxTokens = 2000, timeout = 15000, thinkingDisabled = true } = {}) {
+/** Claude Sonnet 5 (o el modelo que se pase en `model`, ej. MODELS.CLAUDE_FAST
+ * para un gate síncrono bloqueante que necesita baja latencia/costo), vía
+ * api.anthropic.com/v1/messages. Devuelve texto crudo (sin parsear),
+ * recortado. Tira excepción si falla o viene vacío. */
+async function callClaude(systemMsg, userPrompt, { maxTokens = 2000, timeout = 15000, thinkingDisabled = true, model = MODELS.CLAUDE } = {}) {
     if (!ANTHROPIC_KEY) throw new Error('ANTHROPIC_KEY_NOT_CONFIGURED');
     const res = await axios.post('https://api.anthropic.com/v1/messages', {
-        model: MODELS.CLAUDE,
+        model,
         max_tokens: maxTokens,
         ...(thinkingDisabled ? { thinking: { type: 'disabled' } } : {}),
         system: systemMsg,
