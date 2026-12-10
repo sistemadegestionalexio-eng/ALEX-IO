@@ -450,41 +450,66 @@ const LandingPage = () => {
             </div>
           </div>
 
-          {/* Columna 3: Chat Demo */}
+          {/* Columna 3: Live Inbox (bandeja animada) */}
           <div className="hero-col-right">
-            <div className="demo-chat-card">
-              <div className="chat-header">
-                <div className="chat-avatar">{brandName.charAt(0)}</div>
-                <div className="chat-meta">
-                  <div className="chat-name">{brandName}</div>
-                  <div className="chat-status">
-                    <span className="status-dot"></span> {t.chatDemo?.status || 'En línea ahora'}
-                  </div>
+            {/* 10 dic 2026: reemplaza el chat único estático por una vista
+                tipo "inbox en vivo" (varias conversaciones + la activa +
+                badge de métrica flotante + fila de stats), inspirada en la
+                bandeja animada de HiperMe!. Contenido aprobado por el
+                dueño: escenario de mercado EE.UU. ("Emily Carter"), métrica
+                "32% clientes calientes" (no "leads cerrados" -- esa frase
+                se descartó por ser una afirmación de ventas inventada). Los
+                números de la fila de stats (127 / 94% / CSAT 4.8) son
+                ilustrativos, no en vivo -- por eso el badge "Demo" sigue
+                presente, igual que en el chat-demo-card anterior. */}
+            <div className="demo-chat-card live-inbox-card">
+              <div className="inbox-chrome">
+                <div className="inbox-chrome-dots">
+                  <span></span><span></span><span></span>
                 </div>
+                <div className="inbox-chrome-label">{t.liveInbox?.inboxLabel}</div>
                 <div className="chat-badge">Demo</div>
               </div>
-              <div className="chat-messages">
-                <div className="chat-bubble bot">
-                  {t.chatDemo?.msg1}
+              <div className="inbox-body">
+                <div className="inbox-sidebar">
+                  {t.liveInbox?.contacts?.map((c, i) => (
+                    <div key={i} className={`inbox-contact${c.active ? ' active' : ''}`}>
+                      <div className="inbox-contact-avatar">{c.name.charAt(0)}</div>
+                      <div className="inbox-contact-info">
+                        <div className="inbox-contact-name">{c.name}</div>
+                        <div className="inbox-contact-preview">{c.preview}</div>
+                      </div>
+                      {c.unread && <span className="inbox-dot-unread"></span>}
+                      {c.resolved && <span className="inbox-check">✓</span>}
+                    </div>
+                  ))}
                 </div>
-                <div className="chat-bubble user">
-                  {t.chatDemo?.msg2}
-                </div>
-                <div className="chat-bubble bot">
-                  {t.chatDemo?.msg3}
+                <div className="inbox-conversation">
+                  <div className="chat-messages">
+                    <div className="chat-bubble user">
+                      {t.liveInbox?.contacts?.[0]?.preview}
+                    </div>
+                    <div className="ai-suggest-tag">✨ {t.liveInbox?.aiTag}</div>
+                    <div className="chat-bubble bot">
+                      {t.liveInbox?.aiReply}
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div className="chat-input-wrapper">
-                <input type="text" placeholder={t.chatDemo?.input} readOnly />
-                <button type="button" className="send-btn" onClick={handleCtaClick}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-                </button>
+              <div className="inbox-metric-badge">{t.liveInbox?.metricBadge}</div>
+              <div className="inbox-stats-row">
+                {t.liveInbox?.stats?.map((s, i) => (
+                  <div key={i} className="inbox-stat">
+                    <div className="inbox-stat-value">{s.value}</div>
+                    <div className="inbox-stat-label">{s.label}</div>
+                  </div>
+                ))}
               </div>
-              <button 
+              <button
                 className="chat-cta-btn"
                 onClick={handleCtaClick}
               >
-                {t.chatDemo?.cta}
+                {t.liveInbox?.cta}
               </button>
             </div>
           </div>
