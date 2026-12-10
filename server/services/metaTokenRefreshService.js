@@ -32,12 +32,18 @@ async function refreshMetaToken(metaAccountId) {
     const expiresInSec = response.data.expires_in || (60 * 24 * 60 * 60);
     const newExpiresAt = new Date(Date.now() + expiresInSec * 1000);
 
-    await supabase.from('meta_accounts').update({
+    const { error } = await supabase.from('meta_accounts').update({
         access_token_encrypted: encrypt(newToken),
         token_expires_at:       newExpiresAt.toISOString(),
         last_refreshed_at:      new Date().toISOString(),
         status:                 'active',
     }).eq('id', metaAccountId);
+    // 10 dic 2026 (A18): antes esto no chequeaba `error` -- si el update
+    // fallaba, el log de abajo igual decía "renovado" y refreshExpiringTokens
+    // nunca entraba a su catch, así que la cuenta nunca se marcaba
+    // 'needs_reauth' ni se avisaba al tenant. El token viejo seguía
+    // venciendo en silencio hasta que WhatsApp/Instagram dejaba de andar.
+    if (error) throw new Error(`No se pudo guardar el token renovado: ${error.message}`);
 
     console.log(`✅ [Meta] Token renovado para cuenta ${metaAccountId}, vence ${newExpiresAt.toISOString()}`);
     return { success: true, expires_at: newExpiresAt };

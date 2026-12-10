@@ -125,7 +125,10 @@ router.post('/verify', interviewAuthLimiter, validate(studentOtpVerifySchema), a
             return res.status(400).json({ error: 'Código incorrecto.', code: 'OTP_INVALID' });
         }
 
-        await supabaseAdmin.from('pending_student_otp').update({ verified_at: new Date().toISOString() }).eq('id', pendingId);
+        // 10 dic 2026 (A18): antes no chequeaba el error -- ver mismo fix en
+        // signupVerification.js/studentAuth.js.
+        const { error: verifyErr } = await supabaseAdmin.from('pending_student_otp').update({ verified_at: new Date().toISOString() }).eq('id', pendingId);
+        if (verifyErr) throw verifyErr;
 
         // Mismo UNIQUE(tenant_id, email) que studentAuth.js -- si el alumno
         // ya existe (porque ya usa el tutor de idiomas, o ya usó el coach

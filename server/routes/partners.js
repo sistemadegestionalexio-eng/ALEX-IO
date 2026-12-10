@@ -486,12 +486,34 @@ router.patch('/admin/payouts/:id/approve', authenticateTenant, requireRole('SUPE
     if (error) return res.status(500).json({ error: error.message });
 
     // Mark commissions as paid
-    await supabase
+    const { error: linkError } = await supabase
       .from('commissions')
       .update({ payout_id: payout.id })
       .eq('partner_id', payout.partner_id)
       .eq('status', 'approved')
       .is('payout_id', null);
+
+    // 10 dic 2026 (A18): antes esto no chequeaba el error -- si este update
+    // fallaba, el payout ya quedaba marcado 'paid' pero las commissions
+    // seguían con payout_id null, así que la próxima aprobación de payout
+    // las volvía a tomar (status='approved' AND payout_id IS NULL) y se
+    // pagaban DE NUEVO al partner. No se revierte el payout acá (ya se le
+    // pagó de verdad al partner) -- se avisa fuerte para que alguien
+    // vincule las commissions a mano.
+    if (linkError) {
+      console.error(`🚨 [Partners] Payout ${payout.id} se marcó pagado pero NO se pudieron vincular las commissions (riesgo de doble pago): ${linkError.message}`);
+      await supabase.from('partner_audit_logs').insert({
+        partner_id: payout.partner_id,
+        action: 'payout_commission_link_failed',
+        metadata: { payout_id: payout.id, amount: payout.amount, reference: payoutReference, error: linkError.message },
+      });
+      return res.status(207).json({
+        ok: true,
+        partial: true,
+        warning: 'El payout se marcó como pagado, pero no se pudieron vincular las comisiones -- revisar a mano antes de aprobar el próximo payout de este partner (riesgo de doble pago).',
+        payout,
+      });
+    }
 
     await supabase.from('partner_audit_logs').insert({
       partner_id: payout.partner_id,
