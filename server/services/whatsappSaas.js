@@ -377,6 +377,20 @@ async function handleQRMessage(sock, msg, instanceId) {
         // ninguna respuesta, en silencio. Mismo patrón de timeout+fallback ya
         // probado en messageRouter.js, replicado acá.
         const AI_TIMEOUT_MS = 20000;
+
+        // --- Intent Gate (pre-llamada pesada) ---
+        // Clasifica el mensaje con un modelo chico (Haiku) ANTES de la IA de
+        // ventas/soporte. Falla abierto: si tarda o la key no está, no
+        // bloquea ni retrasa la respuesta real (ver intentGate.js). Cuando el
+        // cliente pregunta precio/catálogo, agrega una nota de ESTE turno
+        // pidiendo no inventar el dato -- nunca toca el customPrompt
+        // persistido ni el pipeline del Prompt Wizard.
+        const intentGate = require('./intentGate');
+        const gateResult = await intentGate.classifyAndGate(processedText);
+        const turnAddendum = intentGate.buildTurnAddendum(gateResult);
+        const basePrompt = config.customPrompt || config.prompt || null;
+        const turnPrompt = basePrompt && turnAddendum ? `${basePrompt}${turnAddendum}` : basePrompt;
+
         let result;
         try {
             const aiPromise = alexBrain.generateResponse({
@@ -387,11 +401,11 @@ async function handleQRMessage(sock, msg, instanceId) {
                     companyName:  config.companyName,
                     // Cross-prompting fix: pass customPrompt directly so alexBrain
                     // uses it as primary identity, not as "additional instructions"
-                    customPrompt: config.customPrompt || config.prompt || null,
-                    prompt:       config.customPrompt || config.prompt || null,
+                    customPrompt: turnPrompt,
+                    prompt:       turnPrompt,
                     personality: {
                         botName:      config.companyName,
-                        systemPrompt: config.customPrompt || config.prompt || null,
+                        systemPrompt: turnPrompt,
                         constitution: config.personality?.constitution || null,
                         demoMode:     config.personality?.demoMode || false,
                         conversionGoal: config.personality?.conversionGoal || null,
@@ -417,6 +431,20 @@ async function handleQRMessage(sock, msg, instanceId) {
             const isTimeout = aiErr.message === 'AI_TIMEOUT';
             console.error(`❌ [${instanceId}] ${isTimeout ? 'AI TIMEOUT (20s)' : 'Error en alexBrain'} -- respondiendo con fallback en vez de dejar al cliente sin respuesta:`, aiErr.message);
             result = { text: '¡Hola! Disculpame la demora, se me cortó la señal un segundo. Contame, ¿en qué te puedo ayudar?', quotePdfBuffer: null };
+        }
+
+        // --- Contact Request Guard (item 5, PENDIENTES-ALEXIO.md) ---
+        // Red de seguridad determinística: si el bot está por pedirle
+        // teléfono/correo al cliente (riesgo de ban del número), se corta esa
+        // oración antes de mandar la respuesta. No depende de que el prompt
+        // generado por el Wizard lo respete siempre -- ver contactRequestGuard.js.
+        if (result && result.text) {
+            const { stripContactRequest } = require('./contactRequestGuard');
+            const guarded = stripContactRequest(result.text);
+            if (guarded.stripped) {
+                console.warn(`⚠️ [${instanceId}] Contact Request Guard: se sacó un pedido de contacto de la respuesta del bot.`);
+                result.text = guarded.text;
+            }
         }
 
         // --- ALEX Inclusive: Adapt Response ---
