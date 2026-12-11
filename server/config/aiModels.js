@@ -44,7 +44,15 @@ const MODELS = {
     // valor real que espera el parámetro `model` de la API de MiniMax
     // (sin el prefijo 'minimax-').
     MINIMAX: 'minimax-abab6.5s-chat',
-    MINIMAX_API_MODEL: 'abab6.5s-chat'
+    MINIMAX_API_MODEL: 'abab6.5s-chat',
+
+    // OpenRouter -- 10 dic 2026, red de contención FINAL (ver comentario
+    // junto a OPENROUTER_KEY en alexBrain.js). 'openrouter/auto' es el
+    // router propio de OpenRouter: elige el modelo disponible entre los
+    // que ofrece (Claude, GPT, Gemini, Llama, etc.) en vez de que acá se
+    // hardcodee uno puntual -- es, literalmente, "configurar el router
+    // para que busque ahí".
+    OPENROUTER: 'openrouter/auto'
 };
 
 /**
@@ -52,19 +60,23 @@ const MODELS = {
  * respaldo [, DeepSeek como tercero]" que estaba duplicado a mano en 7+
  * archivos antes de llmProviderCaller.js (ver ese archivo para el
  * orquestador real). Importar estas listas en vez de escribir el array
- * de nuevo en cada archivo.
+ * de nuevo en cada archivo. OpenRouter cierra las dos listas -- si Claude
+ * Y OpenAI (y DeepSeek) fallan, es la única red de contención con
+ * facturación separada de las de arriba.
  */
 const FALLBACK_CHAINS = {
-    CLAUDE_THEN_OPENAI: [MODELS.CLAUDE, MODELS.OPENAI_CHAT],
-    CLAUDE_THEN_OPENAI_THEN_DEEPSEEK: [MODELS.CLAUDE, MODELS.OPENAI_CHAT, MODELS.DEEPSEEK]
+    CLAUDE_THEN_OPENAI: [MODELS.CLAUDE, MODELS.OPENAI_CHAT, MODELS.OPENROUTER],
+    CLAUDE_THEN_OPENAI_THEN_DEEPSEEK: [MODELS.CLAUDE, MODELS.OPENAI_CHAT, MODELS.DEEPSEEK, MODELS.OPENROUTER]
 };
 
 /**
  * Orden de prioridad de la cascada principal de chat (ver
- * alexBrain.js's selectModel()). Gemini queda último a propósito -- su
- * historial real es de key inválida persistente, no caídas transitorias.
+ * alexBrain.js's selectModel()). Gemini queda último entre los 4
+ * proveedores directos a propósito -- su historial real es de key
+ * inválida persistente, no caídas transitorias. OpenRouter va al final de
+ * todos -- solo se usa si los 4 proveedores directos fallan a la vez.
  */
-const CHAT_CASCADE_PRIORITY = ['deepseek', 'openai', 'minimax', 'gemini'];
+const CHAT_CASCADE_PRIORITY = ['deepseek', 'openai', 'minimax', 'gemini', 'openrouter'];
 
 /**
  * Costo estimado por 1K tokens (USD, un solo número, sin separar
@@ -76,7 +88,12 @@ const QUICK_COST_PER_1K = {
     [MODELS.GEMINI]: 0.000075,
     [MODELS.MINIMAX]: 0.00010,
     [MODELS.DEEPSEEK]: 0.00014,
-    [MODELS.OPENAI_CHAT]: 0.00015
+    [MODELS.OPENAI_CHAT]: 0.00015,
+    // 'openrouter/auto' no tiene costo fijo (depende de qué modelo elija
+    // su router) -- se usa un estimado conservador, similar a gpt-4o-mini,
+    // solo para el budget check de selectModel(); el costo REAL registrado
+    // en ai_usage_logs via trackAIUsage() no depende de este número.
+    [MODELS.OPENROUTER]: 0.0003
 };
 
 module.exports = { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K };

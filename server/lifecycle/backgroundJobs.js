@@ -168,18 +168,30 @@ function startBackgroundProcessors() {
         console.error('❌ Failed to start WhatsApp group CSV export processor:', groupCsvErr.message);
     }
 
-    // Heartbeat del agente de ALEX IO en Moltbook (moltbook.com, red social
-    // de agentes de IA -- registrado y reclamado el 20 de octubre de 2026,
-    // handle "alexio"). Sin tenant/addon -- un solo agente para todo el
-    // negocio. Este processor SOLO redacta posts/comentarios en
-    // moltbook_agent_queue -- nunca publica nada en Moltbook sin que el
-    // dueño apruebe cada ítem desde SuperAdmin (ver resolveMoltbookQueueItem
-    // en moltbookAgentService.js). Se apaga solo si falta MOLTBOOK_API_KEY.
+    // Moltbook (moltbook.com) desactivado 10 dic 2026 a pedido explícito del
+    // dueño -- "no lo usamos, no dio resultado". Las tablas que esperaba
+    // (moltbook_agent_queue, autores bloqueados) tampoco se migraron nunca
+    // (ver los "¿falta correr 68_MOLTBOOK_AGENT_QUEUE.sql?" repetidos en los
+    // logs), así que este processor venía reintentando cada 5 min contra
+    // tablas inexistentes sin ningún resultado real. No borrado -- si se
+    // quiere retomar, es descomentar este bloque (y correr esas migraciones).
+    //
+    // try {
+    //     const { startMoltbookAgentProcessor } = require('../services/moltbookAgentService');
+    //     startMoltbookAgentProcessor(5 * 60 * 1000);
+    // } catch (moltbookErr) {
+    //     console.error('❌ Failed to start Moltbook agent processor:', moltbookErr.message);
+    // }
+
+    // Watchdog de salud de Supabase (Fase 1, 10 dic 2026 -- incidente de Disk
+    // IO Budget agotado, ver dbWatchdogService.js). Va al final a propósito:
+    // pausa/reanuda los processors de arriba, así que tienen que estar ya
+    // arrancados cuando esto empieza a chequear.
     try {
-        const { startMoltbookAgentProcessor } = require('../services/moltbookAgentService');
-        startMoltbookAgentProcessor(5 * 60 * 1000); // 21 oct 2026: bajado de 30 a 5 min, a pedido explícito del dueño
-    } catch (moltbookErr) {
-        console.error('❌ Failed to start Moltbook agent processor:', moltbookErr.message);
+        const { startDbWatchdog } = require('../services/dbWatchdogService');
+        startDbWatchdog();
+    } catch (watchdogErr) {
+        console.error('❌ Failed to start DB watchdog:', watchdogErr.message);
     }
 }
 

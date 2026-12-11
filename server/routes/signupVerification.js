@@ -187,7 +187,12 @@ router.post('/verify', signupLimiter, validate(signupVerifySchema), async (req, 
             return res.status(400).json({ error: 'Código incorrecto.', code: 'OTP_INVALID' });
         }
 
-        await supabaseAdmin.from('pending_signups').update({ verified_at: new Date().toISOString() }).eq('id', signupId);
+        // 10 dic 2026 (A18): antes no chequeaba el error -- si este update
+        // fallaba, igual se devolvía verified:true con un token válido,
+        // pero verified_at quedaba null en la base (desacuerdo silencioso
+        // entre lo que se le dijo al cliente y el estado real).
+        const { error: verifyErr } = await supabaseAdmin.from('pending_signups').update({ verified_at: new Date().toISOString() }).eq('id', signupId);
+        if (verifyErr) throw verifyErr;
 
         const verificationToken = createSignupVerificationToken({ signupId });
         res.json({ verified: true, verificationToken });

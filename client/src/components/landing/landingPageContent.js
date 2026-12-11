@@ -181,6 +181,28 @@ export const landingPageContent = {
         msg3: 'Para una tienda online, el plan Pro a $147/mes es perfecto. Incluye WhatsApp, Discord, Telegram, Email y CRM. ¿Querés verlo en acción?',
         input: 'Escribí tu pregunta...',
         cta: 'HABLAR CON ALEX IO AHORA'
+      },
+      // 10 dic 2026: bandeja animada del hero -- reemplaza el chat único
+      // estático por una vista tipo inbox (varias conversaciones + la
+      // activa). Escenario en inglés a propósito en los 5 idiomas: lo que
+      // se muestra es la capacidad real de ALEX IO de atender al mercado
+      // de EE.UU., no una traducción de la conversación.
+      liveInbox: {
+        inboxLabel: 'Bandeja de ALEX IO',
+        contacts: [
+          { name: 'Emily Carter', preview: 'Do you ship nationwide?', active: true },
+          { name: 'Marcus Webb', preview: "What's included in Pro?", unread: true },
+          { name: 'Sofia Alvarez', preview: 'Perfect, thank you!', resolved: true }
+        ],
+        aiTag: 'Sugerido por IA',
+        aiReply: 'Yes! We ship to all 50 states via FedEx/USPS — most orders arrive in 3-5 business days. Want me to check a delivery estimate for your zip code?',
+        metricBadge: '32% clientes calientes',
+        stats: [
+          { value: '127', label: 'conversaciones hoy' },
+          { value: '94%', label: 'resuelto por IA' },
+          { value: '4.8', label: 'CSAT' }
+        ],
+        cta: 'HABLAR CON ALEX IO AHORA'
       }
     },
     en: {
@@ -343,6 +365,23 @@ export const landingPageContent = {
         msg3: 'For an online store, the Pro plan at $147/mo is perfect. It includes WhatsApp, Discord, Telegram, Email, and CRM. Want to see it in action?',
         input: 'Type your question...',
         cta: 'TALK TO ALEX IO NOW'
+      },
+      liveInbox: {
+        inboxLabel: 'ALEX IO Inbox',
+        contacts: [
+          { name: 'Emily Carter', preview: 'Do you ship nationwide?', active: true },
+          { name: 'Marcus Webb', preview: "What's included in Pro?", unread: true },
+          { name: 'Sofia Alvarez', preview: 'Perfect, thank you!', resolved: true }
+        ],
+        aiTag: 'AI suggested',
+        aiReply: 'Yes! We ship to all 50 states via FedEx/USPS — most orders arrive in 3-5 business days. Want me to check a delivery estimate for your zip code?',
+        metricBadge: '32% hot leads',
+        stats: [
+          { value: '127', label: 'conversations today' },
+          { value: '94%', label: 'resolved by AI' },
+          { value: '4.8', label: 'CSAT' }
+        ],
+        cta: 'TALK TO ALEX IO NOW'
       }
     },
     fr: {
@@ -504,6 +543,23 @@ export const landingPageContent = {
         msg3: 'Pour une boutique en ligne, le forfait Pro à 147 $/mois est idéal. Il inclut WhatsApp, Discord, Telegram, Email et le CRM. Voulez-vous le voir en action ?',
         input: 'Écrivez votre question...',
         cta: 'PARLER À ALEX IO MAINTENANT'
+      },
+      liveInbox: {
+        inboxLabel: 'Boîte de réception ALEX IO',
+        contacts: [
+          { name: 'Emily Carter', preview: 'Do you ship nationwide?', active: true },
+          { name: 'Marcus Webb', preview: "What's included in Pro?", unread: true },
+          { name: 'Sofia Alvarez', preview: 'Perfect, thank you!', resolved: true }
+        ],
+        aiTag: 'Suggéré par l’IA',
+        aiReply: 'Yes! We ship to all 50 states via FedEx/USPS — most orders arrive in 3-5 business days. Want me to check a delivery estimate for your zip code?',
+        metricBadge: '32% clients chauds',
+        stats: [
+          { value: '127', label: 'conversations aujourd’hui' },
+          { value: '94%', label: 'résolu par l’IA' },
+          { value: '4.8', label: 'CSAT' }
+        ],
+        cta: 'PARLER À ALEX IO MAINTENANT'
       }
     },
     de: {
@@ -664,6 +720,23 @@ export const landingPageContent = {
         msg3: 'Für einen Online-Shop ist der Pro-Tarif für 147 $/Monat ideal. Er enthält WhatsApp, Discord, Telegram, E-Mail und CRM. Möchten Sie es in Aktion sehen?',
         input: 'Geben Sie Ihre Frage ein...',
         cta: 'JETZT MIT ALEX IO SPRECHEN'
+      },
+      liveInbox: {
+        inboxLabel: 'ALEX IO Posteingang',
+        contacts: [
+          { name: 'Emily Carter', preview: 'Do you ship nationwide?', active: true },
+          { name: 'Marcus Webb', preview: "What's included in Pro?", unread: true },
+          { name: 'Sofia Alvarez', preview: 'Perfect, thank you!', resolved: true }
+        ],
+        aiTag: 'KI-Vorschlag',
+        aiReply: 'Yes! We ship to all 50 states via FedEx/USPS — most orders arrive in 3-5 business days. Want me to check a delivery estimate for your zip code?',
+        metricBadge: '32% heiße Leads',
+        stats: [
+          { value: '127', label: 'Gespräche heute' },
+          { value: '94%', label: 'von KI gelöst' },
+          { value: '4.8', label: 'CSAT' }
+        ],
+        cta: 'JETZT MIT ALEX IO SPRECHEN'
       }
     },
     pt: {
@@ -822,6 +895,23 @@ export const landingPageContent = {
         msg2: 'Quanto custa? Eu tenho uma loja online',
         msg3: 'Para uma loja online, o plano Pro por $147/mês é ideal. Ele inclui WhatsApp, Discord, Telegram, E-mail e CRM. Gostaria de ver em ação?',
         input: 'Digite sua pergunta...',
+        cta: 'FALAR COM O ALEX IO AGORA'
+      },
+      liveInbox: {
+        inboxLabel: 'Caixa de entrada ALEX IO',
+        contacts: [
+          { name: 'Emily Carter', preview: 'Do you ship nationwide?', active: true },
+          { name: 'Marcus Webb', preview: "What's included in Pro?", unread: true },
+          { name: 'Sofia Alvarez', preview: 'Perfect, thank you!', resolved: true }
+        ],
+        aiTag: 'Sugerido por IA',
+        aiReply: 'Yes! We ship to all 50 states via FedEx/USPS — most orders arrive in 3-5 business days. Want me to check a delivery estimate for your zip code?',
+        metricBadge: '32% clientes quentes',
+        stats: [
+          { value: '127', label: 'conversas hoje' },
+          { value: '94%', label: 'resolvido por IA' },
+          { value: '4.8', label: 'CSAT' }
+        ],
         cta: 'FALAR COM O ALEX IO AGORA'
       }
     }

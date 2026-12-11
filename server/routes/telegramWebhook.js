@@ -399,10 +399,20 @@ router.post('/', async (req, res) => {
         }
 
         // 10. Incrementar contador de mensajes del tenant (fire and forget)
+        // 10 dic 2026 (A18): `.then(() => {}).catch(() => {})` no atrapa un
+        // error resuelto por Postgrest (solo una excepción real) -- quedaba
+        // tragado en silencio. Es el ÚNICO incremento para el canal
+        // Telegram (a diferencia de index.js, que tiene un RPC atómico y
+        // esto solo como fallback) -- si falla seguido, un tenant por
+        // Telegram puede superar el límite de mensajes de su plan sin que
+        // nadie se entere.
         supabase.from('users')
             .update({ monthly_messages_used: (user?.monthly_messages_used || 0) + 1 })
             .eq('id', tenantId)
-            .then(() => {}).catch(() => {});
+            .then(({ error }) => {
+                if (error) console.error('[Telegram] No se pudo incrementar monthly_messages_used:', error.message);
+            })
+            .catch((err) => console.error('[Telegram] Excepción incrementando monthly_messages_used:', err.message));
 
     } catch (err) {
         console.error('[Telegram] Error procesando mensaje:', err.message);

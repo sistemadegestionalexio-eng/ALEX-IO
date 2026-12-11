@@ -29,16 +29,20 @@ const ANTHROPIC_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
 const DEEPSEEK_KEY = (process.env.DEEPSEEK_API_KEY || '').trim();
 const GEMINI_KEY = (process.env.GEMINI_API_KEY || process.env.GENAI_API_KEY || process.env.GOOGLE_API_KEY || '').replace(/['"]/g, '').trim();
+const OPENROUTER_KEY = (process.env.OPENROUTER_API_KEY || '').trim();
 
 function stripJsonFences(text) {
     return (text || '').trim().replace(/^```(json)?\n?/i, '').replace(/\n?```$/i, '').trim();
 }
 
-/** Claude Sonnet 5, vía api.anthropic.com/v1/messages. Devuelve texto crudo (sin parsear), recortado. Tira excepción si falla o viene vacío. */
-async function callClaude(systemMsg, userPrompt, { maxTokens = 2000, timeout = 15000, thinkingDisabled = true } = {}) {
+/** Claude Sonnet 5 (o el modelo que se pase en `model`, ej. MODELS.CLAUDE_FAST
+ * para un gate síncrono bloqueante que necesita baja latencia/costo), vía
+ * api.anthropic.com/v1/messages. Devuelve texto crudo (sin parsear),
+ * recortado. Tira excepción si falla o viene vacío. */
+async function callClaude(systemMsg, userPrompt, { maxTokens = 2000, timeout = 15000, thinkingDisabled = true, model = MODELS.CLAUDE } = {}) {
     if (!ANTHROPIC_KEY) throw new Error('ANTHROPIC_KEY_NOT_CONFIGURED');
     const res = await axios.post('https://api.anthropic.com/v1/messages', {
-        model: MODELS.CLAUDE,
+        model,
         max_tokens: maxTokens,
         ...(thinkingDisabled ? { thinking: { type: 'disabled' } } : {}),
         system: systemMsg,
@@ -104,10 +108,30 @@ async function callGemini(fullUserPrompt, { timeout = 15000, jsonMode = false } 
     return text.trim();
 }
 
+/** OpenRouter 'openrouter/auto' (su propio router elige el modelo disponible), vía openrouter.ai/api/v1/chat/completions (OpenAI-compatible). Mismo contrato que callOpenAI/callDeepSeek -- red de contención final si Claude/OpenAI/DeepSeek fallan todos (cuenta/facturación separada de las 3). */
+async function callOpenRouter(systemMsg, userPrompt, { maxTokens, timeout = 15000, temperature, jsonMode = false, messages } = {}) {
+    if (!OPENROUTER_KEY) throw new Error('OPENROUTER_KEY_NOT_CONFIGURED');
+    const body = {
+        model: MODELS.OPENROUTER,
+        messages: messages || [{ role: 'system', content: systemMsg }, { role: 'user', content: userPrompt }]
+    };
+    if (maxTokens) body.max_tokens = maxTokens;
+    if (temperature !== undefined) body.temperature = temperature;
+    if (jsonMode) body.response_format = { type: 'json_object' };
+    const res = await axios.post('https://openrouter.ai/api/v1/chat/completions', body, {
+        headers: { Authorization: `Bearer ${OPENROUTER_KEY}`, 'HTTP-Referer': 'https://alexio.online', 'X-Title': 'ALEX IO' },
+        timeout
+    });
+    const text = res.data.choices?.[0]?.message?.content;
+    if (!text) throw new Error('OPENROUTER_EMPTY_RESPONSE');
+    return text.trim();
+}
+
 const RAW_CALLERS = {
     [MODELS.CLAUDE]: { fn: callClaude, breaker: 'CLAUDE' },
     [MODELS.OPENAI_CHAT]: { fn: callOpenAI, breaker: 'OPENAI' },
-    [MODELS.DEEPSEEK]: { fn: callDeepSeek, breaker: 'DEEPSEEK' }
+    [MODELS.DEEPSEEK]: { fn: callDeepSeek, breaker: 'DEEPSEEK' },
+    [MODELS.OPENROUTER]: { fn: callOpenRouter, breaker: 'OPENROUTER' }
 };
 
 /**
@@ -134,4 +158,4 @@ async function callSequentialFallback(candidates, systemMsg, userPrompt, opts = 
     return null;
 }
 
-module.exports = { callClaude, callOpenAI, callDeepSeek, callGemini, callSequentialFallback, stripJsonFences };
+module.exports = { callClaude, callOpenAI, callDeepSeek, callGemini, callOpenRouter, callSequentialFallback, stripJsonFences };

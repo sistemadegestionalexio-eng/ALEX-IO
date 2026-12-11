@@ -153,7 +153,11 @@ router.get('/callback', metaCallbackLimiter, async (req, res) => {
         const encryptedToken = encrypt(longLivedToken);
         const expirationDate = new Date(Date.now() + expiresIn * 1000).toISOString();
 
-        await supabaseAdmin.from('meta_accounts').insert({
+        // 10 dic 2026 (A18): antes no chequeaba el error -- si este insert
+        // fallaba, el usuario igual era redirigido con meta_connected=true
+        // creyendo que quedó conectado cuando en realidad no hay fila en
+        // meta_accounts.
+        const { error: metaInsertErr } = await supabaseAdmin.from('meta_accounts').insert({
             tenant_id: tenantId,
             account_type: 'facebook_user',
             fb_user_id: fbUserId,
@@ -161,6 +165,7 @@ router.get('/callback', metaCallbackLimiter, async (req, res) => {
             token_expires_at: expirationDate,
             status: 'active'
         });
+        if (metaInsertErr) throw metaInsertErr;
 
         // Redirect back to frontend
         res.redirect(`${process.env.FRONTEND_URL}/dashboard/enterprise?meta_connected=true`);
@@ -174,10 +179,15 @@ router.get('/callback', metaCallbackLimiter, async (req, res) => {
 router.delete('/disconnect', authenticateTenant, async (req, res) => {
     try {
         const tenantId = req.tenant.id;
-        
-        // Mark as revoked
-        await supabaseAdmin.from('meta_accounts').update({ status: 'revoked' }).eq('tenant_id', tenantId);
-        await supabaseAdmin.from('tenants').update({ meta_connected: false, instagram_connected: false }).eq('tenant_id', tenantId);
+
+        // 10 dic 2026 (A18): antes no chequeaba ninguno de los 2 errores --
+        // un tenant podía recibir success:true y creer que cortó el acceso
+        // a Meta cuando en realidad sigue activo (riesgo de seguridad/
+        // consentimiento, no solo de UX).
+        const { error: revokeErr } = await supabaseAdmin.from('meta_accounts').update({ status: 'revoked' }).eq('tenant_id', tenantId);
+        if (revokeErr) throw revokeErr;
+        const { error: tenantErr } = await supabaseAdmin.from('tenants').update({ meta_connected: false, instagram_connected: false }).eq('tenant_id', tenantId);
+        if (tenantErr) throw tenantErr;
 
         res.json({ success: true });
     } catch (err) {

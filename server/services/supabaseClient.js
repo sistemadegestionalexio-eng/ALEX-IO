@@ -1,4 +1,5 @@
 const { createClient } = require('@supabase/supabase-js');
+const { createFailoverClient } = require('./dbFailoverClient');
 
 const isProduction = process.env.NODE_ENV === 'production';
 const logMissingConfig = (message) => {
@@ -80,8 +81,20 @@ const keySource = isKeyValid(process.env.SUPABASE_SERVICE_ROLE_KEY) ? 'SERVICE_R
 
 console.log(`🔗 Supabase Status: ${supabase ? '✅ Connected' : '❌ Disabled'} (source: ${keySource})`);
 
+// supabaseRaw/supabaseAdminRaw: los clientes REALES, sin envolver -- solo
+// para que dbWatchdogService.js reproduzca la cola de escrituras
+// pendientes contra Supabase de verdad al recuperarse. Si se usara el
+// `supabase` envuelto de abajo para esa reproducción mientras el
+// failover sigue activo, cada INSERT se volvería a encolar en vez de
+// escribirse -- loop infinito. El resto de la app sigue usando
+// `supabase`/`supabaseAdmin` (envueltos) sin ningún cambio de API.
+const supabaseRaw = supabase;
+const supabaseAdminRaw = supabaseAdmin;
+
 module.exports = {
-    supabase,
-    supabaseAdmin,
+    supabase: supabase ? createFailoverClient(supabase) : supabase,
+    supabaseAdmin: supabaseAdmin ? createFailoverClient(supabaseAdmin) : supabaseAdmin,
+    supabaseRaw,
+    supabaseAdminRaw,
     isSupabaseEnabled: Boolean(supabase)
 };

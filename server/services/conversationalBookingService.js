@@ -60,7 +60,7 @@ async function getBookingSession(tenantId, instanceId, remoteJid) {
 async function saveBookingState(db, tenantId, remoteJid, instanceId, data) {
     const { data: existing } = await db.from('appointment_booking_states')
         .select('id').eq('instance_id', instanceId).eq('remote_jid', remoteJid).maybeSingle();
-    
+
     const payload = {
         tenant_id: tenantId,
         instance_id: instanceId,
@@ -70,12 +70,38 @@ async function saveBookingState(db, tenantId, remoteJid, instanceId, data) {
         updated_at: new Date().toISOString()
     };
 
-    if (existing) {
-        await db.from('appointment_booking_states').update(payload).eq('id', existing.id);
-    } else {
-        await db.from('appointment_booking_states').insert(payload);
+    // 10 dic 2026 (A18): antes esto no chequeaba el error en ninguna de las
+    // 2 ramas -- si el write fallaba, la función volvía igual y el caller
+    // (startCancelFlow/startRescheduleFlow) le contestaba al cliente como
+    // si el estado hubiera avanzado, cuando en la base seguía en el paso
+    // anterior. El próximo mensaje del cliente se interpreta contra ese
+    // estado viejo -- desincronización, no pérdida de datos.
+    const { error } = existing
+        ? await db.from('appointment_booking_states').update(payload).eq('id', existing.id)
+        : await db.from('appointment_booking_states').insert(payload);
+    if (error) {
+        console.error('[BookingService] Failed to save booking state:', error.message);
+        return false;
     }
+    return true;
 }
+
+/**
+ * Actualiza `appointment_booking_states` por id (pasos intermedios del
+ * flujo, cuando ya existe la sesión) y chequea el error -- ver el mismo
+ * fix en saveBookingState() arriba. Usado en vez de llamar
+ * `.update().eq('id', ...)` suelto en cada paso de handleBookingMessage.
+ */
+async function updateBookingStep(db, sessionId, fields) {
+    const { error } = await db.from('appointment_booking_states').update(fields).eq('id', sessionId);
+    if (error) {
+        console.error('[BookingService] Failed to update booking step:', error.message);
+        return false;
+    }
+    return true;
+}
+
+const STATE_SAVE_FAILED_MSG = 'Hubo un problema guardando tu respuesta. Por favor intentá de nuevo en un momento.';
 
 function formatDate(isoString) {
     if (!isoString) return '';
@@ -148,22 +174,24 @@ async function startCancelFlow(db, phone, tenantId, instanceId, remoteJid) {
 
     if (appointments.length === 1) {
         const apt = appointments[0];
-        await saveBookingState(db, tenantId, remoteJid, instanceId, {
+        const saved = await saveBookingState(db, tenantId, remoteJid, instanceId, {
             current_step: 'CANCEL_CONFIRMING',
             target_appointment_id: apt.id,
             provider_id: apt.provider_id
         });
+        if (!saved) return STATE_SAVE_FAILED_MSG;
         return `Tenés un turno el ${formatDate(apt.appointment_date)} a las ${apt.appointment_time} con ${apt.providers?.name} (${apt.services?.name}).\n\n¿Confirmás que querés cancelarlo? Respondé SÍ o NO.`;
     }
 
-    const list = appointments.map((apt, i) => 
+    const list = appointments.map((apt, i) =>
         `${i + 1}. ${formatDate(apt.appointment_date)} ${apt.appointment_time} - ${apt.providers?.name} (${apt.services?.name})`
     ).join('\n');
 
-    await saveBookingState(db, tenantId, remoteJid, instanceId, {
+    const saved = await saveBookingState(db, tenantId, remoteJid, instanceId, {
         current_step: 'CANCEL_SELECTING_APPOINTMENT',
         slots: JSON.stringify(appointments.map(a => a.id)) // Usamos slots como arreglo de IDs temporalmente
     });
+    if (!saved) return STATE_SAVE_FAILED_MSG;
 
     return `Tenés varios turnos próximos:\n\n${list}\n\n¿Cuál querés cancelar? Respondé con el número.`;
 }
@@ -184,22 +212,24 @@ async function startRescheduleFlow(db, phone, tenantId, instanceId, remoteJid) {
 
     if (appointments.length === 1) {
         const apt = appointments[0];
-        await saveBookingState(db, tenantId, remoteJid, instanceId, {
+        const saved = await saveBookingState(db, tenantId, remoteJid, instanceId, {
             current_step: 'RESCHEDULE_SELECTING_DATE',
             target_appointment_id: apt.id,
             provider_id: apt.provider_id
         });
+        if (!saved) return STATE_SAVE_FAILED_MSG;
         return `Vamos a reprogramar tu turno del ${formatDate(apt.appointment_date)} a las ${apt.appointment_time} con ${apt.providers?.name}.\n\n¿Para qué nueva fecha deseas agendar? (Ej. "mañana", "el lunes" o "2026-10-15")`;
     }
 
-    const list = appointments.map((apt, i) => 
+    const list = appointments.map((apt, i) =>
         `${i + 1}. ${formatDate(apt.appointment_date)} ${apt.appointment_time} - ${apt.providers?.name} (${apt.services?.name})`
     ).join('\n');
 
-    await saveBookingState(db, tenantId, remoteJid, instanceId, {
+    const saved = await saveBookingState(db, tenantId, remoteJid, instanceId, {
         current_step: 'RESCHEDULE_SELECTING_APPOINTMENT',
         slots: JSON.stringify(appointments.map(a => a.id))
     });
+    if (!saved) return STATE_SAVE_FAILED_MSG;
 
     return `Tenés varios turnos próximos:\n\n${list}\n\n¿Cuál querés reprogramar? Respondé con el número.`;
 }
@@ -233,23 +263,31 @@ async function executeCancellation(db, appointmentId, tenantId, reason = 'patien
         .single();
     if (error) throw error;
 
-    await db.from('appointment_reminders').delete().eq('appointment_id', appointmentId).catch(() => {});
-    
-    await db.from('patient_attendance_history').insert({
+    // 10 dic 2026 (A18): .catch(()=>{}) no atrapa un error resuelto por
+    // Postgrest ({error}, no una excepción) -- quedaba tragado en
+    // silencio igual. Bajo riesgo (historial/notificación, no bloquea la
+    // cancelación en sí, que ya se confirmó arriba), pero se loguea para
+    // que quede rastro.
+    const { error: remErr } = await db.from('appointment_reminders').delete().eq('appointment_id', appointmentId);
+    if (remErr) console.error('[BookingService] No se pudieron borrar los recordatorios al cancelar:', remErr.message);
+
+    const { error: histErr } = await db.from('patient_attendance_history').insert({
         tenant_id: tenantId,
         patient_phone: apt.customer_phone,
         patient_name: apt.customer_name,
         appointment_id: appointmentId,
         status: 'cancelled_ok',
-    }).catch(() => {});
+    });
+    if (histErr) console.error('[BookingService] No se pudo guardar el historial de cancelación:', histErr.message);
 
-    await db.from('provider_notifications').insert({
+    const { error: notifErr } = await db.from('provider_notifications').insert({
         tenant_id: tenantId,
         provider_id: apt.provider_id,
         appointment_id: appointmentId,
         type: 'cancellation',
         message: `${apt.customer_name} canceló su turno del ${apt.appointment_date} a las ${apt.appointment_time}`,
-    }).catch(() => {});
+    });
+    if (notifErr) console.error('[BookingService] No se pudo notificar al proveedor de la cancelación:', notifErr.message);
 
     return apt;
 }
@@ -278,10 +316,14 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
         if (svcErr || !services || services.length === 0) {
             return '¡Hola! En este momento no hay servicios configurados para agendamiento. Por favor intenta más tarde.';
         }
-        await db.from('appointment_booking_states').insert({
+        const { error: startErr } = await db.from('appointment_booking_states').insert({
             tenant_id: tenantId, instance_id: instanceId, remote_jid: remoteJid,
             current_step: 'SELECTING_SERVICE', customer_phone: phone
         });
+        if (startErr) {
+            console.error('[BookingService] Failed to start booking session:', startErr.message);
+            return STATE_SAVE_FAILED_MSG;
+        }
         let reply = '👋 ¡Hola! Con gusto te ayudo a agendar tu cita/reserva.\n\nPor favor, responde con el número del servicio que deseas:\n';
         services.forEach((s, idx) => { reply += `\n${idx + 1}. *${s.name}* (${s.duration_minutes} min)`; });
         return reply;
@@ -297,8 +339,9 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
         
         const aptId = aptIds[index];
         const { data: apt } = await db.from('appointments').select('provider_id, appointment_date, appointment_time, providers(name), services(name)').eq('id', aptId).single();
-        
-        await db.from('appointment_booking_states').update({ current_step: 'CANCEL_CONFIRMING', target_appointment_id: aptId, provider_id: apt.provider_id }).eq('id', session.id);
+
+        const saved = await updateBookingStep(db, session.id, { current_step: 'CANCEL_CONFIRMING', target_appointment_id: aptId, provider_id: apt.provider_id });
+        if (!saved) return STATE_SAVE_FAILED_MSG;
         return `Elegiste el turno del ${formatDate(apt.appointment_date)} a las ${apt.appointment_time} con ${apt.providers?.name} (${apt.services?.name}).\n\n¿Confirmás que querés cancelarlo? Respondé SÍ o NO.`;
     }
 
@@ -328,13 +371,14 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
         
         const aptId = aptIds[index];
         const { data: apt } = await db.from('appointments').select('provider_id, service_id, appointment_date, appointment_time, providers(name)').eq('id', aptId).single();
-        
-        await db.from('appointment_booking_states').update({ 
-            current_step: 'RESCHEDULE_SELECTING_DATE', 
-            target_appointment_id: aptId, 
+
+        const saved = await updateBookingStep(db, session.id, {
+            current_step: 'RESCHEDULE_SELECTING_DATE',
+            target_appointment_id: aptId,
             provider_id: apt.provider_id,
             service_id: apt.service_id
-        }).eq('id', session.id);
+        });
+        if (!saved) return STATE_SAVE_FAILED_MSG;
         return `Vamos a reprogramar tu turno del ${formatDate(apt.appointment_date)} a las ${apt.appointment_time} con ${apt.providers?.name}.\n\n¿Para qué nueva fecha deseas agendar?`;
     }
 
@@ -354,12 +398,13 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
             const slots = await getAvailability(tenantId, session.service_id, session.provider_id, date);
             if (!slots || slots.length === 0) return `😔 No hay horarios disponibles para el día ${date.toLocaleDateString('es-MX')}. Por favor escribe otra fecha.`;
 
-            await db.from('appointment_booking_states').update({
+            const saved = await updateBookingStep(db, session.id, {
                 current_step: 'RESCHEDULE_SELECTING_SLOT',
                 booking_date: dateStr,
                 slots: JSON.stringify(slots),
                 updated_at: new Date().toISOString()
-            }).eq('id', session.id);
+            });
+            if (!saved) return STATE_SAVE_FAILED_MSG;
 
             let reply = `📅 Horarios disponibles para el *${date.toLocaleDateString('es-MX')}*:\n`;
             slots.forEach((s, idx) => {
@@ -401,14 +446,16 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
                 throw error;
             }
 
-            await db.from('appointment_reminders').delete().eq('appointment_id', session.target_appointment_id).catch(() => {});
+            const { error: remErr } = await db.from('appointment_reminders').delete().eq('appointment_id', session.target_appointment_id);
+            if (remErr) console.error('[BookingService] No se pudieron borrar los recordatorios al reprogramar:', remErr.message);
             await scheduleReminders(tenantId, session.target_appointment_id, new Date(chosenSlot.start), 'whatsapp');
 
-            await db.from('provider_notifications').insert({
+            const { error: notifErr } = await db.from('provider_notifications').insert({
                 tenant_id: tenantId, provider_id: oldApt.provider_id, appointment_id: session.target_appointment_id,
                 type: 'reschedule',
                 message: `${oldApt.customer_name} movió su turno del ${oldApt.appointment_date} al ${newDate} ${newTimeStr}`,
-            }).catch(() => {});
+            });
+            if (notifErr) console.error('[BookingService] No se pudo notificar al proveedor de la reprogramación:', notifErr.message);
 
             await db.from('appointment_booking_states').delete().eq('id', session.id);
             return `🔄 *¡Turno reprogramado exitosamente!*\n\nTu nueva fecha es el ${newDate} a las ${newTimeStr}. ¡Te esperamos!`;
@@ -426,7 +473,8 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
         const selectedService = services[index];
         const { data: providers } = await db.from('providers').select('id, name');
         if (!providers || providers.length === 0) return 'Lo sentimos, no hay especialistas registrados.';
-        await db.from('appointment_booking_states').update({ current_step: 'SELECTING_PROVIDER', service_id: selectedService.id, updated_at: new Date().toISOString() }).eq('id', session.id);
+        const saved = await updateBookingStep(db, session.id, { current_step: 'SELECTING_PROVIDER', service_id: selectedService.id, updated_at: new Date().toISOString() });
+        if (!saved) return STATE_SAVE_FAILED_MSG;
         let reply = `Excelente elección: *${selectedService.name}*.\n\nAhora, por favor indica con el número qué especialista prefieres:\n`;
         providers.forEach((p, idx) => { reply += `\n${idx + 1}. *${p.name}*`; });
         return reply;
@@ -437,7 +485,8 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
         const { data: providers } = await db.from('providers').select('id, name');
         if (isNaN(index) || index < 0 || index >= providers.length) return '⚠️ Opción inválida. Por favor, selecciona el número de especialista correcto.';
         const selectedProvider = providers[index];
-        await db.from('appointment_booking_states').update({ current_step: 'SELECTING_DATE', provider_id: selectedProvider.id, updated_at: new Date().toISOString() }).eq('id', session.id);
+        const saved = await updateBookingStep(db, session.id, { current_step: 'SELECTING_DATE', provider_id: selectedProvider.id, updated_at: new Date().toISOString() });
+        if (!saved) return STATE_SAVE_FAILED_MSG;
         return `Especialista: *${selectedProvider.name}*.\n\n¿Para qué fecha deseas agendar?\n_(Escribe: 'hoy', 'mañana', 'el viernes', o una fecha como DD/MM/AAAA)_`;
     }
 
@@ -448,7 +497,8 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
         try {
             const slots = await getAvailability(tenantId, session.service_id, session.provider_id, date);
             if (!slots || slots.length === 0) return `😔 Lo sentimos, no quedan horarios disponibles para el día ${date.toLocaleDateString('es-MX')}. Por favor escribe otra fecha.`;
-            await db.from('appointment_booking_states').update({ current_step: 'SELECTING_SLOT', booking_date: dateStr, slots: JSON.stringify(slots), updated_at: new Date().toISOString() }).eq('id', session.id);
+            const saved = await updateBookingStep(db, session.id, { current_step: 'SELECTING_SLOT', booking_date: dateStr, slots: JSON.stringify(slots), updated_at: new Date().toISOString() });
+            if (!saved) return STATE_SAVE_FAILED_MSG;
             let reply = `📅 Horarios disponibles para el *${date.toLocaleDateString('es-MX')}*:\n`;
             slots.forEach((s, idx) => {
                 const timeStr = new Date(s.start).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -468,7 +518,8 @@ async function handleBookingMessage(tenantId, instanceId, remoteJid, cleanText, 
         const chosenSlot = slots[index];
         const { data: service } = await db.from('services').select('name').eq('id', session.service_id).single();
         const { data: provider } = await db.from('providers').select('name').eq('id', session.provider_id).single();
-        await db.from('appointment_booking_states').update({ current_step: 'CONFIRMING', start_time: chosenSlot.start, end_time: chosenSlot.end, updated_at: new Date().toISOString() }).eq('id', session.id);
+        const saved = await updateBookingStep(db, session.id, { current_step: 'CONFIRMING', start_time: chosenSlot.start, end_time: chosenSlot.end, updated_at: new Date().toISOString() });
+        if (!saved) return STATE_SAVE_FAILED_MSG;
         const timeStr = new Date(chosenSlot.start).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false });
         const dateFormatted = new Date(chosenSlot.start).toLocaleDateString('es-MX');
         return `📝 *Por favor confirma los detalles de tu reserva:*\n\n• Servicio: *${service?.name}*\n• Especialista: *${provider?.name}*\n• Fecha: *${dateFormatted}*\n• Horario: *${timeStr}*\n\n¿Es correcto? Responde *SÍ* para confirmar o *NO* para cancelar.`;

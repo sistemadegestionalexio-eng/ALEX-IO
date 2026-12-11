@@ -10,6 +10,7 @@ const axios = require('axios');
 const { hasAddon } = require('../services/addonAccess');
 const { isChannelAllowedForPlan, hasPremiumChannelFields } = require('../utils/planChannelGate');
 const { getBotLimit, countTenantBots } = require('../utils/planBotLimit');
+const { raise_platform_alert } = require('../utils/platformAlerts');
 
 // 20 agosto 2026 (auditoría STRIDE, Information Disclosure): los catch de
 // este archivo devolvían err.message (y en un caso, code/details/hint de
@@ -769,20 +770,30 @@ router.post('/broadcast', async (req, res) => {
 
         // Descontar recién ahora que la campaña quedó persistida de verdad
         // -- si `saveCampaignState` hubiera fallado, no se cobra nada.
+        // 10 dic 2026 (A18): las 3 ramas de abajo no chequeaban `error` --
+        // para este punto el mensaje ya se va a mandar de verdad (costo
+        // real incurrido), así que si el descuento de crédito falla en
+        // silencio el tenant se queda la campaña gratis y nadie se entera
+        // hasta que alguien note el descalce a mano. No se puede "revertir"
+        // la campaña acá (ya quedó persistida a propósito), así que se
+        // avisa fuerte para reconciliar.
         if (req.tenant.closerMode) {
             if (closerUsingPaidPass) {
                 const { data: bsNow } = await supabase.from('business_settings').select('closer_paid_campaign_credits').eq('tenant_id', tenantId).maybeSingle();
-                await supabase.from('business_settings').upsert(
+                const { error: creditErr } = await supabase.from('business_settings').upsert(
                     { tenant_id: tenantId, closer_paid_campaign_credits: Math.max(0, (bsNow?.closer_paid_campaign_credits || 0) - 1) },
                     { onConflict: 'tenant_id' }
                 );
+                if (creditErr) {
+                    await raise_platform_alert('campaign_credit_deduction_failed', `No se pudo descontar 1 crédito pago de campaña -- campaña ${campaignId} ya se está mandando gratis`, tenantId, { campaignId, error: creditErr.message });
+                }
             } else {
                 // Primera campaña gratis consumida -- marca el gate para
                 // que la próxima ya caiga al pase pago/afiliado. Se sigue
                 // incrementando closer_free_leads_used solo como dato
                 // histórico/analítico (ya no decide nada).
                 const { data: bsNow } = await supabase.from('business_settings').select('closer_free_leads_used').eq('tenant_id', tenantId).maybeSingle();
-                await supabase.from('business_settings').upsert(
+                const { error: freeErr } = await supabase.from('business_settings').upsert(
                     {
                         tenant_id: tenantId,
                         closer_free_campaign_used: true,
@@ -790,12 +801,18 @@ router.post('/broadcast', async (req, res) => {
                     },
                     { onConflict: 'tenant_id' }
                 );
+                if (freeErr) {
+                    await raise_platform_alert('campaign_free_gate_update_failed', `No se pudo marcar el gate de campaña gratis consumida -- tenant podría volver a usar la gratis`, tenantId, { campaignId, error: freeErr.message });
+                }
             }
         } else {
-            await supabase
+            const { error: balanceErr } = await supabase
                 .from('users')
                 .update({ campaign_credits_balance: creditsBalance - recipients.length })
                 .eq('id', tenantId);
+            if (balanceErr) {
+                await raise_platform_alert('campaign_credit_deduction_failed', `No se pudo descontar ${recipients.length} créditos del balance -- campaña ${campaignId} ya se está mandando gratis`, tenantId, { campaignId, error: balanceErr.message });
+            }
         }
 
         // Respond immediately
