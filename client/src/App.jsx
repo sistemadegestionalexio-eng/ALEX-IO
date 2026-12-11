@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
 import { AuthProvider } from './auth/AuthContext';
@@ -8,6 +8,8 @@ const Login = lazy(() => import('./components/Login'));
 const AcceptInvite = lazy(() => import('./components/AcceptInvite'));
 const LandingPage = lazy(() => import('./components/LandingPage'));
 const ComparisonPage = lazy(() => import('./components/ComparisonPage'));
+const BlogPage = lazy(() => import('./components/BlogPage'));
+const BlogPostPage = lazy(() => import('./components/BlogPostPage'));
 const VerticalLandingPage = lazy(() => import('./components/VerticalLandingPage'));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard'));
 const OnboardingWizard = lazy(() => import('./components/Onboarding/OnboardingWizard'));
@@ -28,6 +30,13 @@ import WhatsAppFloat from './components/WhatsAppFloat';
 if (import.meta.env.DEV) {
   console.log('📦 [ALEX IO] App loaded in development mode');
 }
+
+// Único slug dinámico del blog -- lee el param de la URL y se lo pasa a
+// BlogPostPage, que a su vez resuelve el contenido desde blogPostsContent.js.
+const BlogPostRoute = () => {
+  const { slug } = useParams();
+  return <BlogPostPage slug={slug} />;
+};
 
 const FullPageLoader = ({ label = 'CARGANDO ALEX IO...' }) => (
   <div
@@ -398,6 +407,8 @@ function App() {
               <Route path="/pt" element={<LandingPage />} />
               <Route path="/tutor/:tenantId" element={<StudentApp />} />
               <Route path="/entrevistas/:tenantId" element={<InterviewCoachApp />} />
+              <Route path="/blog" element={<BlogPage />} />
+              <Route path="/blog/:slug" element={<BlogPostRoute />} />
               <Route path="/ia-gratis-de-whatsapp-vs-alexio" element={<ComparisonPage pageKey="ia-gratis-whatsapp" />} />
               <Route path="/comparativas/alexio-vs-respondio" element={<ComparisonPage pageKey="vs-respondio" />} />
               <Route path="/comparativas/alexio-vs-cliengo" element={<ComparisonPage pageKey="vs-cliengo" />} />

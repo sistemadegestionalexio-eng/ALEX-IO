@@ -28,6 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import landingPageContent from '../src/components/landing/landingPageContent.js';
 import verticalPagesContent from '../src/data/verticalPagesContent.js';
+import blogPostsContent from '../src/data/blogPostsContent.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(__dirname, '..', 'dist');
@@ -192,4 +193,40 @@ for (const [pageKey, page] of Object.entries(verticalPagesContent)) {
   write(pageKey, html);
 }
 
-console.log(`[prerender-seo] listo: ${4 + Object.keys(verticalPagesContent).length} páginas pre-renderizadas.`);
+// ---- Blog: /blog + /blog/:slug (mismo cálculo que BlogPage.jsx / BlogPostPage.jsx) ----
+
+function blogPostJsonLd(post) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    headline: post.title,
+    datePublished: post.publishedDate,
+    description: post.excerpt,
+    author: { '@type': 'Organization', name: 'ALEX IO' },
+    publisher: { '@type': 'Organization', name: 'ALEX IO' },
+    mainEntityOfPage: post.seo.canonical
+  };
+}
+
+write('blog', renderPage({
+  lang: 'es',
+  title: 'Blog | ALEX IO',
+  description: 'Notas sobre IA conversacional, WhatsApp Business y lo que aprendimos construyendo ALEX IO.',
+  canonical: `${SITE}/blog`,
+  alternates: [],
+  jsonLd: { '@context': 'https://schema.org', '@type': 'Blog', url: `${SITE}/blog`, publisher: { '@type': 'Organization', name: 'ALEX IO' } }
+}));
+
+for (const post of Object.values(blogPostsContent)) {
+  const html = renderPage({
+    lang: post.lang,
+    title: post.seo.title,
+    description: post.seo.description,
+    canonical: post.seo.canonical,
+    alternates: [],
+    jsonLd: blogPostJsonLd(post)
+  });
+  write(`blog/${post.slug}`, html);
+}
+
+console.log(`[prerender-seo] listo: ${4 + Object.keys(verticalPagesContent).length + 1 + Object.keys(blogPostsContent).length} páginas pre-renderizadas.`);
