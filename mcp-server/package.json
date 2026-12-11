@@ -1,0 +1,17 @@
+{
+  "name": "alexio-mcp",
+  "version": "0.1.0",
+  "description": "MCP server con información pública de ALEX IO (precios, features, FAQ) para que agentes de IA (Claude, ChatGPT, etc.) puedan citar datos reales del producto.",
+  "type": "module",
+  "bin": {
+    "alexio-mcp": "./src/index.js"
+  },
+  "main": "src/index.js",
+  "license": "MIT",
+  "keywords": ["mcp", "model-context-protocol", "whatsapp", "ai-agent", "chatbot", "alexio"],
+  "homepage": "https://alexio.online",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}
