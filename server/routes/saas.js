@@ -23,6 +23,7 @@ const router = express.Router();
 
 router.use(require('./saas/conversationsMemoriesRoutes'));
 router.use(require('./saas/channelCredentialsRoutes'));
+router.use(require('./saas/catalogKeyRoutes'));
 router.use(require('./saas/learningNotificationsRoutes'));
 router.use(require('./saas/predictiveAnalyticsRoutes'));
 router.use(require('./saas/channelOverviewRoutes'));

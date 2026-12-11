@@ -83,7 +83,9 @@ const { salesAgent, optimizerAgent, expansionAgent } = (() => { try { return req
 const { triggerAutomation } = (() => { try { return require('./automationService'); } catch(e) { return { triggerAutomation: async () => {} }; } })();
 const { getBookingToolDefinitions, executeBookingTool, tenantHasScheduling } = (() => { try { return require('./bookingTools'); } catch(e) { return { getBookingToolDefinitions: () => [], executeBookingTool: async () => ({ error: 'not_available' }), tenantHasScheduling: async () => false }; } })();
 const { getQuoteToolDefinitions, executeQuoteTool, tenantHasQuotableServices } = (() => { try { return require('./quoteTools'); } catch(e) { return { getQuoteToolDefinitions: () => [], executeQuoteTool: async () => ({ error: 'not_available' }), tenantHasQuotableServices: async () => false }; } })();
+const { getCatalogToolDefinitions, executeCatalogTool, tenantHasCatalog } = (() => { try { return require('./catalogTools'); } catch(e) { return { getCatalogToolDefinitions: () => [], executeCatalogTool: async () => ({ error: 'not_available' }), tenantHasCatalog: async () => false }; } })();
 const QUOTE_TOOL_NAMES = new Set(['list_priced_services', 'generate_quote']);
+const CATALOG_TOOL_NAMES = new Set(['list_catalog_products', 'create_catalog_order']);
 
 // --- CORE CONSTANTS (Moved to top to prevent ReferenceErrors) ---
 const OPENAI_KEY = (process.env.OPENAI_API_KEY || process.env.OPENAI_KEY || '').trim();
@@ -424,6 +426,14 @@ console.log(`   - Anthropic/Claude: ${configured(ANTHROPIC_KEY)} (AUDITORÍA DE 
  * GENERATE_QUOTE_PDF, que sigue existiendo como fallback para tenants sin
  * este loop).
  *
+ * Extendido (10 dic 2026) para el catálogo de VibeCloud: si el tenant tiene
+ * la clave "catalog" configurada (tenantHasCatalog, catalogTools.js), el
+ * mismo loop recibe las tools de catálogo -- la IA lee productos/precios
+ * reales de VibeCloud (GET /api/v1/catalog/products) y deja el pedido ahí
+ * (POST /api/v1/catalog/orders) en vez de inventar precio o stock. Pedido
+ * queda pendiente del lado de VibeCloud; lo confirma el comercio en su
+ * panel, esto no descuenta stock ni genera la venta.
+ *
  * 11 sep 2026: respaldo real de proveedor -- antes, esto SOLO corría con
  * `gpt-4o-mini`, así que si OpenAI caía (ya pasó varias veces en este
  * mismo proyecto), agendar/cotizar dejaba de funcionar en silencio para
@@ -469,8 +479,11 @@ async function runBookingAgentLoopWithClient({ client, provider, model, tools, b
             let args = {};
             try { args = JSON.parse(toolCall.function.arguments || '{}'); } catch (_) { /* leave args empty */ }
             const isQuoteTool = QUOTE_TOOL_NAMES.has(toolCall.function.name);
+            const isCatalogTool = CATALOG_TOOL_NAMES.has(toolCall.function.name);
             const result = isQuoteTool
                 ? await executeQuoteTool(toolCall.function.name, args, { tenantId, companyName: botName, clientNameFallback: defaultPhone })
+                : isCatalogTool
+                ? await executeCatalogTool(toolCall.function.name, args, { tenantId, defaultPhone })
                 : await executeBookingTool(toolCall.function.name, args, { tenantId, instanceId, defaultPhone });
 
             // El buffer del PDF no se serializa al modelo -- se saca acá y
@@ -488,10 +501,11 @@ async function runBookingAgentLoopWithClient({ client, provider, model, tools, b
     return { text: 'Dejame confirmar ese detalle y te aviso enseguida.', tokens: totalTokens, quotePdfBuffer, provider, model };
 }
 
-async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, tenantId, instanceId, defaultPhone, botName, includeScheduling = true, includeQuoting = false }) {
+async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, tenantId, instanceId, defaultPhone, botName, includeScheduling = true, includeQuoting = false, includeCatalog = false }) {
     const tools = [
         ...(includeScheduling ? getBookingToolDefinitions() : []),
-        ...(includeQuoting ? getQuoteToolDefinitions() : [])
+        ...(includeQuoting ? getQuoteToolDefinitions() : []),
+        ...(includeCatalog ? getCatalogToolDefinitions() : [])
     ];
     const baseMessages = [
         { role: 'system', content: systemPrompt },
@@ -1029,11 +1043,12 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
     // menús (conversationalBookingService.js) como último fallback -- ver
     // whatsappSaas.js / messageRouter.js.
     if ((openai && circuitBreaker.isAvailable('OPENAI')) || (deepseekClient && circuitBreaker.isAvailable('DEEPSEEK'))) {
-      const [hasScheduling, hasQuoting] = await Promise.all([
+      const [hasScheduling, hasQuoting, hasCatalog] = await Promise.all([
           tenantHasScheduling(tenantId),
-          tenantHasQuotableServices(tenantId)
+          tenantHasQuotableServices(tenantId),
+          tenantHasCatalog(tenantId)
       ]);
-      if (hasScheduling || hasQuoting) {
+      if (hasScheduling || hasQuoting || hasCatalog) {
         try {
             const defaultPhone = String(botConfig.remoteJid || botConfig.customerId || '').split('@')[0] || null;
             const agentResult = await withTrace('brain.bookingAgent', { tenantId }, () => runBookingAgentLoop({
@@ -1045,7 +1060,8 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
                 defaultPhone,
                 botName,
                 includeScheduling: hasScheduling,
-                includeQuoting: hasQuoting
+                includeQuoting: hasQuoting,
+                includeCatalog: hasCatalog
             }));
             // recordSuccess/recordFailure por proveedor ya se hacen DENTRO
             // de runBookingAgentLoop, por cada candidato que se prueba --
