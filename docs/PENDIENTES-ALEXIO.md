@@ -65,8 +65,9 @@ come el margen, y el dueño lo paga por adelantado.
    `tests/ycloudWebhookTenantToken.test.js`, `tests/ycloudBindByoMode.test.js` --
    cubren exactamente los 5 casos pedidos. Suite completa: 501/501 verde.
 
-**Pendiente real para terminar el punto 0**: aplicar `sql/87_YCLOUD_BYO_MODE.sql`
-en Supabase (no se aplica solo, ver A17), y probar el flujo de punta a punta
+**Pendiente real para terminar el punto 0**: `sql/87_YCLOUD_BYO_MODE.sql`
+✅ aplicado en Supabase producción (12 dic 2026, confirmado por el dueño:
+"Success. No rows returned"). Falta probar el flujo de punta a punta
 con una cuenta de YCloud real para confirmar que admite webhook propio
 (punto 3/5). El **saldo prepago** (decisión 2 de abajo) es un sistema aparte,
 todavía sin construir.
