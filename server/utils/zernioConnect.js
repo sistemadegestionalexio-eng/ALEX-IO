@@ -27,7 +27,6 @@
  */
 const crypto = require('crypto');
 const axios = require('axios');
-const { getJwtSecret } = require('../middleware/auth');
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 const ZERNIO_API_BASE = 'https://zernio.com/api/v1';
@@ -36,8 +35,19 @@ function trimTrailingSlash(value) {
     return String(value || '').replace(/\/+$/, '');
 }
 
+// ZN1 (12 dic 2026, pedido del dueño): este secreto firma el state de
+// OAuth de Zernio -- si cae a JWT_SECRET, cualquiera que calcule/filtre
+// JWT_SECRET puede forjar un state válido para CUALQUIER tenant/instancia
+// (ver verifyOAuthState) y secuestrar la conexión de WhatsApp/Instagram/
+// Facebook de otro comercio. Antes caía a JWT_SECRET (o a getJwtSecret(),
+// el default hardcodeado de desarrollo) si esta variable no estaba --
+// fallar cerrado en vez de reusar un secreto de otro dominio.
 function getStateSecret() {
-    return process.env.ZERNIO_OAUTH_STATE_SECRET || process.env.JWT_SECRET || getJwtSecret();
+    const secret = process.env.ZERNIO_OAUTH_STATE_SECRET;
+    if (!secret) {
+        throw new Error('ZERNIO_OAUTH_STATE_SECRET no configurado en el servidor');
+    }
+    return secret;
 }
 
 function getZernioApiKey() {
