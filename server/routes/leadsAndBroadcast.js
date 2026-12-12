@@ -21,6 +21,101 @@ const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fal
 
 const hasCampaignsAddon = (req) => hasAddon(req, 'campaigns_purchased');
 
+// CP2/CP3 (12 dic 2026): el comentario de campaignQueueService.js ya
+// nombraba "la puerta de duplicado de CP2" -- los fixes existentes (CP1/
+// CP5/CP6) cierran las puertas DESPUÉS del enqueue (reintentos de Bull,
+// jobs 'stalled'), pero nunca lo que puede duplicar ANTES de encolar:
+//   1. El mismo teléfono repetido dos veces en `recipients` (ej. una
+//      lista de leads cargada de un CSV con duplicados, o dos segmentos
+//      de audiencia que se solapan) -- sin dedup, se encola y se cobra
+//      dos veces por la MISMA persona real.
+//   2. Un doble-click en "Enviar Campaña", o un reintento de red del
+//      frontend, repite el request COMPLETO -- sin nada que lo detecte,
+//      se crea una campaña nueva y se cobran créditos de nuevo por el
+//      mismo envío exacto.
+// Dedup (1) se resuelve con un Set sobre el teléfono normalizado, en el
+// propio handler (abajo). Para (2) y para CP3 (throttle de CREACIÓN de
+// campañas, distinto del throttle de ENVÍO por mensaje que ya existe vía
+// computeAntiBanDelay/campaign_lock) alcanza con un caché en memoria --
+// crear una campaña es una acción rara/grande, no de alta frecuencia
+// como el webhook de WebChat, así que perder este caché en un restart
+// (mismo criterio ya aceptado acá mismo para `campaign_lock` de Redis)
+// es un riesgo aceptable.
+const recentCampaignSignatures = new Map(); // key: tenantId -> { hash, campaignId, at }
+const campaignCreateAttempts = new Map();   // key: tenantId -> { count, windowStart }
+const CAMPAIGN_DUPLICATE_WINDOW_MS = 30_000;      // 30s -- cubre doble-click/reintento de red real
+const CAMPAIGN_CREATE_RATE_WINDOW_MS = 10_000;    // 10s
+const CAMPAIGN_CREATE_RATE_MAX = 1;               // 1 creación de campaña cada 10s por tenant
+
+setInterval(() => {
+    const now = Date.now();
+    for (const [key, v] of recentCampaignSignatures) {
+        if (now - v.at > CAMPAIGN_DUPLICATE_WINDOW_MS) recentCampaignSignatures.delete(key);
+    }
+    for (const [key, v] of campaignCreateAttempts) {
+        if (now - v.windowStart > CAMPAIGN_CREATE_RATE_WINDOW_MS) campaignCreateAttempts.delete(key);
+    }
+}, 15_000).unref();
+
+function checkCampaignCreateRateLimit(tenantId) {
+    const now = Date.now();
+    const bucket = campaignCreateAttempts.get(tenantId) || { count: 0, windowStart: now };
+    if (now - bucket.windowStart > CAMPAIGN_CREATE_RATE_WINDOW_MS) {
+        bucket.count = 0;
+        bucket.windowStart = now;
+    }
+    bucket.count++;
+    campaignCreateAttempts.set(tenantId, bucket);
+    return bucket.count <= CAMPAIGN_CREATE_RATE_MAX;
+}
+
+// Dedupe por teléfono normalizado -- se queda con la PRIMERA aparición
+// (conserva nombre/tag/temp de esa primera entrada). Devuelve también
+// cuántos se descartaron, para loguear/informar. Tolera que un ítem sea
+// un string suelto (solo el teléfono) en vez de un objeto {phone,...} --
+// el resto del pipeline (enqueueCampaignMessage/campaignQueueService.js)
+// siempre lee `recipient.phone`, así que un string se normaliza acá a
+// {phone: ese string} para no romper esa lectura más abajo.
+function dedupeRecipientsByPhone(recipients) {
+    const seen = new Set();
+    const deduped = [];
+    let duplicates = 0;
+    for (const r of recipients) {
+        const obj = (typeof r === 'string') ? { phone: r } : (r || {});
+        const normalized = String(obj.phone || '').replace(/\D/g, '');
+        if (!normalized) continue; // sin teléfono utilizable -- se descarta, no es un "duplicado"
+        if (seen.has(normalized)) { duplicates++; continue; }
+        seen.add(normalized);
+        deduped.push(obj);
+    }
+    return { deduped, duplicates };
+}
+
+// Firma estable del contenido real de la campaña (no del timestamp) --
+// dos requests con el mismo tenant+instancia+mensaje+destinatarios
+// (sin importar el orden en que vinieron) producen la misma firma.
+function computeCampaignSignature({ tenantId, instanceId, message, mediaUrl, mediaType, isTemplate, phones }) {
+    const sortedPhones = [...phones].sort().join(',');
+    const raw = JSON.stringify({ tenantId, instanceId, message, mediaUrl: mediaUrl || '', mediaType: mediaType || '', isTemplate: !!isTemplate, sortedPhones });
+    return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+// Si el mismo tenant mandó la MISMA campaña (misma firma) hace menos de
+// CAMPAIGN_DUPLICATE_WINDOW_MS, devuelve el campaignId ya creado en vez
+// de dejar pasar una creación nueva -- cubre doble-click y reintento de
+// red del frontend sin requerir ningún cambio ahí.
+function checkDuplicateCampaignSubmission(tenantId, signature) {
+    const prev = recentCampaignSignatures.get(tenantId);
+    if (prev && prev.hash === signature && Date.now() - prev.at < CAMPAIGN_DUPLICATE_WINDOW_MS) {
+        return prev.campaignId;
+    }
+    return null;
+}
+
+function rememberCampaignSignature(tenantId, signature, campaignId) {
+    recentCampaignSignatures.set(tenantId, { hash: signature, campaignId, at: Date.now() });
+}
+
 // 2 sep 2026: tope gratis del "Plan Closer" (sección 128, CLAUDE.md) --
 // leads cumulativos, no por campaña. Confirmado por el dueño.
 const CLOSER_FREE_LEAD_CAP = 2000;
@@ -660,13 +755,47 @@ router.post('/broadcast', async (req, res) => {
         }
 
         const tenantId = req.tenant.id;
-        const { instanceId, recipients, message, mediaUrl, mediaType, isTemplate, variants } = req.body;
+        const { instanceId, recipients: rawRecipients, message, mediaUrl, mediaType, isTemplate, variants } = req.body;
 
-        if (!instanceId || !recipients || !Array.isArray(recipients) || !message) {
+        if (!instanceId || !rawRecipients || !Array.isArray(rawRecipients) || !message) {
             return res.status(400).json({ error: 'Faltan parámetros requeridos' });
         }
-        if (recipients.length === 0) {
+        if (rawRecipients.length === 0) {
             return res.status(400).json({ error: 'La lista de destinatarios está vacía' });
+        }
+
+        // CP2: dedup por teléfono normalizado -- sin esto, el mismo número
+        // repetido en la lista (CSV sucio, segmentos de audiencia que se
+        // solapan) se encola y se cobra dos veces por la misma persona real.
+        const { deduped: recipients, duplicates: duplicatesDropped } = dedupeRecipientsByPhone(rawRecipients);
+        if (recipients.length === 0) {
+            return res.status(400).json({ error: 'Ningún destinatario tiene un teléfono válido.' });
+        }
+
+        // CP2: idempotencia -- si la MISMA campaña (mismo contenido real,
+        // sin importar el orden de los destinatarios) ya se creó hace menos
+        // de 30s para este tenant, devolvé esa campaña en vez de crear
+        // (y cobrar) una nueva. Cubre doble-click y reintento de red real
+        // sin requerir ningún cambio en el frontend. Corre ANTES del
+        // throttle de abajo a propósito -- un reenvío idéntico no es la
+        // creación "nueva" que CP3 quiere frenar, es la MISMA acción
+        // repetida, y no debería chocar contra el rate limit.
+        const campaignSignature = computeCampaignSignature({
+            tenantId, instanceId, message, mediaUrl, mediaType, isTemplate,
+            phones: recipients.map(r => String(r.phone || '').replace(/\D/g, ''))
+        });
+        const existingCampaignId = checkDuplicateCampaignSubmission(tenantId, campaignSignature);
+        if (existingCampaignId) {
+            return res.json({ success: true, campaignId: existingCampaignId, message: 'Campaña ya iniciada (envío repetido detectado, no se duplicó).', duplicate: true });
+        }
+
+        // CP3: throttle de CREACIÓN de campañas -- 1 cada 10s por tenant.
+        // No reemplaza el pacing de ENVÍO (computeAntiBanDelay/campaign_lock,
+        // que sigue intacto); esto frena la creación repetida de campañas
+        // DISTINTAS (doble-click con cambios, script/loop de retry), no el
+        // ritmo de los mensajes dentro de una.
+        if (!checkCampaignCreateRateLimit(tenantId)) {
+            return res.status(429).json({ error: 'Esperá unos segundos antes de lanzar otra campaña.', code: 'CAMPAIGN_CREATE_RATE_LIMITED' });
         }
 
         // Variantes de mensaje (1 sep 2026, pedido explícito del dueño: mandar
@@ -755,6 +884,13 @@ router.post('/broadcast', async (req, res) => {
         if (!config) return res.status(404).json({ error: 'Bot no encontrado' });
 
         const campaignId = `bc_${Date.now()}`;
+        // CP2: se recuerda ACÁ, apenas existe el campaignId -- lo antes
+        // posible, para achicar la ventana de carrera de un doble-submit
+        // casi simultáneo (las dos requests podrían pasar el chequeo de
+        // arriba si llegan a la vez; esto no lo elimina del todo -- es
+        // un caché en memoria, best-effort -- pero sí cubre el caso real
+        // de doble-click/reintento, que nunca es verdaderamente atómico).
+        rememberCampaignSignature(tenantId, campaignSignature, campaignId);
 
         // Persist initial state to Supabase (survives restarts)
         await saveCampaignState(campaignId, {
@@ -816,7 +952,10 @@ router.post('/broadcast', async (req, res) => {
         }
 
         // Respond immediately
-        res.json({ success: true, campaignId, message: 'Campaña iniciada' });
+        res.json({
+            success: true, campaignId, message: 'Campaña iniciada',
+            ...(duplicatesDropped > 0 ? { duplicatesDropped } : {})
+        });
 
         // Queue all campaign messages via Bull -- cada destinatario recibe una
         // variante en round-robin (variants[i % variants.length]) en vez de
