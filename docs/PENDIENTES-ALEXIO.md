@@ -70,10 +70,13 @@ come el margen, y el dueño lo paga por adelantado.
 "Success. No rows returned"). Falta probar el flujo de punta a punta
 con una cuenta de YCloud real para confirmar que admite webhook propio
 (punto 3/5). El **saldo prepago** (decisión 2 de abajo) ✅ **construido
-(12 dic 2026)** -- ver detalle abajo. Falta correr
-`sql/88_YCLOUD_WALLET_PREPAGO.sql` en Supabase producción (igual que el
-87, a mano en el SQL Editor) antes de poder habilitar la wallet para
-ningún comercio.
+(12 dic 2026)** -- ver detalle abajo. `sql/88_YCLOUD_WALLET_PREPAGO.sql`
+✅ aplicado en Supabase producción (12 dic 2026, confirmado por el dueño:
+"Success. No rows returned"). Falta que el dueño fije
+`YCLOUD_WALLET_COST_PER_MESSAGE_CENTS` (en Render) antes de poder
+habilitar la wallet para el primer comercio real -- sin esa variable,
+`ycloudWalletService.js` bloquea los mensajes de cualquier tenant que se
+habilite (fail-closed intencional, es plata).
 
 **Criterio de terminado:** un comercio nuevo carga su API key, manda un mensaje
 **con su cuenta** y el panel le dice a quién le factura YCloud.
