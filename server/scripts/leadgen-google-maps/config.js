@@ -15,6 +15,14 @@ const CATEGORIES = [
   'panadería',
   'veterinaria',
   'gimnasio',
+  // Agregadas a pedido del dueño (12 dic 2026): son el mismo patrón de
+  // "reputación sin web" que el resto de la lista, pero con ticket más
+  // alto -- buena reputación en Maps y presencia digital floja es
+  // frecuente en estética/cirugía, y el gancho doble (VibeCloud + ALEX IO)
+  // rinde más cuanto más alto es el ticket promedio del comercio.
+  'cirugía plástica',
+  'dermatología estética',
+  'clínica de estética',
 ];
 
 const COUNTRIES = [
