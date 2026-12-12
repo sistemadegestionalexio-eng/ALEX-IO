@@ -100,6 +100,20 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+        # 12 dic 2026 (pedido 4 del dueño): esta regla también captura
+        # /health y /api/health -- alexio.online apunta a ESTE sitio
+        # estático, no al backend Node (whatsapp-fullstack, servicio de
+        # arriba). Un curl a https://alexio.online/health devuelve la
+        # portada (200, HTML, 5534 bytes idénticos a "/"), NO el health
+        # real. El health real vive en el backend Node directo
+        # (whatsapp-fullstack-ylsx.onrender.com/health, o /health/ready
+        # con ADMIN_HEALTH_TOKEN) -- el frontend ya le pega a esa URL
+        # directo vía VITE_API_URL/VITE_RENDER_BACKEND_URL, así que
+        # ningún usuario real se ve afectado por esto. Documentado acá
+        # en vez de sacar la regla: sacarla rompería la SPA (toda ruta
+        # cliente -- /es, /blog/*, etc. -- depende de este catch-all).
+        # Cualquier monitoreo externo (UptimeRobot, etc.) debe apuntar a
+        # la URL del backend, nunca a alexio.online/health.
     headers:
       # 5 sep 2026: auditoría externa de seguridad de alexio.online encontró
       # que este sitio estático (whatsapp-fullstack-1, sin Helmet -- a
