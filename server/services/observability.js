@@ -225,10 +225,29 @@ async function flushDailyTelemetry() {
     dailyTenantStats.clear();
 }
 
-// Schedule daily flush at 23:59
-cron.schedule('59 23 * * *', () => {
-    flushDailyTelemetry().catch(console.error);
-});
+// Pedido A (12 dic 2026): node-cron arma su propio setTimeout recursivo
+// (heartBeatTimeout, en node_modules/node-cron/dist/cjs/scheduler/runner.js)
+// y no lo unref() -- si cron.schedule() corre apenas se importa el módulo,
+// cualquier proceso que requiera observability.js (directo o, como
+// alexBrain.js, indirecto) queda colgado para siempre sin que nadie lo
+// pida. Se saca de nivel de módulo a una función explícita, con el mismo
+// patrón start/stop que ya usan los demás servicios de fondo (ver
+// lifecycle/backgroundJobs.js) -- en producción se llama una sola vez
+// desde ahí, nunca al importar.
+let dailyFlushTask = null;
+function startDailyTelemetryFlushCron() {
+    if (dailyFlushTask) return;
+    dailyFlushTask = cron.schedule('59 23 * * *', () => {
+        flushDailyTelemetry().catch(console.error);
+    });
+}
+
+function stopDailyTelemetryFlushCron() {
+    if (dailyFlushTask) {
+        dailyFlushTask.stop();
+        dailyFlushTask = null;
+    }
+}
 
 module.exports = {
     trackEvent,
@@ -237,5 +256,7 @@ module.exports = {
     getBotHealthScore,
     withTrace,
     recordAiUsage,
-    flushDailyTelemetry
+    flushDailyTelemetry,
+    startDailyTelemetryFlushCron,
+    stopDailyTelemetryFlushCron
 };

@@ -85,7 +85,7 @@ function startSessionCleanup() {
     setTimeout(() => runCleanup(), 30_000);
 
     // Then repeat on interval
-    _cleanupTimer = setInterval(() => runCleanup(), CLEANUP_INTERVAL_MS);
+    _cleanupTimer = setInterval(() => runCleanup(), CLEANUP_INTERVAL_MS).unref();
 
     // Don't prevent Node from exiting
     if (_cleanupTimer.unref) _cleanupTimer.unref();

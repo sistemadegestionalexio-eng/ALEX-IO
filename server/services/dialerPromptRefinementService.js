@@ -301,6 +301,7 @@ function startDialerPromptRefinementProcessor(intervalMs = 24 * 60 * 60 * 1000) 
     pollingInterval = setInterval(() => {
         processDialerPromptRefinements().catch(e => console.error('[DialerRefinement] Error en ciclo de procesamiento:', e.message));
     }, intervalMs);
+    pollingInterval.unref();
     console.log(`[DialerRefinement] Procesador de refinamiento del dialer iniciado (intervalo: ${intervalMs}ms)`);
 }
 

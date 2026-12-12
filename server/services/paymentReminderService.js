@@ -237,7 +237,7 @@ async function processDuePaymentReminders() {
 let pollingInterval = null;
 function startPaymentReminderProcessor(intervalMs = 60000) {
     if (pollingInterval) clearInterval(pollingInterval);
-    pollingInterval = setInterval(processDuePaymentReminders, intervalMs);
+    pollingInterval = setInterval(processDuePaymentReminders, intervalMs).unref();
     console.log(`[PaymentReminderService] Procesador de recordatorios de pago iniciado (intervalo: ${intervalMs}ms)`);
 }
 

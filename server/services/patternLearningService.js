@@ -290,6 +290,7 @@ function startPatternLearningProcessor(intervalMs = 6 * 60 * 60 * 1000) {
     pollingInterval = setInterval(() => {
         processPatternLearning().catch(e => console.error('[PatternLearning] Error en ciclo de procesamiento:', e.message));
     }, intervalMs);
+    pollingInterval.unref();
     console.log(`[PatternLearning] Procesador de aprendizaje de patrones iniciado (intervalo: ${intervalMs}ms)`);
 }
 

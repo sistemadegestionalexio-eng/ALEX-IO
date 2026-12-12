@@ -416,7 +416,7 @@ async function sendCourseRemindersNow(tenantId) {
 let pollingInterval = null;
 function startCourseReminderProcessor(intervalMs = 60000) {
     if (pollingInterval) clearInterval(pollingInterval);
-    pollingInterval = setInterval(processDueCourseReminders, intervalMs);
+    pollingInterval = setInterval(processDueCourseReminders, intervalMs).unref();
     console.log(`[CourseReminderService] Procesador de recordatorios de curso iniciado (intervalo: ${intervalMs}ms)`);
 }
 

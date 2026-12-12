@@ -78,6 +78,7 @@ function startNoShowProcessor(intervalMs = 15 * 60 * 1000) {
     pollingInterval = setInterval(() => {
         markNoShows().catch(err => console.error('[NoShowService] Unhandled error:', err.message));
     }, intervalMs);
+    pollingInterval.unref();
     console.log(`[NoShowService] Polling processor started (interval: ${intervalMs}ms)`);
 }
 
