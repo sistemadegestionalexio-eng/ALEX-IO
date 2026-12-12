@@ -109,6 +109,19 @@ async function processYcloudInboundEvent(event, knownInstanceId = null) {
     }
 
     const instanceId = knownInstanceId || await resolveInstanceId('ycloud', wabaId) || 'multi_ycloud_default';
+
+    // Saldo prepago (decisión 2 del dueño, 12 dic 2026): si este tenant
+    // tiene la wallet habilitada (modo plataforma, opt-in explícito por
+    // SUPERADMIN) y no le queda saldo, no se procesa el mensaje entrante.
+    // Para cualquier otro tenant (propia, o plataforma sin wallet
+    // habilitada) esto no hace nada -- ver ycloudWalletService.js.
+    const { debitForMessageIfEnabled } = require('../services/ycloudWalletService');
+    const allowed = await debitForMessageIfEnabled(instanceId, 'inbound');
+    if (!allowed) {
+        console.warn(`[YCloud Webhook] Sin saldo de wallet para ${instanceId} -- mensaje entrante no procesado.`);
+        return;
+    }
+
     const stdMessage = messageRouterModule.createStandardizedMessage(
         'ycloud',
         from,
