@@ -53,8 +53,18 @@ export default function LeadCard({
         </div>
       </div>
 
-      <div className={`mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.className}`}>
-        <BadgeIcon size={10} /> {badge.label} · {lead.score ?? 0}
+      <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+        <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${badge.className}`}>
+          <BadgeIcon size={10} /> {badge.label} · {lead.score ?? 0}
+        </div>
+        {lead.hot_alerted && (
+          <div
+            title="Este lead superó el umbral de Lead Caliente (score >= 60) y ya se avisó a alguien del negocio"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold bg-red-50 text-red-700 border-red-200 animate-pulse"
+          >
+            🔥 Lead caliente
+          </div>
+        )}
       </div>
 
       <p className="mt-2 text-xs text-slate-500 line-clamp-2">"{lead.lastMsg || 'Sin mensajes registrados'}"</p>

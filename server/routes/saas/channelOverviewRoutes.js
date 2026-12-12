@@ -381,10 +381,20 @@ router.post('/channels/:channel/activate', async (req, res) => {
             };
         }
 
+        // Ítem 6 de docs/PENDIENTES-ALEXIO.md, parte 2: esta activación
+        // nunca escribe webhook_url ni owner_email en whatsapp_sessions --
+        // si un lead de este canal llega a score >= 60, hotLeadAlertService
+        // no tiene a quién avisarle (ver hayDestinatario ahí). Se avisa
+        // ACA, al guardar la configuración del canal, en vez de que el
+        // dueño se entere recién cuando ya perdió una venta.
+        const destinatarioWarning = 'Activaste este canal sin un email ni webhook configurado para alertas: '
+            + 'si un cliente se convierte en Lead Caliente por este canal, no se va a avisar a nadie.';
+
         res.json({
             success: true,
             bot,
             ...activationPayload,
+            warning: destinatarioWarning,
         });
     } catch (e) {
         res.status(500).json({ error: safeError(e) });
