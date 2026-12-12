@@ -1,6 +1,40 @@
 # Replicar la base de ALEX IO contra Neon
 
-Estado al 8 de diciembre de 2026. **Documento de trabajo: no se tocó código.**
+Estado al 12 de diciembre de 2026. **Opción A escrita, pero NUNCA ejecutada
+contra una base real.** El dueño preguntó directamente si esto se había
+corrido alguna vez: no hay ninguna evidencia de que sí (sin commit previo,
+`NEON_URL` no aparece en ningún otro lado del repo, sin logs). Un script de
+replicación sin probar es peor que no tenerlo -- da la sensación de que hay
+respaldo cuando no se sabe si funciona. **No activar `neon-sync.timer` sin
+antes correr `neon-sync.sh` a mano, una vez, contra una base de prueba.**
+
+`scripts/neon-sync.sh`
++ `scripts/neon-sync.service`/`.timer` + `scripts/setup-neon-sync-cron.sh`, mismo
+patrón que el backup independiente ya existente (`scripts/backup-supabase.sh`,
+Fase 0.5 de `DISASTER_RECOVERY_PROTOCOL.md`): corre como systemd timer en el
+droplet, nunca en el proceso de la app. Todas las noches: `pg_dump` de
+`SUPABASE_DB_URL` (`--schema=public`) → `pg_restore` a `NEON_URL` → verifica
+`leads`/`conversations`/`messages` (conteo + hash de los ids — son UUID, no se
+puede usar `sum(id)`) → si no coincide, avisa por `ONCALL_WEBHOOK_URL` (mismo
+webhook que `server/utils/pager.js`) → el `.dump` se cifra y sube además a
+DigitalOcean Spaces (prefijo propio `neon-sync-backups/`, retención de 30 días,
+independiente de los 90 días del backup de desastre existente).
+
+**No cambia nada de lo que ya advertía este documento**: `SUPABASE_URL` sigue
+sin tocarse, no existe `DATABASE_URL`, y la copia de Neon sigue siendo solo
+para recuperar datos o reportear — nunca para levantar la app.
+
+**Variables de entorno nuevas** (en `/etc/alexio-neon-sync.env` del droplet,
+ver `scripts/setup-neon-sync-cron.sh`): `NEON_URL` es la única realmente nueva.
+`SUPABASE_DB_URL`, `BACKUP_ENCRYPTION_KEY`, `DO_SPACES_*` y `ONCALL_WEBHOOK_URL`
+son las mismas credenciales que ya existen para el backup independiente.
+
+Falta por hacer, fuera de este cambio: crear el proyecto en Neon (misma versión
+mayor de Postgres que Supabase) y cargar `NEON_URL` — es tarea del dueño. La
+restauración de prueba mensual sigue siendo manual (`restore-supabase-backup.sh`
+sirve también para probar un `.dump` de `neon-sync-backups/`).
+
+---
 
 ## Lo primero, porque cambia todo el plan
 
