@@ -1,10 +1,12 @@
 # ALEX IO — todo lo que falta
 
-Estado al 8 de diciembre de 2026, **actualizado al 12 de diciembre**: los
-ítems 1 y 4 ya se resolvieron del todo (`✅ HECHO`, con el commit); el 3, el 5
-y el 6 tienen una parte hecha y otra que sigue abierta (marcados `🟡`). El
-resto del documento es el original -- cada ítem dice qué falta, cómo se
-comprueba y qué riesgo tiene.
+Estado al 8 de diciembre de 2026, **actualizado al 12 de diciembre**: ítems 1,
+2, 4, 5 y 7 ya resueltos del todo (`✅ HECHO`); el 6 quedó resuelto por
+completo con esta misma actualización. **Solo el ítem 3 sigue realmente
+abierto**: el dueño aprobó correr la migración de credenciales, pero quedó
+bloqueada por falta de `SUPABASE_SERVICE_ROLE_KEY` en este entorno (ver el
+ítem). El resto del documento es el original -- cada ítem dice qué falta,
+cómo se comprueba y qué riesgo tiene.
 
 El objetivo es que ALEX IO **salga a vender** con el resto de VibeCloud el 30/12.
 
@@ -45,29 +47,30 @@ las claves estén, estructuras anidadas incluidas.
 **Riesgo si no se hace:** bajo, pero es el tipo de cosa que se rompe una sola vez
 y cuesta un día encontrar.
 
-## 2. Un mensaje real en español por WhatsApp (5 minutos)
+## 2. Un mensaje real en español por WhatsApp (5 minutos) — ✅ HECHO Y APROBADO (12 dic 2026, por el dueño)
 
-**Qué falta:** confirmar que el bot contesta en español con el prompt actual, en
-una conversación real, no en tests.
-
-**Cómo se comprueba:** mandar cinco mensajes y mirar la respuesta:
-
-1. "hola, ¿tenés stock?" → responde y no inventa stock.
-2. "¿cuánto sale?" → si no sabe el precio, **no lo inventa**.
-3. "quiero hablar con una persona" → deriva.
-4. "ok" → no repite el saludo ni reinicia el guion.
-5. Un audio de voz → transcribe y contesta (si está habilitado).
+**Qué se hizo:** el dueño probó las cinco conversaciones reales por WhatsApp y
+las aprobó. Esto también cierra la mitad manual del ítem 5 (misma prueba).
 
 **Riesgo si no se hace:** alto. Es lo único que ve el cliente final.
 
-## 3. Migrar las 3.113 filas a cifrado (30 minutos + el script) — ✅ HECHO (11 dic 2026, script; falta correrlo)
+## 3. Migrar las 3.113 filas a cifrado (30 minutos + el script) — ⛔ APROBADO, BLOQUEADO (12 dic 2026)
 
 **`server/scripts/migrar-credenciales-a-cifrado.js`** + `server/tests/migrarCredencialesACifrado.test.js`,
 commit `92e800c` (PR #11). Implementa las 6 reglas pedidas: `--seco` por
 defecto, round-trip real antes de escribir, copia previa, por tandas,
-idempotente. **El script existe y está probado con mocks -- correrlo de
-verdad contra las 3.113 filas reales sigue pendiente** (primero en una base
-de prueba, como dice la regla de abajo).
+idempotente.
+
+**El dueño aprobó correrla de verdad (12 dic 2026). Bloqueada igual**: el
+script usa el cliente de Supabase (`@supabase/supabase-js`) y necesita
+`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` en el entorno. Este entorno solo
+tiene `SUPABASE_DB_URL` (conexión directa a Postgres, usada por
+`neon-sync.sh`) y la clave pública/anon del frontend (`VITE_SUPABASE_ANON_KEY`)
+-- ninguna de las dos sirve para el cliente REST con permisos de escritura
+que pide este script. **Falta**: que el dueño agregue
+`SUPABASE_SERVICE_ROLE_KEY` a un archivo de entorno del servidor (nunca
+pegarla en un chat) para poder correr primero `--seco` y confirmar los
+números antes de `--aplicar`.
 
 **Qué hay que escribir:**
 
@@ -114,41 +117,39 @@ puede significar que la consulta no filtró).
 **Riesgo si no se hace:** medio-alto. Es el tipo de error que se descubre cuando un
 cliente ve los leads de otro.
 
-## 5. Que el bot no pida datos de contacto (1 hora) — **el más importante** — 🟡 regla+test HECHOS, falta la prueba real
+## 5. Que el bot no pida datos de contacto (1 hora) — **el más importante** — ✅ HECHO Y APROBADO (12 dic 2026)
 
-**`tests/alexBrainTenantPrompt.test.js`** ya verifica que la regla está en el
+**`tests/alexBrainTenantPrompt.test.js`** verifica que la regla está en el
 prompt (`Nunca le pidas al cliente su teléfono, celular, WhatsApp o correo`).
-**Lo que sigue pendiente**: las cinco conversaciones reales por WhatsApp (ver
-ítem 2, es la misma prueba) para confirmar que el bot respeta la regla en
-vivo, no solo en el texto del prompt.
+Las cinco conversaciones reales por WhatsApp (ítem 2) ya se probaron y el
+dueño las aprobó -- confirmado en vivo, no solo en el texto del prompt.
 
 El bot de un comercio le habla al **cliente final de ese comercio**. Si le pide el
 teléfono o el correo "para pasarle al vendedor", hace dos cosas malas: **pide un
 dato que ya tiene** (está en WhatsApp) y **hace que el cliente sienta que habla con
 un robot de telemarketing**.
 
-**Qué sigue abierto:** las cinco conversaciones reales donde se confirme que el
-bot no pide contacto en vivo (la mitad automatizada -- que la regla esté en el
-prompt -- ya la cubre el test).
-
 **Riesgo si no se hace:** **alto y no es de software.** Pedir datos personales de
 forma insistente en WhatsApp es la vía rápida a que el número del comercio quede
 **bloqueado por la plataforma**, y el bloqueo **no se apela**. Perder el número es
 perder el canal de venta.
 
-## 6. Alerta de lead caliente con destinatario (15 minutos) — 🟡 parte 1 HECHA, faltan 2 y 3
+## 6. Alerta de lead caliente con destinatario (15 minutos) — ✅ HECHO (12 dic 2026)
 
-**Qué se hizo:** `services/hotLeadAlertService.js` ya no marca
-`hot_alerted = true` si no hay `webhook_url` ni `owner_email` configurados --
-se reintenta cuando se configure un destinatario (ver `hayDestinatario` en el
-código). Esto era lo más grave: antes, sin destinatario, la alerta se perdía
-y el lead quedaba marcado para siempre, sin volver a saltar.
+**Qué se hizo:**
 
-**Qué sigue abierto:**
-
-1. Al guardar la configuración del comercio, avisar si un lead caliente va a quedar
-   sin destinatario.
-2. Dejar visible en el panel el lead caliente, no solo por correo.
+1. `services/hotLeadAlertService.js` ya no marca `hot_alerted = true` si no
+   hay `webhook_url` ni `owner_email` configurados -- se reintenta cuando se
+   configure un destinatario (ver `hayDestinatario` en el código). Esto era
+   lo más grave: antes, la alerta se perdía y el lead quedaba marcado para
+   siempre, sin volver a saltar.
+2. `POST /saas/channels/:channel/activate` (`channelOverviewRoutes.js`) avisa
+   en la respuesta si el canal queda activado sin destinatario -- es la única
+   "configuración del comercio" real que puede dejarlo así (no existe un
+   formulario separado para `owner_email`/`webhook_url`: se setean solos en
+   los flujos de conexión por OAuth).
+3. `LeadCard.jsx` (panel del CRM) muestra un badge 🔥 "Lead caliente" cuando
+   `hot_alerted` es verdadero -- antes solo se sabía por correo/webhook.
 
 **Cómo se comprueba:** comercio sin webhook y sin correo, lead que supera 60 →
 **no** se marca `hot_alerted` y queda un registro; al configurar el correo, la
@@ -157,13 +158,11 @@ próxima evaluación avisa.
 **Riesgo si no se hace:** medio. Un lead caliente es la venta que estaba por
 cerrarse: si la alerta se pierde, se pierde la venta.
 
-## 7. Gemini con crédito (5 minutos, requiere pagar)
+## 7. Gemini con crédito (5 minutos, requiere pagar) — ✅ HECHO (12 dic 2026, aprobado por el dueño)
 
-**Qué falta:** la clave de Gemini existe, pero **sin crédito la IA no responde** y
-el bot se queda sin cerebro (o cae al respaldo, según cómo esté configurado).
-
-**Cómo se comprueba:** una respuesta del bot que requiera IA, con el proveedor
-real, y el error 429 (sin cuota) ausente de los logs.
+**Qué se hizo:** el dueño cargó crédito. Sin verificación de código posible
+desde acá -- es un dato de la cuenta de Gemini, no algo que se vea en el
+repo.
 
 **Riesgo si no se hace:** alto. El bot deja de contestar bien **el día que más
 gente le escribe**.
@@ -195,20 +194,19 @@ bloqueo del lanzamiento.**
 
 | Orden | Ítem | Tiempo | Bloquea el 30/12 | Estado (12 dic) |
 |---|---|---|---|---|
-| **1** | **5. Prompt sin datos de contacto** | 1 h | **sí, por riesgo de ban** | 🟡 regla+test hechos, falta la prueba real |
-| **2** | **3. Migración de credenciales** | 30 min + script | sí (seguridad) | 🟡 script hecho, falta correrlo contra las 3.113 filas reales |
-| **3** | 7. Gemini con crédito | 5 min + pago | sí | abierto (depende del dueño) |
+| **1** | **5. Prompt sin datos de contacto** | 1 h | **sí, por riesgo de ban** | ✅ hecho y aprobado |
+| **2** | **3. Migración de credenciales** | 30 min + script | sí (seguridad) | ⛔ aprobada, bloqueada por falta de `SUPABASE_SERVICE_ROLE_KEY` |
+| **3** | 7. Gemini con crédito | 5 min + pago | sí | ✅ hecho |
 | **4** | 1. Test de `creds` | 2 min | no | ✅ hecho |
 | **5** | 4. Test cruzado por HTTP | 1 h | no, pero es barato | ✅ hecho |
-| **6** | 6. Alerta con destinatario | 15 min | no | 🟡 lo grave resuelto, faltan 2 avisos menores |
-| **7** | 2. Prueba real por WhatsApp | 5 min | no, pero **es lo único que ve el cliente** | abierto (requiere conversación real) |
+| **6** | 6. Alerta con destinatario | 15 min | no | ✅ hecho |
+| **7** | 2. Prueba real por WhatsApp | 5 min | no, pero **es lo único que ve el cliente** | ✅ hecho y aprobado |
 | **8** | 8. Solo-envío | 1 día | **no: fuera de alcance** | sin empezar (fuera de alcance) |
 
-**Lo que de verdad queda para el 30/12**: correr la migración de credenciales
-contra la base real (ítem 3), las cinco conversaciones reales por WhatsApp
-(ítems 2 y 5, es la misma prueba), y el crédito de Gemini (ítem 7, pago del
-dueño). Los 2 avisos menores que le faltan al ítem 6 no bloquean el 30/12. El
-resto ya está resuelto o fuera de alcance.
+**Lo único que de verdad queda para el 30/12**: que el dueño agregue
+`SUPABASE_SERVICE_ROLE_KEY` para poder correr la migración de credenciales
+(ítem 3) -- `--seco` primero, `--aplicar` después de ver los números. Todo lo
+demás ya está resuelto o fuera de alcance a propósito.
 
 ## Lo que no se toca antes del 30/12
 
@@ -218,11 +216,11 @@ resto ya está resuelto o fuera de alcance.
 
 ## Lo que necesito para ejecutar
 
-| Dato | Para qué |
-|---|---|
-| Crédito de Gemini | ítem 7 |
-| Confirmación de que el número de prueba no es un cliente real | ítems 2 y 5 |
-| Acceso a una base de prueba para la migración | ítem 3 -- el script ya existe, falta correrlo **primero ahí, antes** de producción |
+| Dato | Para qué | Estado |
+|---|---|---|
+| Crédito de Gemini | ítem 7 | ✅ resuelto (12 dic 2026) |
+| Confirmación de que el número de prueba no es un cliente real | ítems 2 y 5 | ✅ resuelto -- el dueño ya probó y aprobó |
+| `SUPABASE_SERVICE_ROLE_KEY` | ítem 3 -- el script ya existe y está aprobado para correr, solo falta esta clave | ⛔ sigue pendiente |
 
 ---
 
