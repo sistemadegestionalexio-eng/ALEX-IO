@@ -1,7 +1,10 @@
 # ALEX IO — todo lo que falta
 
-Estado al 8 de diciembre de 2026. **Documento de trabajo: no se cambió una línea
-de código.** Cada ítem dice qué falta, cómo se comprueba y qué riesgo tiene.
+Estado al 8 de diciembre de 2026, **actualizado al 12 de diciembre**: los
+ítems 1 y 4 ya se resolvieron del todo (`✅ HECHO`, con el commit); el 3, el 5
+y el 6 tienen una parte hecha y otra que sigue abierta (marcados `🟡`). El
+resto del documento es el original -- cada ítem dice qué falta, cómo se
+comprueba y qué riesgo tiene.
 
 El objetivo es que ALEX IO **salga a vender** con el resto de VibeCloud el 30/12.
 
@@ -20,7 +23,11 @@ El objetivo es que ALEX IO **salga a vender** con el resto de VibeCloud el 30/12
 
 ---
 
-## 1. El tipo de `creds` (2 minutos)
+## 1. El tipo de `creds` (2 minutos) — ✅ HECHO (11 dic 2026)
+
+**`tests/encryptionHelper.test.js`**, commit `5a23e39`. Deja fijo el camino
+real (`encrypt` → `JSON.parse(decrypt(...))`) y verifica que el resultado sea
+un objeto con las claves intactas, incluida una estructura anidada.
 
 **Qué se verificó:** `creds` es un **objeto**, no un string. Siempre se asigna con
 `JSON.parse(decrypt(...))`:
@@ -31,13 +38,9 @@ ghlOAuth.js:108                 currentCreds = JSON.parse(decrypt(ownedSession.c
 leadsAndBroadcast.js:76         creds = JSON.parse(decrypt(s.credentials_encrypted));
 ```
 
-**Qué falta:** un test que lo deje fijo. Hoy no hay ninguno, y si alguien cambia
-el cifrado por uno que devuelva otra cosa, el error aparece recién en producción
-con una sesión real.
-
-**Cómo se comprueba:** test que cifra un objeto conocido, lo guarda, lo lee con el
-mismo camino que el código y verifica que las claves estén. **No** que sea "un
-string".
+**Qué se hizo:** `tests/encryptionHelper.test.js` (commit `5a23e39`) cifra un
+objeto conocido, lo lee por el mismo camino que el código real y verifica que
+las claves estén, estructuras anidadas incluidas.
 
 **Riesgo si no se hace:** bajo, pero es el tipo de cosa que se rompe una sola vez
 y cuesta un día encontrar.
@@ -57,10 +60,14 @@ una conversación real, no en tests.
 
 **Riesgo si no se hace:** alto. Es lo único que ve el cliente final.
 
-## 3. Migrar las 3.113 filas a cifrado (30 minutos + el script)
+## 3. Migrar las 3.113 filas a cifrado (30 minutos + el script) — ✅ HECHO (11 dic 2026, script; falta correrlo)
 
-**Qué falta:** **no existe ningún script de migración.** No hay nada en
-`scripts/` ni en `migrations/` que cifre credenciales existentes.
+**`server/scripts/migrar-credenciales-a-cifrado.js`** + `server/tests/migrarCredencialesACifrado.test.js`,
+commit `92e800c` (PR #11). Implementa las 6 reglas pedidas: `--seco` por
+defecto, round-trip real antes de escribir, copia previa, por tandas,
+idempotente. **El script existe y está probado con mocks -- correrlo de
+verdad contra las 3.113 filas reales sigue pendiente** (primero en una base
+de prueba, como dice la regla de abajo).
 
 **Qué hay que escribir:**
 
@@ -83,11 +90,13 @@ a vincular el número.
 **Regla:** con dinero o clientes reales de por medio, esto se corre **primero en
 una base de prueba**, no en producción.
 
-## 4. Test cruzado por HTTP entre dos comercios (1 hora)
+## 4. Test cruzado por HTTP entre dos comercios (1 hora) — ✅ HECHO
 
-**Qué falta:** un test que use **HTTP real** con la sesión del comercio A e intente
-tocar datos del comercio B. Los tests actuales prueban servicios; este prueba el
-borde.
+**`tests/crossTenantHttpBoundary.test.js`**. Round-trip HTTP real contra
+endpoints de lectura por `:id`: pedir el recurso de otro tenant da 404, nunca
+sus datos ni un 200 vacío.
+
+**Qué se probó**, con sesión real del comercio A contra datos del comercio B:
 
 **Endpoints mínimos:**
 
@@ -105,44 +114,41 @@ puede significar que la consulta no filtró).
 **Riesgo si no se hace:** medio-alto. Es el tipo de error que se descubre cuando un
 cliente ve los leads de otro.
 
-## 5. Que el bot no pida datos de contacto (1 hora) — **el más importante**
+## 5. Que el bot no pida datos de contacto (1 hora) — **el más importante** — 🟡 regla+test HECHOS, falta la prueba real
 
-**Qué falta:** la regla explícita en el prompt del bot, y una verificación.
+**`tests/alexBrainTenantPrompt.test.js`** ya verifica que la regla está en el
+prompt (`Nunca le pidas al cliente su teléfono, celular, WhatsApp o correo`).
+**Lo que sigue pendiente**: las cinco conversaciones reales por WhatsApp (ver
+ítem 2, es la misma prueba) para confirmar que el bot respeta la regla en
+vivo, no solo en el texto del prompt.
 
 El bot de un comercio le habla al **cliente final de ese comercio**. Si le pide el
 teléfono o el correo "para pasarle al vendedor", hace dos cosas malas: **pide un
 dato que ya tiene** (está en WhatsApp) y **hace que el cliente sienta que habla con
 un robot de telemarketing**.
 
-**Qué hay que agregar al prompt:**
-
-- Nunca pedir teléfono ni correo: la conversación ya ocurre en un canal que los
-  tiene.
-- Si hace falta derivar, derivar **sin pedir nada**: avisar al dueño y seguir.
-- No ofrecer "un asesor te contacta" si el comercio no lo pidió como parte de su
-  guion.
-
-**Cómo se comprueba:** un test que arme el prompt y verifique que la regla está
-presente, **y** cinco conversaciones reales donde el bot no pide contacto.
+**Qué sigue abierto:** las cinco conversaciones reales donde se confirme que el
+bot no pide contacto en vivo (la mitad automatizada -- que la regla esté en el
+prompt -- ya la cubre el test).
 
 **Riesgo si no se hace:** **alto y no es de software.** Pedir datos personales de
 forma insistente en WhatsApp es la vía rápida a que el número del comercio quede
 **bloqueado por la plataforma**, y el bloqueo **no se apela**. Perder el número es
 perder el canal de venta.
 
-## 6. Alerta de lead caliente con destinatario (15 minutos)
+## 6. Alerta de lead caliente con destinatario (15 minutos) — 🟡 parte 1 HECHA, faltan 2 y 3
 
-**Qué pasa hoy:** `hotLeadAlertService` avisa por webhook de la sesión y, si falla,
-usa `notifyOwner` por correo. **Si no hay webhook ni correo del dueño, la alerta se
-pierde y el lead queda marcado `hot_alerted = true`**: ya no vuelve a saltar.
+**Qué se hizo:** `services/hotLeadAlertService.js` ya no marca
+`hot_alerted = true` si no hay `webhook_url` ni `owner_email` configurados --
+se reintenta cuando se configure un destinatario (ver `hayDestinatario` en el
+código). Esto era lo más grave: antes, sin destinatario, la alerta se perdía
+y el lead quedaba marcado para siempre, sin volver a saltar.
 
-**Qué falta:**
+**Qué sigue abierto:**
 
-1. Antes de marcar `hot_alerted`, verificar que **exista al menos un destinatario**.
-   Si no hay, **no marcarlo**: se reintenta cuando se configure.
-2. Al guardar la configuración del comercio, avisar si un lead caliente va a quedar
+1. Al guardar la configuración del comercio, avisar si un lead caliente va a quedar
    sin destinatario.
-3. Dejar visible en el panel el lead caliente, no solo por correo.
+2. Dejar visible en el panel el lead caliente, no solo por correo.
 
 **Cómo se comprueba:** comercio sin webhook y sin correo, lead que supera 60 →
 **no** se marca `hot_alerted` y queda un registro; al configurar el correo, la
@@ -187,18 +193,22 @@ bloqueo del lanzamiento.**
 
 ## El orden, y por qué
 
-| Orden | Ítem | Tiempo | Bloquea el 30/12 |
-|---|---|---|---|
-| **1** | **5. Prompt sin datos de contacto** | 1 h | **sí, por riesgo de ban** |
-| **2** | **3. Migración de credenciales** | 30 min + script | sí (seguridad) |
-| **3** | 7. Gemini con crédito | 5 min + pago | sí |
-| **4** | 1. Test de `creds` | 2 min | no |
-| **5** | 4. Test cruzado por HTTP | 1 h | no, pero es barato |
-| **6** | 6. Alerta con destinatario | 15 min | no |
-| **7** | 2. Prueba real por WhatsApp | 5 min | no, pero **es lo único que ve el cliente** |
-| **8** | 8. Solo-envío | 1 día | **no: fuera de alcance** |
+| Orden | Ítem | Tiempo | Bloquea el 30/12 | Estado (12 dic) |
+|---|---|---|---|---|
+| **1** | **5. Prompt sin datos de contacto** | 1 h | **sí, por riesgo de ban** | 🟡 regla+test hechos, falta la prueba real |
+| **2** | **3. Migración de credenciales** | 30 min + script | sí (seguridad) | 🟡 script hecho, falta correrlo contra las 3.113 filas reales |
+| **3** | 7. Gemini con crédito | 5 min + pago | sí | abierto (depende del dueño) |
+| **4** | 1. Test de `creds` | 2 min | no | ✅ hecho |
+| **5** | 4. Test cruzado por HTTP | 1 h | no, pero es barato | ✅ hecho |
+| **6** | 6. Alerta con destinatario | 15 min | no | 🟡 lo grave resuelto, faltan 2 avisos menores |
+| **7** | 2. Prueba real por WhatsApp | 5 min | no, pero **es lo único que ve el cliente** | abierto (requiere conversación real) |
+| **8** | 8. Solo-envío | 1 día | **no: fuera de alcance** | sin empezar (fuera de alcance) |
 
-**Total para el 30/12: unas 3 horas de trabajo más el pago de Gemini.**
+**Lo que de verdad queda para el 30/12**: correr la migración de credenciales
+contra la base real (ítem 3), las cinco conversaciones reales por WhatsApp
+(ítems 2 y 5, es la misma prueba), y el crédito de Gemini (ítem 7, pago del
+dueño). Los 2 avisos menores que le faltan al ítem 6 no bloquean el 30/12. El
+resto ya está resuelto o fuera de alcance.
 
 ## Lo que no se toca antes del 30/12
 
@@ -212,4 +222,4 @@ bloqueo del lanzamiento.**
 |---|---|
 | Crédito de Gemini | ítem 7 |
 | Confirmación de que el número de prueba no es un cliente real | ítems 2 y 5 |
-| Acceso a una base de prueba para la migración | ítem 3, **antes** de producción |
+| Acceso a una base de prueba para la migración | ítem 3 -- el script ya existe, falta correrlo **primero ahí, antes** de producción |
