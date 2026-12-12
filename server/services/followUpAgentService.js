@@ -105,6 +105,7 @@ function startFollowUpProcessor(intervalMs = 6 * 60 * 60 * 1000) {
     pollingInterval = setInterval(() => {
         processFollowUps().catch(e => console.error('[FollowUpAgent] Error en ciclo de procesamiento:', e.message));
     }, intervalMs);
+    pollingInterval.unref();
     console.log(`[FollowUpAgent] Procesador de seguimiento iniciado (intervalo: ${intervalMs}ms)`);
 }
 

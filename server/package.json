@@ -7,7 +7,7 @@
     "start": "node index.js",
     "dev": "node index.js",
     "lint": "node --check index.js middleware/auth.js services/whatsappSaas.js services/alexBrain.js",
-    "test": "node --test tests/*.test.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
     "hubspot:check": "node scripts/check-hubspot-connection.js"
   },
   "dependencies": {

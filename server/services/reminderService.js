@@ -344,7 +344,7 @@ async function getReminderHealthForTenant(tenantId) {
 let pollingInterval = null;
 function startReminderProcessor(intervalMs = 60000) {
     if (pollingInterval) clearInterval(pollingInterval);
-    pollingInterval = setInterval(processDueReminders, intervalMs);
+    pollingInterval = setInterval(processDueReminders, intervalMs).unref();
     console.log(`[ReminderService] Polling processor started (interval: ${intervalMs}ms)`);
 }
 

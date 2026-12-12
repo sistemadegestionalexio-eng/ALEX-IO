@@ -396,7 +396,14 @@ function selectModel(complexity, estimatedTokens) {
 // --- UTILS ---
 
 // Global Response Cache
-global.responseCache = global.responseCache || new NodeCache({ stdTTL: 1800, checkperiod: 300 });
+// checkperiod: 0 (pedido A, 12 dic 2026): con checkperiod > 0, node-cache
+// arma un setInterval propio que NO se unref() a sí mismo -- eso mantenía
+// vivo cualquier proceso (tests incluidos) que requiriera este módulo, sin
+// que lo pidiera nadie. Con checkperiod: 0 no hay timer de fondo; las
+// entradas vencidas por TTL simplemente no se devuelven cuando se consultan
+// (node-cache chequea el TTL en el propio .get()), así que el comportamiento
+// de cacheo no cambia -- solo deja de haber un timer de limpieza proactiva.
+global.responseCache = global.responseCache || new NodeCache({ stdTTL: 1800, checkperiod: 0 });
 
 // OpenAI Client (for TTS)
 const openai = OPENAI_KEY ? new OpenAI({ apiKey: OPENAI_KEY }) : null;

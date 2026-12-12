@@ -312,6 +312,7 @@ function startPromptRefinementProcessor(intervalMs = 24 * 60 * 60 * 1000) {
     pollingInterval = setInterval(() => {
         processPromptRefinements().catch(e => console.error('[PromptRefinement] Error en ciclo de procesamiento:', e.message));
     }, intervalMs);
+    pollingInterval.unref();
     console.log(`[PromptRefinement] Procesador de refinamiento de prompts iniciado (intervalo: ${intervalMs}ms)`);
 }
 

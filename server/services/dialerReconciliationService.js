@@ -99,6 +99,7 @@ function startDialerReconciliationProcessor(intervalMs = 15 * 60 * 1000) {
     pollingInterval = setInterval(() => {
         reconcileStaleInitiatedCalls().catch(err => console.error('[DialerReconciliation] Unhandled error:', err.message));
     }, intervalMs);
+    pollingInterval.unref();
     console.log(`[DialerReconciliation] Polling processor started (interval: ${intervalMs}ms)`);
 }
 

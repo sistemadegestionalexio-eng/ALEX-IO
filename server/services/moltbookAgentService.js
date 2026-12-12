@@ -802,6 +802,7 @@ function startMoltbookAgentProcessor(intervalMs = 5 * 60 * 1000) {
             console.error('[MoltbookAgent] Error en heartbeat:', e.message)
         );
     }, intervalMs);
+    pollingInterval.unref();
     console.log(`[MoltbookAgent] Procesador de Moltbook iniciado (intervalo: ${intervalMs}ms)`);
 }
 
