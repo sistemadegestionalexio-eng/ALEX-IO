@@ -90,6 +90,14 @@ tablas y `✅ El backup restaura correctamente -- el respaldo a Neon sirve de
 verdad.` Si falta esto, lo único que se probó es que el archivo **se copió**,
 no que **sirve**.
 
+Corrido así, sin un segundo argumento, `--probar-restauracion` **descarga el
+último `.dump` de DigitalOcean Spaces** (`aws s3api list-objects-v2`) antes de
+restaurarlo. Esa rama -- la de descarga real -- **no la ejercita ningún test
+automatizado**: `server/tests/neonSyncScript.test.js` le pasa un archivo
+`.gpg` local a propósito, justamente para esquivarla y no depender de
+credenciales de Spaces en el sandbox de tests. La única vez que esa rama corre
+de verdad es acá, en esta Fase 3, a mano, contra Spaces real.
+
 ### Fase 4 -- activar el timer
 
 ```bash
