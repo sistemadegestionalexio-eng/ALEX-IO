@@ -15,6 +15,9 @@ const CATEGORIES = [
   'panadería',
   'veterinaria',
   'gimnasio',
+  'cirugía plástica',
+  'dermatología estética',
+  'clínica de estética',
 ];
 
 const COUNTRIES = [
