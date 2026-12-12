@@ -6,33 +6,109 @@ corrido alguna vez: no hay ninguna evidencia de que sí (sin commit previo,
 `NEON_URL` no aparece en ningún otro lado del repo, sin logs). Un script de
 replicación sin probar es peor que no tenerlo -- da la sensación de que hay
 respaldo cuando no se sabe si funciona. **No activar `neon-sync.timer` sin
-antes correr `neon-sync.sh` a mano, una vez, contra una base de prueba.**
+antes correr `neon-sync.sh` a mano** siguiendo el runbook de abajo.
 
 `scripts/neon-sync.sh`
 + `scripts/neon-sync.service`/`.timer` + `scripts/setup-neon-sync-cron.sh`, mismo
 patrón que el backup independiente ya existente (`scripts/backup-supabase.sh`,
 Fase 0.5 de `DISASTER_RECOVERY_PROTOCOL.md`): corre como systemd timer en el
 droplet, nunca en el proceso de la app. Todas las noches: `pg_dump` de
-`SUPABASE_DB_URL` (`--schema=public`) → `pg_restore` a `NEON_URL` → verifica
-`leads`/`conversations`/`messages` (conteo + hash de los ids — son UUID, no se
-puede usar `sum(id)`) → si no coincide, avisa por `ONCALL_WEBHOOK_URL` (mismo
-webhook que `server/utils/pager.js`) → el `.dump` se cifra y sube además a
-DigitalOcean Spaces (prefijo propio `neon-sync-backups/`, retención de 30 días,
-independiente de los 90 días del backup de desastre existente).
+`SUPABASE_DB_URL` (`--schema=public`) → **guard** (confirma por una consulta
+real que `NEON_URL` conecta a la base mirror esperada, nunca a otra con datos
+reales) → `pg_restore` a una base **nueva** (`<mirror>_nuevo`, no la viva) →
+verifica `leads`/`conversations`/`messages`/`tenants`/`whatsapp_sessions`/
+`bot_configs` (conteo + hash de los ids) **contra esa base nueva** → si
+coincide, **swap atómico** (se renombra la base nueva a la viva -- un fallo a
+mitad de camino nunca deja la base viva vacía ni a medio restaurar) → el
+`.dump` se cifra (passphrase por stdin, nunca en `argv`) y sube a DigitalOcean
+Spaces (prefijo propio `neon-sync-backups/`, retención de 30 días,
+independiente de los 90 días del backup de desastre existente) → si algo no
+coincide, avisa por `ONCALL_WEBHOOK_URL` (mismo webhook que
+`server/utils/pager.js`) y la base viva queda intacta.
 
 **No cambia nada de lo que ya advertía este documento**: `SUPABASE_URL` sigue
 sin tocarse, no existe `DATABASE_URL`, y la copia de Neon sigue siendo solo
 para recuperar datos o reportear — nunca para levantar la app.
 
 **Variables de entorno nuevas** (en `/etc/alexio-neon-sync.env` del droplet,
-ver `scripts/setup-neon-sync-cron.sh`): `NEON_URL` es la única realmente nueva.
-`SUPABASE_DB_URL`, `BACKUP_ENCRYPTION_KEY`, `DO_SPACES_*` y `ONCALL_WEBHOOK_URL`
-son las mismas credenciales que ya existen para el backup independiente.
+ver `scripts/setup-neon-sync-cron.sh`): `NEON_URL` es la nueva principal.
+Opcionales: `NEON_MIRROR_DB_NAME` (default `alexio_mirror` -- el nombre real
+que debe tener la base a la que apunta `NEON_URL`) y `NEON_MAINT_DB` (default
+`postgres` -- base de mantenimiento del mismo servidor, usada solo para crear/
+borrar/renombrar bases, porque Postgres no deja renombrar la base a la que
+estás conectado). `SUPABASE_DB_URL`, `BACKUP_ENCRYPTION_KEY`, `DO_SPACES_*` y
+`ONCALL_WEBHOOK_URL` son las mismas credenciales que ya existen para el backup
+independiente.
 
 Falta por hacer, fuera de este cambio: crear el proyecto en Neon (misma versión
-mayor de Postgres que Supabase) y cargar `NEON_URL` — es tarea del dueño. La
-restauración de prueba mensual sigue siendo manual (`restore-supabase-backup.sh`
-sirve también para probar un `.dump` de `neon-sync-backups/`).
+mayor de Postgres que Supabase) y cargar `NEON_URL` — es tarea del dueño.
+
+---
+
+## Runbook (correrlo por primera vez)
+
+### Fase 1 -- preparar
+
+1. Crear el proyecto en Neon, **misma versión mayor de Postgres que
+   Supabase** (verificar en el panel de Supabase).
+2. Crear una base llamada **`alexio_mirror`** (o el nombre que se ponga en
+   `NEON_MIRROR_DB_NAME` si se usa otro) y anotar la cadena de conexión
+   **directa** (puerto 5432, no pooler) -- esa es `NEON_URL`.
+3. Confirmar que `SUPABASE_DB_URL` también es la conexión **directa**
+   (puerto 5432) -- la misma que usa `backup-supabase.sh`.
+4. Cargar las variables en `/etc/alexio-neon-sync.env` (lo crea
+   `setup-neon-sync-cron.sh`, con permisos 600).
+
+### Fase 2 -- primera corrida a mano
+
+```bash
+# 1) seco primero -- no toca Neon ni Spaces, cero riesgo
+set -a; source /etc/alexio-neon-sync.env; set +a
+./scripts/neon-sync.sh --seco
+```
+
+Esperado: un `[SECO] <tabla> -> <count>|<hash>` por cada una de las 6 tablas,
+y al final `[SECO] No se escribió en Neon ni se subió nada a Spaces.`
+
+```bash
+# 2) ahora en serio
+./scripts/neon-sync.sh
+```
+
+Esperado: `[OK]` en las 6 tablas, `Swap OK -- ...`, y
+`Confirmado en remoto: N bytes.` al final, con `N > 0`.
+
+### Fase 3 -- la prueba de que sirve
+
+```bash
+./scripts/neon-sync.sh --probar-restauracion
+```
+
+Restaura el backup recién subido en una base de descarte aparte (no toca la
+base mirror) y compara `count(*)` contra Supabase. Esperado: `[OK]` en las 6
+tablas y `✅ El backup restaura correctamente -- el respaldo a Neon sirve de
+verdad.` Si falta esto, lo único que se probó es que el archivo **se copió**,
+no que **sirve**.
+
+### Fase 4 -- activar el timer
+
+```bash
+sudo ./scripts/setup-neon-sync-cron.sh
+sudo systemctl list-timers | grep neon-sync
+sudo journalctl -u neon-sync.service -n 50
+```
+
+### El simulacro (antes de confiar en esto)
+
+1. **Que recupera lo que se borra**: borrar a mano una fila cualquiera en la
+   base `alexio_mirror` de Neon (no en Supabase). Correr `neon-sync.sh` de
+   nuevo. Confirmar que la fila volvió (el swap trajo una copia fresca
+   completa, no un sync incremental).
+2. **Que se niega si la base está mal apuntada**: apuntar `NEON_URL`
+   temporalmente a cualquier otra base que tenga datos (incluso una de
+   prueba con una sola fila) y correr `neon-sync.sh`. Tiene que **abortar
+   en el guard**, antes de tocar nada -- si en cambio escribe, el guard
+   está roto.
 
 ---
 
@@ -78,6 +154,15 @@ lo que hay que resolver antes.
 ---
 
 ## Opción A — volcado nocturno a Neon
+
+*(Esta sección es el plan original, de cuando esto era un diseño en papel.
+Los comandos del Paso 3 de abajo son el boceto inicial -- el script real
+(`scripts/neon-sync.sh`, ver "Runbook" más arriba) es más defensivo: valida
+con una consulta real que `NEON_URL` apunta a la base mirror antes de
+escribir nada, restaura a una base nueva en vez de sobre la viva y recién
+después la reemplaza con un rename atómico, verifica 6 tablas en vez de 3,
+y nunca pasa el password por `argv`. Para correrlo de verdad, usar el
+Runbook, no copiar los comandos de abajo.)*
 
 ### Paso 1: la conexión a Supabase
 
