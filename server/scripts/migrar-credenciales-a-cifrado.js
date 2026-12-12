@@ -29,6 +29,7 @@
  * comercio y hay que revincular el número. Mirá la línea de "Supabase
  * destino" antes de pasar --aplicar.
  */
+require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 const fs = require('fs');
 const path = require('path');
 const { encrypt, decrypt } = require('../utils/encryptionHelper');
