@@ -38,8 +38,25 @@ function detectModificationIntent(message) {
     return null;
 }
 
+// CT1 (12 dic 2026): desde el 13 julio 2026 esta máquina de menús ya no
+// se puede disparar por palabra clave (`isBookingIntent` quedó sin
+// llamadores reales, ver messageRouter.js/whatsappSaas.js -- el
+// agendamiento nuevo es 100% function calling vía alexBrain.js). Por lo
+// tanto NINGUNA fila nueva de `appointment_booking_states` puede
+// aparecer -- cualquier fila que siga ahí es, por definición, una
+// conversación de agendamiento real que quedó abandonada. Sin este
+// corte, `getBookingSession` la seguía sirviendo para siempre: un
+// cliente que abandonó un turno hace semanas y vuelve a escribir algo
+// sin relación quedaba atrapado respondiéndole al menú numérico muerto
+// en vez de a la IA real. 24hs es generoso para una conversación de
+// agendamiento real (normalmente dura minutos); pasado eso, se borra la
+// fila y se la trata como si no existiera.
+const BOOKING_SESSION_STALE_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Fetches the active booking session for a client.
+ * Fetches the active booking session for a client. Devuelve null (y
+ * borra la fila) si la sesión quedó abandonada hace más de 24hs -- ver
+ * CT1 arriba.
  */
 async function getBookingSession(tenantId, instanceId, remoteJid) {
     const db = getTenantDb(tenantId);
@@ -49,11 +66,27 @@ async function getBookingSession(tenantId, instanceId, remoteJid) {
         .eq('instance_id', instanceId)
         .eq('remote_jid', remoteJid)
         .maybeSingle();
-        
+
     if (error) {
         console.error('[BookingService] Failed to load booking session:', error.message);
         return null;
     }
+    if (!data) return null;
+
+    const updatedAt = new Date(data.updated_at || data.created_at).getTime();
+    if (Number.isFinite(updatedAt) && Date.now() - updatedAt > BOOKING_SESSION_STALE_MS) {
+        console.log(`[BookingService] Sesión de agendamiento abandonada (>24hs) para ${remoteJid}, se descarta.`);
+        const { error: delError } = await db
+            .from('appointment_booking_states')
+            .delete()
+            .eq('instance_id', instanceId)
+            .eq('remote_jid', remoteJid);
+        if (delError) {
+            console.error('[BookingService] No se pudo borrar la sesión abandonada:', delError.message);
+        }
+        return null;
+    }
+
     return data;
 }
 
