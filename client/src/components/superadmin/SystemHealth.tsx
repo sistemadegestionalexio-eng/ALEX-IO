@@ -12,7 +12,8 @@ const PROVIDER_LABELS = {
     claude: 'Claude (Anthropic)',
     gemini: 'Gemini (Google)',
     deepseek: 'DeepSeek',
-    minimax: 'MiniMax'
+    minimax: 'MiniMax',
+    openrouter: 'OpenRouter (contención final)'
 };
 
 export default function SystemHealth() {
