@@ -1,0 +1,16 @@
+[Unit]
+Description=ALEX IO - Volcado nocturno verificado a Neon (docs/NEON.md, Opción A)
+# Copia de respaldo/reporte, NO failover: ver docs/NEON.md. No requiere que
+# el stack de la app (docker-compose) esté corriendo -- solo necesita salida
+# a internet.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/alexio-neon-sync.env
+WorkingDirectory=/opt/alexio
+ExecStart=/opt/alexio/scripts/neon-sync.sh
+# Si falla, queda en los logs de journalctl -- no falla en silencio.
+StandardOutput=journal
+StandardError=journal

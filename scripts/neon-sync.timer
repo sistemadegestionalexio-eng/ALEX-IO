@@ -1,0 +1,13 @@
+[Unit]
+Description=Corre el volcado nocturno a Neon todos los días a las 09:00 UTC
+# 1 hora después de alexio-backup.timer (08:00 UTC) para no competir por
+# ancho de banda/CPU con ese backup en la misma ventana.
+
+[Timer]
+OnCalendar=*-*-* 09:00:00 UTC
+# Si el droplet estuvo apagado a esa hora, corre apenas vuelve a estar
+# disponible en vez de esperar al día siguiente.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
