@@ -32,15 +32,17 @@ come el margen, y el dueño lo paga por adelantado.
    comercio **por el token, antes de verificar**, y verificar con **su** secreto.
    Fail-closed si no está.
 4. **Columna `ycloud_mode`** = `propia` | `plataforma`.
-   **`propia` por defecto para todos.** `plataforma` queda solo para:
-   **Enterprise (297 USD)**, **plan a medida**, **partner** y **marca blanca**.
+   **`propia` por defecto para todos, partners incluidos.** `plataforma`
+   queda solo para: **Enterprise (297 USD)**, **plan a medida** y **marca
+   blanca** -- con saldo prepago, no cuota fija (ver decisión 2 abajo).
 5. **Pantalla "Conectar mi YCloud"**: 4 pasos (crear cuenta → generar API key →
    pegarla → Probar conexión). **YCloud autentica con `X-API-Key`**
    (`ycloudRoutes.js:10`): **no hay OAuth y no se piden usuario y contraseña.**
    Guardar contraseñas de terceros es un riesgo legal y técnico (2FA, cambios de
    clave) y además no funcionaría.
-6. **Los comercios que ya existen quedan en `plataforma`**. No se los toca el día
-   del deploy.
+6. **Los comercios que ya existen (partners incluidos) quedan en `plataforma`
+   el día del deploy**, para no tocarles la conexión en caliente; migran a
+   `propia` cuando carguen su propia cuenta desde la pantalla del punto 5.
 7. **Tests**: propia sin clave falla; propia no usa el global; webhook con token
    desconocido → 404 sin verificar; firma con secreto ajeno → 401; `plataforma`
    sigue igual.
@@ -48,39 +50,68 @@ come el margen, y el dueño lo paga por adelantado.
 **Criterio de terminado:** un comercio nuevo carga su API key, manda un mensaje
 **con su cuenta** y el panel le dice a quién le factura YCloud.
 
-### Decisiones del dueño que faltan (bloquean los puntos 4 y 6)
+### Decisiones del dueño (12 dic 2026)
 
-1. **¿El partner trae su cuenta de YCloud o usa la de la plataforma?**
-   Un partner es un revendedor. Si usa la cuenta de la plataforma, lo que se
-   absorbe es **su** volumen, que es el mayor de todos y el que más incentivo
-   tiene a mandar campañas. Si trae la suya, va como `propia` con su marca y solo
-   se le factura la plataforma.
-   **Esto cambia el webhook de los partners.** Hasta que se decida, los partners
-   quedan en `plataforma`.
+1. **El partner trae su propia cuenta de YCloud.** Va como `propia`, con su
+   marca, y solo se le factura la plataforma -- su volumen (el más alto de
+   todos) nunca pasa por la cuenta del dueño. Esto habilita terminar el punto
+   3 (webhook por comercio) también para partners, sin el caso especial que
+   quedaba pendiente.
 
-2. **El modo `plataforma` no puede quedar sin tope.**
-   Enterprise con "WhatsApp incluido" y sin cuota es el mismo agujero de hoy, con
-   menos clientes y más volumen cada uno. **Incluir la cuota del plan y, por
-   encima, recarga o factura.** Falta definir el número de la cuota de Enterprise.
+2. **El modo `plataforma` no se resuelve con una cuota fija: es prepago con
+   saldo.** Las cuentas altas (Enterprise, a medida, marca blanca) depositan
+   dinero por adelantado y el consumo de WhatsApp se descuenta de ese saldo
+   mensaje por mensaje, no por una cuota mensual que se resetea. Hace falta:
+   - Una tabla/columna de saldo por comercio (`wallet_balance_cents` o
+     similar) y un registro de movimientos (depósito, descuento, para poder
+     auditarlo y para el panel del comercio).
+   - Un endpoint o proceso para cargar saldo (y, en el flujo de pago, decidir
+     si es manual al principio o automático después).
+   - Avisar **antes** de que el saldo llegue a cero (igual que ya se hace al
+     80%/90% del límite mensual en `messageLimit.js`) y bloquear mensajes
+     nuevos cuando se agota, no dejar que el comercio quede con deuda.
+
+3. **Hallazgo técnico (verificado en el código, 12 dic 2026) que hay que
+   resolver antes de construir el punto 2:** el contador de mensajes que ya
+   existe (`server/middleware/messageLimit.js`, función
+   `checkMessageLimit` → RPC `increment_messages_used`) **hoy solo cuenta
+   mensajes entrantes**. Se llama una sola vez por mensaje que manda el
+   cliente (`services/whatsappSaas.js:257`, y lo mismo en
+   `routes/kakaoWebhook.js`, `routes/qqWebhook.js`,
+   `routes/telnyxWebhook.js`, `routes/manychat-bridge.js`) -- la respuesta
+   que manda el bot de vuelta **nunca incrementa el contador**, y
+   `services/ycloudAdapter.js`/`routes/ycloudWebhook.js` no tienen ningún
+   tracking de uso propio.
+   **Para el saldo prepago esto no sirve tal cual está**: si YCloud cobra por
+   mensaje en ambas direcciones (típico en WhatsApp Business API), contar
+   solo entrantes subestima el gasto real y el comercio se queda sin saldo
+   sin que el contador se lo haya mostrado venir. El contador nuevo para el
+   saldo de modo `plataforma` **tiene que sumar entrantes y salientes** --
+   hay que decidir si eso implica reusar `increment_messages_used` también en
+   el envío de la respuesta, o un contador aparte específico para el saldo
+   (más seguro: no mezclarlo con el límite mensual de los planes BYO, que es
+   un concepto distinto).
 
 ## 0b. Copy de los planes
 
 **La decisión del 12 dic cambia el copy, y hay que decirlo claro: el plan Pro ya
 NO incluye WhatsApp.** Con BYO, el consumo lo paga el comercio directo a YCloud.
-El "WhatsApp incluido, una sola factura" pasa a ser el argumento de **Enterprise,
-a medida, partner y marca blanca**.
+El "WhatsApp incluido, una sola factura" pasa a ser el argumento de
+**Enterprise, a medida y marca blanca** -- el partner también es BYO ahora
+(decisión del 12 dic, ver arriba), así que no entra en este grupo.
 
-**Starter y Pro (BYO):**
+**Starter y Pro (BYO), y partner (BYO):**
 
 > **Conectá tu cuenta de WhatsApp y pagá el consumo directo, sin recargos
 > nuestros.** La plataforma te la facturamos nosotros: mensajes sin recargo y sin
 > límite de gasto por nuestra parte.
 
-**Enterprise, a medida, partner y marca blanca (cuenta de la plataforma):**
+**Enterprise, a medida y marca blanca (cuenta de la plataforma, saldo prepago):**
 
-> **WhatsApp incluido, hasta los mensajes de tu plan. Una sola factura, sin
-> sorpresas. Nosotros gestionamos la cuenta y el número por vos.** Si te pasás,
-> te avisamos y podés recargar.
+> **WhatsApp incluido con saldo prepago: cargás crédito y se descuenta por
+> mensaje, sin sorpresas de factura.** Nosotros gestionamos la cuenta y el
+> número por vos. Te avisamos antes de que se agote para que recargues a
+> tiempo.
 
 **Antes del BYO existir**, ninguna de las dos se publica.
 
