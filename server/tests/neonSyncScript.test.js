@@ -25,6 +25,17 @@ const path = require('node:path');
 
 const SCRIPT_PATH = path.join(__dirname, '..', '..', 'scripts', 'neon-sync.sh');
 
+// Corrección del dueño (12 dic 2026): en Windows, "bash" en el PATH puede
+// ser el lanzador de WSL (C:\WINDOWS\system32\bash.exe) en vez de un bash
+// real -- si no hay ninguna distro de WSL instalada, falla siempre con
+// "execvpe(/bin/bash) failed: No such file or directory", lo que rompía
+// `npm test` en esa máquina con 4 fallos que no tenían nada que ver con el
+// código. Si no hay un bash de verdad disponible, se saltean (en vez de
+// fallar) -- en Windows con Git Bash o en Linux/CI corren de verdad.
+const BASH_REAL = spawnSync('bash', ['-c', 'true']);
+const HAY_BASH = !BASH_REAL.error && BASH_REAL.status === 0;
+const prueba = HAY_BASH ? test : test.skip;
+
 function writeStub(dir, name, body) {
     const p = path.join(dir, name);
     fs.writeFileSync(p, `#!/usr/bin/env bash\n${body}\n`);
@@ -132,7 +143,7 @@ function run(args, envOverrides) {
     return { ...result, log };
 }
 
-test('guard -- aborta si NEON_URL no apunta a la base mirror esperada (no escribe nada)', () => {
+prueba('guard -- aborta si NEON_URL no apunta a la base mirror esperada (no escribe nada)', () => {
     const r = run([], {
         STUB_CURRENT_DB_DST: 'otra_base_con_datos_reales', // != alexio_mirror
     });
@@ -142,7 +153,7 @@ test('guard -- aborta si NEON_URL no apunta a la base mirror esperada (no escrib
     assert.doesNotMatch(r.log, /pg_restore/, 'no debería haber restaurado nada');
 });
 
-test('swap atómico -- si la verificación falla, no hay ALTER DATABASE (la base viva no se toca)', () => {
+prueba('swap atómico -- si la verificación falla, no hay ALTER DATABASE (la base viva no se toca)', () => {
     const r = run([], {
         STUB_CURRENT_DB_DST: 'alexio_mirror', // guard pasa
         STUB_FP_SRC: '3|aaaa',
@@ -155,7 +166,7 @@ test('swap atómico -- si la verificación falla, no hay ALTER DATABASE (la base
     assert.doesNotMatch(r.log, /ALTER DATABASE/, 'nunca debería renombrar -- la base viva queda intacta');
 });
 
-test('--seco -- no escribe en Neon ni sube nada a Spaces', () => {
+prueba('--seco -- no escribe en Neon ni sube nada a Spaces', () => {
     const r = run(['--seco'], {
         STUB_FP_SRC: '5|cccc',
     });
@@ -166,7 +177,7 @@ test('--seco -- no escribe en Neon ni sube nada a Spaces', () => {
     assert.doesNotMatch(r.log, /aws/i, 'seco no debe llamar a aws (Spaces)');
 });
 
-test('sync real -- si todo verifica, hace el swap atómico y sube el backup', () => {
+prueba('sync real -- si todo verifica, hace el swap atómico y sube el backup', () => {
     const r = run([], {
         STUB_CURRENT_DB_DST: 'alexio_mirror', // guard pasa
         STUB_FP_SRC: '7|mismo-hash',
@@ -180,7 +191,7 @@ test('sync real -- si todo verifica, hace el swap atómico y sube el backup', ()
     assert.match(r.stdout, /Swap OK/);
 });
 
-test('--probar-restauracion -- falla si un count(*) no coincide contra Supabase', () => {
+prueba('--probar-restauracion -- falla si un count(*) no coincide contra Supabase', () => {
     const stubDir = makeStubDir();
     const fakeEncrypted = path.join(stubDir, 'fake.dump.gpg');
     fs.writeFileSync(fakeEncrypted, 'contenido-falso');
