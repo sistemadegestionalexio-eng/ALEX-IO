@@ -43,7 +43,30 @@ async function handleHotLeadCheck(tenantId, instanceId, remoteJid, newScore) {
         if (newScore >= 60 && !previouslyAlerted) {
             console.log(`🔥 [HotLeadAlert] ¡Lead Caliente detectado! Tenant: ${tenantId}, JID: ${remoteJid}, Score: ${newScore}`);
 
-            // A. Registrar el estado alertado en la base de datos
+            // Item 6 de docs/PENDIENTES-ALEXIO.md: antes se marcaba
+            // hot_alerted=true ANTES de saber si había dónde avisar. Si el
+            // comercio no tenía webhook ni owner_email, la alerta se perdía
+            // en silencio y el lead quedaba marcado para siempre -- nunca
+            // volvía a evaluarse aunque el dueño configurara el email
+            // después. Ahora se busca la sesión PRIMERO, y solo se marca
+            // hot_alerted si hay al menos un destinatario real; si no hay
+            // ninguno, se deja sin marcar (el lead queda con su score real
+            // y hot_alerted=false -- ese es el "registro" que permite
+            // reintentar en la próxima evaluación).
+            const { data: session } = await supabase
+                .from('whatsapp_sessions')
+                .select('webhook_url, company_name, owner_email')
+                .eq('instance_id', instanceId)
+                .maybeSingle();
+
+            const hayDestinatario = !!(session && (session.webhook_url || session.owner_email));
+            if (!hayDestinatario) {
+                console.warn(`⚠️ [HotLeadAlert] Sin webhook ni owner_email configurados para instance ${instanceId} -- NO se marca hot_alerted, se reintenta cuando se configure un destinatario.`);
+                return;
+            }
+
+            // A. Registrar el estado alertado en la base de datos (recién
+            // acá, ya confirmado que hay a quién avisar)
             const { error: updateErr } = await supabase
                 .from('leads')
                 .update({ hot_alerted: true })
@@ -52,15 +75,6 @@ async function handleHotLeadCheck(tenantId, instanceId, remoteJid, newScore) {
             if (updateErr) {
                 console.error('❌ [HotLeadAlert] Error al actualizar hot_alerted:', updateErr.message);
             }
-
-            // B. Enviar alerta externa (Webhook de la instancia/sesión,
-            // con fallback por email al dueño si el webhook falla o no
-            // está configurado)
-            const { data: session } = await supabase
-                .from('whatsapp_sessions')
-                .select('webhook_url, company_name, owner_email')
-                .eq('instance_id', instanceId)
-                .maybeSingle();
 
             const phone = (remoteJid || '').split('@')[0];
             let webhookDelivered = false;
