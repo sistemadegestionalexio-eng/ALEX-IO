@@ -49,18 +49,42 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
 
     const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA'; // Test key by default
 
-    // Persist senderId across page reloads using sessionStorage
-    const senderId = useRef((() => {
+    // 12 dic 2026 (LC1): el senderId ya NO lo inventa el navegador --
+    // antes era `web_user_${Math.random()...}` y el servidor lo aceptaba
+    // tal cual, así que cualquiera podía mandar el senderId de otro
+    // visitante real y secuestrar su hilo (o escuchar sus respuestas por
+    // socket). Ahora lo emite el servidor, firmado (GET
+    // /webchat/session), y acá solo se cachea en sessionStorage -- el
+    // mismo patrón que ya se usaba, pero con la firma como parte
+    // inseparable del valor.
+    const senderSessionRef = useRef((() => {
         try {
             const stored = sessionStorage.getItem(`alex_sender_${tenantId}`);
-            if (stored) return stored;
-            const newId = `web_user_${Math.random().toString(36).substr(2, 9)}`;
-            sessionStorage.setItem(`alex_sender_${tenantId}`, newId);
-            return newId;
-        } catch {
-            return `web_user_${Math.random().toString(36).substr(2, 9)}`;
-        }
+            if (stored) {
+                const parsed = JSON.parse(stored);
+                if (parsed?.senderId && parsed?.signature) return parsed;
+            }
+        } catch {}
+        return null;
     })());
+
+    const getSenderSession = async () => {
+        if (senderSessionRef.current) return senderSessionRef.current;
+        try {
+            const baseUrl = getApiBase();
+            const res = await fetch(`${baseUrl.replace(/\/$/, '')}/api/webhooks/webchat/session?tenantId=${encodeURIComponent(tenantId)}`);
+            const data = await res.json();
+            if (data?.senderId && data?.signature) {
+                const session = { senderId: data.senderId, signature: data.signature };
+                senderSessionRef.current = session;
+                try { sessionStorage.setItem(`alex_sender_${tenantId}`, JSON.stringify(session)); } catch {}
+                return session;
+            }
+        } catch (err) {
+            console.error('[WebChat] No se pudo obtener una sesión firmada:', err.message);
+        }
+        return null;
+    };
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -130,12 +154,14 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
             return { reply: data.answer };
         }
 
+        const senderSession = await getSenderSession();
         const targetUrl = `${baseUrl.replace(/\/$/, '')}/api/webhooks/webchat`;
         const response = await fetch(targetUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                senderId: senderId.current,
+                senderId: senderSession?.senderId,
+                signature: senderSession?.signature,
                 text: userMsg.text,
                 history: chatHistory,
                 metadata: { tenantId, instanceId, platform: 'web', source: 'widget_flotante' },
@@ -223,9 +249,11 @@ const WebChatWidget = ({ tenantId = 'demo-tenant', apiUrl = '', instanceId = 'AQ
                 try {
                     // Transcribe via backend (Whisper)
                     const baseUrl = getApiBase();
+                    const senderSession = await getSenderSession();
                     const formData = new FormData();
                     formData.append('audio', audioBlob, 'voice_input.webm');
-                    formData.append('senderId', senderId.current);
+                    formData.append('senderId', senderSession?.senderId || '');
+                    formData.append('signature', senderSession?.signature || '');
                     formData.append('tenantId', tenantId);
                     formData.append('history', JSON.stringify(buildHistory(messages)));
 

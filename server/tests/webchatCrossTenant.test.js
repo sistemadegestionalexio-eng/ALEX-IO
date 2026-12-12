@@ -22,6 +22,14 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const express = require('express');
 
+// LC1 (12 dic 2026): /webchat ahora exige un senderId firmado (ver
+// utils/webchatSenderToken.js) -- estos tests mandaban un senderId
+// crudo sin firma, así que todos pasan a dar 401 si no se les agrega una
+// firma real. Se usa el módulo real (no mockeado): el hallazgo que este
+// archivo prueba (instanceId cross-tenant) es independiente de la firma.
+process.env.WEBCHAT_SENDER_SECRET = process.env.WEBCHAT_SENDER_SECRET || 'test_secret_webchat_sender';
+const { signSenderId } = require('../utils/webchatSenderToken');
+
 function mockModule(relFromServer, exportsObj) {
     const full = require.resolve(path.join(__dirname, '..', relFromServer));
     require.cache[full] = { id: full, filename: full, loaded: true, exports: exportsObj };
@@ -90,6 +98,7 @@ test('POST /webchat -- instanceId real de OTRO tenant se ignora, cae al bucket g
 
     const { status, body } = await postJson(app, '/api/webhooks/webchat', {
         senderId: 'visitor_1',
+        signature: signSenderId('tenant_attacker', 'visitor_1'),
         text: 'hola',
         tenantId: 'tenant_attacker',
         metadata: { instanceId: 'bot_victima_real' } // bot real de OTRO tenant, no de tenant_attacker
@@ -107,6 +116,7 @@ test('POST /webchat -- instanceId que SÍ pertenece al tenant declarado se respe
 
     const { status } = await postJson(app, '/api/webhooks/webchat', {
         senderId: 'visitor_2',
+        signature: signSenderId('tenant_superadmin', 'visitor_2'),
         text: 'hola',
         tenantId: 'tenant_superadmin',
         metadata: { instanceId: 'bot_ventas_landing' }
@@ -120,7 +130,11 @@ test('POST /webchat -- sin instanceId reclamado, el bucket genérico sigue funci
     const { processedMessages } = setupMocks();
     const app = buildApp();
 
-    const { status } = await postJson(app, '/api/webhooks/webchat', { senderId: 'visitor_3', text: 'hola' });
+    const { status } = await postJson(app, '/api/webhooks/webchat', {
+        senderId: 'visitor_3',
+        signature: signSenderId('demo-tenant', 'visitor_3'),
+        text: 'hola'
+    });
 
     assert.equal(status, 200);
     assert.equal(processedMessages[0].metadata.instanceId, 'multi_web_default');

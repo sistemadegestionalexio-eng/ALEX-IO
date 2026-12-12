@@ -19,6 +19,7 @@ const { verifyKey } = require('discord-interactions');
 const messageRouterModule = require('../services/messageRouter.js');
 const messageRouter = messageRouterModule.default || messageRouterModule;
 const manychatService = new ManyChatAPI(messageRouter);
+const { verifySenderId, issueSenderId } = require('../utils/webchatSenderToken');
 
 const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || process.env.FB_VERIFY_TOKEN || process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || '';
 
@@ -222,7 +223,7 @@ const handleTikTokWebhook = async (req, res) => {
 const handleWebchatMessage = async (req, res) => {
     const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
     try {
-        const { senderId, text, metadata = {}, tenantId: bodyTenantId } = req.body;
+        const { senderId, signature, text, metadata = {}, tenantId: bodyTenantId } = req.body;
         const tenantId = bodyTenantId || metadata?.tenantId || 'demo-tenant';
 
         if (!checkWebchatRateLimit(req, tenantId)) {
@@ -231,12 +232,27 @@ const handleWebchatMessage = async (req, res) => {
 
         if (!senderId || !text) {
             console.warn(`⚠️ [Webchat] Payload incompleto:`, req.body);
-            return res.status(200).json({ 
-                success: true, 
-                reply: '¡Hola! Recibí tu conexión, pero no el mensaje. ¿En qué puedo ayudarte?' 
+            return res.status(200).json({
+                success: true,
+                reply: '¡Hola! Recibí tu conexión, pero no el mensaje. ¿En qué puedo ayudarte?'
             });
         }
-        
+
+        // LC1 (12 dic 2026): senderId firmado por el servidor (ver GET
+        // /webchat/session) -- sin esto, cualquiera podía mandar el
+        // senderId de otro visitante y secuestrar su hilo de conversación.
+        // Se rechaza en vez de degradar silenciosamente: a diferencia de
+        // /webchat/voice (bucket genérico compartido, sin datos reales de
+        // ningún tenant), acá SÍ hay conversaciones reales de negocios
+        // reales atadas a ese senderId.
+        if (!verifySenderId(tenantId, senderId, signature)) {
+            return res.status(401).json({
+                success: false,
+                error: 'session_invalid',
+                needsNewSession: true
+            });
+        }
+
         // Inject IP for tracking
         metadata.ip = ip;
         metadata.tenantId = tenantId;
@@ -620,6 +636,20 @@ router.post('/meta', async (req, res) => {
 router.get('/tiktok', handleTikTokChallenge);
 router.post('/tiktok', handleTikTokWebhook);
 
+// LC1 (12 dic 2026): único lugar que puede EMITIR un senderId válido --
+// el widget lo pide una vez por sesión de navegador (sessionStorage) en
+// vez de inventar el suyo con Math.random(). Mismo rate limit que el
+// resto del endpoint público (es gratis -- no llama IA -- pero sigue
+// siendo público, así que igual se limita por abuso/DoS).
+router.get('/webchat/session', (req, res) => {
+    const tenantId = req.query.tenantId || 'demo-tenant';
+    if (!checkWebchatRateLimit(req, tenantId)) {
+        return res.status(429).json({ success: false, error: 'Demasiadas solicitudes, intentá en un momento.' });
+    }
+    const { senderId, signature } = issueSenderId(tenantId);
+    res.json({ success: true, senderId, signature });
+});
+
 router.post('/webchat', handleWebchatMessage);
 
 /**
@@ -631,7 +661,14 @@ const voiceUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize
 router.post('/webchat/voice', voiceUpload.single('audio'), async (req, res) => {
     const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
     try {
-        const { senderId, tenantId } = req.body;
+        const { senderId: claimedSenderId, signature, tenantId } = req.body;
+        // LC1 (12 dic 2026): este bucket es genérico y compartido (ver el
+        // comentario de abajo, "SECURITY FIX 21 octubre 2026" -- nunca usa
+        // datos reales de ningún tenant), así que un senderId sin firmar
+        // no filtra nada de un negocio real -- se degrada a 'voice_user'
+        // en vez de rechazar, mismo criterio ya usado acá para
+        // tenantId/instanceId.
+        const senderId = verifySenderId(tenantId, claimedSenderId, signature) ? claimedSenderId : null;
 
         if (!checkWebchatRateLimit(req, tenantId)) {
             return res.status(429).json({ success: false, error: 'Demasiadas solicitudes, intentá en un momento.' });

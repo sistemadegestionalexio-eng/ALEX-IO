@@ -28,6 +28,7 @@ const { getJwtSecret } = require('./middleware/auth');
 const { verifyLocalJwtForSocket } = require('./services/socketAuth');
 
 const { isConfiguredAdminEmail, getConfiguredAdminEmails } = require('./utils/adminConfig');
+const { verifySenderId } = require('./utils/webchatSenderToken');
 
 // --- CONFIGURATION ---
 // --- GLOBAL FEATURE FLAGS (BIC Architecture) ---
@@ -257,13 +258,20 @@ io.on('connection', (socket) => {
     }
 
     // WebChat widget room — client sends their senderId to join their private room
-    socket.on('webchat:join', ({ senderId, tenantId }) => {
+    // LC1 (12 dic 2026): sin esto, cualquier socket (ni siquiera hace
+    // falta estar autenticado -- este evento es público) podía mandar el
+    // senderId de OTRO visitante real y escuchar en vivo las respuestas
+    // del bot que le llegan a ese visitante. `signature` viene del mismo
+    // GET /webchat/session que usa el REST handler (utils/webchatSenderToken.js).
+    socket.on('webchat:join', ({ senderId, tenantId, signature }) => {
         // SECURITY FIX: Ensure webchat rooms are tenant-isolated
         const effectiveTenant = socket.tenant?.id || tenantId;
-        if (senderId && effectiveTenant) {
+        if (senderId && effectiveTenant && verifySenderId(effectiveTenant, senderId, signature)) {
             const roomName = `webchat:${effectiveTenant}:${senderId}`;
             socket.join(roomName);
             console.log(`💬 [WebChat] ${senderId} joined room ${roomName}`);
+        } else if (senderId) {
+            console.warn(`⚠️ [WebChat] join rechazado -- firma inválida para senderId ${senderId}`);
         }
     });
     
