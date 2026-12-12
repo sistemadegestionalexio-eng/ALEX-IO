@@ -10,10 +10,17 @@
  * inventado): `POST /v2/whatsapp/messages`, body
  * `{from, to, type, text:{body}}`, respuesta `{id, status}`.
  *
- * La API Key (`YCLOUD_API_KEY`) es GLOBAL de la cuenta, no por tenant --
- * YCloud gestiona la relación técnica con Meta de forma centralizada; cada
- * tenant solo aporta su `wabaId`/`phoneNumberId` propios (bindeados en
- * ycloudRoutes.js).
+ * Modo BYO (12 dic 2026, decisión del dueño -- ver docs/PENDIENTES-ALEXIO.md
+ * punto 0): la API Key (`YCLOUD_API_KEY`) de entorno es la cuenta de LA
+ * PLATAFORMA, compartida -- hoy todos los comercios mandan contra ella y el
+ * dueño paga el consumo de todos. `config.mode === 'propia'` es el modo
+ * nuevo: cada comercio trae su propia cuenta/clave de YCloud y paga su
+ * propio consumo. Fail-closed a propósito (mismo criterio que ZN1): en modo
+ * `propia`, si no hay `apiKey` del comercio, esto nunca cae a la clave
+ * global -- revienta en el constructor. Lo contrario (caer calladito a la
+ * clave de la plataforma cuando al comercio le falta la suya) es
+ * exactamente el agujero que esta decisión busca cerrar: el dueño seguiría
+ * pagando sin enterarse.
  *
  * `from`: CONFIRMADO (29 agosto 2026, doc real de Partner Center) que la
  * respuesta del bind (`ycloudRoutes.js`) siempre trae `phoneNumber` (el
@@ -30,9 +37,21 @@ class YCloudAdapter {
      * @param {string} config.wabaId
      * @param {string} config.phoneNumberId
      * @param {string} [config.phoneNumber] - Número real E.164, si el bind lo devolvió
+     * @param {string} [config.mode] - 'propia' | 'plataforma' (default)
+     * @param {string} [config.apiKey] - Clave propia del comercio, requerida si mode === 'propia'
      */
     constructor(config = {}) {
-        this.apiKey = process.env.YCLOUD_API_KEY;
+        this.mode = config.mode === 'propia' ? 'propia' : 'plataforma';
+
+        if (this.mode === 'propia') {
+            if (!config.apiKey) {
+                throw new Error('YCloudAdapter: modo "propia" requiere la apiKey propia del comercio -- no se usa la clave global de la plataforma.');
+            }
+            this.apiKey = config.apiKey;
+        } else {
+            this.apiKey = config.apiKey || process.env.YCLOUD_API_KEY;
+        }
+
         this.wabaId = config.wabaId;
         this.phoneNumberId = config.phoneNumberId;
         this.fromNumber = config.phoneNumber || config.phoneNumberId;

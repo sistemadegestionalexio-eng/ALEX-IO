@@ -21,7 +21,7 @@ const crypto = require('crypto');
 const axios = require('axios');
 
 const { supabase, isSupabaseEnabled } = require('../../services/supabaseClient');
-const { encrypt } = require('../../utils/encryptionHelper');
+const { encrypt, decrypt } = require('../../utils/encryptionHelper');
 const { isChannelAllowedForPlan } = require('../../utils/planChannelGate');
 const { getBotLimit, countTenantBots } = require('../../utils/planBotLimit');
 
@@ -48,11 +48,19 @@ router.get('/ycloud-config', (req, res) => {
         });
     }
 
+    // YCloud BYO (12 dic 2026): mismo chequeo que hace cumplir POST
+    // /ycloud/bind -- el frontend lo usa solo para decidir si MOSTRAR la
+    // opción "lo maneja la plataforma", el que de verdad lo hace cumplir
+    // es el bind (ver más abajo). "Plan a medida" no tiene flag propio
+    // todavía, ver el comentario en el bind.
+    const allowPlatformMode = req.tenant?.plan === 'ENTERPRISE' || !!req.tenant?.isWhiteLabelUser;
+
     res.json({
         appId,
         configId,
         solutionID,
-        version: process.env.META_API_VERSION || 'v19.0'
+        version: process.env.META_API_VERSION || 'v19.0',
+        allowPlatformMode
     });
 });
 
@@ -74,9 +82,67 @@ router.post('/ycloud/bind', async (req, res) => {
         return res.status(400).json({ error: 'wabaId y phoneNumberId son requeridos' });
     }
 
-    const apiKey = getYcloudApiKey();
-    if (!apiKey) {
-        return res.status(500).json({ error: 'YCLOUD_API_KEY no configurada en el servidor', code: 'YCLOUD_API_KEY_MISSING' });
+    // YCloud BYO (12 dic 2026): `ycloudMode` === 'propia' significa que el
+    // comercio trae su propia cuenta/clave de YCloud -- el bind en sí (la
+    // llamada de abajo a smb/bind) tiene que hacerse CON ESA clave, no con
+    // la global de la plataforma. Fail-closed por diseño: sin apiKey propia
+    // no hay bind en modo propia, nunca se cae a la clave global en
+    // silencio (ver ycloudAdapter.js para el mismo criterio del lado del
+    // envío).
+    const ycloudMode = req.body?.ycloudMode === 'propia' ? 'propia' : 'plataforma';
+
+    // El modo `plataforma` (clave global, el dueño paga el consumo) queda
+    // reservado para Enterprise y marca blanca -- Starter/Pro NO pueden
+    // elegirlo ni por error, tienen que traer su propia cuenta. "Plan a
+    // medida" (negociado manualmente, sin un flag propio en el sistema de
+    // planes hoy) no está cubierto por este chequeo -- si hace falta,
+    // soporte cambia `ycloud_mode` a mano en Supabase para ese tenant
+    // puntual, mismo criterio que otras excepciones manuales del proyecto
+    // (ver docs/NEON.md y A17 en la memoria del dueño: no hay control de
+    // esquema/migraciones automático).
+    if (ycloudMode === 'plataforma' && req.tenant?.plan !== 'ENTERPRISE' && !req.tenant?.isWhiteLabelUser) {
+        return res.status(403).json({
+            error: 'Tu plan no incluye la cuenta de WhatsApp gestionada por la plataforma -- conectá tu propia cuenta de YCloud.',
+            code: 'YCLOUD_PLATFORM_MODE_NOT_ALLOWED'
+        });
+    }
+
+    let apiKey;
+    let ownCredentials = {};
+
+    if (ycloudMode === 'propia') {
+        const ownApiKey = (req.body?.apiKey || '').trim();
+        if (!ownApiKey) {
+            return res.status(400).json({ error: 'Falta tu API Key de YCloud para conectar en modo propia.', code: 'YCLOUD_OWN_API_KEY_MISSING' });
+        }
+        apiKey = ownApiKey;
+
+        // Secreto de verificación del webhook propio (ver
+        // routes/ycloudWebhook.js) y token opaco para la URL -- se generan
+        // acá, una sola vez; si el comercio reconecta, se mantienen (no se
+        // regeneran) para no invalidar lo que ya haya pegado en su panel
+        // de YCloud.
+        const { data: existing } = await supabase
+            .from('whatsapp_sessions')
+            .select('credentials_encrypted, ycloud_webhook_token')
+            .eq('instance_id', req.body?.instanceId || '__none__')
+            .maybeSingle();
+
+        let existingCreds = {};
+        if (existing?.credentials_encrypted) {
+            try { existingCreds = JSON.parse(decrypt(existing.credentials_encrypted)); } catch (_) {}
+        }
+
+        ownCredentials = {
+            apiKey,
+            webhookSecret: existingCreds.webhookSecret || crypto.randomBytes(32).toString('hex')
+        };
+        ownCredentials._webhookToken = existing?.ycloud_webhook_token || crypto.randomBytes(24).toString('base64url');
+    } else {
+        apiKey = getYcloudApiKey();
+        if (!apiKey) {
+            return res.status(500).json({ error: 'YCLOUD_API_KEY no configurada en el servidor', code: 'YCLOUD_API_KEY_MISSING' });
+        }
     }
 
     let instanceId = req.body?.instanceId;
@@ -155,7 +221,11 @@ router.post('/ycloud/bind', async (req, res) => {
     const resolvedPhoneNumberId = bindResponse?.id || phoneNumberId;
     const phoneNumber = bindResponse?.phoneNumber || bindResponse?.displayPhoneNumber || bindResponse?.phone_number || null;
 
-    const credentials = { wabaId, phoneNumberId: resolvedPhoneNumberId, businessId: businessId || null, phoneNumber, bindResponse };
+    const { _webhookToken, ...ownCredsToStore } = ownCredentials;
+    const credentials = {
+        wabaId, phoneNumberId: resolvedPhoneNumberId, businessId: businessId || null, phoneNumber, bindResponse,
+        ...(ycloudMode === 'propia' ? ownCredsToStore : {})
+    };
 
     try {
         const { error: upsertErr } = await supabase
@@ -173,6 +243,8 @@ router.post('/ycloud/bind', async (req, res) => {
                 provider: 'ycloud',
                 status: 'online',
                 external_mapping_key: wabaId,
+                ycloud_mode: ycloudMode,
+                ycloud_webhook_token: ycloudMode === 'propia' ? _webhookToken : null,
                 updated_at: new Date().toISOString()
             }, { onConflict: 'instance_id' });
 
@@ -182,8 +254,24 @@ router.post('/ycloud/bind', async (req, res) => {
         return res.status(500).json({ error: 'Error guardando la conexión', detail: safeError(err) });
     }
 
-    console.log(`[YCLOUD-BIND] ✅ WhatsApp conectado vía YCloud para tenant ${tenantId.substring(0, 8)}... (waba ${wabaId})`);
-    res.json({ success: true, instanceId, wabaId, phoneNumberId: resolvedPhoneNumberId, status: 'online' });
+    console.log(`[YCLOUD-BIND] ✅ WhatsApp conectado vía YCloud para tenant ${tenantId.substring(0, 8)}... (waba ${wabaId}, modo ${ycloudMode})`);
+
+    const response = { success: true, instanceId, wabaId, phoneNumberId: resolvedPhoneNumberId, status: 'online', ycloudMode };
+
+    if (ycloudMode === 'propia') {
+        // NO CONFIRMADO contra la documentación pública de YCloud (honesto,
+        // no asumido como cierto, mismo criterio que el resto de este
+        // archivo): esto asume que la cuenta propia del comercio permite
+        // configurar un webhook con URL y secreto de firma propios desde
+        // SU panel de YCloud. Falta confirmar esto contra una cuenta real
+        // antes de depender de esto en producción.
+        const base = (process.env.BACKEND_URL || process.env.PUBLIC_API_URL || process.env.RENDER_EXTERNAL_URL || 'https://whatsapp-fullstack-ylsx.onrender.com').replace(/\/+$/, '');
+        response.webhookUrl = `${base}/api/webhooks/ycloud/${_webhookToken}`;
+        response.webhookSecret = ownCredsToStore.webhookSecret;
+        response.webhookInstructions = 'Pegá esta URL y este secreto en la configuración de webhooks de TU cuenta de YCloud (Settings → Webhooks).';
+    }
+
+    res.json(response);
 });
 
 module.exports = router;

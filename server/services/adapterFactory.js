@@ -170,11 +170,13 @@ function getAdapter(config, socketMap = null, hooks = {}) {
                 break;
 
             case 'ycloud':
-                logInfo(`[AdapterFactory] Creating YCloud adapter for ${config.instanceId}`);
+                logInfo(`[AdapterFactory] Creating YCloud adapter for ${config.instanceId} (modo: ${config.credentials?.ycloudMode || 'plataforma'})`);
                 instance = new YCloudAdapter({
                     wabaId: config.credentials?.wabaId,
                     phoneNumberId: config.credentials?.phoneNumberId,
-                    phoneNumber: config.credentials?.phoneNumber
+                    phoneNumber: config.credentials?.phoneNumber,
+                    mode: config.credentials?.ycloudMode,
+                    apiKey: config.credentials?.apiKey
                 });
                 break;
 

@@ -5,11 +5,22 @@
 // WhatsAppConnect.jsx. Carga la config del servidor, usa FB.login con
 // el template de WhatsApp Embedded Signup, y al terminar hace POST
 // /api/saas/ycloud/bind para guardar la conexión en whatsapp_sessions.
-
+//
+// Modo BYO (12 dic 2026, docs/PENDIENTES-ALEXIO.md punto 0): el popup de
+// Embedded Signup de Meta es el mismo para los dos modos -- ahí el
+// comercio solo vincula su número de WhatsApp. Lo que decide QUIÉN paga
+// el consumo es el `apiKey` que se manda en el bind final
+// (POST /ycloud/bind): con la clave global de la plataforma (modo
+// `plataforma`, default) o con la clave propia que el comercio generó en
+// SU cuenta de YCloud (modo `propia`). Por eso el selector de modo y el
+// campo de API key van ANTES de abrir el popup de Meta, no después.
+// NO CONFIRMADO con una cuenta YCloud real separada todavía (ver el
+// comentario en server/routes/saas/ycloudRoutes.js) -- falta una prueba
+// de punta a punta antes de anunciar esto a comercios reales.
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../services/api';
 import { motion } from 'framer-motion';
-import { Loader2, CheckCircle2, AlertCircle, Smartphone, RefreshCw } from 'lucide-react';
+import { Loader2, CheckCircle2, AlertCircle, Smartphone, RefreshCw, Copy, Check, ExternalLink } from 'lucide-react';
 
 const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
     const [status, setStatus] = useState('idle'); // idle | loading | ready | connecting | success | error
@@ -17,6 +28,22 @@ const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
     const [ycloudConfig, setYcloudConfig] = useState(null);
     const [sdkLoaded, setSdkLoaded] = useState(false);
     const messageListenerRef = useRef(null);
+
+    // Default 'propia' (decisión del dueño, 12 dic 2026: BYO por defecto
+    // para todos). 'plataforma' solo se ofrece si el servidor confirma que
+    // el plan califica (ver ycloudConfig.allowPlatformMode) -- Starter/Pro
+    // ni ven la opción.
+    const [ycloudMode, setYcloudMode] = useState('propia'); // 'plataforma' | 'propia'
+    const [ownApiKey, setOwnApiKey] = useState('');
+    const [webhookInfo, setWebhookInfo] = useState(null); // { webhookUrl, webhookSecret, webhookInstructions }
+    const [copied, setCopied] = useState(null); // 'url' | 'secret' | null
+
+    const copyToClipboard = (text, which) => {
+        navigator.clipboard?.writeText(text).then(() => {
+            setCopied(which);
+            setTimeout(() => setCopied(null), 2000);
+        });
+    };
 
     // ── 1. Fetch YCloud config from backend ──────────────────────────────
     useEffect(() => {
@@ -87,10 +114,19 @@ const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
                 wabaId: waba_id,
                 phoneNumberId: phone_number_id,
                 businessId: business_id || null,
-                companyName: companyName || 'Alex Bot'
+                companyName: companyName || 'Alex Bot',
+                ycloudMode,
+                apiKey: ycloudMode === 'propia' ? ownApiKey.trim() : undefined
             });
 
             setStatus('success');
+            if (res.data.webhookUrl) {
+                setWebhookInfo({
+                    webhookUrl: res.data.webhookUrl,
+                    webhookSecret: res.data.webhookSecret,
+                    webhookInstructions: res.data.webhookInstructions
+                });
+            }
             if (onConnected) {
                 onConnected({
                     instanceId: res.data.instanceId,
@@ -104,7 +140,7 @@ const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
             setErrorMsg(msg);
             setStatus('error');
         }
-    }, [instanceId, companyName, onConnected]);
+    }, [instanceId, companyName, onConnected, ycloudMode, ownApiKey]);
 
     // ── 4. Listen for Facebook postMessage events ────────────────────────
     useEffect(() => {
@@ -140,6 +176,11 @@ const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
     const handleStartSignup = () => {
         if (!window.FB || !ycloudConfig) {
             setErrorMsg('El SDK de Facebook no está listo. Recargá la página e intentá de nuevo.');
+            setStatus('error');
+            return;
+        }
+        if (ycloudMode === 'propia' && !ownApiKey.trim()) {
+            setErrorMsg('Pegá tu API Key de YCloud antes de conectar.');
             setStatus('error');
             return;
         }
@@ -190,7 +231,58 @@ const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
             )}
 
             {status === 'ready' && sdkLoaded && (
-                <div className="flex flex-col items-center gap-4">
+                <div className="flex flex-col items-center gap-6">
+                    <div className="w-full max-w-sm bg-white/5 border border-white/10 rounded-2xl p-4 text-left">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3">¿Quién paga el consumo de WhatsApp?</p>
+
+                        {ycloudConfig?.allowPlatformMode && (
+                            <div className="flex gap-2 mb-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setYcloudMode('plataforma')}
+                                    className={`flex-1 py-2.5 px-3 rounded-xl text-[11px] font-bold transition-all border ${ycloudMode === 'plataforma' ? 'bg-green-600 border-green-500 text-white' : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'}`}
+                                >
+                                    Lo maneja la plataforma
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setYcloudMode('propia')}
+                                    className={`flex-1 py-2.5 px-3 rounded-xl text-[11px] font-bold transition-all border ${ycloudMode === 'propia' ? 'bg-green-600 border-green-500 text-white' : 'bg-white/5 border-white/10 text-slate-400 hover:bg-white/10'}`}
+                                >
+                                    Traigo mi propia cuenta
+                                </button>
+                            </div>
+                        )}
+
+                        {ycloudMode === 'propia' && (
+                            <div className="space-y-2">
+                                <ol className="text-[11px] text-slate-400 list-decimal list-inside space-y-1">
+                                    <li>
+                                        Creá una cuenta gratis en{' '}
+                                        <a href="https://www.ycloud.com" target="_blank" rel="noreferrer" className="text-green-400 underline inline-flex items-center gap-0.5">ycloud.com <ExternalLink size={10} /></a>
+                                    </li>
+                                    <li>Andá a Settings → API Keys y generá una</li>
+                                    <li>Pegala acá abajo</li>
+                                </ol>
+                                <input
+                                    type="text"
+                                    value={ownApiKey}
+                                    onChange={(e) => setOwnApiKey(e.target.value)}
+                                    placeholder="Tu API Key de YCloud"
+                                    className="w-full bg-black/30 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-green-500/50"
+                                />
+                                <p className="text-[10px] text-slate-500">
+                                    El consumo de WhatsApp se factura directo a tu cuenta de YCloud, sin recargo nuestro.
+                                </p>
+                            </div>
+                        )}
+                        {ycloudMode === 'plataforma' && (
+                            <p className="text-[10px] text-slate-500">
+                                Nosotros gestionamos la cuenta y el número por vos (plan Enterprise, a medida o marca blanca).
+                            </p>
+                        )}
+                    </div>
+
                     <button
                         onClick={handleStartSignup}
                         className="group/btn w-56 h-56 bg-gradient-to-br from-green-600 to-green-700 hover:from-green-500 hover:to-green-600 rounded-[3rem] flex flex-col items-center justify-center border border-white/10 shadow-2xl transition-all hover:scale-105 active:scale-95"
@@ -227,6 +319,29 @@ const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
                     </motion.div>
                     <p className="text-sm text-emerald-400 font-bold uppercase tracking-widest">¡WhatsApp Business conectado!</p>
                     <p className="text-[10px] text-slate-500 mt-2">Tu bot ya puede recibir y enviar mensajes.</p>
+
+                    {webhookInfo && (
+                        <div className="mt-6 max-w-sm mx-auto bg-amber-500/10 border border-amber-500/20 rounded-2xl p-4 text-left">
+                            <p className="text-[10px] font-black uppercase tracking-widest text-amber-400 mb-2">Un último paso en TU cuenta de YCloud</p>
+                            <p className="text-[11px] text-slate-400 mb-3">{webhookInfo.webhookInstructions}</p>
+
+                            <label className="text-[9px] font-bold uppercase tracking-widest text-slate-500">URL del webhook</label>
+                            <div className="flex items-center gap-2 bg-black/30 border border-white/10 rounded-xl px-3 py-2 mb-2">
+                                <code className="text-[10px] text-slate-300 truncate flex-1">{webhookInfo.webhookUrl}</code>
+                                <button onClick={() => copyToClipboard(webhookInfo.webhookUrl, 'url')} className="text-slate-400 hover:text-white shrink-0">
+                                    {copied === 'url' ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                                </button>
+                            </div>
+
+                            <label className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Secreto de firma</label>
+                            <div className="flex items-center gap-2 bg-black/30 border border-white/10 rounded-xl px-3 py-2">
+                                <code className="text-[10px] text-slate-300 truncate flex-1">{webhookInfo.webhookSecret}</code>
+                                <button onClick={() => copyToClipboard(webhookInfo.webhookSecret, 'secret')} className="text-slate-400 hover:text-white shrink-0">
+                                    {copied === 'secret' ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
             )}
 
