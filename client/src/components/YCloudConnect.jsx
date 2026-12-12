@@ -20,7 +20,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../services/api';
 import { motion } from 'framer-motion';
-import { Loader2, CheckCircle2, AlertCircle, Smartphone, RefreshCw, Copy, Check, ExternalLink } from 'lucide-react';
+import { Loader2, CheckCircle2, AlertCircle, Smartphone, RefreshCw, Copy, Check, ExternalLink, Wallet } from 'lucide-react';
 
 const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
     const [status, setStatus] = useState('idle'); // idle | loading | ready | connecting | success | error
@@ -38,12 +38,26 @@ const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
     const [webhookInfo, setWebhookInfo] = useState(null); // { webhookUrl, webhookSecret, webhookInstructions }
     const [copied, setCopied] = useState(null); // 'url' | 'secret' | null
 
+    // Saldo prepago (12 dic 2026, decisión 2 del dueño): solo existe para
+    // comercios en modo `plataforma` con la wallet habilitada a mano por
+    // un SUPERADMIN -- para cualquier otro caso (BYO, o plataforma sin
+    // wallet) `walletInfo.enabled` queda en false y no se muestra nada.
+    // Es a nivel tenant, no de esta instancia puntual -- por eso se pide
+    // aparte de /ycloud-config, que es config estática del servidor.
+    const [walletInfo, setWalletInfo] = useState(null); // { enabled, balanceCents } | null mientras carga
+
     const copyToClipboard = (text, which) => {
         navigator.clipboard?.writeText(text).then(() => {
             setCopied(which);
             setTimeout(() => setCopied(null), 2000);
         });
     };
+
+    useEffect(() => {
+        api.get('/api/saas/ycloud-wallet')
+            .then(res => setWalletInfo(res.data))
+            .catch(() => setWalletInfo({ enabled: false }));
+    }, []);
 
     // ── 1. Fetch YCloud config from backend ──────────────────────────────
     useEffect(() => {
@@ -222,6 +236,21 @@ const YCloudConnect = ({ instanceId, companyName, onConnected }) => {
             <p className="text-sm text-slate-400 mb-8 max-w-sm mx-auto">
                 Conectá tu WhatsApp Business App real vía YCloud. Sin verificación de Meta, gratis.
             </p>
+
+            {walletInfo?.enabled && (
+                <div className="w-full max-w-sm mx-auto mb-8 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-4 flex items-center gap-3">
+                    <div className="bg-emerald-500/15 p-2.5 rounded-xl shrink-0">
+                        <Wallet size={20} className="text-emerald-400" />
+                    </div>
+                    <div className="text-left">
+                        <p className="text-[9px] font-black uppercase tracking-widest text-emerald-400/80">Saldo prepago de WhatsApp</p>
+                        <p className="text-xl font-bold text-white">
+                            ${(walletInfo.balanceCents / 100).toFixed(2)} <span className="text-xs font-normal text-slate-400">USD</span>
+                        </p>
+                        <p className="text-[10px] text-slate-500 mt-0.5">Se descuenta por cada mensaje que entra y sale. Para cargar más, contactanos.</p>
+                    </div>
+                </div>
+            )}
 
             {status === 'loading' && (
                 <div className="text-center py-10">
