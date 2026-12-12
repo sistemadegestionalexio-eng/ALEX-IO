@@ -1,15 +1,228 @@
 # ALEX IO — todo lo que falta
 
 Estado al 8 de diciembre de 2026, **actualizado al 12 de diciembre**: ítems 1,
-2, 4, 5 y 7 ya resueltos del todo (`✅ HECHO`); el 6 quedó resuelto por
-completo con esta misma actualización. **Solo el ítem 3 sigue realmente
-abierto**: el dueño aprobó correr la migración de credenciales. La clave que
-hace falta (`SUPABASE_SERVICE_ROLE_KEY`) **ya existe, configurada en
-Render** -- lo que falta es correr el script desde ahí, no conseguir la
-clave (ver el ítem). El resto del documento es el original -- cada ítem dice
-qué falta, cómo se comprueba y qué riesgo tiene.
+2, 3, 4, 5, 6 y 7 ya resueltos del todo (`✅ HECHO`). El ítem 3 (migración de
+credenciales) se corrió de verdad contra producción el 12 dic: 0 filas en
+claro, nada que migrar. El resto del documento es el original -- cada ítem
+dice qué falta, cómo se comprueba y qué riesgo tiene.
 
 El objetivo es que ALEX IO **salga a vender** con el resto de VibeCloud el 30/12.
+
+---
+
+## 0. BLOQUEANTE DEL 30/12 — YCloud: que cada comercio traiga su cuenta
+
+**Decisión del dueño (12 dic 2026):** el modo por defecto pasa a ser **BYO** (cada
+comercio conecta su cuenta de YCloud y paga su consumo directo). La cuenta de la
+plataforma **queda solo para planes muy altos**.
+
+**Por qué es bloqueante:** hoy la API key es global (`server/services/ycloudAdapter.js:35`
+y `server/routes/ycloudWebhook.js:18`), así que **todos los comercios gastan contra
+la cuenta del dueño**. Con clientes de 60-70 USD al mes, el costo de WhatsApp se
+come el margen, y el dueño lo paga por adelantado.
+
+### Lo que hay que construir
+
+1. **`YCloudAdapter`**: aceptar `apiKey` por sesión. En modo `propia`, **nunca**
+   caer al global: si falta la clave, error claro.
+2. **Credenciales por comercio** en `whatsapp_sessions.credentials_encrypted`
+   (`{ apiKey, webhookSecret }`), con el mismo patrón que ya usan los otros
+   conectores (`connectorDiagnostics.js:414-520`). No inventar otro almacenamiento.
+3. **Webhook por comercio**: `POST /webhook/ycloud/:tenantToken`. Resolver el
+   comercio **por el token, antes de verificar**, y verificar con **su** secreto.
+   Fail-closed si no está.
+4. **Columna `ycloud_mode`** = `propia` | `plataforma`.
+   **`propia` por defecto para todos, partners incluidos.** `plataforma`
+   queda solo para: **Enterprise (297 USD)**, **plan a medida** y **marca
+   blanca** -- con saldo prepago, no cuota fija (ver decisión 2 abajo).
+5. **Pantalla "Conectar mi YCloud"**: 4 pasos (crear cuenta → generar API key →
+   pegarla → Probar conexión). **YCloud autentica con `X-API-Key`**
+   (`ycloudRoutes.js:10`): **no hay OAuth y no se piden usuario y contraseña.**
+   Guardar contraseñas de terceros es un riesgo legal y técnico (2FA, cambios de
+   clave) y además no funcionaría.
+6. **Los comercios que ya existen (partners incluidos) quedan en `plataforma`
+   el día del deploy**, para no tocarles la conexión en caliente; migran a
+   `propia` cuando carguen su propia cuenta desde la pantalla del punto 5.
+7. **Tests**: propia sin clave falla; propia no usa el global; webhook con token
+   desconocido → 404 sin verificar; firma con secreto ajeno → 401; `plataforma`
+   sigue igual.
+
+**Criterio de terminado:** un comercio nuevo carga su API key, manda un mensaje
+**con su cuenta** y el panel le dice a quién le factura YCloud.
+
+### Decisiones del dueño (12 dic 2026)
+
+1. **El partner trae su propia cuenta de YCloud.** Va como `propia`, con su
+   marca, y solo se le factura la plataforma -- su volumen (el más alto de
+   todos) nunca pasa por la cuenta del dueño. Esto habilita terminar el punto
+   3 (webhook por comercio) también para partners, sin el caso especial que
+   quedaba pendiente.
+
+2. **El modo `plataforma` no se resuelve con una cuota fija: es prepago con
+   saldo.** Las cuentas altas (Enterprise, a medida, marca blanca) depositan
+   dinero por adelantado y el consumo de WhatsApp se descuenta de ese saldo
+   mensaje por mensaje, no por una cuota mensual que se resetea. Hace falta:
+   - Una tabla/columna de saldo por comercio (`wallet_balance_cents` o
+     similar) y un registro de movimientos (depósito, descuento, para poder
+     auditarlo y para el panel del comercio).
+   - Un endpoint o proceso para cargar saldo (y, en el flujo de pago, decidir
+     si es manual al principio o automático después).
+   - Avisar **antes** de que el saldo llegue a cero (igual que ya se hace al
+     80%/90% del límite mensual en `messageLimit.js`) y bloquear mensajes
+     nuevos cuando se agota, no dejar que el comercio quede con deuda.
+
+3. **Hallazgo técnico (verificado en el código, 12 dic 2026) que hay que
+   resolver antes de construir el punto 2:** el contador de mensajes que ya
+   existe (`server/middleware/messageLimit.js`, función
+   `checkMessageLimit` → RPC `increment_messages_used`) **hoy solo cuenta
+   mensajes entrantes**. Se llama una sola vez por mensaje que manda el
+   cliente (`services/whatsappSaas.js:257`, y lo mismo en
+   `routes/kakaoWebhook.js`, `routes/qqWebhook.js`,
+   `routes/telnyxWebhook.js`, `routes/manychat-bridge.js`) -- la respuesta
+   que manda el bot de vuelta **nunca incrementa el contador**, y
+   `services/ycloudAdapter.js`/`routes/ycloudWebhook.js` no tienen ningún
+   tracking de uso propio.
+   **Para el saldo prepago esto no sirve tal cual está**: si YCloud cobra por
+   mensaje en ambas direcciones (típico en WhatsApp Business API), contar
+   solo entrantes subestima el gasto real y el comercio se queda sin saldo
+   sin que el contador se lo haya mostrado venir. El contador nuevo para el
+   saldo de modo `plataforma` **tiene que sumar entrantes y salientes** --
+   hay que decidir si eso implica reusar `increment_messages_used` también en
+   el envío de la respuesta, o un contador aparte específico para el saldo
+   (más seguro: no mezclarlo con el límite mensual de los planes BYO, que es
+   un concepto distinto).
+
+## 0b. Copy de los planes
+
+**La decisión del 12 dic cambia el copy, y hay que decirlo claro: el plan Pro ya
+NO incluye WhatsApp.** Con BYO, el consumo lo paga el comercio directo a YCloud.
+El "WhatsApp incluido, una sola factura" pasa a ser el argumento de
+**Enterprise, a medida y marca blanca** -- el partner también es BYO ahora
+(decisión del 12 dic, ver arriba), así que no entra en este grupo.
+
+**Starter y Pro (BYO), y partner (BYO):**
+
+> **Conectá tu cuenta de WhatsApp y pagá el consumo directo, sin recargos
+> nuestros.** La plataforma te la facturamos nosotros: mensajes sin recargo y sin
+> límite de gasto por nuestra parte.
+
+**Enterprise, a medida y marca blanca (cuenta de la plataforma, saldo prepago):**
+
+> **WhatsApp incluido con saldo prepago: cargás crédito y se descuenta por
+> mensaje, sin sorpresas de factura.** Nosotros gestionamos la cuenta y el
+> número por vos. Te avisamos antes de que se agote para que recargues a
+> tiempo.
+
+**Antes del BYO existir**, ninguna de las dos se publica.
+
+**Bug a arreglar antes de publicar:** hay **dos tablas de límites** distintas —
+`messageLimit.js` (3.000 / 30.000 / 50.000) y `BillingTab.jsx` (1.500 / 15.000 /
+40.000). El cliente ve un número y el sistema puede aplicar otro. Unificar en un
+solo lugar.
+
+## 0c. Pendiente: idioma del operador (para la expansión)
+
+**Hoy el chat de entrada traduce siempre al español.** No es un bug: el selector
+`Idioma del cliente` (`LiveChat.jsx:396`) define el idioma **del cliente** y se usa
+solo en el **envío** (`:227`). El `'es'` fijo de `autoTranslate`/`handleTranslate`
+es el idioma **del operador**.
+
+**Cuándo se vuelve un problema:** cuando un partner o un comercio tiene
+operadores que **no hablan español** (Brasil, EE. UU.). Ahí todo lo que entra se
+traduce al español y el operador no lo lee.
+
+**Qué hacer (30 min, sin tocar el backend):** un segundo selector "Mi idioma"
+al lado del de cliente, guardado en `localStorage` (default `es`), y que
+`autoTranslate`/`handleTranslate` usen ese valor en vez del literal `'es'`. El
+endpoint ya recibe `targetLang`.
+
+**Decisión del dueño (12 dic): se deja para después del 30/12.** El mercado de
+salida es LatAm hispanohablante y el comportamiento actual es el correcto ahí.
+
+## 0d. Estrategia de lanzamiento USA (12 dic) — con condiciones
+
+**La idea del dueño:** usar **campañas + traductor gratis** como gancho para
+mandar a influencers y agencias de marketing de EE. UU.; **las conversaciones se
+pagan**.
+
+**Dos correcciones, y son de plata y de riesgo:**
+
+1. **Está invertido el costo.** Las **campañas** son lo caro: cada mensaje
+   saliente se le paga a YCloud/Meta. Las **conversaciones** son lo barato: el
+   mensaje entrante de un cliente y unos centavos de IA. Regalar lo caro y cobrar
+   lo barato **se come el margen**. Propuesta: **conversaciones gratis con tope**
+   (ej. 100) y **campañas de pago desde el minuto uno**.
+2. **No se prospecta en frío por WhatsApp.** Una campaña masiva a una lista de
+   EE. UU. sin opt-in termina en reportes y **ban del número**, y el ban **no se
+   apela**. El canal que da de comer es el que se pierde. **Prospectar por
+   email/LinkedIn**, y WhatsApp **solo con el que respondió**, 1 a 1, con el
+   warm-up que ya tiene la cola.
+
+**El gancho que sí le habla a una agencia de EE. UU.:** *"tu equipo atiende en
+español, tus clientes escriben en inglés, y se entienden solos"*. Eso vende el
+traductor como negocio, no como adorno.
+
+## 0e. Prospección USA — assets de email y LinkedIn (12 dic)
+
+**Pendiente de cruzar con la estrategia que armó Claude.** Hasta que se crucen,
+esto es la pieza de contacto: a quién, por dónde y con qué texto.
+
+**A quién:** agencias de marketing y creadores de EE. UU. **con equipo o clientes
+hispanohablantes** (no "todas las agencias"). Ese es el filtro que hace que el
+gancho del traductor tenga sentido.
+
+**Por dónde:** **email y LinkedIn**. WhatsApp **solo después de que contesten**, 1
+a 1. Nunca una lista.
+
+**Oferta del gancho:** *primeras 100 conversaciones gratis*, campañas de pago
+desde el minuto uno (ver `0d`).
+
+**Email 1 — asunto A:** `Your team writes in Spanish. Your clients don't.`
+**Asunto B:** `The bilingual WhatsApp inbox for agencies with LatAm clients`
+
+> Hi {Name},
+>
+> If your agency runs Spanish and English WhatsApp threads — team in LatAm,
+> clients in the US, or the other way around — every reply waits for someone to
+> translate it first.
+>
+> ALEX IO connects your WhatsApp, answers in the customer's language and shows
+> your team the message in theirs. Same inbox, no copy-paste.
+>
+> This month I'm giving the first 100 conversations free to a handful of
+> agencies, so we can see it work on real threads.
+>
+> Want a 90-second video using your own WhatsApp? Reply "video" and I'll send it.
+>
+> — {Nombre}, ALEX IO
+
+**Email 2 (a los 3 días) — una línea, una pregunta:**
+
+> {Name}, quick one: does your team handle WhatsApp in both languages today, or
+> does it all go through one person? — {Nombre}
+
+**LinkedIn — nota de conexión (máx. 300 caracteres):**
+
+> Hi {Name} — I work with agencies handling Spanish + English WhatsApp threads.
+> I built a bilingual inbox that replies in the customer's language. Happy to
+> send a 90-second demo if it's useful.
+
+**LinkedIn — mensaje después de aceptar:**
+
+> Thanks for connecting, {Name}. Two questions: does your team answer WhatsApp in
+> both languages, and who does the translating today?
+>
+> If it's a real pain, I'll show you the inbox with your own thread — 5 minutes,
+> no deck.
+
+**WhatsApp (solo si contestó por email o LinkedIn):**
+
+> {Name}, te paso el video acá como pediste. Si te sirve, te dejo las 100
+> conversaciones de prueba y lo probás con un cliente real.
+
+**Reglas de la prospección:** personalizar el primer renglón (nombre de la
+agencia + un dato real), máximo 2 seguimientos, y **cero campañas masivas**: es la
+diferencia entre prospectar y perder el número.
 
 ---
 
@@ -55,50 +268,47 @@ las aprobó. Esto también cierra la mitad manual del ítem 5 (misma prueba).
 
 **Riesgo si no se hace:** alto. Es lo único que ve el cliente final.
 
-## 3. Migrar las 3.113 filas a cifrado (30 minutos + el script) — ⛔ APROBADO, BLOQUEADO (12 dic 2026)
+## 3. Migrar las filas en claro a cifrado — ✅ HECHO (12 dic 2026)
 
 **`server/scripts/migrar-credenciales-a-cifrado.js`** + `server/tests/migrarCredencialesACifrado.test.js`,
 commit `92e800c` (PR #11). Implementa las 6 reglas pedidas: `--seco` por
 defecto, round-trip real antes de escribir, copia previa, por tandas,
 idempotente.
 
-**El dueño aprobó correrla de verdad (12 dic 2026).** El script usa el
-cliente de Supabase (`@supabase/supabase-js`) y necesita `SUPABASE_URL` +
-`SUPABASE_SERVICE_ROLE_KEY` en el entorno. **La clave ya existe -- está
-configurada en Render, donde corre el servidor real.** El entorno de este
-repo local/sandbox no tiene acceso a las variables de entorno de Render (solo
-tiene `SUPABASE_DB_URL` directo a Postgres, usado por `neon-sync.sh`, y la
-clave pública/anon del frontend) -- por eso no se pudo correr desde acá.
+**Bug encontrado y corregido (PR #21, 12 dic 2026):** el script nunca cargaba
+`.env` (`require('dotenv').config()` faltaba, a diferencia de todos los demás
+scripts de `server/scripts/`). Por eso tiraba "Faltan SUPABASE_URL o
+SUPABASE_SERVICE_ROLE_KEY" incluso con las variables ya configuradas. Una
+línea: `require('dotenv').config({ path: require('path').join(__dirname, '../.env') });`
+como primera línea del archivo.
 
-**Cómo correrla**: desde la pestaña Shell del servicio en el dashboard de
-Render (ahí las variables de entorno reales ya están cargadas):
+**Corrida real contra producción (12 dic 2026), con el OK del dueño**, usando
+la `SUPABASE_SERVICE_ROLE_KEY` real de Render (confirmada contra
+`db.euknjjnjcgdlksrcbkde.supabase.co`, el mismo proyecto que usa
+`SUPABASE_DB_URL` en `.env.supabase-mgmt` y en `neon-sync.sh` -- se verificó
+que coincide antes de confiar en el resultado):
 
-```bash
-cd server
-node scripts/migrar-credenciales-a-cifrado.js             # --seco primero, mirar los números
-node scripts/migrar-credenciales-a-cifrado.js --aplicar    # recién después de confirmar que el seco se ve bien
+```
+[Migración] Supabase destino: https://euknjjnjcgdlksrcbkde.supabase.co
+[Migración] modo: SECO (no escribe) · lote: 200
+
+[Migración] filas leídas:         17
+[Migración] con credenciales:     4
+[Migración] ya cifradas (saltea): 4
+[Migración] en claro (a migrar):  0
+[Migración] Nada para migrar. Listo.
 ```
 
-**Qué hay que escribir:**
+**No hizo falta `--aplicar`: ya no había filas en claro.** El número de
+"~3.113 filas en claro" del título original quedó desactualizado -- la tabla
+`whatsapp_sessions` hoy tiene 17 filas en total (probablemente por una
+limpieza de datos de prueba posterior a cuando se escribió ese número), y las
+4 que tienen credenciales ya estaban cifradas. No se tocó nada en producción
+porque no había nada que tocar.
 
-1. Contar antes: cuántas filas tienen credenciales en claro y cuántas cifradas.
-2. **Dry-run**: recorrer, cifrar en memoria, descifrar de vuelta y comparar. Si una
-   sola no vuelve igual, abortar sin escribir.
-3. **Copia previa** de la tabla (o de las filas afectadas) en un archivo, antes de
-   escribir nada.
-4. Escribir por tandas, con el conteo al final.
-5. **Re-ejecutable**: correrlo dos veces no debe cifrar dos veces (lo ya cifrado se
-   detecta y se saltea).
-
-**Cómo se comprueba:** después de correrlo, el conteo de "en claro" da **0**, el de
-"cifradas" da el total, y el bot sigue contestando en una conversación real.
-
-**Riesgo si no se hace:** alto y silencioso. Una fila mal cifrada **pierde la
-sesión de WhatsApp de ese comercio**, y no hay forma de recuperarla: hay que volver
-a vincular el número.
-
-**Regla:** con dinero o clientes reales de por medio, esto se corre **primero en
-una base de prueba**, no en producción.
+La clave real se usó solo en una corrida puntual desde este entorno (no
+quedó guardada: el `server/.env` temporal se borró apenas terminó la
+corrida; `server/.env` está en `.gitignore` de todas formas).
 
 ## 4. Test cruzado por HTTP entre dos comercios (1 hora) — ✅ HECHO
 
@@ -202,7 +412,7 @@ bloqueo del lanzamiento.**
 | Orden | Ítem | Tiempo | Bloquea el 30/12 | Estado (12 dic) |
 |---|---|---|---|---|
 | **1** | **5. Prompt sin datos de contacto** | 1 h | **sí, por riesgo de ban** | ✅ hecho y aprobado |
-| **2** | **3. Migración de credenciales** | 30 min + script | sí (seguridad) | 🟡 aprobada -- falta correrla desde Render (ahí está la clave) |
+| **2** | **3. Migración de credenciales** | 30 min + script | sí (seguridad) | ✅ hecho -- 0 filas en claro, nada que migrar |
 | **3** | 7. Gemini con crédito | 5 min + pago | sí | ✅ hecho |
 | **4** | 1. Test de `creds` | 2 min | no | ✅ hecho |
 | **5** | 4. Test cruzado por HTTP | 1 h | no, pero es barato | ✅ hecho |
@@ -210,11 +420,9 @@ bloqueo del lanzamiento.**
 | **7** | 2. Prueba real por WhatsApp | 5 min | no, pero **es lo único que ve el cliente** | ✅ hecho y aprobado |
 | **8** | 8. Solo-envío | 1 día | **no: fuera de alcance** | sin empezar (fuera de alcance) |
 
-**Lo único que de verdad queda para el 30/12**: correr la migración de
-credenciales (ítem 3) desde la Shell del servicio en Render, donde
-`SUPABASE_SERVICE_ROLE_KEY` ya está configurada -- `--seco` primero,
-`--aplicar` después de ver los números. Todo lo demás ya está resuelto o
-fuera de alcance a propósito.
+**Ya no queda nada bloqueante de esta lista para el 30/12** -- el ítem 3 se
+corrió de verdad (12 dic 2026) y no había filas en claro para migrar. Todo lo
+demás ya está resuelto o fuera de alcance a propósito.
 
 ## Lo que no se toca antes del 30/12
 
@@ -228,7 +436,7 @@ fuera de alcance a propósito.
 |---|---|---|
 | Crédito de Gemini | ítem 7 | ✅ resuelto (12 dic 2026) |
 | Confirmación de que el número de prueba no es un cliente real | ítems 2 y 5 | ✅ resuelto -- el dueño ya probó y aprobó |
-| Correr el script desde la Shell de Render | ítem 3 -- el script ya existe, está aprobado para correr, y la clave ya está en Render | 🟡 falta ejecutarlo ahí |
+| Correr el script de migración de credenciales | ítem 3 | ✅ resuelto (12 dic 2026) -- corrido en seco contra producción, 0 filas en claro, nada que aplicar |
 
 ---
 
