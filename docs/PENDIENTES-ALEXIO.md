@@ -3,10 +3,11 @@
 Estado al 8 de diciembre de 2026, **actualizado al 12 de diciembre**: ítems 1,
 2, 4, 5 y 7 ya resueltos del todo (`✅ HECHO`); el 6 quedó resuelto por
 completo con esta misma actualización. **Solo el ítem 3 sigue realmente
-abierto**: el dueño aprobó correr la migración de credenciales, pero quedó
-bloqueada por falta de `SUPABASE_SERVICE_ROLE_KEY` en este entorno (ver el
-ítem). El resto del documento es el original -- cada ítem dice qué falta,
-cómo se comprueba y qué riesgo tiene.
+abierto**: el dueño aprobó correr la migración de credenciales. La clave que
+hace falta (`SUPABASE_SERVICE_ROLE_KEY`) **ya existe, configurada en
+Render** -- lo que falta es correr el script desde ahí, no conseguir la
+clave (ver el ítem). El resto del documento es el original -- cada ítem dice
+qué falta, cómo se comprueba y qué riesgo tiene.
 
 El objetivo es que ALEX IO **salga a vender** con el resto de VibeCloud el 30/12.
 
@@ -61,16 +62,22 @@ commit `92e800c` (PR #11). Implementa las 6 reglas pedidas: `--seco` por
 defecto, round-trip real antes de escribir, copia previa, por tandas,
 idempotente.
 
-**El dueño aprobó correrla de verdad (12 dic 2026). Bloqueada igual**: el
-script usa el cliente de Supabase (`@supabase/supabase-js`) y necesita
-`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` en el entorno. Este entorno solo
-tiene `SUPABASE_DB_URL` (conexión directa a Postgres, usada por
-`neon-sync.sh`) y la clave pública/anon del frontend (`VITE_SUPABASE_ANON_KEY`)
--- ninguna de las dos sirve para el cliente REST con permisos de escritura
-que pide este script. **Falta**: que el dueño agregue
-`SUPABASE_SERVICE_ROLE_KEY` a un archivo de entorno del servidor (nunca
-pegarla en un chat) para poder correr primero `--seco` y confirmar los
-números antes de `--aplicar`.
+**El dueño aprobó correrla de verdad (12 dic 2026).** El script usa el
+cliente de Supabase (`@supabase/supabase-js`) y necesita `SUPABASE_URL` +
+`SUPABASE_SERVICE_ROLE_KEY` en el entorno. **La clave ya existe -- está
+configurada en Render, donde corre el servidor real.** El entorno de este
+repo local/sandbox no tiene acceso a las variables de entorno de Render (solo
+tiene `SUPABASE_DB_URL` directo a Postgres, usado por `neon-sync.sh`, y la
+clave pública/anon del frontend) -- por eso no se pudo correr desde acá.
+
+**Cómo correrla**: desde la pestaña Shell del servicio en el dashboard de
+Render (ahí las variables de entorno reales ya están cargadas):
+
+```bash
+cd server
+node scripts/migrar-credenciales-a-cifrado.js             # --seco primero, mirar los números
+node scripts/migrar-credenciales-a-cifrado.js --aplicar    # recién después de confirmar que el seco se ve bien
+```
 
 **Qué hay que escribir:**
 
@@ -195,7 +202,7 @@ bloqueo del lanzamiento.**
 | Orden | Ítem | Tiempo | Bloquea el 30/12 | Estado (12 dic) |
 |---|---|---|---|---|
 | **1** | **5. Prompt sin datos de contacto** | 1 h | **sí, por riesgo de ban** | ✅ hecho y aprobado |
-| **2** | **3. Migración de credenciales** | 30 min + script | sí (seguridad) | ⛔ aprobada, bloqueada por falta de `SUPABASE_SERVICE_ROLE_KEY` |
+| **2** | **3. Migración de credenciales** | 30 min + script | sí (seguridad) | 🟡 aprobada -- falta correrla desde Render (ahí está la clave) |
 | **3** | 7. Gemini con crédito | 5 min + pago | sí | ✅ hecho |
 | **4** | 1. Test de `creds` | 2 min | no | ✅ hecho |
 | **5** | 4. Test cruzado por HTTP | 1 h | no, pero es barato | ✅ hecho |
@@ -203,10 +210,11 @@ bloqueo del lanzamiento.**
 | **7** | 2. Prueba real por WhatsApp | 5 min | no, pero **es lo único que ve el cliente** | ✅ hecho y aprobado |
 | **8** | 8. Solo-envío | 1 día | **no: fuera de alcance** | sin empezar (fuera de alcance) |
 
-**Lo único que de verdad queda para el 30/12**: que el dueño agregue
-`SUPABASE_SERVICE_ROLE_KEY` para poder correr la migración de credenciales
-(ítem 3) -- `--seco` primero, `--aplicar` después de ver los números. Todo lo
-demás ya está resuelto o fuera de alcance a propósito.
+**Lo único que de verdad queda para el 30/12**: correr la migración de
+credenciales (ítem 3) desde la Shell del servicio en Render, donde
+`SUPABASE_SERVICE_ROLE_KEY` ya está configurada -- `--seco` primero,
+`--aplicar` después de ver los números. Todo lo demás ya está resuelto o
+fuera de alcance a propósito.
 
 ## Lo que no se toca antes del 30/12
 
@@ -220,7 +228,7 @@ demás ya está resuelto o fuera de alcance a propósito.
 |---|---|---|
 | Crédito de Gemini | ítem 7 | ✅ resuelto (12 dic 2026) |
 | Confirmación de que el número de prueba no es un cliente real | ítems 2 y 5 | ✅ resuelto -- el dueño ya probó y aprobó |
-| `SUPABASE_SERVICE_ROLE_KEY` | ítem 3 -- el script ya existe y está aprobado para correr, solo falta esta clave | ⛔ sigue pendiente |
+| Correr el script desde la Shell de Render | ítem 3 -- el script ya existe, está aprobado para correr, y la clave ya está en Render | 🟡 falta ejecutarlo ahí |
 
 ---
 
