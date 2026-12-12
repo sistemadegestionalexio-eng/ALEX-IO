@@ -39,7 +39,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
             return null;
         }
     });
-    const [draftRestored, setDraftRestored] = useState(!!initialDraft);
+    const [draftRestored, setDraftRestored] = useState(!!initialDraft && (initialDraft.step > 0 || !!initialDraft.generatedPrompt));
 
     const [step, setStep] = useState(() => initialDraft?.step ?? 0);
     // 23 octubre 2026: el borrador guardaba step+answers (fix del 22 de
@@ -110,10 +110,21 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
     const [brainMode, setBrainMode] = useState('messaging');
 
     // 12 dic 2026 -- entrada natural (intent-compiler). Se salta de
-    // entrada si se está retomando un borrador o si ya vino un
+    // entrada si se está retomando un borrador CON PROGRESO REAL (ya
+    // pasó del paso 0, o ya hay un prompt generado) o si ya vino un
     // businessType (ej. "Regenerar Kernel" de un bot existente) -- en esos
     // casos no tiene sentido pedir de nuevo una descripción desde cero.
-    const [textIntakeSkipped, setTextIntakeSkipped] = useState(!!initialDraft || !!initialBusinessType);
+    //
+    // BUG encontrado el 12 dic 2026 (el dueño probó en producción y seguía
+    // viendo el wizard viejo siempre): el autoguardado de más abajo escribe
+    // un borrador en localStorage a los pocos ms de abrir el modal, aun si
+    // no se tocó nada -- así que CUALQUIER uso previo del wizard para un
+    // mismo instanceId deja un `initialDraft` truthy para siempre, y la
+    // condición vieja (`!!initialDraft`) salteaba este paso en TODAS las
+    // aperturas futuras, no solo cuando había algo real que retomar.
+    const [textIntakeSkipped, setTextIntakeSkipped] = useState(
+        (!!initialDraft && (initialDraft.step > 0 || !!initialDraft.generatedPrompt)) || !!initialBusinessType
+    );
     const [textIntakeUnavailable, setTextIntakeUnavailable] = useState(false);
     const [textIntakeText, setTextIntakeText] = useState('');
     const [textIntakeLoading, setTextIntakeLoading] = useState(false);
