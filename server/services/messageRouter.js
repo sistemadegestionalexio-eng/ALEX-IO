@@ -315,6 +315,20 @@ const routeResponseToPlatform = async (platform, senderId, text, metadata = {}, 
         return;
     }
 
+    // Saldo prepago de YCloud (decisión 2 del dueño, 12 dic 2026): la
+    // respuesta saliente también consume saldo si la wallet de este tenant
+    // está habilitada -- no es un no-op para cualquier otro canal/tenant
+    // (ver ycloudWalletService.js, resuelve a `true` de inmediato si no
+    // aplica).
+    if (platform === 'ycloud') {
+        const { debitForMessageIfEnabled } = require('./ycloudWalletService');
+        const allowed = await debitForMessageIfEnabled(instanceId, 'outbound');
+        if (!allowed) {
+            logInfo(`[MessageRouter] Sin saldo de wallet YCloud para ${instanceId} -- no se envía la respuesta.`);
+            return;
+        }
+    }
+
     // Unified logic for all instantiable adapters
     try {
         const adapter = await getAdapterByInstanceId(instanceId);

@@ -465,4 +465,109 @@ router.post('/update-plan-config', async (req, res) => {
     }
 });
 
+// ── Saldo prepago de YCloud (decisión 2 del dueño, 12 dic 2026) ──────────
+// Modo `plataforma` -- Enterprise/a medida/marca blanca. OPT-IN explícito:
+// un tenant `plataforma` que ya existe hoy NO empieza a descontarse solo
+// con correr sql/88_YCLOUD_WALLET_PREPAGO.sql -- hace falta habilitarlo acá
+// a mano, con un saldo inicial, para no cortarle el WhatsApp a un comercio
+// real sin aviso.
+
+// ── GET /api/superadmin/ycloud-wallet/:tenantId ───────────────
+router.get('/ycloud-wallet/:tenantId', async (req, res) => {
+    const { tenantId } = req.params;
+    try {
+        const { data: user, error: userErr } = await db
+            .from('users')
+            .select('ycloud_wallet_enabled, ycloud_wallet_balance_cents')
+            .eq('id', tenantId)
+            .maybeSingle();
+        if (userErr) throw userErr;
+        if (!user) return res.status(404).json({ error: 'Tenant no encontrado' });
+
+        const { data: ledger, error: ledgerErr } = await db
+            .from('ycloud_wallet_ledger')
+            .select('type, amount_cents, balance_after_cents, direction, note, created_by, created_at')
+            .eq('tenant_id', tenantId)
+            .order('created_at', { ascending: false })
+            .limit(50);
+        if (ledgerErr) throw ledgerErr;
+
+        res.json({
+            success: true,
+            enabled: user.ycloud_wallet_enabled,
+            balanceCents: user.ycloud_wallet_balance_cents,
+            ledger: ledger || []
+        });
+    } catch (e) {
+        res.status(500).json({ error: safeError(e) });
+    }
+});
+
+// ── POST /api/superadmin/ycloud-wallet/:tenantId/enable ───────
+// Habilita la wallet para este tenant. No hace nada con el saldo -- usar
+// /deposit para cargarlo, antes o después de habilitar.
+router.post('/ycloud-wallet/:tenantId/enable', async (req, res) => {
+    const { tenantId } = req.params;
+    const enabled = req.body?.enabled !== false; // default true
+
+    try {
+        const { data: session } = await db
+            .from('whatsapp_sessions')
+            .select('ycloud_mode')
+            .eq('tenant_id', tenantId)
+            .eq('provider', 'ycloud')
+            .maybeSingle();
+
+        if (enabled && session?.ycloud_mode !== 'plataforma') {
+            return res.status(400).json({
+                error: 'Este tenant no está en modo "plataforma" de YCloud -- la wallet solo aplica ahí (modo "propia" paga directo a su propia cuenta de YCloud).',
+                code: 'YCLOUD_WALLET_WRONG_MODE'
+            });
+        }
+
+        const { error } = await db.from('users').update({ ycloud_wallet_enabled: enabled }).eq('id', tenantId);
+        if (error) throw error;
+
+        console.log(`💰 [SUPERADMIN] YCloud wallet ${enabled ? 'habilitada' : 'deshabilitada'} para tenant ${tenantId} por ${req.tenant?.email}`);
+        await logAdminAction(req, 'ycloud_wallet_enable', tenantId, { enabled });
+        res.json({ success: true, enabled });
+    } catch (e) {
+        res.status(500).json({ error: safeError(e) });
+    }
+});
+
+// ── POST /api/superadmin/ycloud-wallet/:tenantId/deposit ──────
+// Carga saldo manualmente (no hay pasarela de pago conectada todavía --
+// ver docs/PENDIENTES-ALEXIO.md punto 0, decisión 2: "decidir si es manual
+// al principio o automático después". Esto es la mitad manual).
+router.post('/ycloud-wallet/:tenantId/deposit', async (req, res) => {
+    const { tenantId } = req.params;
+    const amountCents = parseInt(req.body?.amountCents, 10);
+    const note = typeof req.body?.note === 'string' ? req.body.note.slice(0, 500) : null;
+
+    if (!Number.isFinite(amountCents) || amountCents <= 0) {
+        return res.status(400).json({ error: 'amountCents > 0 requerido' });
+    }
+    if (amountCents > 100_000_00) { // 100.000 USD -- tope de sanity, no un límite de negocio real
+        return res.status(400).json({ error: 'Máximo 100.000 USD por depósito. Para más, hacé múltiples cargas.' });
+    }
+
+    try {
+        const { data, error } = await db.rpc('ycloud_wallet_deposit', {
+            p_tenant_id: tenantId,
+            p_amount_cents: amountCents,
+            p_note: note,
+            p_created_by: req.tenant?.email || 'unknown_admin'
+        });
+        if (error) throw error;
+
+        const row = Array.isArray(data) ? data[0] : data;
+        console.log(`💰 [SUPERADMIN] Depósito de ${amountCents} centavos en la wallet YCloud de ${tenantId} por ${req.tenant?.email}`);
+        await logAdminAction(req, 'ycloud_wallet_deposit', tenantId, { amount_cents: amountCents, new_balance_cents: row?.balance_cents, note });
+        res.json({ success: true, balanceCents: row?.balance_cents });
+    } catch (e) {
+        res.status(500).json({ error: safeError(e) });
+    }
+});
+
 module.exports = router;

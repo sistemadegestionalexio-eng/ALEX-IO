@@ -274,4 +274,31 @@ router.post('/ycloud/bind', async (req, res) => {
     res.json(response);
 });
 
+// ── GET /ycloud-wallet -- el propio comercio consulta su saldo prepago ──
+// (modo plataforma con la wallet habilitada por un SUPERADMIN, ver
+// routes/superadmin/billingRoutes.js). Para modo propia o plataforma sin
+// wallet, devuelve enabled:false -- no hay nada que mostrar.
+router.get('/ycloud-wallet', async (req, res) => {
+    if (!isSupabaseEnabled) return res.status(500).json({ error: 'Supabase no está disponible' });
+    const tenantId = req.tenant?.id;
+    if (!tenantId) return res.status(401).json({ error: 'Tenant no autenticado' });
+
+    try {
+        const { data: user, error } = await supabase
+            .from('users')
+            .select('ycloud_wallet_enabled, ycloud_wallet_balance_cents')
+            .eq('id', tenantId)
+            .maybeSingle();
+        if (error) throw error;
+
+        if (!user?.ycloud_wallet_enabled) {
+            return res.json({ success: true, enabled: false });
+        }
+
+        res.json({ success: true, enabled: true, balanceCents: user.ycloud_wallet_balance_cents });
+    } catch (err) {
+        res.status(500).json({ error: safeError(err) });
+    }
+});
+
 module.exports = router;
