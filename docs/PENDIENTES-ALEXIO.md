@@ -213,3 +213,22 @@ bloqueo del lanzamiento.**
 | Crédito de Gemini | ítem 7 |
 | Confirmación de que el número de prueba no es un cliente real | ítems 2 y 5 |
 | Acceso a una base de prueba para la migración | ítem 3, **antes** de producción |
+
+---
+
+## Pendiente abierto (12 dic 2026): sacar `--test-concurrency=1`
+
+`package.json` (`server/`) corre los tests con `--test-concurrency=1` desde
+el PR que arregló la suite flaky. Es una **muleta, no el arreglo real**: sin
+el flag, la suite sigue flaky (verificado por el dueño: 1, 2 y 2 fallas en
+tres corridas, con el conteo de tests variando entre 473 y 480 -- síntoma de
+que `node --test` está perdiendo/matando un worker, no de un test roto). Con
+el flag la suite es determinística pero tarda ~47s en vez de ~17s.
+
+**Qué falta**: encontrar qué mata al worker cuando corre en paralelo (no es
+el hang de NodeCache/node-cron que ya se arregló -- eso se confirmó
+resuelto). Candidatos a investigar: contención de CPU/IO entre los ~19
+procesos hijo corriendo a la vez en Windows, algún test que además de
+mockear deja un handle real abierto, o un bug del test runner de Node en
+Windows con muchos workers concurrentes. **Hasta que se resuelva, no sacar
+el flag.**
