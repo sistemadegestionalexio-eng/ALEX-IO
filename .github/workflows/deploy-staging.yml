@@ -36,11 +36,44 @@ jobs:
           script: |
             cd /opt/alexio
             git pull origin main
+            # Pedido 4 del dueño (12 dic 2026): se graba el commit real que
+            # se está desplegando en .env -- GET /health/version lo expone
+            # (routes/healthRoutes.js) para que el paso de abajo verifique
+            # que el PROCESO corriendo de verdad lo levantó, no solo que el
+            # archivo en disco cambió (un contenedor viejo que no se
+            # reinició también podía devolver 200 en /health).
+            sed -i '/^GIT_COMMIT=/d' .env
+            echo "GIT_COMMIT=$(git rev-parse HEAD)" >> .env
             docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d --build
             docker image prune -f
 
-      - name: Health check staging
+      - name: Health check staging (por commit desplegado, no por un 200 a ciegas)
         run: |
-          sleep 30
-          curl -f https://staging-api.alexio.online/health || exit 1
-          echo "Staging OK"
+          # 12 dic 2026 (pedido 4 del dueño): antes esto era
+          # `curl -f https://staging-api.alexio.online/health` -- ese
+          # nombre DNS nunca se creó (no resuelve), así que este paso
+          # fallaba SIEMPRE, sin importar si el deploy real había
+          # funcionado o no (falso rojo constante, confirmado con
+          # `gh run list`: los últimos 3 pushes a main con este paso en
+          # rojo). Se cambia al mismo host que ya usa el paso SSH de
+          # arriba (secrets.VPS_STAGING_HOST -- no se necesita un DNS
+          # nuevo), puerto 3001 según docker-compose.staging.yml. Y se
+          # compara el commit REALMENTE en ejecución contra el que se
+          # acaba de desplegar: un 200 solo no prueba qué versión
+          # responde.
+          EXITO=0
+          for i in $(seq 1 10); do
+            sleep 5
+            RESPUESTA=$(curl -sf "http://${{ secrets.VPS_STAGING_HOST }}:3001/health/version" || true)
+            COMMIT_DESPLEGADO=$(echo "$RESPUESTA" | jq -r '.commit // empty' 2>/dev/null || true)
+            if [ "$COMMIT_DESPLEGADO" = "${{ github.sha }}" ]; then
+              echo "Staging OK -- corriendo el commit ${{ github.sha }}"
+              EXITO=1
+              break
+            fi
+            echo "intento $i/10: todavía no responde el commit esperado (vi: '$COMMIT_DESPLEGADO')"
+          done
+          if [ "$EXITO" != "1" ]; then
+            echo "Staging NO levantó el commit ${{ github.sha }} después de 50s -- falla real del deploy, no un DNS roto"
+            exit 1
+          fi

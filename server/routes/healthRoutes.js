@@ -12,6 +12,18 @@ router.get('/', (req, res) => {
     res.json({ status: 'ok', uptime: Math.round(process.uptime()) });
 });
 
+// GET /health/version — pedido 4 del dueño (12 dic 2026): un 200 en /health
+// no dice qué versión está corriendo de verdad (puede ser un proceso viejo
+// que sigue vivo con el mismo contenedor). El deploy a staging
+// (deploy-staging.yml) usa este endpoint para comparar el commit
+// REALMENTE en ejecución contra el que se acaba de desplegar (GITHUB_SHA),
+// en vez de un curl a ciegas. Público (no son datos sensibles, solo un
+// hash de git) -- se setea GIT_COMMIT en el deploy (ver deploy-staging.yml,
+// paso SSH) antes de levantar el contenedor.
+router.get('/version', (req, res) => {
+    res.json({ commit: process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || 'unknown' });
+});
+
 // Lógica real de readiness, compartida por 2 caminos de auth distintos:
 // esta ruta pública (protegida por ADMIN_HEALTH_TOKEN, pensada para
 // monitoreo externo -- UptimeRobot, curl manual, etc.) y
