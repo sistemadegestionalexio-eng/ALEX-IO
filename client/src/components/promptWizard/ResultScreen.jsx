@@ -1,6 +1,7 @@
-import React from 'react';
-import { Sparkles, Copy, CheckCircle2, Shield, Loader } from 'lucide-react';
+import React, { useState } from 'react';
+import { Sparkles, Copy, CheckCircle2, Shield, Loader, MessageCircle, Send } from 'lucide-react';
 import { safeDateTime } from '../../utils/format';
+import { fetchJsonWithApiFallback } from '../../api';
 
 // Pantalla de resultado tras generar el prompt -- extraído de
 // PromptWizard.jsx (refactor puro de estructura, sin cambio de
@@ -16,8 +17,45 @@ export default function ResultScreen({
     qaLoading,
     onQA,
     onUsePrompt,
-    onStartOver
+    onStartOver,
+    businessName
 }) {
+    // 12 dic 2026 -- loop de prueba y corrección (pedido explícito del
+    // dueño: "los prompts no siempre son perfectos, hay que corregirlos
+    // hasta conseguir el ideal"). Antes de este cambio, lo único que el
+    // emprendedor veía era el texto crudo del prompt + el puntaje QA --
+    // nunca una respuesta real simulada. No guarda nada: llama a
+    // /api/saas/prompt-preview, que corre el prompt recién generado (ni
+    // siquiera guardado todavía) contra el mismo motor de producción.
+    const [testMessage, setTestMessage] = useState('');
+    const [testTurns, setTestTurns] = useState([]);
+    const [testLoading, setTestLoading] = useState(false);
+    const [testError, setTestError] = useState(null);
+
+    const handleSendTest = async () => {
+        const message = testMessage.trim();
+        if (!message || testLoading) return;
+        setTestLoading(true);
+        setTestError(null);
+        const history = testTurns.flatMap(t => ([{ role: 'user', content: t.user }, { role: 'assistant', content: t.reply }]));
+        try {
+            const { data } = await fetchJsonWithApiFallback('/api/saas/prompt-preview', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ prompt: generatedPrompt, message, businessName, history })
+            });
+            if (data?.success) {
+                setTestTurns(prev => [...prev, { user: message, reply: data.reply }]);
+                setTestMessage('');
+            } else {
+                setTestError(data?.error || 'No se pudo probar el prompt.');
+            }
+        } catch (err) {
+            setTestError('No se pudo probar el prompt en este momento.');
+        } finally {
+            setTestLoading(false);
+        }
+    };
     return (
         <div className="space-y-4">
             <div className="flex items-center gap-2 text-green-400">
@@ -87,6 +125,49 @@ export default function ResultScreen({
                     </div>
                 </div>
             )}
+            <div className="bg-slate-900 border border-slate-700 rounded-lg p-4 space-y-3">
+                <p className="text-sm font-bold text-white flex items-center gap-1.5">
+                    <MessageCircle size={16} className="text-blue-400" /> Probá tu bot antes de activarlo
+                </p>
+                <p className="text-xs text-slate-500">
+                    Escribí como si fueras tu propio cliente y mirá la respuesta real que daría el bot con este prompt. No se guarda nada todavía.
+                </p>
+
+                {testTurns.length > 0 && (
+                    <div className="space-y-2 max-h-48 overflow-auto">
+                        {testTurns.map((t, i) => (
+                            <div key={i} className="space-y-1">
+                                <p className="text-xs text-slate-400 bg-slate-800 rounded-lg px-3 py-1.5 inline-block">{t.user}</p>
+                                <p className="text-sm text-slate-100 bg-blue-900/40 border border-blue-800 rounded-lg px-3 py-2">{t.reply}</p>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                {testError && <p className="text-xs text-red-300">{testError}</p>}
+
+                <div className="flex gap-2">
+                    <input
+                        value={testMessage}
+                        onChange={(e) => setTestMessage(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') handleSendTest(); }}
+                        placeholder="Ej: ¿tienen envío a domicilio?"
+                        disabled={testLoading}
+                        className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                        onClick={handleSendTest}
+                        disabled={testLoading || !testMessage.trim()}
+                        className="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white px-3 rounded-lg transition-colors"
+                    >
+                        {testLoading ? <Loader size={16} className="animate-spin" /> : <Send size={16} />}
+                    </button>
+                </div>
+                <p className="text-[10px] text-slate-500">
+                    ¿No te convence la respuesta? Usá "Validar Prompt (QA)" o "Empezar de nuevo" para corregirlo y probá otra vez.
+                </p>
+            </div>
+
             <button onClick={onStartOver} className="text-slate-500 text-sm hover:text-white transition-colors w-full text-center">
                 Empezar de nuevo
             </button>

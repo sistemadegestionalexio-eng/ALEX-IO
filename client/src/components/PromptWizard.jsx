@@ -6,6 +6,7 @@ import { buildPromptFromMeta, generateLocalPromptMeta } from './promptWizard/loc
 import ResultScreen from './promptWizard/ResultScreen';
 import ReviewStep from './promptWizard/ReviewStep';
 import QuestionStep from './promptWizard/QuestionStep';
+import TextIntakeStep from './promptWizard/TextIntakeStep';
 
 // 21 octubre 2026: refactor puro de estructura (archivo venía de 1.061
 // líneas -- lote de refactor de archivos monolíticos, ver CLAUDE.md).
@@ -107,6 +108,54 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
     const [qaResult, setQaResult] = useState(null);
     const [qaLoading, setQaLoading] = useState(false);
     const [brainMode, setBrainMode] = useState('messaging');
+
+    // 12 dic 2026 -- entrada natural (intent-compiler). Se salta de
+    // entrada si se está retomando un borrador o si ya vino un
+    // businessType (ej. "Regenerar Kernel" de un bot existente) -- en esos
+    // casos no tiene sentido pedir de nuevo una descripción desde cero.
+    const [textIntakeSkipped, setTextIntakeSkipped] = useState(!!initialDraft || !!initialBusinessType);
+    const [textIntakeUnavailable, setTextIntakeUnavailable] = useState(false);
+    const [textIntakeText, setTextIntakeText] = useState('');
+    const [textIntakeLoading, setTextIntakeLoading] = useState(false);
+    const [textIntakeError, setTextIntakeError] = useState(null);
+    const [textIntakeClarify, setTextIntakeClarify] = useState(null);
+    const [textIntakeRawIntent, setTextIntakeRawIntent] = useState(null);
+    const showTextIntake = step === 0 && !textIntakeSkipped && !textIntakeUnavailable;
+
+    const handleTextIntakeSubmit = async () => {
+        setTextIntakeLoading(true);
+        setTextIntakeError(null);
+        setTextIntakeClarify(null);
+        try {
+            const { data } = await fetchJsonWithApiFallback('/api/saas/prompt-wizard/from-text', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: textIntakeText })
+            });
+            if (data?.notConfigured) {
+                setTextIntakeUnavailable(true);
+                return;
+            }
+            if (data?.blocked) {
+                setTextIntakeClarify(data.clarifyingQuestion || 'Contanos un poco más para poder ayudarte.');
+                return;
+            }
+            if (data?.draft) {
+                setAnswers(prev => ({
+                    ...prev,
+                    businessType: data.draft.businessType || prev.businessType,
+                    objective: data.draft.objective || prev.objective,
+                    tone: data.draft.tone || prev.tone,
+                    extra: data.draft.extra || prev.extra
+                }));
+                setTextIntakeRawIntent(data.rawIntent || {});
+            }
+        } catch (err) {
+            setTextIntakeError('No pudimos interpretar la descripción. Podés completar el formulario manualmente.');
+        } finally {
+            setTextIntakeLoading(false);
+        }
+    };
 
     const steps = useMemo(() => buildSteps(answers.businessType), [answers.businessType]);
     const currentStep = steps[step];
@@ -400,6 +449,19 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                             onQA={handleQA}
                             onUsePrompt={handleUsePrompt}
                             onStartOver={handleStartOver}
+                            businessName={answers.businessName}
+                        />
+                    ) : showTextIntake ? (
+                        <TextIntakeStep
+                            text={textIntakeText}
+                            onTextChange={setTextIntakeText}
+                            loading={textIntakeLoading}
+                            error={textIntakeError}
+                            clarifyingQuestion={textIntakeClarify}
+                            rawIntent={textIntakeRawIntent}
+                            onSubmit={handleTextIntakeSubmit}
+                            onSkip={() => setTextIntakeSkipped(true)}
+                            onContinueToWizard={() => setTextIntakeSkipped(true)}
                         />
                     ) : isReviewStep ? (
                         <ReviewStep answers={answers} generating={generating} onGenerate={handleGenerate} />
@@ -419,7 +481,7 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                 </div>
 
                 {/* Footer Navigation */}
-                {!generatedPrompt && (
+                {!generatedPrompt && !showTextIntake && (
                     <div className="border-t border-slate-700 p-4 flex items-center justify-between bg-slate-800/50">
                         <button
                             onClick={() => setStep(s => Math.max(0, s - 1))}

@@ -443,6 +443,167 @@ ${dataContext}`;
     }
 });
 
+// --- ENTRADA NATURAL VÍA INTENT COMPILER (12 dic 2026) ---
+// El emprendedor cuenta su negocio con sus propias palabras y esto
+// pre-llena los campos del wizard estructurado (no lo reemplaza: sigue
+// pudiendo editar cada campo a mano antes de generar). Usa el paquete
+// standalone intent-compiler (C:\Users\Admin2\Documents\intent-compiler,
+// servicio HTTP en Render) SOLO para la extracción (Capa 1+2: texto
+// libre -> rubro/objetivo/tono/público/restricciones) -- el dialecto
+// `alexio.py` del paquete NO se usa para el prompt final, porque es un
+// borrador genérico mucho más pobre que el pipeline real de abajo
+// (draft -> crítica multi-proveedor -> síntesis -> hard-validation).
+const INTENT_COMPILER_SERVICE_URL = (process.env.INTENT_COMPILER_SERVICE_URL || '').trim().replace(/\/+$/, '');
+const INTENT_COMPILER_SERVICE_KEY = (process.env.INTENT_COMPILER_SERVICE_KEY || '').trim();
+const INTENT_COMPILER_TIMEOUT_MS = Number(process.env.INTENT_COMPILER_TIMEOUT_MS || 15000);
+
+// Mapeo best-effort de los campos libres del Intent a las opciones
+// cerradas del wizard -- si no hay match confiable, cae a 'Otro' y el
+// texto crudo queda en `extra` para no perderlo (nunca se inventa una
+// industria/objetivo que el cliente no dijo).
+const BUSINESS_TYPE_KEYWORDS = [
+    [/restaurant|gastronom|comida|men[uú]|cocina/i, 'Restaurante/Gastronomía'],
+    [/cl[ií]nica|salud|m[eé]dic|dental|odont|psicol/i, 'Clínica/Salud'],
+    [/ecommerce|e-commerce|tienda online|venta online/i, 'E-commerce/Tienda Online'],
+    [/inmobiliari|propiedad|alquiler|departamento/i, 'Inmobiliaria'],
+    [/consultor|abogad|contador|servicios? profesional/i, 'Servicios Profesionales'],
+    [/curso|educaci[oó]n|academia|capacitaci[oó]n/i, 'Educación/Cursos'],
+    [/belleza|est[eé]tica|peluquer|spa|u[ñn]as/i, 'Belleza/Estética'],
+    [/agencia de marketing|marketing digital/i, 'Agencia de Marketing'],
+    [/saas|software|tech\b/i, 'SaaS/Tech'],
+    [/gym|fitness|gimnasio|entrenamiento/i, 'Fitness/Gym'],
+    [/retail|moda|ropa|indumentaria/i, 'Retail/Moda'],
+    [/taller mec[aá]nic|repuesto|reparaci[oó]n de auto/i, 'Taller Mecánico/Reparación']
+];
+const OBJECTIVE_KEYWORDS = [
+    [/agendar|turno|cita/i, 'Agendar citas/turnos'],
+    [/soporte|duda|pregunta frecuente|faq/i, 'Soporte al cliente (FAQ)'],
+    [/seguimiento|recuper.*lead/i, 'Recuperar leads/seguimiento'],
+    [/precio|cat[aá]logo/i, 'Informar precios y catálogo'],
+    [/pedido|compra/i, 'Tomar pedidos'],
+    [/vend|venta/i, 'Vender productos/servicios']
+];
+function matchOption(text, table) {
+    if (!text) return null;
+    for (const [re, option] of table) {
+        if (re.test(text)) return option;
+    }
+    return null;
+}
+
+router.post('/from-text', async (req, res) => {
+    try {
+        const tenantId = req.tenant?.id;
+        if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
+
+        if (!INTENT_COMPILER_SERVICE_URL) {
+            return res.status(503).json({ error: 'No disponible todavía', notConfigured: true });
+        }
+
+        const { text } = req.body || {};
+        if (!text || typeof text !== 'string' || text.trim().length < 10) {
+            return res.status(400).json({ error: 'Contanos un poco más sobre tu negocio' });
+        }
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), INTENT_COMPILER_TIMEOUT_MS);
+        let compilerResp;
+        try {
+            compilerResp = await fetch(`${INTENT_COMPILER_SERVICE_URL}/v1/compile`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(INTENT_COMPILER_SERVICE_KEY ? { Authorization: `Bearer ${INTENT_COMPILER_SERVICE_KEY}` } : {})
+                },
+                body: JSON.stringify({ raw_input: text.trim(), target_system: 'alexio' }),
+                signal: controller.signal
+            });
+        } finally {
+            clearTimeout(timeout);
+        }
+
+        if (!compilerResp.ok) {
+            console.error('❌ intent-compiler respondió', compilerResp.status);
+            return res.status(502).json({ error: 'No pudimos interpretar la descripción, probá el formulario manual' });
+        }
+
+        const data = await compilerResp.json();
+        const intent = data.intent || {};
+
+        const businessType = matchOption(intent.rubro, BUSINESS_TYPE_KEYWORDS) || 'Otro';
+        const objective = matchOption(intent.objetivo, OBJECTIVE_KEYWORDS) || 'Otro';
+        const extraParts = [];
+        if (businessType === 'Otro' && intent.rubro) extraParts.push(`Rubro: ${intent.rubro}`);
+        if (objective === 'Otro' && intent.objetivo) extraParts.push(`Objetivo: ${intent.objetivo}`);
+        if (Array.isArray(intent.restricciones) && intent.restricciones.length) {
+            extraParts.push(`Restricciones: ${intent.restricciones.join(', ')}`);
+        }
+
+        return res.json({
+            success: true,
+            blocked: !data.ok,
+            clarifyingQuestion: data.clarifying_question || null,
+            draft: {
+                businessType,
+                objective,
+                tone: intent.tono || null,
+                extra: extraParts.join('\n') || null
+            },
+            // Lo que realmente entendió la Capa 1, sin pasar por el mapeo a
+            // opciones cerradas -- para mostrarlo tal cual como "esto
+            // entendimos" antes de que el emprendedor confirme/ajuste.
+            rawIntent: {
+                rubro: intent.rubro || null,
+                objetivo: intent.objetivo || null,
+                tono: intent.tono || null,
+                restricciones: intent.restricciones || []
+            }
+        });
+    } catch (err) {
+        console.error('❌ Error en Prompt Wizard from-text:', err.message);
+        res.status(500).json({ error: safeError(err, 'No pudimos interpretar la descripción, probá el formulario manual') });
+    }
+});
+
+// --- PROBAR EL PROMPT (12 dic 2026, loop de prueba y corrección) ---
+// El emprendedor escribe un mensaje como si fuera su propio cliente y ve
+// la respuesta REAL que daría el bot con el prompt recién generado --
+// SIN guardar nada (ni en bots, ni en prompt_versions). Reusa el mismo
+// mecanismo que ya usa /prompt-copilot (botConfig.customPrompt directo a
+// alexBrain.generateResponse, sin pasar por messageRouter.js/webhooks) --
+// por eso no dispara contadores de mensajes ni débitos de wallet YCloud
+// (esos viven en la capa de webhooks/messageRouter, no dentro de
+// alexBrain.generateResponse). Mismo motor que produce las respuestas
+// reales en producción, así que lo que ve acá es lo que vería un cliente.
+router.post('/prompt-preview', async (req, res) => {
+    try {
+        const tenantId = req.tenant?.id;
+        if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
+
+        const { prompt, message, businessName, history } = req.body || {};
+        if (!prompt || !message) {
+            return res.status(400).json({ error: 'prompt y message son requeridos' });
+        }
+
+        const safeHistory = Array.isArray(history) ? history.slice(-6) : [];
+
+        const result = await alexBrain.generateResponse({
+            message,
+            history: safeHistory,
+            botConfig: {
+                bot_name: businessName || 'Bot',
+                customPrompt: prompt
+            },
+            isAudio: false
+        });
+
+        return res.json({ success: true, reply: result.text || '' });
+    } catch (err) {
+        console.error('❌ Error en Prompt Preview:', err.message);
+        res.status(500).json({ error: safeError(err, 'No se pudo probar el prompt') });
+    }
+});
+
 // --- AI PROMPT CO-PILOT ---
 router.post('/prompt-copilot', async (req, res) => {
     try {
