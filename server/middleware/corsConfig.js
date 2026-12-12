@@ -95,7 +95,11 @@ async function refreshAuthorizedDomains() {
 
 // Llamar al inicio y refrescar periódicamente
 refreshAuthorizedDomains().catch(console.error);
-setInterval(() => refreshAuthorizedDomains().catch(console.error), 5 * 60 * 1000);
+// .unref() (pedido A, 12 dic 2026): este interval corre desde que se importa
+// el módulo. Sin unref(), cualquier test que requiera este archivo (directo
+// o indirecto) cuelga el proceso -- el server HTTP real ya mantiene vivo el
+// proceso por su cuenta, así que esto no cambia el comportamiento en prod.
+setInterval(() => refreshAuthorizedDomains().catch(console.error), 5 * 60 * 1000).unref();
 
 const corsOptions = {
     origin: async (origin, callback) => {

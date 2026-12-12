@@ -206,6 +206,13 @@ function startBillingAndCleanupCrons() {
     } catch (e) {
         console.warn(`⚠️ [BOOT] Session cleanup init failed: ${e.message}`);
     }
+
+    try {
+        const { startDailyTelemetryFlushCron } = require('../services/observability');
+        startDailyTelemetryFlushCron();
+    } catch (e) {
+        console.warn(`⚠️ [BOOT] Daily telemetry flush cron init failed: ${e.message}`);
+    }
 }
 
 module.exports = {

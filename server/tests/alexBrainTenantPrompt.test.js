@@ -20,18 +20,18 @@ const { after } = test;
 const assert = require('node:assert/strict');
 const { buildTenantSystemCore } = require('../services/alexBrain.js');
 
-// alexBrain.js deja handles de fondo abiertos al cargarse (al menos
-// global.responseCache -- node-cache con checkperiod:300, sin unref()) --
-// sin esto el proceso de ESTE archivo de test nunca termina solo, y
-// `npm test` completo queda colgado esperándolo. No es un bug de
-// producción real (el servidor corriendo de verdad tampoco "termina" solo),
-// y no es algo que el ítem 5 pida arreglar -- se fuerza la salida acá,
-// después de que node:test ya reportó los resultados.
+// Pedido A (12 dic 2026): el process.exit(0) que había acá era un parche --
+// cortaba el proceso de este archivo a la fuerza en vez de dejarlo terminar
+// solo, y eso le rompía el reporte a OTRO worker de node --test una de cada
+// tres corridas ("Unable to deserialize cloned data..."). La causa real de
+// por qué el proceso no terminaba solo ya se arregló en la fuente
+// (alexBrain.js:399 -- checkperiod:0 en vez de 300 -- y corsConfig.js, que
+// arrancaba un setInterval sin unref() apenas se importaba el módulo).
+// .close() solo libera el handle del NodeCache de este proceso de test.
 after(() => {
     if (global.responseCache && typeof global.responseCache.close === 'function') {
         global.responseCache.close();
     }
-    setImmediate(() => process.exit(0));
 });
 
 test('buildTenantSystemCore -- incluye la regla de no pedir contacto al cliente', () => {

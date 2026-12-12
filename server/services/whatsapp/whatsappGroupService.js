@@ -452,6 +452,7 @@ function startGroupCsvExportProcessor(intervalMs = 10 * 60 * 1000) {
     csvExportInterval = setInterval(() => {
         checkGroupCsvExportJobs().catch(e => console.error('[WhatsAppGroup] Error en ciclo de export CSV:', e.message));
     }, intervalMs);
+    csvExportInterval.unref();
     console.log(`[WhatsAppGroup] Procesador de export CSV de grupos iniciado (intervalo: ${intervalMs}ms)`);
 }
 
@@ -468,6 +469,7 @@ function startWhatsAppGroupContentProcessor(intervalMs = 30 * 60 * 1000) {
     pollingInterval = setInterval(() => {
         checkGroupContentPosts().catch(e => console.error('[WhatsAppGroup] Error en ciclo de contenido propio:', e.message));
     }, intervalMs);
+    pollingInterval.unref();
     console.log(`[WhatsAppGroup] Procesador de contenido propio de grupos iniciado (intervalo: ${intervalMs}ms)`);
 }
 
