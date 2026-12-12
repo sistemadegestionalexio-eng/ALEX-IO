@@ -192,6 +192,33 @@ router.get('/test-ai-providers', async (req, res) => {
         }
     }
 
+    // 12 dic 2026: OpenRouter ya es la red de contención final de ambas
+    // cascadas de IA (ver config/aiModels.js FALLBACK_CHAINS y
+    // CHAT_CASCADE_PRIORITY) desde que se agregó, pero nunca se sumó acá --
+    // el dueño no tenía forma de confirmar desde el panel si
+    // OPENROUTER_API_KEY está configurada y responde, solo lo veía fallar
+    // en producción si las otras 3 cascadas fallaban primero. Mismo patrón
+    // y mismo endpoint real (openrouter.ai/api/v1/chat/completions,
+    // 'openrouter/auto') que usa callOpenRouter() en llmProviderCaller.js.
+    const openrouterKey = (process.env.OPENROUTER_API_KEY || '').trim();
+    if (!openrouterKey) {
+        results.openrouter = { ok: false, error: 'OPENROUTER_API_KEY no configurada' };
+    } else {
+        try {
+            const r = await axios.post(
+                'https://openrouter.ai/api/v1/chat/completions',
+                { model: 'openrouter/auto', messages: [{ role: 'user', content: 'di ok' }] },
+                { headers: { Authorization: `Bearer ${openrouterKey}`, 'HTTP-Referer': 'https://alexio.online', 'X-Title': 'ALEX IO' }, timeout: 8000 }
+            );
+            const text = r.data.choices?.[0]?.message?.content;
+            results.openrouter = text
+                ? { ok: true, sample: text }
+                : { ok: false, error: `Respuesta 200 sin texto -- choices: ${JSON.stringify(r.data.choices)?.slice(0, 300)}` };
+        } catch (err) {
+            results.openrouter = { ok: false, error: extractErrorMessage(err, 'OpenRouter') };
+        }
+    }
+
     res.json({ success: true, results });
 });
 
