@@ -5,10 +5,42 @@ const {
     resolveTenantFromEmail,
     resolveInstanceForTenant,
     sendEmailReply,
-    saveEmailMessage
+    saveEmailMessage,
+    fetchReceivedEmail
 } = require('../services/emailChannel');
 const alexBrain = require('../services/alexBrain');
 const { isChannelAllowedForPlan } = require('../utils/planChannelGate');
+
+// EM1 (12 dic 2026): mismo patrón que checkWebchatRateLimit en
+// webhooks-multi.js -- cada email entrante dispara una llamada real a la
+// Receiving API de Resend, una llamada real a alexBrain (costo de IA) y un
+// envío real de reply (costo de envío + riesgo de reputación del dominio),
+// sin ningún límite. req.ip acá siempre es la infraestructura de Resend,
+// no el remitente real, así que la clave es tenantId+fromEmail (el "quién"
+// identificable en este canal) en vez de IP.
+const emailRateLimits = new Map();
+const EMAIL_RATE_LIMIT_WINDOW_MS = 60000; // 1 minuto
+const EMAIL_RATE_LIMIT_MAX = 10; // 10 emails/minuto por remitente+tenant
+
+setInterval(() => {
+    const cutoff = Date.now() - EMAIL_RATE_LIMIT_WINDOW_MS;
+    for (const [key, bucket] of emailRateLimits) {
+        if (bucket.windowStart < cutoff) emailRateLimits.delete(key);
+    }
+}, 30_000).unref();
+
+function checkEmailRateLimit(tenantId, fromEmail) {
+    const key = `${tenantId || 'anon'}:${(fromEmail || '').toLowerCase()}`;
+    const now = Date.now();
+    const bucket = emailRateLimits.get(key) || { count: 0, windowStart: now };
+    if (now - bucket.windowStart > EMAIL_RATE_LIMIT_WINDOW_MS) {
+        bucket.count = 0;
+        bucket.windowStart = now;
+    }
+    bucket.count++;
+    emailRateLimits.set(key, bucket);
+    return bucket.count <= EMAIL_RATE_LIMIT_MAX;
+}
 
 // 19 julio 2026: esta ruta no verificaba NINGUNA firma/secreto -- el
 // tenant se resolvía solo por el campo `to` del email entrante (100%
@@ -87,30 +119,16 @@ router.post('/email', async (req, res) => {
     try {
         const payload = req.body.data || req.body;
 
-        // Resend Inbound payload structure:
-        // { from, to, subject, text, html, headers, attachments }
-        
-        if (process.env.NODE_ENV !== 'production') {
-            console.log('[EMAIL DEBUG] payload keys:', Object.keys(payload));
-            console.log('[EMAIL DEBUG] payload.text:', payload.text?.slice ? payload.text.slice(0,100) : payload.text);
-            console.log('[EMAIL DEBUG] payload.plain_text:', payload.plain_text?.slice ? payload.plain_text.slice(0,100) : payload.plain_text);
-            console.log('[EMAIL DEBUG] payload.body:', payload.body?.slice ? payload.body.slice(0,100) : payload.body);
-            console.log('[EMAIL DEBUG] payload.html present:', !!payload.html);
-        }
+        // El webhook (`email.received`) sólo trae metadata -- ver
+        // fetchReceivedEmail en emailChannel.js.
         const fromEmail = payload.from || '';
         const toEmail   = Array.isArray(payload.to) ? payload.to[0] : (payload.to || '');
         const subject   = payload.subject || '(sin asunto)';
-        const bodyText = payload.text 
-            || payload.plain_text
-            || payload.body 
-            || (payload.html && typeof payload.html === 'string' ? payload.html.replace(/<[^>]+>/g, '') : '')
-            || payload.data?.text
-            || payload.data?.plain_text
-            || subject; // usar el asunto como mensaje si no hay body
+        const emailId   = payload.email_id;
 
         console.log(`[EMAIL] 📩 Entrante: ${fromEmail} → ${toEmail} | ${subject}`);
 
-        if (!fromEmail || !toEmail || !bodyText.trim()) {
+        if (!fromEmail || !toEmail || !emailId) {
             console.warn('[EMAIL] Payload incompleto, ignorando');
             return;
         }
@@ -119,6 +137,45 @@ router.post('/email', async (req, res) => {
         const tenant = await resolveTenantFromEmail(toEmail);
         if (!tenant) {
             console.warn(`[EMAIL] No se encontró tenant para: ${toEmail}`);
+            return;
+        }
+
+        // 1.2 EM1: límite de envíos por remitente+tenant -- antes de pagar
+        // la llamada a la Receiving API o a la IA.
+        if (!checkEmailRateLimit(tenant.id, fromEmail)) {
+            console.warn(`[EMAIL] Rate limit excedido para ${fromEmail} → tenant ${tenant.id}, ignorando`);
+            return;
+        }
+
+        // 1.3 EM1: traer el cuerpo real + autenticación SPF/DKIM/DMARC.
+        const { data: receivedEmail, error: receivingError } = await fetchReceivedEmail(emailId);
+        if (receivingError || !receivedEmail) {
+            console.error(`[EMAIL] No se pudo obtener el contenido real del email ${emailId}:`, receivingError);
+            return;
+        }
+
+        // DMARC 'fail' es la señal fuerte de que el `From:` fue falsificado
+        // (alinea dominio + SPF/DKIM según la política del dominio real) --
+        // se rechaza duro, igual que un webhook sin firma válida. SPF/DKIM
+        // fallando solos sin DMARC fail, o 'gray'/'unknown'/'processing_failed'
+        // (remitentes con DNS incompleto, reenvíos legítimos), no bloquean --
+        // solo se loguean, para no tirar abajo mails reales de negocios con
+        // configuraciones imperfectas.
+        const authentication = receivedEmail.authentication || {};
+        if (authentication.dmarc === 'fail') {
+            console.error(`[EMAIL] DMARC fail -- remitente "${fromEmail}" probablemente falsificado, rechazado (tenant ${tenant.id})`);
+            return;
+        }
+        if (authentication.spf === 'fail' || authentication.dkim === 'fail') {
+            console.warn(`[EMAIL] SPF/DKIM fail (sin DMARC fail) para "${fromEmail}" -- se procesa pero queda logueado (tenant ${tenant.id})`, authentication);
+        }
+
+        const bodyText = (receivedEmail.text && receivedEmail.text.trim())
+            || (typeof receivedEmail.html === 'string' ? receivedEmail.html.replace(/<[^>]+>/g, '').trim() : '')
+            || subject; // último recurso real: mensaje sin texto ni html
+
+        if (!bodyText.trim()) {
+            console.warn('[EMAIL] Email sin contenido utilizable, ignorando');
             return;
         }
 

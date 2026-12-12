@@ -73,6 +73,36 @@ async function resolveInstanceForTenant(tenantId) {
 }
 
 /**
+ * EM1 (12 dic 2026): el webhook de Resend (`email.received`) NUNCA trae el
+ * cuerpo del mail -- solo metadata (from/to/subject/attachments). El cuerpo
+ * real (html/text) y los resultados de autenticación (SPF/DKIM/DMARC) hay
+ * que pedirlos con una segunda llamada a la Receiving API usando el
+ * `email_id` que sí viene en el webhook. Confirmado el 7 jun 2026 (commit
+ * dda9c98) que sin esto el body llegaba vacío y se tapó con un fallback al
+ * `subject` en vez de arreglar la causa -- desde entonces el bot contestaba
+ * leyendo solo el asunto, nunca el mensaje real.
+ */
+async function fetchReceivedEmail(emailId) {
+    if (!resend) {
+        return { error: 'La API de Resend no está configurada (Falta RESEND_API_KEY en variables de entorno).' };
+    }
+    if (!emailId) {
+        return { error: 'emailId faltante' };
+    }
+    try {
+        const { data, error } = await resend.emails.receiving.get(emailId);
+        if (error) {
+            console.error('[EMAIL] ❌ Error pidiendo el email recibido a Resend:', error.message || error);
+            return { error: error.message || 'Error de la Receiving API' };
+        }
+        return { data };
+    } catch (err) {
+        console.error('[EMAIL] ❌ Excepción pidiendo el email recibido a Resend:', err.message);
+        return { error: err.message };
+    }
+}
+
+/**
  * Enviar email de respuesta al cliente
  */
 async function sendEmailReply({ to, subject, html, text, fromName, tenantId }) {
@@ -196,5 +226,6 @@ module.exports = {
     resolveInstanceForTenant,
     sendEmailReply,
     saveEmailMessage,
-    sendOwnerAlertEmail
+    sendOwnerAlertEmail,
+    fetchReceivedEmail
 };
