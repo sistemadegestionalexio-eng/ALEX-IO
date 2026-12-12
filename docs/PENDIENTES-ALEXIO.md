@@ -23,29 +23,53 @@ come el margen, y el dueño lo paga por adelantado.
 
 ### Lo que hay que construir
 
-1. **`YCloudAdapter`**: aceptar `apiKey` por sesión. En modo `propia`, **nunca**
-   caer al global: si falta la clave, error claro.
-2. **Credenciales por comercio** en `whatsapp_sessions.credentials_encrypted`
-   (`{ apiKey, webhookSecret }`), con el mismo patrón que ya usan los otros
-   conectores (`connectorDiagnostics.js:414-520`). No inventar otro almacenamiento.
-3. **Webhook por comercio**: `POST /webhook/ycloud/:tenantToken`. Resolver el
-   comercio **por el token, antes de verificar**, y verificar con **su** secreto.
-   Fail-closed si no está.
-4. **Columna `ycloud_mode`** = `propia` | `plataforma`.
-   **`propia` por defecto para todos, partners incluidos.** `plataforma`
-   queda solo para: **Enterprise (297 USD)**, **plan a medida** y **marca
-   blanca** -- con saldo prepago, no cuota fija (ver decisión 2 abajo).
-5. **Pantalla "Conectar mi YCloud"**: 4 pasos (crear cuenta → generar API key →
-   pegarla → Probar conexión). **YCloud autentica con `X-API-Key`**
-   (`ycloudRoutes.js:10`): **no hay OAuth y no se piden usuario y contraseña.**
-   Guardar contraseñas de terceros es un riesgo legal y técnico (2FA, cambios de
-   clave) y además no funcionaría.
-6. **Los comercios que ya existen (partners incluidos) quedan en `plataforma`
-   el día del deploy**, para no tocarles la conexión en caliente; migran a
-   `propia` cuando carguen su propia cuenta desde la pantalla del punto 5.
-7. **Tests**: propia sin clave falla; propia no usa el global; webhook con token
-   desconocido → 404 sin verificar; firma con secreto ajeno → 401; `plataforma`
-   sigue igual.
+1. ✅ **HECHO (12 dic 2026). `YCloudAdapter`**: acepta `apiKey`/`mode` por
+   sesión (`services/ycloudAdapter.js`). En modo `propia`, nunca cae al
+   global: si falta la clave, revienta en el constructor con un mensaje
+   claro.
+2. ✅ **HECHO (12 dic 2026). Credenciales por comercio** en
+   `whatsapp_sessions.credentials_encrypted` (`{ apiKey, webhookSecret }`),
+   mismo patrón que los otros conectores. `routes/saas/ycloudRoutes.js`
+   (`POST /ycloud/bind`) genera y guarda el secreto/token la primera vez, y
+   los mantiene si el comercio reconecta.
+3. ✅ **HECHO (12 dic 2026). Webhook por comercio**: `POST
+   /api/webhooks/ycloud/:tenantToken` (`routes/ycloudWebhook.js`). Resuelve
+   el comercio por el token antes de verificar, con 404 si no existe (sin
+   intentar la firma) y 401 si la firma no coincide con el secreto de ese
+   comercio. **Sin confirmar contra una cuenta YCloud real todavía**: asume
+   que una cuenta propia de YCloud permite configurar URL y secreto de
+   webhook propios desde su panel -- falta una prueba de punta a punta
+   antes de anunciarlo a comercios reales (ver el comentario en
+   `ycloudRoutes.js`).
+4. ✅ **HECHO (12 dic 2026). Columna `ycloud_mode`** = `propia` |
+   `plataforma` (`sql/87_YCLOUD_BYO_MODE.sql`, aplicar manualmente en
+   Supabase). El modo `plataforma` queda bloqueado en el servidor
+   (`403 YCLOUD_PLATFORM_MODE_NOT_ALLOWED`) para cualquier tenant que no
+   sea `ENTERPRISE` o marca blanca (`isWhiteLabelUser`) -- Starter/Pro no
+   pueden elegirlo ni por error. **"Plan a medida" no tiene flag propio
+   todavía**: si hace falta esa excepción puntual, se cambia `ycloud_mode`
+   a mano en Supabase para ese tenant (mismo criterio que otras excepciones
+   manuales del proyecto, ver A17 en la memoria).
+5. 🟡 **Pantalla "Conectar mi YCloud" -- primera versión hecha (12 dic
+   2026), falta probarla con una cuenta YCloud real.** El popup de
+   Embedded Signup de Meta queda igual; antes de abrirlo, el comercio elige
+   "lo maneja la plataforma" (solo visible si el plan califica) o "traigo
+   mi propia cuenta" (default) y pega su API Key. Al conectar en modo
+   propia, se le muestra la URL del webhook y el secreto para pegar en SU
+   panel de YCloud (`client/src/components/YCloudConnect.jsx`).
+6. ✅ **HECHO (12 dic 2026). Los comercios que ya existen quedan en
+   `plataforma`**: `ycloud_mode` nulo (todas las filas de hoy) se trata
+   como `plataforma` en el código -- no hace falta tocarles la fila el día
+   del deploy.
+7. ✅ **HECHO (12 dic 2026). Tests**: `tests/ycloudAdapterByoFailClosed.test.js`,
+   `tests/ycloudWebhookTenantToken.test.js`, `tests/ycloudBindByoMode.test.js` --
+   cubren exactamente los 5 casos pedidos. Suite completa: 501/501 verde.
+
+**Pendiente real para terminar el punto 0**: aplicar `sql/87_YCLOUD_BYO_MODE.sql`
+en Supabase (no se aplica solo, ver A17), y probar el flujo de punta a punta
+con una cuenta de YCloud real para confirmar que admite webhook propio
+(punto 3/5). El **saldo prepago** (decisión 2 de abajo) es un sistema aparte,
+todavía sin construir.
 
 **Criterio de terminado:** un comercio nuevo carga su API key, manda un mensaje
 **con su cuenta** y el panel le dice a quién le factura YCloud.

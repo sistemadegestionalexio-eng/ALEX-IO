@@ -143,6 +143,14 @@ const loadInstanceConfig = async (instanceId, tenantIdHint = null) => {
             }
         }
 
+        // YCloud BYO (12 dic 2026): `ycloud_mode` vive en la fila, no en el
+        // blob cifrado, para poder filtrar por él en SQL (ver
+        // sql/87_YCLOUD_BYO_MODE.sql y routes/ycloudWebhook.js). Se inyecta
+        // acá para que adapterFactory decida fail-closed sin clave global.
+        if (sessionData.ycloud_mode) {
+            config.credentials.ycloudMode = sessionData.ycloud_mode;
+        }
+
         if (sessionData.meta_access_token && !config.credentials.metaAccessToken) {
             const metaAccessToken = decrypt(sessionData.meta_access_token);
             config.credentials.metaAccessToken = metaAccessToken;
