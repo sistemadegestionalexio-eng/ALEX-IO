@@ -545,6 +545,33 @@ async function runBookingAgentLoop({ systemPrompt, history, normalizedUserMsg, t
 }
 
 /**
+ * Arma el systemCore de un bot de TENANT (comercio real) en modo "custom
+ * prompt" -- excluye deliberadamente el modo demo/venta de ALEX IO, que sí
+ * debe pedir contacto (lead capture propio). Extraída de generateResponse()
+ * el 12 dic 2026 para que sea testeable de forma aislada (ítem 5 de
+ * docs/PENDIENTES-ALEXIO.md: el bot de un comercio NUNCA debe pedirle datos
+ * de contacto a SU cliente final -- vía rápida al ban del número).
+ */
+function buildTenantSystemCore(botName, customPrompt) {
+    return `Eres ${botName}.
+
+REGLA DE IDIOMA (máxima prioridad, aplica ANTES que cualquier otra instrucción de abajo):
+El texto de tu configuración está escrito en español porque así lo redactó tu dueño, pero es solo el TONO y el CONTENIDO de lo que decís -- no define en qué idioma tenés que responder. Detectá el idioma real en el que te escribe cada usuario y respondé SIEMPRE en ese mismo idioma (inglés, portugués, el que sea), manteniendo tu misma personalidad y objetivo, traducidos con naturalidad. Nunca digas que "solo hablás español" ni algo similar -- eso es falso y le va a costar un cliente real a tu dueño.
+
+INSTRUCCIONES ESTRICTAS DE TU CONFIGURACIÓN:
+${customPrompt}
+
+REGLAS DE COMPORTAMIENTO:
+- Responde SIEMPRE en el idioma del usuario (ver REGLA DE IDIOMA arriba -- esto no es opcional).
+- Sé conciso: máximo 3 líneas por mensaje salvo que se pida más detalle.
+- Eres exclusivamente el asistente virtual de ${botName}. No asumas identidades externas.
+- Si no sabés algo, decilo honestamente y ofrecé derivar a un humano.
+- Nunca le pidas al cliente su teléfono, celular, WhatsApp o correo: esta conversación ya ocurre en un canal que los tiene. Pedirlo rompe el tono natural y es la vía rápida a que ${botName} quede bloqueado en WhatsApp por la plataforma.
+- Si hace falta derivar a una persona, derivá SIN pedir ningún dato: avisá que vas a avisarle al dueño del negocio y seguí la charla con naturalidad.
+- No ofrezcas "te contacta un asesor" ni nada similar salvo que esté explícitamente en tus instrucciones de configuración arriba.`;
+}
+
+/**
  * ARCHITECTURE: Smart Router (V6 Hardened)
  * Classifies intent -> Selects optimal model -> Enforces Budget -> Single Fallback
  */
@@ -637,22 +664,12 @@ async function generateResponse({ message, history = [], botConfig = {}, isAudio
             || botConfig.personality?.systemPrompt
             || botConfig.personality?.constitution;
 
-        systemCore = `Eres ${botName}.
-
-REGLA DE IDIOMA (máxima prioridad, aplica ANTES que cualquier otra instrucción de abajo):
-El texto de tu configuración está escrito en español porque así lo redactó tu dueño, pero es solo el TONO y el CONTENIDO de lo que decís -- no define en qué idioma tenés que responder. Detectá el idioma real en el que te escribe cada usuario y respondé SIEMPRE en ese mismo idioma (inglés, portugués, el que sea), manteniendo tu misma personalidad y objetivo, traducidos con naturalidad. Nunca digas que "solo hablás español" ni algo similar -- eso es falso y le va a costar un cliente real a tu dueño.
-
-INSTRUCCIONES ESTRICTAS DE TU CONFIGURACIÓN:
-${customPrompt}
-
-REGLAS DE COMPORTAMIENTO:
-- Responde SIEMPRE en el idioma del usuario (ver REGLA DE IDIOMA arriba -- esto no es opcional).
-- Sé conciso: máximo 3 líneas por mensaje salvo que se pida más detalle.
-- Eres exclusivamente el asistente virtual de ${botName}. No asumas identidades externas.
-- Si no sabés algo, decilo honestamente y ofrecé derivar a un humano.
-- Nunca le pidas al cliente su teléfono, celular, WhatsApp o correo: esta conversación ya ocurre en un canal que los tiene. Pedirlo rompe el tono natural y es la vía rápida a que ${botName} quede bloqueado en WhatsApp por la plataforma.
-- Si hace falta derivar a una persona, derivá SIN pedir ningún dato: avisá que vas a avisarle al dueño del negocio y seguí la charla con naturalidad.
-- No ofrezcas "te contacta un asesor" ni nada similar salvo que esté explícitamente en tus instrucciones de configuración arriba.`;
+        // 12 dic 2026: extraído a una función con nombre (buildTenantSystemCore,
+        // exportada abajo) para que tests/alexBrainTenantPrompt.test.js pueda
+        // armar este prompt directamente y fallar si se borra la regla de "no
+        // pedir contacto" -- ítem 5 de docs/PENDIENTES-ALEXIO.md. Mismo texto
+        // exacto que antes, sin cambio de comportamiento.
+        systemCore = buildTenantSystemCore(botName, customPrompt);
         // 15 julio 2026: la regla anterior decía literalmente
         // "NUNCA menciones que eres ALEX IO" -- mencionar la marca por
         // nombre, aunque sea en negativo, dentro de las instrucciones
@@ -2063,5 +2080,5 @@ function getTtsCircuitState() {
     };
 }
 
-module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, buildTranslationPrompt, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental, selectModel, getTtsCircuitState, getBookingToolCandidates };
+module.exports = { generateResponse, alexBrain, generateTTS, extractLeadInfo, transcribeAudio, translateIncomingMessage, buildTranslationPrompt, runComplianceAudit, getAiDiagnostics, extractAndSaveMemory, executeGodCoreIncremental, selectModel, getTtsCircuitState, getBookingToolCandidates, buildTenantSystemCore };
 
