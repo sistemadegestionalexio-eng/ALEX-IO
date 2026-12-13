@@ -1331,6 +1331,13 @@ app.get('/api/saas/meta-pages', authenticateTenant, metaPagesHandler);
 const emailWebhook = require('./routes/webhooks-email');
 app.use('/api/webhooks', emailWebhook);
 
+// UnifyPort (TikTok y otros canales): el parser global ya captura req.rawBody
+// en `verify`, que es lo que firma HMAC verifica. Fail-closed sin secreto.
+app.use('/api/webhooks/unifyport', require('./routes/unifyportWebhook'));
+
+// Alta/baja de cuentas de canal vía UnifyPort (QR). Requiere tenant autenticado.
+app.use('/api/saas/unifyport', authenticateTenant, require('./routes/saas/unifyportRoutes'));
+
 // 3. SYSTEM STATUS (NEURAL HEALTH)
 app.get('/api/status', (req, res) => {
     let redisHealth = { configured: false, connected: false };

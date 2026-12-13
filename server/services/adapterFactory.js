@@ -29,6 +29,7 @@ const adapterCache = new Map(); // key: instance_id
 /**
  * Base class for all messaging adapters
  */
+const { UnifyportAdapter } = require('./unifyportAdapter');
 const { MessageAdapter } = require('./messageAdapter');
 
 /**
@@ -143,6 +144,13 @@ function getAdapter(config, socketMap = null, hooks = {}) {
             case 'tiktok':
                 logInfo(`[AdapterFactory] Creating TikTok adapter for ${config.instanceId}`);
                 instance = new TikTokAdapter(config.instanceId, config, hooks);
+                break;
+
+            case 'unifyport':
+                // TikTok por UnifyPort (QR), sin depender de la app oficial de
+                // TikTok. Ver services/unifyportAdapter.js.
+                logInfo(`[AdapterFactory] Creating UnifyPort adapter for ${config.instanceId}`);
+                instance = new UnifyportAdapter(config.instanceId, config, hooks);
                 break;
             
             case 'discord':

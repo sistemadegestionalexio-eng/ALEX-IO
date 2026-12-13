@@ -134,6 +134,10 @@ const CASOS = [
     { archivo: 'routes/webhooks-multi.js', mount: '/api/webhooks', method: 'POST', ruta: '/instagram', familia: 'rechaza', espera: [403] },
     { archivo: 'routes/webhooks-multi.js', mount: '/api/webhooks', method: 'POST', ruta: '/discord', familia: 'rechaza', espera: [401, 403] },
     { archivo: 'routes/ycloudWebhook.js', mount: '/api/webhooks/ycloud', method: 'POST', ruta: '/', familia: 'rechaza', espera: [403] },
+    // UnifyPort (TikTok por QR): HMAC-SHA256 sobre `timestamp + "." + rawBody`.
+    // Sin secreto configurado responde 503 (fail-closed); con secreto y sin
+    // firma, 401.
+    { archivo: 'routes/unifyportWebhook.js', mount: '/api/webhooks/unifyport', method: 'POST', ruta: '/', familia: 'rechaza', espera: [401, 503] },
     { archivo: 'routes/zernioWebhook.js', mount: '/api/webhooks/zernio', method: 'POST', ruta: '/', familia: 'rechaza', espera: [403] },
     { archivo: 'routes/stripeWebhook.js', mount: '/api/webhooks/stripe', method: 'POST', ruta: '/', familia: 'rechaza', espera: [400] },
     { archivo: 'routes/kakaoWebhook.js', mount: '/api/kakao/webhook', method: 'POST', ruta: '/', familia: 'rechaza', espera: [403] },
@@ -199,6 +203,13 @@ const CON_SECRETO = [
     { archivo: 'routes/ycloudWebhook.js', mount: '/api/webhooks/ycloud', ruta: '/',
       env: { YCLOUD_WEBHOOK_SECRET: 'secreto-de-prueba' },
       headers: { 'ycloud-signature': 't=1700000000,s=deadbeef' }, espera: [401, 403] },
+    // UnifyPort (TikTok por QR): HMAC-SHA256 sobre `timestamp + "." + rawBody`
+    // en X-Device-Signature, con ventana anti-replay de 5 min. Una firma sin
+    // formato de 64 hex se rechaza antes de comparar.
+    { archivo: 'routes/unifyportWebhook.js', mount: '/api/webhooks/unifyport', ruta: '/',
+      env: { UNIFYPORT_SIGNING_SECRET: 'secreto-de-prueba' },
+      headers: { 'x-device-signature': 'deadbeef', 'x-device-timestamp': '1700000000' },
+      espera: [401] },
     { archivo: 'routes/zernioWebhook.js', mount: '/api/webhooks/zernio', ruta: '/',
       env: { ZERNIO_WEBHOOK_SECRET: 'secreto-de-prueba' },
       headers: { 'x-zernio-signature': 'deadbeef' }, espera: [401, 403] },
