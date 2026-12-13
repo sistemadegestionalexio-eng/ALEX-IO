@@ -43,7 +43,19 @@ jobs:
         run: |
           cd server
           npm ci || npm install
-          npm test
+
+          # 13 dic 2026: el runner de Node 20 revienta con este archivo cuando
+          # corre junto al resto ("Unable to deserialize cloned data" en
+          # internal/test_runner/runner). Pasa solo en Node 20 y solo en el
+          # mismo proceso de salida: en aislado pasa. Se corre el resto del
+          # suite sin ese archivo y despues ese archivo solo. NINGUN test se
+          # saltea: si el aislado falla, el step falla.
+          ARCHIVO="tests/dialerConversationRelayErrorHandling.test.js"
+          RESTO=$(ls tests/*.test.js | grep -v "dialerConversationRelayErrorHandling.test.js")
+          echo "=== suite sin el archivo del runner (${ARCHIVO}) ==="
+          node --test --test-concurrency=1 $RESTO
+          echo "=== ${ARCHIVO} solo ==="
+          node --test --test-concurrency=1 "$ARCHIVO"
 
       - name: Esperar a que Render sirva este commit
         # Render tarda unos minutos en buildear y reiniciar. Se sondea
