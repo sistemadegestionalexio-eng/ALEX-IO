@@ -17,6 +17,17 @@ jobs:
           node-version: 20
 
       - name: Install dependencies and run tests
+        # 13 dic 2026: este step fallaba en CI (y solo en CI) con
+        # "FATAL: Supabase client could not be initialized". Sin esas
+        # variables, `supabaseClient.js` hace process.exit en produccion y
+        # muere el proceso de test. Los valores son de relleno: los tests
+        # mockean la base, no se conectan a nada.
+        env:
+          NODE_ENV: test
+          ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          SUPABASE_URL: https://test.supabase.co
+          SUPABASE_ANON_KEY: test-anon-key
+          SUPABASE_SERVICE_ROLE_KEY: test-service-role-key
         run: |
           cd server
           npm ci || npm install
@@ -26,6 +37,22 @@ jobs:
         run: |
           docker build -f Dockerfile.backend -t alexio-backend:staging .
           docker build -f Dockerfile.frontend -t alexio-frontend:staging .
+
+      - name: Verificar que los secretos del VPS esten configurados
+        # 13 dic 2026: el repo no tiene NINGUN secreto (gh api .../actions/secrets
+        # devuelve 0). Sin esto, el paso SSH fallaba con "git failed with exit
+        # code 128" y no decia por que. Un rojo que se entiende vale mas que uno
+        # criptico.
+        run: |
+          FALTAN=""
+          [ -z "${{ secrets.VPS_STAGING_HOST }}" ] && FALTAN="$FALTAN VPS_STAGING_HOST"
+          [ -z "${{ secrets.VPS_USER }}" ] && FALTAN="$FALTAN VPS_USER"
+          [ -z "${{ secrets.VPS_SSH_KEY }}" ] && FALTAN="$FALTAN VPS_SSH_KEY"
+          if [ -n "$FALTAN" ]; then
+            echo "::error::Faltan secretos del VPS:$FALTAN. Configuralos en Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "Secretos presentes."
 
       - name: Deploy to staging VPS via SSH
         uses: appleboy/ssh-action@v1.0.3

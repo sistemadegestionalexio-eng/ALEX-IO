@@ -15,6 +15,10 @@
  * registro, el test falla solo. Nadie tiene que acordarse de agregarlo.
  */
 // Los guards leen process.env al cargar el modulo: se fija ANTES de requerir.
+// Se restaura al final (after) para no contaminar otros archivos de test si el
+// runner los corre en el mismo proceso (Node 20 en CI lo hace).
+const NODE_ENV_ORIGINAL = process.env.NODE_ENV;
+const ENCRYPTION_KEY_ORIGINAL = process.env.ENCRYPTION_KEY;
 process.env.NODE_ENV = 'production';
 process.env.ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -365,4 +369,14 @@ test('ALARMA -- el registro no apunta a archivos que no existen', () => {
     for (const archivo of new Set(CASOS.map((c) => c.archivo.replace('routes/', '')))) {
         assert.ok(fs.existsSync(path.join(dir, archivo)), `el registro menciona ${archivo}, que no existe`);
     }
+});
+
+// Higiene: devolver el entorno. Sin esto, el modo produccion de este archivo
+// se filtraba al siguiente en un runner sin aislamiento por archivo.
+const { after } = require('node:test');
+after(() => {
+    if (NODE_ENV_ORIGINAL === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = NODE_ENV_ORIGINAL;
+    if (ENCRYPTION_KEY_ORIGINAL === undefined) delete process.env.ENCRYPTION_KEY;
+    else process.env.ENCRYPTION_KEY = ENCRYPTION_KEY_ORIGINAL;
 });
