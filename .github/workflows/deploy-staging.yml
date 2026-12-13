@@ -26,9 +26,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Node.js
+        # 13 dic 2026: Node 20 (el de produccion, node:20-alpine) rompe el
+        # runner con "Unable to deserialize cloned data" cuando un test imprime
+        # UTF-8 multibyte (emojis). Se silencio un archivo y aparecio otro:
+        # es del runner, no de los tests. Los tests corren en 22; produccion
+        # sigue en 20. Pendiente: bajar a 20 cuando el runner lo soporte.
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install dependencies and run tests
         # Variables de relleno: los tests mockean la base y no se conectan a

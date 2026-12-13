@@ -5,7 +5,9 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-const upload = multer({ storage: multer.memoryStorage() });
+// 13 dic 2026: sin limits, una carga grande podia agotar la memoria del
+// proceso (multer en memoria). Mismo criterio que marketingAssets (8 MB).
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 const { supabase, supabaseAdmin } = require('../../services/supabaseClient');
 const ragService = require('../../services/ragService');
