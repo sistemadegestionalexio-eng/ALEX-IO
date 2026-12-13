@@ -414,7 +414,10 @@ async function sendCourseRemindersNow(tenantId) {
 }
 
 let pollingInterval = null;
-function startCourseReminderProcessor(intervalMs = 60000) {
+// 13 dic 2026: 60 s -> 5 min. Es un recordatorio de cursos: 5 minutos de
+// granularidad es de sobra, y esta consulta pesa mucho más que el ping
+// del watchdog (corre 1.440 veces por día contra la base).
+function startCourseReminderProcessor(intervalMs = 300000) {
     if (pollingInterval) clearInterval(pollingInterval);
     pollingInterval = setInterval(processDueCourseReminders, intervalMs).unref();
     console.log(`[CourseReminderService] Procesador de recordatorios de curso iniciado (intervalo: ${intervalMs}ms)`);

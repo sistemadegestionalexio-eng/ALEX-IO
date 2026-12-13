@@ -102,7 +102,9 @@ function startBackgroundProcessors() {
     // mismo intervalo que el de pagos.
     try {
         const { startCourseReminderProcessor } = require('../services/courseReminderService');
-        setTimeout(() => startCourseReminderProcessor(60000), 40000);
+        // 13 dic 2026: 60 s -> 5 min (ver courseReminderService.js). El offset de
+// 40 s del 3 dic se mantiene: sigue desfasado de los otros reminders.
+setTimeout(() => startCourseReminderProcessor(300000), 40000);
     } catch (courseRemErr) {
         console.error('❌ Failed to start course reminder processor:', courseRemErr.message);
     }
