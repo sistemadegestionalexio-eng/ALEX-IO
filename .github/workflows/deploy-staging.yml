@@ -1,12 +1,26 @@
-name: Deploy to Staging
+name: Verificar deploy en Render
+
+# 13 dic 2026 (pedido del dueño): ALEX IO NO corre en un VPS con docker compose.
+# Corre en Render, que despliega solo desde `main` y expone el commit que tiene
+# arriba en GET /health/version (RENDER_GIT_COMMIT). El workflow anterior hacía
+# SSH a un VPS que no existe y exigía tres secretos que el repo no tiene: por eso
+# todos los deploys quedaban rojos con un `git exit 128` que no decía nada.
+#
+# Ahora el trabajo es el que importa: probar el código y confirmar que Render
+# está sirviendo EL COMMIT QUE SE ACABA DE PUSHEAR. Si Render no lo levantó, el
+# check falla (y eso es un problema real, no un falso rojo).
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
-  deploy:
+  verificar:
     runs-on: ubuntu-latest
+    env:
+      # URL pública del backend en Render. No es un secreto: está en el navegador.
+      RENDER_URL: https://whatsapp-fullstack-ylsx.onrender.com
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -17,11 +31,9 @@ jobs:
           node-version: 20
 
       - name: Install dependencies and run tests
-        # 13 dic 2026: este step fallaba en CI (y solo en CI) con
-        # "FATAL: Supabase client could not be initialized". Sin esas
-        # variables, `supabaseClient.js` hace process.exit en produccion y
-        # muere el proceso de test. Los valores son de relleno: los tests
-        # mockean la base, no se conectan a nada.
+        # Variables de relleno: los tests mockean la base y no se conectan a
+        # nada, pero `supabaseClient.js` hace process.exit en produccion si
+        # faltan, y un test pone NODE_ENV=production.
         env:
           NODE_ENV: test
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
@@ -33,74 +45,37 @@ jobs:
           npm ci || npm install
           npm test
 
-      - name: Build Docker images
+      - name: Esperar a que Render sirva este commit
+        # Render tarda unos minutos en buildear y reiniciar. Se sondea
+        # /health/version hasta 12 minutos y se compara contra github.sha: un
+        # 200 no prueba QUE version responde.
         run: |
-          docker build -f Dockerfile.backend -t alexio-backend:staging .
-          docker build -f Dockerfile.frontend -t alexio-frontend:staging .
-
-      - name: Verificar que los secretos del VPS esten configurados
-        # 13 dic 2026: el repo no tiene NINGUN secreto (gh api .../actions/secrets
-        # devuelve 0). Sin esto, el paso SSH fallaba con "git failed with exit
-        # code 128" y no decia por que. Un rojo que se entiende vale mas que uno
-        # criptico.
-        run: |
-          FALTAN=""
-          [ -z "${{ secrets.VPS_STAGING_HOST }}" ] && FALTAN="$FALTAN VPS_STAGING_HOST"
-          [ -z "${{ secrets.VPS_USER }}" ] && FALTAN="$FALTAN VPS_USER"
-          [ -z "${{ secrets.VPS_SSH_KEY }}" ] && FALTAN="$FALTAN VPS_SSH_KEY"
-          if [ -n "$FALTAN" ]; then
-            echo "::error::Faltan secretos del VPS:$FALTAN. Configuralos en Settings -> Secrets and variables -> Actions."
-            exit 1
-          fi
-          echo "Secretos presentes."
-
-      - name: Deploy to staging VPS via SSH
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.VPS_STAGING_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          script: |
-            cd /opt/alexio
-            git pull origin main
-            # Pedido 4 del dueño (12 dic 2026): se graba el commit real que
-            # se está desplegando en .env -- GET /health/version lo expone
-            # (routes/healthRoutes.js) para que el paso de abajo verifique
-            # que el PROCESO corriendo de verdad lo levantó, no solo que el
-            # archivo en disco cambió (un contenedor viejo que no se
-            # reinició también podía devolver 200 en /health).
-            sed -i '/^GIT_COMMIT=/d' .env
-            echo "GIT_COMMIT=$(git rev-parse HEAD)" >> .env
-            docker compose -f docker-compose.yml -f docker-compose.staging.yml up -d --build
-            docker image prune -f
-
-      - name: Health check staging (por commit desplegado, no por un 200 a ciegas)
-        run: |
-          # 12 dic 2026 (pedido 4 del dueño): antes esto era
-          # `curl -f https://staging-api.alexio.online/health` -- ese
-          # nombre DNS nunca se creó (no resuelve), así que este paso
-          # fallaba SIEMPRE, sin importar si el deploy real había
-          # funcionado o no (falso rojo constante, confirmado con
-          # `gh run list`: los últimos 3 pushes a main con este paso en
-          # rojo). Se cambia al mismo host que ya usa el paso SSH de
-          # arriba (secrets.VPS_STAGING_HOST -- no se necesita un DNS
-          # nuevo), puerto 3001 según docker-compose.staging.yml. Y se
-          # compara el commit REALMENTE en ejecución contra el que se
-          # acaba de desplegar: un 200 solo no prueba qué versión
-          # responde.
+          echo "Commit esperado: ${{ github.sha }}"
           EXITO=0
-          for i in $(seq 1 10); do
-            sleep 5
-            RESPUESTA=$(curl -sf "http://${{ secrets.VPS_STAGING_HOST }}:3001/health/version" || true)
-            COMMIT_DESPLEGADO=$(echo "$RESPUESTA" | jq -r '.commit // empty' 2>/dev/null || true)
-            if [ "$COMMIT_DESPLEGADO" = "${{ github.sha }}" ]; then
-              echo "Staging OK -- corriendo el commit ${{ github.sha }}"
+          for i in $(seq 1 48); do
+            RESPUESTA=$(curl -sf --max-time 20 "$RENDER_URL/health/version" || true)
+            COMMIT=$(printf '%s' "$RESPUESTA" | sed -n 's/.*"commit"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+            if [ "$COMMIT" = "${{ github.sha }}" ]; then
+              echo "Render OK -- sirviendo el commit ${{ github.sha }}"
               EXITO=1
               break
             fi
-            echo "intento $i/10: todavía no responde el commit esperado (vi: '$COMMIT_DESPLEGADO')"
+            echo "intento $i/48: Render responde '$COMMIT'"
+            sleep 15
           done
           if [ "$EXITO" != "1" ]; then
-            echo "Staging NO levantó el commit ${{ github.sha }} después de 50s -- falla real del deploy, no un DNS roto"
+            echo "::error::Render no levantó el commit ${{ github.sha }} en 12 minutos. Revisá el deploy en el dashboard de Render."
             exit 1
           fi
+
+      - name: Smoke de los endpoints públicos
+        # Que el proceso esté vivo no alcanza: estos son los que usa un cliente.
+        run: |
+          for ruta in /health /api/saas/white-label-config /widget.js; do
+            CODIGO=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$RENDER_URL$ruta" || echo 000)
+            echo "$ruta -> $CODIGO"
+            if [ "$CODIGO" -ge 500 ] || [ "$CODIGO" = "000" ]; then
+              echo "::error::$ruta respondió $CODIGO"
+              exit 1
+            fi
+          done
