@@ -24,7 +24,10 @@ const { supabaseRaw, isSupabaseEnabled } = require('./supabaseClient');
 const { sendPagerAlert } = require('../utils/pager');
 const dbFailoverClient = require('./dbFailoverClient');
 
-const CHECK_INTERVAL_MS = Number(process.env.DB_WATCHDOG_INTERVAL_MS || 30000);
+// 13 dic 2026: 30 s -> 5 min. El chequeo es un select de 1 fila, pero
+// en un Nano cada consulta suma y esto corre 24/7. La vigilancia no
+// necesita resolución de 30 s para un budget de disco.
+const CHECK_INTERVAL_MS = Number(process.env.DB_WATCHDOG_INTERVAL_MS || 300000);
 const CHECK_TIMEOUT_MS = Number(process.env.DB_WATCHDOG_TIMEOUT_MS || 8000);
 const FAILURES_TO_PAUSE = 3;
 const SUCCESSES_TO_RESUME = 3;
