@@ -57,11 +57,28 @@ class FakeSocket extends EventEmitter {
     close(code, reason) { this.closed = { code, reason }; }
 }
 
+// Captura los TRES canales, no solo error. El servicio loguea emojis
+// (📞, 🚫, ↪️) por console.log, y la salida multibyte del hijo rompe el IPC del
+// runner de Node 20 ("Unable to deserialize cloned data",
+// internal/test_runner/runner). Silenciar la salida del test evita ese camino.
+// Mismo nombre para no tocar los llamadores.
 function captureConsoleError() {
+    // `calls` sigue siendo SOLO console.error: las aserciones existentes
+    // cuentan errores, no logs. La salida de log/warn se descarta, que es lo
+    // que rompe el IPC del runner en Node 20.
     const calls = [];
-    const original = console.error;
+    const original = { log: console.log, warn: console.warn, error: console.error };
+    console.log = () => {};
+    console.warn = () => {};
     console.error = (...args) => calls.push(args);
-    return { calls, restore: () => { console.error = original; } };
+    return {
+        calls,
+        restore: () => {
+            console.log = original.log;
+            console.warn = original.warn;
+            console.error = original.error;
+        },
+    };
 }
 
 function setup({ answeredUpdateError = null, completedUpdateError = null } = {}) {
