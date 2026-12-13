@@ -19,7 +19,7 @@ const router = express.Router();
 
 const unifyport = require('../../services/unifyportAPI');
 const { supabaseAdmin, supabase, isSupabaseEnabled } = require('../../services/supabaseClient');
-const { verifyInstanceOwnership } = require('../../utils/instanceOwnership');
+const { verifyInstanceOwnership } = require('../../services/whatsapp/instanceOwnership');
 const { logError } = require('../../utils/logger');
 
 const db = () => supabaseAdmin || supabase;
