@@ -41,6 +41,10 @@ jobs:
         # faltan, y un test pone NODE_ENV=production.
         env:
           NODE_ENV: test
+          # El runner de Node (20 y 22) revienta con "Unable to deserialize
+          # cloned data" cuando un test imprime UTF-8 multibyte. Silenciar
+          # archivo por archivo es whack-a-mole: se apaga la salida de los hijos.
+          NODE_OPTIONS: --require ./tests/_silencio.cjs
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           SUPABASE_URL: https://test.supabase.co
           SUPABASE_ANON_KEY: test-anon-key
