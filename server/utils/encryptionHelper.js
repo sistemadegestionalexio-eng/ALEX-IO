@@ -31,38 +31,50 @@ function encrypt(text) {
         // Formato: iv:authTag:encrypted
         return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted}`;
     } catch (err) {
-        console.error('[Encryption] Encrypt failed:', err.message);
-        return text;
+        // Fail-closed: NUNCA devolver el secreto en claro. Si el cifrado falla,
+        // que el llamador se entere en vez de guardar el token sin cifrar.
+        throw new Error(`[Encryption] No se pudo cifrar: ${err.message}`);
     }
 }
 
+// Formato real de un cifrado nuestro: iv(12B=24 hex):tag(16B=32 hex):cuerpo hex.
+const FORMATO_GCM = /^[0-9a-f]{24}:[0-9a-f]{32}:[0-9a-f]+$/i;
+// Formato viejo CBC: dos bloques hex. Se detecta para mandarlo a migrar.
+const FORMATO_CBC = /^[0-9a-f]+:[0-9a-f]+$/i;
+
 function decrypt(encryptedData) {
     if (!encryptedData || !encryptedData.includes(':')) return encryptedData;
-    try {
-        const parts = encryptedData.split(':');
-        // Si tiene solo 2 partes (iv:encrypted), probablemente es el formato viejo CBC.
-        if (parts.length === 2) {
-            console.error('[Encryption] Warning: Attempting to decrypt old CBC token with GCM logic.');
-            // En un escenario real, aquí podríamos tener un fallback o simplemente fallar.
-            return encryptedData; 
-        }
 
+    // Texto plano que casualmente tiene ':' (un JSON, una URL, un token con
+    // dos puntos): NO es un cifrado. Se devuelve tal cual, explicitamente.
+    if (!FORMATO_GCM.test(encryptedData)) {
+        if (FORMATO_CBC.test(encryptedData)) {
+            throw new Error(
+                '[Encryption] Token en formato CBC viejo: hay que migrarlo ' +
+                '(scripts/migrate-encryption-cbc-to-gcm.js)',
+            );
+        }
+        return encryptedData;
+    }
+
+    try {
         const key = Buffer.from(KEY.substring(0, 32).padEnd(32, '0'));
-        const [ivHex, authTagHex, encrypted] = parts;
-        
+        const [ivHex, authTagHex, encrypted] = encryptedData.split(':');
+
         const iv      = Buffer.from(ivHex, 'hex');
         const authTag = Buffer.from(authTagHex, 'hex');
-        
+
         const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
         decipher.setAuthTag(authTag);
-        
+
         let decrypted = decipher.update(encrypted, 'hex', 'utf8');
         decrypted += decipher.final('utf8');
-        
+
         return decrypted;
     } catch (err) {
-        console.error('[Encryption] Decrypt failed:', err.message);
-        return encryptedData;
+        // Fail-closed: si tiene formato de cifrado y no descifra (clave ajena,
+        // dato manipulado), es un ERROR. Devolverlo enmascaraba el problema.
+        throw new Error(`[Encryption] No se pudo descifrar: ${err.message}`);
     }
 }
 

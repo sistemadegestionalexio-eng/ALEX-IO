@@ -16,6 +16,7 @@ try {
 
 require('./utils/envValidator').validateEnv(); // FASE 0: Asegura que haya secrets
 const express = require('express');
+const { rolEfectivo } = require('./utils/roleSafeguard');
 // ALEX IO HEARTBEAT - 2026-04-30 02:00
 const BOOT_TIME = new Date().toISOString();
 const cors = require('cors');
@@ -228,7 +229,9 @@ io.use(async (socket, next) => {
                 const isAdmin = isConfiguredAdminEmail(user.email);
                 socket.tenant = {
                     id: isAdmin ? 'tenant_superadmin' : user.id,
-                    role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER'),
+                    // El rol de user_metadata lo puede escribir el usuario: solo
+                    // la lista de emails del servidor concede SUPERADMIN.
+                    role: rolEfectivo(user.user_metadata?.role, isAdmin),
                     plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO')
                 };
                 return next();
@@ -593,8 +596,10 @@ ${data.extra || ''}
 
 const buildToken = async (user) => {
     const email = user.email;
-    const userRole = user.user_metadata?.role || 'OWNER';
-    const isAdmin = ADMIN_EMAILS.includes(email?.toLowerCase().trim()) || userRole === 'SUPERADMIN';
+    // El rol de user_metadata NO puede conceder SUPERADMIN (lo escribe el
+    // propio usuario desde Supabase Auth). Solo la lista de emails del servidor.
+    const isAdmin = ADMIN_EMAILS.includes(email?.toLowerCase().trim());
+    const userRole = rolEfectivo(user.user_metadata?.role, isAdmin);
     console.log(`[Auth:buildToken] email=${email}, userRole=${userRole}, isAdmin=${isAdmin}, ADMIN_EMAILS=[${ADMIN_EMAILS.join(',')}]`);
     // Multi-usuario por tenant: si `user.id` es un miembro de equipo
     // invitado (fila activa en team_members), el tenant real que este
