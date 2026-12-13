@@ -232,7 +232,8 @@ io.use(async (socket, next) => {
                     // El rol de user_metadata lo puede escribir el usuario: solo
                     // la lista de emails del servidor concede SUPERADMIN.
                     role: rolEfectivo(user.user_metadata?.role, isAdmin),
-                    plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'PRO')
+                    // Una cuenta nueva no arranca en PRO: el plan lo define la base.
+                    plan: user.user_metadata?.plan || (isAdmin ? 'ENTERPRISE' : 'FREE')
                 };
                 return next();
             }
