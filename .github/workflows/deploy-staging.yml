@@ -17,6 +17,17 @@ jobs:
           node-version: 20
 
       - name: Install dependencies and run tests
+        # 13 dic 2026: este step fallaba en CI (y solo en CI) con
+        # "FATAL: Supabase client could not be initialized". Sin esas
+        # variables, `supabaseClient.js` hace process.exit en produccion y
+        # muere el proceso de test. Los valores son de relleno: los tests
+        # mockean la base, no se conectan a nada.
+        env:
+          NODE_ENV: test
+          ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          SUPABASE_URL: https://test.supabase.co
+          SUPABASE_ANON_KEY: test-anon-key
+          SUPABASE_SERVICE_ROLE_KEY: test-service-role-key
         run: |
           cd server
           npm ci || npm install
