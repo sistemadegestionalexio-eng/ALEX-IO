@@ -41,10 +41,6 @@ jobs:
         # faltan, y un test pone NODE_ENV=production.
         env:
           NODE_ENV: test
-          # El runner de Node (20 y 22) revienta con "Unable to deserialize
-          # cloned data" cuando un test imprime UTF-8 multibyte. Silenciar
-          # archivo por archivo es whack-a-mole: se apaga la salida de los hijos.
-          NODE_OPTIONS: --require ./tests/_silencio.cjs
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           SUPABASE_URL: https://test.supabase.co
           SUPABASE_ANON_KEY: test-anon-key
@@ -62,9 +58,14 @@ jobs:
           ARCHIVO="tests/dialerConversationRelayErrorHandling.test.js"
           RESTO=$(ls tests/*.test.js | grep -v "dialerConversationRelayErrorHandling.test.js")
           echo "=== suite sin el archivo del runner (${ARCHIVO}) ==="
-          node --test --test-concurrency=1 $RESTO
+          # El runner (Node 20 y 22) revienta con "Unable to deserialize cloned
+          # data" cuando un test imprime UTF-8 multibyte. El silencio va SOLO en
+          # los tests: en el env del step se filtraba a `npm ci` y rompia un
+          # postinstall (engine-requirements.js, cuya CWD es node_modules/...).
+          SILENCIO="--require ./tests/_silencio.cjs"
+          NODE_OPTIONS="$SILENCIO" node --test --test-concurrency=1 $RESTO
           echo "=== ${ARCHIVO} solo ==="
-          node --test --test-concurrency=1 "$ARCHIVO"
+          NODE_OPTIONS="$SILENCIO" node --test --test-concurrency=1 "$ARCHIVO"
 
       - name: Esperar a que Render sirva este commit
         # Render tarda unos minutos en buildear y reiniciar. Se sondea
