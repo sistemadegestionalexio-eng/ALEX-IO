@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const { supabase, supabaseAdmin, isSupabaseEnabled } = require('../services/supabaseClient');
 const { isConfiguredAdminEmail } = require('../utils/adminConfig');
 const { resolveTenantPlan } = require('../utils/planResolver');
+const { rolEfectivo } = require('../utils/roleSafeguard');
 const { resolveEffectiveTenantId } = require('../utils/teamResolver');
 const { TENANT_API_KEY_PREFIX, hashApiKey: hashTenantApiKey } = require('../utils/tenantApiKeyHelper');
 
@@ -279,7 +280,7 @@ const authenticateTenant = async (req, res, next) => {
                 id: tenantId,
                 plan: realPlan,
                 email: user.email,
-                role: isAdmin ? 'SUPERADMIN' : (user.user_metadata?.role || 'OWNER'),
+                role: rolEfectivo(user.user_metadata?.role, isAdmin),
                 isTeamMember
             });
             // 14 julio 2026 (auditoría Codex): logs de diagnóstico por-request
