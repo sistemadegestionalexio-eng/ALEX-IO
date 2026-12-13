@@ -32,10 +32,13 @@ if [ ! -f "$ENV_FILE" ]; then
 # chmod 600 aplicado automáticamente por este script.
 SUPABASE_DB_URL=
 BACKUP_ENCRYPTION_KEY=
-DO_SPACES_KEY=
-DO_SPACES_SECRET=
-DO_SPACES_BUCKET=
-DO_SPACES_REGION=
+# Endpoint S3-compatible completo. Ejemplos:
+#   Backblaze B2:      https://s3.us-west-002.backblazeb2.com
+#   DigitalOcean Spaces: https://sfo3.digitaloceanspaces.com
+BACKUP_S3_ENDPOINT=
+BACKUP_S3_KEY=
+BACKUP_S3_SECRET=
+BACKUP_S3_BUCKET=
 BACKUP_RETENTION_DAYS=90
 TEMPLATE
     chmod 600 "$ENV_FILE"

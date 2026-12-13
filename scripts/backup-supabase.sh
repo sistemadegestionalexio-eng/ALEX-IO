@@ -5,10 +5,10 @@
 #
 # Protege contra el escenario que PITR (que vive DENTRO de Supabase) no
 # cubre: cuenta de Supabase comprometida/borrada, o el proveedor mismo
-# caído a nivel cuenta. Este dump se guarda en un storage totalmente
-# distinto (DigitalOcean Spaces), disparado desde GitHub Actions —
-# ninguna de las dos cosas depende de que Supabase o nuestros propios
-# droplets estén funcionando.
+# caído a nivel cuenta. Este dump se guarda en un storage S3-compatible
+# totalmente distinto -- el proveedor es configurable (Backblaze B2,
+# DigitalOcean Spaces, o cualquier otro con API S3), ninguno depende de
+# que Supabase o nuestros propios droplets estén funcionando.
 #
 # Variables de entorno requeridas (nunca hardcodeadas, nunca committeadas):
 #   SUPABASE_DB_URL        - connection string directa de Postgres
@@ -17,28 +17,30 @@
 #                            o "Direct connection")
 #   BACKUP_ENCRYPTION_KEY   - passphrase fuerte para cifrar el dump
 #                            (generar con: openssl rand -base64 32)
-#   DO_SPACES_KEY           - access key de DigitalOcean Spaces
-#   DO_SPACES_SECRET        - secret key de DigitalOcean Spaces
-#   DO_SPACES_BUCKET        - nombre del bucket (crear uno dedicado a backups)
-#   DO_SPACES_REGION        - ej. nyc3, sfo3, ams3
+#   BACKUP_S3_ENDPOINT      - URL completa del endpoint S3-compatible, ej.
+#                            https://s3.us-west-002.backblazeb2.com (B2)
+#                            https://sfo3.digitaloceanspaces.com (DO Spaces)
+#   BACKUP_S3_KEY           - access key / keyID
+#   BACKUP_S3_SECRET        - secret key / applicationKey
+#   BACKUP_S3_BUCKET        - nombre del bucket (crear uno dedicado a backups)
 #   BACKUP_RETENTION_DAYS   - opcional, default 90
 
 set -euo pipefail
 
 : "${SUPABASE_DB_URL:?Falta SUPABASE_DB_URL}"
 : "${BACKUP_ENCRYPTION_KEY:?Falta BACKUP_ENCRYPTION_KEY}"
-: "${DO_SPACES_KEY:?Falta DO_SPACES_KEY}"
-: "${DO_SPACES_SECRET:?Falta DO_SPACES_SECRET}"
-: "${DO_SPACES_BUCKET:?Falta DO_SPACES_BUCKET}"
-: "${DO_SPACES_REGION:?Falta DO_SPACES_REGION}"
+: "${BACKUP_S3_ENDPOINT:?Falta BACKUP_S3_ENDPOINT}"
+: "${BACKUP_S3_KEY:?Falta BACKUP_S3_KEY}"
+: "${BACKUP_S3_SECRET:?Falta BACKUP_S3_SECRET}"
+: "${BACKUP_S3_BUCKET:?Falta BACKUP_S3_BUCKET}"
 
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-90}"
 TIMESTAMP="$(date -u +%Y-%m-%dT%H-%M-%SZ)"
 WORKDIR="$(mktemp -d)"
 DUMP_FILE="$WORKDIR/supabase-${TIMESTAMP}.dump"
 ENCRYPTED_FILE="${DUMP_FILE}.gpg"
-ENDPOINT="https://${DO_SPACES_REGION}.digitaloceanspaces.com"
-REMOTE_PATH="s3://${DO_SPACES_BUCKET}/supabase-backups/supabase-${TIMESTAMP}.dump.gpg"
+ENDPOINT="$BACKUP_S3_ENDPOINT"
+REMOTE_PATH="s3://${BACKUP_S3_BUCKET}/supabase-backups/supabase-${TIMESTAMP}.dump.gpg"
 
 cleanup() {
     # Nunca dejar el dump sin cifrar en disco, pase lo que pase.
@@ -57,15 +59,15 @@ gpg --batch --yes --passphrase "$BACKUP_ENCRYPTION_KEY" --symmetric --cipher-alg
     -o "$ENCRYPTED_FILE" "$DUMP_FILE"
 rm -f "$DUMP_FILE"
 
-echo "[backup] Subiendo a DigitalOcean Spaces ($REMOTE_PATH)..."
-AWS_ACCESS_KEY_ID="$DO_SPACES_KEY" \
-AWS_SECRET_ACCESS_KEY="$DO_SPACES_SECRET" \
+echo "[backup] Subiendo a $BACKUP_S3_ENDPOINT ($REMOTE_PATH)..."
+AWS_ACCESS_KEY_ID="$BACKUP_S3_KEY" \
+AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET" \
 aws s3 cp "$ENCRYPTED_FILE" "$REMOTE_PATH" --endpoint-url "$ENDPOINT"
 
 echo "[backup] Verificando que el objeto subido existe y tiene tamaño > 0..."
-REMOTE_SIZE=$(AWS_ACCESS_KEY_ID="$DO_SPACES_KEY" AWS_SECRET_ACCESS_KEY="$DO_SPACES_SECRET" \
+REMOTE_SIZE=$(AWS_ACCESS_KEY_ID="$BACKUP_S3_KEY" AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET" \
     aws s3api head-object --endpoint-url "$ENDPOINT" \
-    --bucket "$DO_SPACES_BUCKET" --key "supabase-backups/supabase-${TIMESTAMP}.dump.gpg" \
+    --bucket "$BACKUP_S3_BUCKET" --key "supabase-backups/supabase-${TIMESTAMP}.dump.gpg" \
     --query 'ContentLength' --output text)
 
 if [ -z "$REMOTE_SIZE" ] || [ "$REMOTE_SIZE" -eq 0 ]; then
@@ -75,22 +77,17 @@ fi
 echo "[backup] Confirmado en remoto: $REMOTE_SIZE bytes."
 
 echo "[backup] Limpiando backups con más de $RETENTION_DAYS días..."
-CUTOFF_EPOCH=$(date -u -d "-${RETENTION_DAYS} days" +%s 2>/dev/null || date -u -v-"${RETENTION_DAYS}"d +%s)
+CUTOFF_ISO=$(date -u -d "-${RETENTION_DAYS} days" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"${RETENTION_DAYS}"d +%Y-%m-%dT%H:%M:%SZ)
 
-AWS_ACCESS_KEY_ID="$DO_SPACES_KEY" AWS_SECRET_ACCESS_KEY="$DO_SPACES_SECRET" \
-aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --bucket "$DO_SPACES_BUCKET" \
+AWS_ACCESS_KEY_ID="$BACKUP_S3_KEY" AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET" \
+aws s3api list-objects-v2 --endpoint-url "$ENDPOINT" --bucket "$BACKUP_S3_BUCKET" \
     --prefix "supabase-backups/" --query 'Contents[].{Key:Key,Modified:LastModified}' --output json \
-| node -e "
-const data = JSON.parse(require('fs').readFileSync(0, 'utf8')) || [];
-const cutoff = new Date($CUTOFF_EPOCH * 1000);
-for (const obj of data) {
-    if (new Date(obj.Modified) < cutoff) console.log(obj.Key);
-}
-" | while read -r OLD_KEY; do
+| jq -r --arg cutoff "$CUTOFF_ISO" '(. // [])[] | select(.Modified < $cutoff) | .Key' \
+| while read -r OLD_KEY; do
     if [ -n "$OLD_KEY" ]; then
         echo "[backup] Borrando backup viejo: $OLD_KEY"
-        AWS_ACCESS_KEY_ID="$DO_SPACES_KEY" AWS_SECRET_ACCESS_KEY="$DO_SPACES_SECRET" \
-        aws s3 rm "s3://${DO_SPACES_BUCKET}/${OLD_KEY}" --endpoint-url "$ENDPOINT"
+        AWS_ACCESS_KEY_ID="$BACKUP_S3_KEY" AWS_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET" \
+        aws s3 rm "s3://${BACKUP_S3_BUCKET}/${OLD_KEY}" --endpoint-url "$ENDPOINT"
     fi
 done
 
