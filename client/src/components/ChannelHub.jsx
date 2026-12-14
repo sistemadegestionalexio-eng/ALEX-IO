@@ -149,6 +149,15 @@ const CHANNELS = [
     tag: 'WhatsApp oficial',
   },
   {
+    id: 'x',
+    name: 'X (Twitter)',
+    desc: 'Mensajes directos de X via UnifyPort (sesion). No es la API oficial de X.',
+    icon: '𝕏',
+    color: '#000000',
+    status: 'available',
+    tag: 'UnifyPort',
+  },
+  {
     id: 'telnyx',
     name: 'SMS / Telnyx',
     desc: 'Conectá SMS bidireccional y WhatsApp oficial via Telnyx.',
@@ -389,6 +398,15 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
                   instanceId={instanceId}
                   companyName={initialCompanyName || ''}
               />
+          </div>
+      );
+  }
+
+  if (activeChannel === 'x') {
+      return (
+          <div>
+              <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+              <UnifyportConnect instanceId={instanceId} provider="x" nombre="X (Twitter)" />
           </div>
       );
   }

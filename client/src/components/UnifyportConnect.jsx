@@ -21,7 +21,7 @@ async function pedir(ruta, opciones = {}) {
     return datos;
 }
 
-export default function UnifyportConnect({ instanceId }) {
+export default function UnifyportConnect({ instanceId, provider = 'tiktok', nombre = 'TikTok' }) {
     const [cuenta, setCuenta] = useState(null);
     const [cargando, setCargando] = useState(true);
     const [ocupado, setOcupado] = useState(false);
@@ -62,7 +62,7 @@ export default function UnifyportConnect({ instanceId }) {
             } else {
                 const r = await pedir('', {
                     method: 'POST',
-                    body: JSON.stringify({ nombre: `TikTok ${new Date().toLocaleDateString('es-AR')}`, instanceId }),
+                    body: JSON.stringify({ nombre: `${nombre} ${new Date().toLocaleDateString('es-AR')}`, instanceId, provider }),
                 });
                 await iniciarQr(r.accountId);
             }
@@ -108,9 +108,9 @@ export default function UnifyportConnect({ instanceId }) {
     return (
         <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 text-sm text-slate-200 space-y-3">
             <div>
-                <p className="text-xs font-black uppercase tracking-widest text-blue-400">TikTok vía UnifyPort</p>
+                <p className="text-xs font-black uppercase tracking-widest text-blue-400">{nombre} vía UnifyPort</p>
                 <p className="text-xs text-slate-400 mt-1">
-                    Vinculá tu cuenta de TikTok escaneando un QR. No requiere revisión de TikTok.
+                    Vinculá tu cuenta escaneando un QR (UnifyPort). No requiere revisión de la plataforma.
                 </p>
             </div>
 
@@ -148,7 +148,7 @@ export default function UnifyportConnect({ instanceId }) {
 
             {!qr && !conectada && (
                 <button onClick={conectar} disabled={ocupado} className="w-full py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50">
-                    {ocupado ? 'Conectando...' : necesitaReauth ? 'Reconectar con QR' : 'Conectar TikTok con QR'}
+                    {ocupado ? 'Conectando...' : necesitaReauth ? `Reconectar ${nombre} con QR` : `Conectar ${nombre} con QR`}
                 </button>
             )}
 
