@@ -61,7 +61,12 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
     const tenantId = tenantDe(req);
-    const { nombre, instanceId, authMode } = req.body || {};
+    const { nombre, instanceId, authMode, provider } = req.body || {};
+    // 14 dic 2026: el alta era solo TikTok. UnifyPort soporta X, Facebook,
+    // WhatsApp, Telegram, LINE y Zalo con el mismo transporte (adapter y
+    // webhook ya son agnosticos); lo unico que faltaba era elegir el canal.
+    const PROVEEDORES = ['tiktok', 'x', 'twitter', 'facebook', 'whatsapp', 'telegram', 'line', 'zalo', 'whatsapp-protocol'];
+    const proveedor = PROVEEDORES.includes(String(provider || '').toLowerCase()) ? String(provider).toLowerCase() : 'tiktok';
     if (!tenantId) return res.status(401).json({ error: 'sin_tenant' });
     if (!nombre) return res.status(400).json({ error: 'falta_nombre' });
     if (!instanceId) return res.status(400).json({ error: 'falta_instanceId' });
@@ -77,6 +82,7 @@ router.post('/', async (req, res) => {
         const creada = await unifyport.crearCuenta({
             nombre,
             authMode: authMode === 'session' ? 'session' : 'qrcode',
+            provider: proveedor,
         });
         const cuenta = creada?.data || creada;
         const accountId = cuenta?.id || cuenta?.account_id;
@@ -87,7 +93,7 @@ router.post('/', async (req, res) => {
                 tenant_id: tenantId,
                 instance_id: instanceId,
                 account_id: accountId,
-                provider: 'tiktok',
+                provider: proveedor,
                 status: cuenta?.status || 'pending_auth',
                 created_at: new Date().toISOString(),
             }, { onConflict: 'account_id' });
