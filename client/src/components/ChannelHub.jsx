@@ -15,6 +15,7 @@ import TikTokConnect from './TikTokConnect';
 import UnifyportConnect from './UnifyportConnect';
 import TelnyxSmsConnect from './TelnyxSmsConnect';
 import ZernioConnect from './ZernioConnect';
+import YCloudConnect from './YCloudConnect';
 
 const CHANNELS = [
   {
@@ -137,6 +138,15 @@ const CHANNELS = [
     color: '#12b7f5',
     status: 'available',
     tag: 'Tencent API',
+  },
+  {
+    id: 'ycloud',
+    name: 'YCloud (WhatsApp oficial)',
+    desc: 'WhatsApp Business App Coexistence via YCloud, sin verificacion de Meta. Tambien vende saldo prepago.',
+    icon: '📱',
+    color: '#10b981',
+    status: 'available',
+    tag: 'WhatsApp oficial',
   },
   {
     id: 'telnyx',
@@ -371,6 +381,18 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
   // Telegram/LINE) solo marcaba un flag sin comprar ningún número real.
   // TelnyxConnect es el flujo real: addon pago + compra real de número vía
   // la API de Telnyx.
+  if (activeChannel === 'ycloud') {
+      return (
+          <div>
+              <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
+              <YCloudConnect
+                  instanceId={instanceId}
+                  companyName={initialCompanyName || ''}
+              />
+          </div>
+      );
+  }
+
   if (activeChannel === 'telnyx') {
     return (
       <div>
