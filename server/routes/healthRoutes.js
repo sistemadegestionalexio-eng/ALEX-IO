@@ -8,8 +8,24 @@ const { redis } = require('../services/redisService');
 const { campaignQueue } = (() => { try { return require('../services/campaignQueueService'); } catch (e) { return { campaignQueue: null }; } })();
 
 // GET /health — liveness (liviano, Render lo llama cada 30s)
-router.get('/', (req, res) => {
-    res.json({ status: 'ok', uptime: Math.round(process.uptime()) });
+router.get('/', async (req, res) => {
+    // 13 dic 2026: agrega `db` SIN cambiar el status. `/health` es liveness
+    // (Render reinicia si falla), así que un timeout de base no puede tumbarlo
+    // -- pero sí tiene que informarse: el 13 dic la base no respondía y este
+    // endpoint decía "ok", así que nos enteramos por el cliente.
+    let db = false;
+    try {
+        const { supabase, isSupabaseEnabled } = require('../services/supabaseClient');
+        if (isSupabaseEnabled && supabase) {
+            const ping = supabase.from('business_settings').select('tenant_id').limit(1);
+            const timeout = new Promise((_, rechazar) => setTimeout(() => rechazar(new Error('timeout')), 3000));
+            const { error } = await Promise.race([ping, timeout]);
+            db = !error;
+        }
+    } catch (_) {
+        db = false;
+    }
+    res.json({ status: 'ok', uptime: Math.round(process.uptime()), db });
 });
 
 // GET /health/version — pedido 4 del dueño (12 dic 2026): un 200 en /health

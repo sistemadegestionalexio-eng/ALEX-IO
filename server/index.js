@@ -520,6 +520,17 @@ app.use('/', whiteLabelPublicRouter);
 // Unified JSON parser with rawBody capture for HMAC verification (Meta, TikTok, Binance)
 app.use('/api/webhooks/mercadopago', express.json(), require('./routes/mercadopagoWebhook'));
 
+// 13 dic 2026: contador por endpoint, para saber quién genera el volumen sin
+// depender de pg_stat_statements (que se resetea con cada reinicio de la base).
+const contadoresPorRuta = new Map();
+app.use((req, _res, next) => {
+    try {
+        const clave = `${req.method} ${req.path}`;
+        contadoresPorRuta.set(clave, (contadoresPorRuta.get(clave) || 0) + 1);
+    } catch (_) { /* nunca romper una request por el contador */ }
+    next();
+});
+
 app.use(express.json({
   limit: '10mb',
   verify: (req, res, buf) => {
@@ -1352,6 +1363,10 @@ app.get('/api/status', (req, res) => {
         uptime_seconds: Math.floor(process.uptime()),
         redis: redisHealth,
         memory_mb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+        top_endpoints: [...contadoresPorRuta.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 15)
+            .map(([ruta, hits]) => ({ ruta, hits })),
     });
 });
 
