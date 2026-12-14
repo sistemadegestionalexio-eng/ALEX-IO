@@ -39,6 +39,26 @@ async function cuentaDelTenant(accountId, tenantId) {
     return data || null;
 }
 
+// Lista de cuentas del tenant: la UI la usa para saber si ya hay una conexión
+// y en qué estado, sin tener que recordar el accountId en el navegador.
+router.get('/', async (req, res) => {
+    const tenantId = tenantDe(req);
+    if (!tenantId) return res.status(401).json({ error: 'sin_tenant' });
+    if (!isSupabaseEnabled || !db()) return res.json({ cuentas: [] });
+    try {
+        const { data, error } = await db()
+            .from('unifyport_accounts')
+            .select('account_id, instance_id, provider, status, requiere_reauth, runtime_status, authorized_at')
+            .eq('tenant_id', tenantId)
+            .order('created_at', { ascending: false });
+        if (error) throw error;
+        return res.json({ cuentas: data || [] });
+    } catch (err) {
+        logError(`[UnifyPort] Lista falló: ${err.message}`);
+        return res.status(502).json({ error: 'unifyport_error' });
+    }
+});
+
 router.post('/', async (req, res) => {
     const tenantId = tenantDe(req);
     const { nombre, instanceId, authMode } = req.body || {};
