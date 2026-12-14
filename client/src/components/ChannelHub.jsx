@@ -12,6 +12,7 @@ import EmailConnect from './EmailConnect';
 import MetaConnect from './MetaConnect';
 import Dialog360Connect from './Dialog360Connect';
 import TikTokConnect from './TikTokConnect';
+import UnifyportConnect from './UnifyportConnect';
 import TelnyxSmsConnect from './TelnyxSmsConnect';
 import ZernioConnect from './ZernioConnect';
 
@@ -340,7 +341,15 @@ const ChannelHub = ({ instanceId, initialCompanyName }) => {
     return (
       <div>
         <BackButton onClick={() => setActiveChannel(null)} label="Volver al Centro de Canales" />
-        <TikTokConnect />
+        <div className="space-y-4">
+            {/* 14 dic 2026: el camino que funciona hoy (QR, sin revision de TikTok). */}
+            <UnifyportConnect />
+            <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3">
+                El conector oficial de TikTok Business de abajo requiere que TikTok apruebe la app.
+                Mientras eso no pase, usa el QR de arriba.
+            </div>
+            <TikTokConnect />
+        </div>
       </div>
     );
   }
