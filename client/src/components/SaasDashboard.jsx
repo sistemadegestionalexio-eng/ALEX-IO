@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import UsoDeMensajes from './UsoDeMensajes';
 import { 
   LayoutDashboard, 
   Bot, 
@@ -703,6 +704,8 @@ const SaasDashboard = ({ isTeamMember = false, isCloserMode = false }) => {
 
         {/* Main Content */}
         <main style={LAYOUT.mainPadding}>
+            {/* 14 dic 2026: contador de mensajes visible desde el dashboard. */}
+            <div className="mb-4"><UsoDeMensajes /></div>
           {renderContent()}
         </main>
       </div>
