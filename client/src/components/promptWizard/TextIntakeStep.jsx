@@ -1,5 +1,6 @@
-import React from 'react';
-import { Sparkles, Loader2, ArrowRight } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Sparkles, Loader2, ArrowRight, Mic, Square, Paperclip } from 'lucide-react';
+import { getAuthHeaders } from '../../api';
 
 // 12 dic 2026 -- entrada natural del Prompt Wizard (pedido explícito del
 // dueño: "agregamos una capa que entienda lo que quiere el lead y lo
@@ -12,8 +13,88 @@ import { Sparkles, Loader2, ArrowRight } from 'lucide-react';
 export default function TextIntakeStep({
     text, onTextChange,
     loading, error, clarifyingQuestion, rawIntent,
-    onSubmit, onSkip, onContinueToWizard
+    onSubmit, onSkip, onContinueToWizard,
+    instanceId,
 }) {
+    const [recording, setRecording] = useState(false);
+    const [transcribing, setTranscribing] = useState(false);
+    const [voiceError, setVoiceError] = useState(null);
+    const [ragNote, setRagNote] = useState(null);
+    const mediaRecorderRef = useRef(null);
+    const chunksRef = useRef([]);
+    const fileInputRef = useRef(null);
+
+    const puedeGrabar = typeof window !== 'undefined'
+        && typeof window.MediaRecorder !== 'undefined'
+        && Boolean(navigator.mediaDevices?.getUserMedia);
+
+    // Los dos caminos (grabar o subir un archivo) terminan en el mismo POST.
+    const subirAudio = async (blob) => {
+        if (!blob || blob.size < 1000) {
+            setVoiceError('La grabación quedó muy corta, probá de nuevo.');
+            return;
+        }
+        setVoiceError(null);
+        setRagNote(null);
+        setTranscribing(true);
+        try {
+            const form = new FormData();
+            form.append('audio', blob, 'nota-de-voz.webm');
+            if (instanceId) form.append('instanceId', instanceId);
+            // fetch crudo SIN Content-Type: el browser arma el boundary.
+            const resp = await fetch('/api/saas/prompt-wizard/voice-intake', {
+                method: 'POST',
+                headers: { ...getAuthHeaders() },
+                body: form,
+            });
+            const datos = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+                setVoiceError(datos.error || 'No pudimos procesar el audio.');
+                return;
+            }
+            const transcrito = (datos.text || '').trim();
+            if (transcrito) onTextChange(text ? `${text} ${transcrito}` : transcrito);
+            if (datos.ragIngested) setRagNote('📚 Guardado en la base de conocimiento');
+        } catch (e) {
+            setVoiceError('No pudimos procesar el audio.');
+        } finally {
+            setTranscribing(false);
+        }
+    };
+
+    const empezarGrabacion = async () => {
+        setVoiceError(null);
+        setRagNote(null);
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const rec = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+            chunksRef.current = [];
+            rec.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
+            rec.onstop = async () => {
+                stream.getTracks().forEach((t) => t.stop());
+                setRecording(false);
+                await subirAudio(new Blob(chunksRef.current, { type: 'audio/webm' }));
+            };
+            mediaRecorderRef.current = rec;
+            rec.start();
+            setRecording(true);
+        } catch (e) {
+            setVoiceError('No pudimos acceder al micrófono. Revisá los permisos del navegador.');
+        }
+    };
+
+    const detenerGrabacion = () => {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+            mediaRecorderRef.current.stop();
+        }
+    };
+
+    const onArchivo = (e) => {
+        const file = e.target.files?.[0];
+        if (file) subirAudio(file);
+        e.target.value = '';
+    };
+
     return (
         <div className="flex flex-col gap-4">
             <div className="text-center">
@@ -52,6 +133,43 @@ export default function TextIntakeStep({
                         className="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 resize-none"
                         disabled={loading}
                     />
+
+                    {/* Voz: grabar acá o subir un audio ya grabado. La
+                        transcripción se AGREGA al texto; no se auto-envía. */}
+                    <div className="flex items-center gap-2">
+                        {puedeGrabar && (
+                            <button
+                                type="button"
+                                onClick={recording ? detenerGrabacion : empezarGrabacion}
+                                disabled={loading || transcribing}
+                                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-50 ${recording ? 'bg-red-600 hover:bg-red-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'}`}
+                            >
+                                {recording ? <Square size={14} /> : <Mic size={14} />}
+                                {recording ? 'Detener' : 'Hablar'}
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            disabled={loading || transcribing || recording}
+                            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-50"
+                        >
+                            <Paperclip size={14} /> Subir audio
+                        </button>
+                        <input ref={fileInputRef} type="file" accept="audio/*" className="hidden" onChange={onArchivo} />
+                        {transcribing && (
+                            <span className="flex items-center gap-1.5 text-xs text-slate-400">
+                                <Loader2 size={14} className="animate-spin" /> Transcribiendo...
+                            </span>
+                        )}
+                    </div>
+
+                    {voiceError && (
+                        <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg p-3">{voiceError}</p>
+                    )}
+                    {ragNote && (
+                        <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-2">{ragNote}</p>
+                    )}
 
                     {clarifyingQuestion && (
                         <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3">

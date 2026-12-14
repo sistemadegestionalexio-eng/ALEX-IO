@@ -473,7 +473,8 @@ export default function PromptWizard({ onClose, onPromptGenerated, instanceName,
                             onSubmit={handleTextIntakeSubmit}
                             onSkip={() => setTextIntakeSkipped(true)}
                             onContinueToWizard={() => setTextIntakeSkipped(true)}
-                        />
+                    instanceId={instanceId}
+                />
                     ) : isReviewStep ? (
                         <ReviewStep answers={answers} generating={generating} onGenerate={handleGenerate} />
                     ) : (

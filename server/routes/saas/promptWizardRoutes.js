@@ -6,6 +6,13 @@ const express = require('express');
 const router = express.Router();
 
 const alexBrain = require('../../services/alexBrain');
+const multer = require('multer');
+const ragService = require('../../services/ragService');
+const { verifyInstanceOwnership } = require('../../services/whatsapp/instanceOwnership');
+
+// Mismo límite que knowledgeRoutes.js (10 MB): una nota de voz o un archivo
+// de audio puede pesar más que un mensaje corto de webchat.
+const voiceIntakeUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 const {
     savePromptVersion,
     listPromptVersions,
@@ -491,6 +498,67 @@ function matchOption(text, table) {
     return null;
 }
 
+// 14 dic 2026 (pedido del dueño): en el Paso 1 del Prompt Wizard la persona
+// puede hablar o subir un audio. La transcripción pre-llena el formulario Y,
+// si ya hay bot, se guarda en la base de conocimiento del bot (RAG).
+//
+// La ingesta a RAG es best-effort: en el onboarding típico el bot todavía no
+// existe, así que sin instanceId (o si no es del tenant) se devuelve la
+// transcripción y NO se ingesta -- eso no es un error, es el caso normal.
+// Dependencias del endpoint en un objeto inyectable: los tests las reemplazan
+// (require.cache no siempre llega al modulo que las pide).
+const voiceIntakeDeps = {
+    transcribeAudio: (buffer) => alexBrain.transcribeAudio(buffer),
+    ingestDocument: (tenantId, instanceId, nombre, texto) => ragService.ingestDocument(tenantId, instanceId, nombre, texto),
+    verifyInstanceOwnership: (instanceId, tenantId) => verifyInstanceOwnership(instanceId, tenantId),
+};
+
+async function voiceIntakeHandler(req, res) {
+    try {
+        const tenantId = req.tenant?.id;
+        if (!tenantId) return res.status(403).json({ error: 'Autorización requerida' });
+        if (!req.file) return res.status(400).json({ error: 'No se recibió audio' });
+
+        const { instanceId } = req.body || {};
+
+        let transcription;
+        try {
+            const result = await voiceIntakeDeps.transcribeAudio(req.file.buffer);
+            transcription = (result.text || '').trim();
+        } catch (err) {
+            console.error('❌ Error transcribiendo audio del wizard:', err.message);
+            return res.status(502).json({ error: 'No pudimos transcribir el audio, probá escribir o grabar de nuevo' });
+        }
+
+        if (!transcription || transcription.length < 10) {
+            return res.status(400).json({ error: 'No se entendió suficiente texto en el audio, probá de nuevo' });
+        }
+
+        let ragIngested = false;
+        if (instanceId && await voiceIntakeDeps.verifyInstanceOwnership(instanceId, tenantId)) {
+            try {
+                // El nombre lleva timestamp A PROPÓSITO: ingestDocument borra
+                // los chunks con el mismo documentName, así que con un nombre
+                // fijo cada nota nueva pisaría la anterior. Con timestamp,
+                // cada nota queda como entrada acumulable.
+                const documentName = `Nota de voz ${new Date().toISOString().replace('T', ' ').slice(0, 19)}.txt`;
+                await voiceIntakeDeps.ingestDocument(tenantId, instanceId, documentName, transcription);
+                ragIngested = true;
+            } catch (ragErr) {
+                console.warn('⚠️ No se pudo ingestar la nota de voz en RAG:', ragErr.message);
+                // No bloquea: el pre-llenado del wizard sigue valiendo.
+            }
+        }
+
+        return res.json({ success: true, text: transcription, ragIngested });
+    } catch (err) {
+        console.error('❌ Error en voice-intake del Prompt Wizard:', err.message);
+        res.status(500).json({ error: safeError(err, 'No se pudo procesar el audio') });
+    }
+}
+
+router.post('/voice-intake', voiceIntakeUpload.single('audio'), voiceIntakeHandler);
+
 router.post('/from-text', async (req, res) => {
     try {
         const tenantId = req.tenant?.id;
@@ -771,3 +839,5 @@ router.patch('/prompt-versions/:instanceId/:versionId/archive', async (req, res)
 });
 
 module.exports = router;
+module.exports.voiceIntakeHandler = voiceIntakeHandler;
+module.exports.voiceIntakeDeps = voiceIntakeDeps;
