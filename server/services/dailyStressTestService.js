@@ -273,93 +273,6 @@ async function runVoiceAgentTest() {
     });
 }
 
-// --- TEST: auditoría de publicaciones reales del Agente de Moltbook ---
-// 21 octubre 2026: hallazgo real -- 2 comentarios quedaron marcados
-// 'posted' en moltbook_agent_queue (la API de Moltbook respondió 2xx)
-// pero nunca aparecieron de verdad en el hilo (confirmado navegando
-// directo a los posts). Mismo patrón que el resto de este archivo:
-// reusa la misma verificación que ya corre al aprobar un ítem
-// (verifyCommentIsLive, moltbookAgentService.js) pero de forma
-// retroactiva/diaria, para detectar un "fantasma" que el dueño no vio
-// en el momento -- nunca publica ni modifica nada, solo re-consulta
-// Moltbook y, si confirma la ausencia, deja la advertencia en el ítem
-// real de la cola (la misma que vería en SuperAdmin si lo hubiera
-// aprobado hoy).
-async function runMoltbookPublishAuditTest() {
-    if (!(process.env.MOLTBOOK_API_KEY || '').trim()) {
-        return { ok: null, checked: 0, ghosts: [], error: 'MOLTBOOK_API_KEY no configurada -- agente de Moltbook apagado' };
-    }
-    try {
-        const moltbookAgentService = require('./moltbookAgentService');
-        const { data, error } = await supabase
-            .from('moltbook_agent_queue')
-            .select('id, item_type, target_post_id, target_post_title, draft_content, error_message')
-            .eq('status', 'posted')
-            .in('item_type', ['comment', 'reply'])
-            .not('target_post_id', 'is', null)
-            // 28 octubre 2026: ventana ampliada de 48hs a 14 días -- la de 48hs
-            // causaba que items publicados hace >48hs dejaran de re-chequearse
-            // PARA SIEMPRE, incluso si el comentario desaparecía del hilo real
-            // días después (confirmado con 5 items reales: `error_message`
-            // seguía en null después de 3 corridas de auditoría manual sin
-            // aparecer en el hilo, porque esta query ya no los traía). 14 días
-            // sigue evitando revisar hilos realmente viejos/archivados (motivo
-            // original de la ventana corta), pero le da margen real a una
-            // remoción tardía del lado de Moltbook para ser detectada.
-            .gte('resolved_at', new Date(Date.now() - 14 * 24 * 3600000).toISOString())
-            .limit(20);
-        if (error) throw error;
-
-        // 21 octubre 2026: ya NO filtramos `.is('error_message', null)` --
-        // un ítem marcado fantasma en una corrida anterior se vuelve a
-        // chequear (puede haber sido demora de indexado, no una pérdida
-        // real), y si sigue ausente se encola UN solo reintento automático
-        // -- nunca se publica directo desde este cron (eso rompería la
-        // regla dura de este archivo: solo resolveMoltbookQueueItem(id,
-        // 'approve'), llamado por un humano, puede publicar algo real). El
-        // reintento queda pendiente en moltbook_agent_queue -- mismo panel
-        // de SuperAdmin de siempre, el dueño lo aprueba cuando quiere, sin
-        // que nadie le mande un mail ni tenga que "intervenir" para que el
-        // sistema note el problema.
-        const ghosts = [];
-        for (const item of data || []) {
-            const isLive = await moltbookAgentService.verifyCommentIsLive(item.target_post_id, item.draft_content);
-            if (isLive !== false) {
-                // Visible ahora (quizás fue demora de indexado) -- si había
-                // quedado marcado fantasma antes, se limpia la advertencia.
-                if (item.error_message) {
-                    await supabase.from('moltbook_agent_queue').update({ error_message: null }).eq('id', item.id);
-                }
-                continue;
-            }
-
-            ghosts.push({ id: item.id, title: item.target_post_title });
-            const alreadyRetried = (item.error_message || '').includes('Reintento encolado');
-            if (alreadyRetried) continue; // ya se encoló un reintento antes -- no duplicar
-
-            const queued = await moltbookAgentService._internal.queueDraft({
-                itemType: item.item_type,
-                targetPostId: item.target_post_id,
-                targetPostTitle: item.target_post_title,
-                draftContent: item.draft_content,
-                rationale: `Reintento automático -- el comentario original (ítem ${item.id}) quedó marcado 'posted' por la API pero nunca apareció en el hilo real. Mismo contenido, pendiente de tu aprobación.`
-            });
-            await supabase
-                .from('moltbook_agent_queue')
-                .update({
-                    error_message: queued
-                        ? `La API confirmó la publicación, pero el comentario no aparece en el hilo real. Reintento encolado (ítem ${queued.id}) -- revisar en SuperAdmin.`
-                        : 'La API confirmó la publicación, pero el comentario no aparece en el hilo real -- no se pudo encolar el reintento automático, revisar manualmente.'
-                })
-                .eq('id', item.id);
-        }
-        return { ok: ghosts.length === 0, checked: (data || []).length, ghosts, error: null };
-    } catch (e) {
-        console.warn('⚠️ [DailyStressTest] Auditoría de publicaciones de Moltbook falló:', e.message);
-        return { ok: null, checked: 0, ghosts: [], error: e.message };
-    }
-}
-
 // --- TEST 3: frustración/handoff (determinístico, sin juez) ---
 async function runFrustrationHandoffTest() {
     const { generateResponse } = require('./alexBrain');
@@ -391,11 +304,6 @@ function buildAlertEmail(row) {
         problems.push(`🔧 ${persistentlyFailing.join(', ')} lleva ${PERSISTENT_FAILURE_DAYS}+ días seguidos fallando (no un blip transitorio) -- probablemente el ID del modelo configurado quedó inválido o fue retirado por el proveedor. Revisar y, si hace falta, actualizar server/config/aiModels.js.`);
     }
     if ((row.raw_details?.low_balance_providers || []).length) problems.push(`💳 Saldo de IA por acabarse: ${row.raw_details.low_balance_providers.join(', ')} -- revisar en SuperAdmin -> Salud del Sistema -> Créditos de IA.`);
-    // 21 octubre 2026: los "fantasmas" de Moltbook NUNCA van en este email --
-    // pedido explícito del dueño ("no quiero que llegue a ningun mail...no
-    // vayas mas por esa ruta"). El sistema se auto-corrige encolando un
-    // reintento real en moltbook_agent_queue (ver runMoltbookPublishAuditTest)
-    // -- el dueño lo revisa cuando quiere desde SuperAdmin, nunca por push.
 
     const text = `Test de estrés diario de ALEX IO -- estado: ${row.overall_status.toUpperCase()}\n\n${problems.join('\n')}\n\nVer historial completo en SuperAdmin -> Salud del Sistema.`;
     const html = `<h2>Test de estrés diario -- ${row.overall_status.toUpperCase()}</h2><ul>${problems.map(p => `<li>${p}</li>`).join('')}</ul><p>Ver historial completo en SuperAdmin -> Salud del Sistema.</p>`;
@@ -431,14 +339,6 @@ async function runDailyStressTest() {
         console.warn('⚠️ [DailyStressTest] Test del pipeline de voz falló:', e.message);
         voiceAgent = { ok: false, latency_ms: null, error: e.message };
     }
-    let moltbookAudit = { ok: null, checked: 0, ghosts: [], error: 'no corrido' };
-    try {
-        moltbookAudit = await runMoltbookPublishAuditTest();
-    } catch (e) {
-        console.warn('⚠️ [DailyStressTest] Auditoría de Moltbook falló:', e.message);
-        moltbookAudit = { ok: null, checked: 0, ghosts: [], error: e.message };
-    }
-
     const downConfiguredProviders = Object.values(aiProviders).filter(p => p.configured && !p.available).length;
     const totalConfiguredProviders = Object.values(aiProviders).filter(p => p.configured).length;
 
@@ -472,8 +372,6 @@ async function runDailyStressTest() {
         voiceAgent.ok === false ||
         downConfiguredProviders > 0 ||
         lowBalanceProviders.length > 0
-        // moltbookAudit.ghosts ya NO empuja el status a 'degraded' -- ver nota
-        // en buildAlertEmail(). Sigue guardado en raw_details para historial.
     ) {
         overallStatus = 'degraded';
     }
@@ -488,7 +386,7 @@ async function runDailyStressTest() {
         frustration_handoff_ok: frustrationOk,
         overall_status: overallStatus,
         alert_sent: false,
-        raw_details: { hallucination_transcript: hallucination.transcript || null, voice_agent: voiceAgent, low_balance_providers: lowBalanceProviders, persistently_failing_providers: persistentlyFailingProviders, moltbook_publish_audit: moltbookAudit }
+        raw_details: { hallucination_transcript: hallucination.transcript || null, voice_agent: voiceAgent, low_balance_providers: lowBalanceProviders, persistently_failing_providers: persistentlyFailingProviders }
     };
 
     let alertSent = false;
@@ -519,7 +417,6 @@ module.exports = {
     runLatencyTest,
     runFrustrationHandoffTest,
     runVoiceAgentTest,
-    runMoltbookPublishAuditTest,
     checkAiProvidersHealth,
     checkSupabaseLatency,
     checkRedisLatency,

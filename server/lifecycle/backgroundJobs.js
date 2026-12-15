@@ -170,20 +170,9 @@ setTimeout(() => startCourseReminderProcessor(300000), 40000);
         console.error('❌ Failed to start WhatsApp group CSV export processor:', groupCsvErr.message);
     }
 
-    // Moltbook (moltbook.com) desactivado 10 dic 2026 a pedido explícito del
-    // dueño -- "no lo usamos, no dio resultado". Las tablas que esperaba
-    // (moltbook_agent_queue, autores bloqueados) tampoco se migraron nunca
-    // (ver los "¿falta correr 68_MOLTBOOK_AGENT_QUEUE.sql?" repetidos en los
-    // logs), así que este processor venía reintentando cada 5 min contra
-    // tablas inexistentes sin ningún resultado real. No borrado -- si se
-    // quiere retomar, es descomentar este bloque (y correr esas migraciones).
-    //
-    // try {
-    //     const { startMoltbookAgentProcessor } = require('../services/moltbookAgentService');
-    //     startMoltbookAgentProcessor(5 * 60 * 1000);
-    // } catch (moltbookErr) {
-    //     console.error('❌ Failed to start Moltbook agent processor:', moltbookErr.message);
-    // }
+    // Moltbook: desvinculado por completo de ALEX IO el 15 dic 2026 (ver
+    // C:\Users\Admin2\Documents\ALEXIO-Moltbook-Archive -- código y
+    // migraciones archivados ahí, no se borraron las tablas de Supabase).
 
     // Watchdog de salud de Supabase (Fase 1, 10 dic 2026 -- incidente de Disk
     // IO Budget agotado, ver dbWatchdogService.js). Va al final a propósito:

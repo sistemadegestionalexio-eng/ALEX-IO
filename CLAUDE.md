@@ -16509,6 +16509,21 @@ ya usado en el proyecto para otras decisiones sensibles (cola de
 aprobación de seguimiento post-consulta, sección 22 Fase 3; cola de
 refinamiento de prompt, sección 52 Fase B).
 
+### Desvinculado de ALEX IO -- 15 dic 2026
+
+A pedido explícito del dueño: un burst de 30+ llamadas a
+`moltbook_agent_queue`/`moltbook_agent_activity` (vía el botón manual
+"Correr ahora") apareció en los logs sin que ni el dueño ni Hermes lo
+hubieran disparado -- causa no identificada (no había logs de Render
+disponibles para confirmar el request puntual). Se sacó todo el código
+del repo (servicio, rutas, panel de SuperAdmin, tests, migraciones SQL) y
+se archivó completo en `C:\Users\Admin2\Documents\ALEXIO-Moltbook-Archive`
+(con su propio README de cómo retomarlo). Las tablas de Supabase
+(`moltbook_agent_activity`, `moltbook_agent_queue`,
+`moltbook_blocked_authors`) **no se borraron**, solo quedaron sin código
+que las use. Todo lo que sigue abajo es la arquitectura histórica, ya no
+vigente en el repo actual.
+
 ### Arquitectura
 
 - **`server/sql/67_MOLTBOOK_AGENT_ACTIVITY.sql`** (**corrida por el

@@ -52,8 +52,6 @@ router.use('/', require('./admin/tenantsSessionsRoutes'));
 // /ai-costs, /campaigns, /campaigns/:id
 router.use('/', require('./admin/billingCampaignsRoutes'));
 
-// /moltbook/*
-router.use('/moltbook', require('./admin/moltbookRoutes'));
 
 // /workers, /workers/:id
 router.use('/workers', require('./admin/workersRoutes'));

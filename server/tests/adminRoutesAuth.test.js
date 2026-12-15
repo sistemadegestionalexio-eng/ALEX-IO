@@ -74,7 +74,7 @@ async function get(app, urlPath, token) {
 const SUPERADMIN_TOKEN = () => signToken({ tenantId: 'admin_1', email: 'admin@alexio.online', role: 'SUPERADMIN' });
 const TENANT_TOKEN = () => signToken({ tenantId: 'tenant_normal', email: 'cliente@x.com', role: 'OWNER' });
 
-for (const routePath of ['/api/admin/workers', '/api/admin/moltbook/queue', '/api/admin/tenants']) {
+for (const routePath of ['/api/admin/workers', '/api/admin/tenants']) {
     test(`GET ${routePath} -- sin token rechaza con 401`, async () => {
         const app = buildApp();
         const { status } = await get(app, routePath, null);
@@ -94,16 +94,6 @@ test('GET /api/admin/workers -- token SUPERADMIN real pasa la auth y llega al ha
     assert.equal(status, 200);
     assert.equal(body.success, true);
     assert.equal(body.data[0].id, 'worker-01');
-});
-
-test('GET /api/admin/moltbook/queue -- token SUPERADMIN real pasa la auth (llega al sub-router de moltbook)', async () => {
-    const app = buildApp();
-    const { status } = await get(app, '/api/admin/moltbook/queue', SUPERADMIN_TOKEN());
-    // No se mockeó moltbookAgentService -- puede fallar en el handler real
-    // (500) o responder según el servicio real, pero NUNCA 401/403: lo que
-    // importa acá es confirmar que pasó la auth y llegó al sub-router.
-    assert.notEqual(status, 401);
-    assert.notEqual(status, 403);
 });
 
 test('GET /api/admin/tenants -- token SUPERADMIN real pasa la auth (llega al sub-router de tenants/sesiones)', async () => {
