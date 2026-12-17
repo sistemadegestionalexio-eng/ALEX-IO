@@ -1,0 +1,7 @@
+
+# 16 dic 2026: client/.env.local (placeholder de pruebas locales,
+# fakeproject.supabase.co) quedo horneado en el build de produccion porque
+# Vite lo prioriza sobre .env.production y nada lo excluia del build context.
+# Solo .env.local se excluye aqui -- .env.production SI debe llegar al
+# build, es donde viven los valores reales para la imagen de produccion.
+client/.env.local
