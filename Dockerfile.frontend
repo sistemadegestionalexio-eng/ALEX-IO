@@ -2,7 +2,13 @@
 FROM node:20-alpine AS builder
 WORKDIR /app
 COPY client/package*.json ./
-RUN npm ci
+# `npm ci` respeta ciegamente qué binarios opcionales marcó el lockfile para
+# cada plataforma; si el lockfile se generó en un SO distinto a este
+# contenedor (Alpine/musl), a veces omite el binario nativo de Rollup que
+# sí hace falta acá y el build revienta con MODULE_NOT_FOUND
+# (bug conocido de npm, https://github.com/npm/cli/issues/4828).
+# `npm install` vuelve a resolver los opcionales contra la plataforma real.
+RUN npm install
 COPY client/ ./
 RUN npm run build
 

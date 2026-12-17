@@ -23,6 +23,21 @@ Sin estas 3 cosas hechas de antemano, el RTO real vuelve a ser de horas, sin imp
 
 ---
 
+## 🔄 Política: worker comprometido, sospechoso o en una plataforma no confiable => se reemplaza, no se repara
+
+**Decisión del dueño (16 dic 2026), para que cualquier encargado sepa qué hacer sin tener que preguntar:**
+
+Si un worker queda comprometido (hackeado), en una plataforma en la que ya no confiamos (ej. suspendido/bloqueado por el proveedor), o simplemente corriendo código viejo sin forma clara de actualizarlo en caliente — **la respuesta estándar es tratarlo como si hubiera sido un hackeo real:**
+
+1. **Ese worker queda apagado para siempre.** No se intenta revivirlo, no se le paga al proveedor para reactivarlo, no se confía en él de nuevo.
+2. **Se crea un worker nuevo, con los parches/fixes aplicados, en infraestructura que controlamos** (hoy: DigitalOcean) — build desde `main` actualizado, nunca copiando el estado del worker viejo.
+3. **Se sube y se verifica que esté sano de forma aislada antes de recibir tráfico real.**
+4. **El archivo/evidencia del worker viejo (configs, dumps, etc.) no se borra hasta que el worker nuevo esté realmente activo y sirviendo tráfico real** — recién ahí se limpia, nunca antes (para tener algo a lo que volver si el nuevo falla).
+
+Precedente real que generó esta política: el 16 dic 2026, Render suspendió todos los servicios Node de la cuenta por agotar el pool de 750hs gratis compartidas. En vez de pagar para reactivarlos, se los dio de baja definitivamente y se migró el tráfico a droplets nuevos de DigitalOcean con el código al día (ver log de la prueba de continuidad en 0.6, y la Fase 1 de la migración real abajo).
+
+---
+
 ## 🛑 FASE 0: PREPARACIÓN (hacer esto ahora, no durante un incidente)
 
 Esta fase es la que realmente determina si los 45 minutos son ciertos. Nada de lo de abajo es opcional si el objetivo de RTO es en serio.
@@ -145,6 +160,31 @@ clickear nada bajo presión:
 node scripts/cloudflare-dns.js update api.alexio.online <nueva-ip-del-droplet>
 ```
 
+**🔑 Política (16 dic 2026): los records de `alexio.online` y
+`www.alexio.online` van por IP (tipo A), nunca por nombre de proveedor
+(tipo CNAME).**
+
+Hallazgo del corte real a worker-03 de hoy: ambos records estaban como
+CNAME apuntando a `whatsapp-fullstack-1-yjao.onrender.com` (el hostname
+que Render asigna a ese servicio específico). Eso ata el dominio a un
+proveedor concreto — para mover el tráfico a cualquier otro lado (otro
+droplet, otro datacenter, otro proveedor) hay que depender de que ese
+hostname exista y resuelva, en vez de simplemente apuntar a la IP que
+sea. Se cambiaron los dos records de CNAME a **A** apuntando directo a
+`142.93.90.64` (worker-03), con proxy de Cloudflare (nube naranja)
+activado igual que antes. De ahora en adelante, cualquier migración de
+worker (DigitalOcean, otro datacenter, lo que sea) solo requiere
+actualizar la IP del record A — nunca crear un CNAME nuevo hacia el
+hostname del proveedor de turno.
+
+Nota relacionada: con la nube naranja de Cloudflare activada, el modo
+SSL/TLS tiene que ser **"Flexible"** mientras el origen (el droplet) no
+tenga certificado propio para el dominio pelado — si se sube a "Full"
+sin certificado real en el origen, Cloudflare no puede conectar
+(521/525). Pendiente: subir a "Full" con un Origin CA Certificate de
+Cloudflare cuando haya tiempo, para cifrar también el tramo
+Cloudflare↔droplet.
+
 ### 0.5 — Backup independiente, fuera de Supabase (defensa en profundidad real)
 PITR vive *dentro* de la infraestructura de Supabase — no protege si la cuenta de Supabase es comprometida o el proyecto se pierde a nivel proveedor. Para ese escenario específico:
 
@@ -193,6 +233,28 @@ estrictamente más seguro que el cron en el droplet.
 
 ### 0.6 — Simulacro trimestral
 - [ ] Cada 3 meses: ejecutar el protocolo completo contra un entorno de prueba (droplet + proyecto Supabase descartables) y medir el tiempo real. Si tarda más de 45 minutos, esta fase 0 tiene algo mal hecho — corregir ahí, no bajar la promesa de RTO en silencio.
+
+#### Log — 16 dic 2026: prueba de continuidad en worker-03 (no es el simulacro trimestral completo)
+
+**Contexto:** Render tenía suspendidos `whatsapp-fullstack`, `saas-alex-io-v5` y `worker-feba` por agotamiento del pool de horas gratis (ver incidente del mismo día). Se aprovechó la ventana para probar si `worker-03` (DigitalOcean, capacidad adicional, no parte de un Load Balancer) podía actualizarse y volver a levantar sin afectar producción.
+
+**Hallazgo previo al test:** los contenedores `alexio-backend`/`alexio-frontend` de worker-03 ya estaban detenidos desde el 13 dic (salida limpia, código viejo). No había repo git en `/opt/alexio` — el despliegue real es por imagen Docker pre-armada (`docker save` → `scp` → `docker load`), no `git pull`.
+
+**Bug encontrado y corregido en el camino:** `Dockerfile.frontend` fallaba al buildear desde cero (`npm ci` no instalaba el binario nativo de Rollup para Alpine/musl — bug conocido de npm, [npm/cli#4828](https://github.com/npm/cli/issues/4828)). Cambiado a `npm install`. Este bug habría bloqueado cualquier build fresco del frontend, no solo este test.
+
+**Procedimiento ejecutado:**
+1. Build local de `alexio-backend`/`alexio-frontend` desde `main` (commit `6cd9eba`, incluye la desvinculación de Moltbook).
+2. `docker save` → tarball de 228MB → `scp` a worker-03.
+3. Completadas 12 variables de entorno nuevas que worker-03 no tenía (Jarbi, UniFyPort, Intent Compiler, Zernio OAuth, etc.) — sin tocar `WORKER_ID=worker-03` ni `PORT=3000`.
+4. `docker load` + `docker compose up -d` (sin rebuild, usando la imagen ya cargada).
+
+**Resultado:**
+- `alexio-backend`: `Up (healthy)` — pasó el healthcheck real (`/health/ready`, verifica Supabase + Redis + cola).
+- `alexio-frontend`: `Up`, responde 200 en el puerto 8080.
+- Confirmado 0 referencias a Moltbook en el código corriendo.
+- `alexio.online` (producción, servida vía Render/Cloudflare) respondió HTTP 200 antes, durante y después del proceso — cero impacto.
+
+**Aclaración importante — esto NO fue el simulacro de failover automático descrito en 0.1:** worker-03 es capacidad adicional, no un segundo nodo detrás de un DO Load Balancer (ese Load Balancer con 2 droplets, descrito arriba, todavía no existe en la práctica — solo el Terraform en `infra/` que lo crearía). Lo que se probó y confirmó es: **worker-03 puede actualizarse a código actual y recuperarse sano sin tocar ni afectar producción.** El simulacro real de "cae un droplet y el otro sigue sirviendo tráfico sin intervención" requiere primero construir el Load Balancer de 0.1.
 
 ---
 
