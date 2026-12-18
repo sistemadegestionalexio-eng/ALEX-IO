@@ -256,6 +256,24 @@ estrictamente más seguro que el cron en el droplet.
 
 **Aclaración importante — esto NO fue el simulacro de failover automático descrito en 0.1:** worker-03 es capacidad adicional, no un segundo nodo detrás de un DO Load Balancer (ese Load Balancer con 2 droplets, descrito arriba, todavía no existe en la práctica — solo el Terraform en `infra/` que lo crearía). Lo que se probó y confirmó es: **worker-03 puede actualizarse a código actual y recuperarse sano sin tocar ni afectar producción.** El simulacro real de "cae un droplet y el otro sigue sirviendo tráfico sin intervención" requiere primero construir el Load Balancer de 0.1.
 
+#### Log — 18 dic 2026: migración real a cuenta nueva de Render (simulacro no planeado, forzado por el agotamiento de horas gratis)
+
+**Contexto:** la cuenta vieja de Render (`alexiosystems-del`) tiene el pool de 750h gratis agotado hasta el **1/1/27**. En vez de esperar, el dueño decidió abrir una cuenta nueva (`sistemadegestionalexio-eng`) con un repo nuevo (`github.com/sistemadegestionalexio-eng/ALEX-IO`) para no perder tiempo de producción, usando esto como simulacro real de recovery.
+
+**Procedimiento ejecutado:**
+1. Push de `main` (commit `6cd9eba`) al repo nuevo — bloqueado primero por permisos (repo privado, cuenta de GitHub distinta a la que uso yo); resuelto agregando `alexiosystems-del` como colaborador.
+2. Dueño creó manualmente el servicio backend (`ALEX-IO`, Node) en la cuenta nueva de Render, apuntando al repo nuevo — **no vía el Blueprint `render.yaml`** (que además tiene la URL del backend viejo hardcodeada en el servicio estático; no se usó esta vez, pero queda pendiente corregirlo si se usa Blueprint a futuro).
+3. Verificado el backend nuevo sano: `https://alex-io-6uoh.onrender.com/health` → `{"status":"ok","db":true}`.
+4. **Decisión del dueño:** no migrar el sitio estático del frontend a la cuenta nueva todavía — el static site de la cuenta vieja (`whatsapp-fullstack-1`) sigue funcionando (los sitios estáticos de Render no consumen el pool de horas que se agotó, solo los web services). Se optó por repuntar sus 2 env vars (`VITE_API_URL`, `VITE_RENDER_BACKEND_URL`) al backend nuevo y dejar que Render rebuildee solo.
+5. Verificado el bundle del frontend reconstruido: tiene horneado `alex-io-6uoh.onrender.com`, confirmando que ya le pega al backend nuevo.
+
+**Resultado:** cadena completa (frontend en cuenta vieja → backend en cuenta nueva) funcionando, sin esperar al reset del 1/1/27. **Tiempo real del cambio de env vars + rebuild del static site: ~20 segundos** (confirmado por el dueño).
+
+**Pendiente de esta migración (no cerrado):**
+- Sitio estático del frontend sigue en la cuenta vieja — migrarlo a la cuenta nueva cuando no haya presión de tiempo, para no depender de ninguna cuenta de Render vieja.
+- Intent Compiler (microservicio separado, también caído por el mismo apagón) **todavía no migrado** — pendiente ubicar su repo fuente antes de poder desplegarlo en la cuenta nueva.
+- `worker-feba` (Render, partner FEBA) sigue sin migrar.
+
 ---
 
 ## 🚨 FASE 1: DECLARACIÓN DE EMERGENCIA (Minuto 0 al 3)
