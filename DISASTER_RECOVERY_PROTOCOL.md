@@ -269,9 +269,10 @@ estrictamente más seguro que el cron en el droplet.
 
 **Resultado:** cadena completa (frontend en cuenta vieja → backend en cuenta nueva) funcionando, sin esperar al reset del 1/1/27. **Tiempo real del cambio de env vars + rebuild del static site: ~20 segundos** (confirmado por el dueño).
 
+**Intent Compiler migrado el mismo día (18 dic 2026):** repo fuente ubicado (`alexiosystems-del/intent-compiler`, público — Render puede desplegar directo desde ahí sin reconectar cuenta de GitHub). Desplegado como servicio Docker nuevo en la cuenta nueva (`intent-compiler-p4n9.onrender.com`). Se generó un `INTENT_COMPILER_SERVICE_KEY` nuevo (compartido entre este servicio y el backend de ALEX IO) y se cargó en ambos lados. **Bug propio encontrado en el camino:** el archivo con la key generada vía `openssl rand -hex | tr -d '\n'` dejaba un `\r` (CR) suelto al final (típico al generar en Git Bash sobre Windows) — `tr -d '\n'` no lo limpia, solo el `\n`. Causó `401 unauthorized` dos rondas seguidas hasta diagnosticarlo con `xxd`. Fix: generar con `printf '%s' "$(openssl rand -hex N)"` en vez de pipear a `tr`. Verificado con una llamada real a `/v1/compile` — pipeline completo (extractor Claude Haiku → defaults → gatekeeper → dialecto) funcionando end-to-end.
+
 **Pendiente de esta migración (no cerrado):**
 - Sitio estático del frontend sigue en la cuenta vieja — migrarlo a la cuenta nueva cuando no haya presión de tiempo, para no depender de ninguna cuenta de Render vieja.
-- Intent Compiler (microservicio separado, también caído por el mismo apagón) **todavía no migrado** — pendiente ubicar su repo fuente antes de poder desplegarlo en la cuenta nueva.
 - `worker-feba` (Render, partner FEBA) sigue sin migrar.
 
 ---
