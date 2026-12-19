@@ -8,7 +8,9 @@
     "dev": "node index.js",
     "lint": "node --check index.js middleware/auth.js services/whatsappSaas.js services/alexBrain.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
-    "hubspot:check": "node scripts/check-hubspot-connection.js"
+    "hubspot:check": "node scripts/check-hubspot-connection.js",
+    "migrate:status": "node scripts/migrate.js status",
+    "migrate": "node scripts/migrate.js apply --apply"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
@@ -37,6 +39,7 @@
     "openai": "^4.24.1",
     "pdf-parse": "^2.4.5",
     "pdfkit": "^0.19.1",
+    "pg": "^8.23.1",
     "pino": "^8.17.2",
     "qrcode": "^1.5.3",
     "rate-limit-redis": "^4.0.1",
