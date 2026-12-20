@@ -51,21 +51,24 @@ const BillingTab = () => {
       if (plansData && plansData.plans) {
         setPlans(plansData.plans);
       } else {
-        // Fallback plans configuration
+        // Fallback plans configuration -- mismos límites que server/config/plans.js
+        // (la fuente de verdad real), para que el fallback nunca muestre un
+        // número distinto al que el backend aplica de verdad.
         setPlans([
-          { key: 'starter', name: 'Starter', limit: 1500, price_usd: 39, price_ars: 39000, description: 'Ideal para pequeños negocios que quieren automatizar su atención.' },
-          { key: 'pro', name: 'Pro', limit: 15000, price_usd: 147, price_ars: 147000, popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
-          { key: 'enterprise', name: 'Enterprise', limit: 40000, price_usd: 297, price_ars: 297000, description: 'Solución premium para agencias y grandes empresas.' }
+          { key: 'starter', name: 'Starter', limit: 3000, price_usd: 39, price_ars: 39000, description: 'Ideal para pequeños negocios que quieren automatizar su atención.' },
+          { key: 'pro', name: 'Pro', limit: 30000, price_usd: 147, price_ars: 147000, popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
+          { key: 'enterprise', name: 'Enterprise', limit: 50000, price_usd: 297, price_ars: 297000, description: 'Solución premium para agencias y grandes empresas.' }
         ]);
       }
     } catch (err) {
       console.error('[BillingTab] Error loading billing details:', err.message);
       setError('No se pudo cargar la información de facturación.');
-      // Load fallback plans anyway to ensure UI doesn't break
+      // Load fallback plans anyway to ensure UI doesn't break -- mismos
+      // límites que server/config/plans.js (la fuente de verdad real).
       setPlans([
-        { key: 'starter', name: 'Starter', limit: 1500, price_usd: 39, price_ars: 39000, description: 'Ideal para pequeños negocios que quieren automatizar su atención.' },
-        { key: 'pro', name: 'Pro', limit: 15000, price_usd: 147, price_ars: 147000, popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
-        { key: 'enterprise', name: 'Enterprise', limit: 40000, price_usd: 297, price_ars: 297000, description: 'Solución premium para agencias y grandes empresas.' }
+        { key: 'starter', name: 'Starter', limit: 3000, price_usd: 39, price_ars: 39000, description: 'Ideal para pequeños negocios que quieren automatizar su atención.' },
+        { key: 'pro', name: 'Pro', limit: 30000, price_usd: 147, price_ars: 147000, popular: true, description: 'La máquina de ventas completa con IA profunda y RAG.' },
+        { key: 'enterprise', name: 'Enterprise', limit: 50000, price_usd: 297, price_ars: 297000, description: 'Solución premium para agencias y grandes empresas.' }
       ]);
     } finally {
       setLoading(false);
