@@ -111,6 +111,20 @@ const OPENAI_TO_DEEPGRAM_VOICE = {
 const DEFAULT_DEEPGRAM_VOICE = OPENAI_TO_DEEPGRAM_VOICE.onyx;
 
 /**
+ * 25 dic 2026: la voz nueva (Deepgram) se termina de implementar en
+ * paralelo, pero el lanzamiento del 30/12 NO depende de que
+ * DEEPGRAM_API_KEY esté configurada en producción -- hoy no hay clientes
+ * usando llamadas de voz. Apagado por defecto: mientras esté en `false`,
+ * los 8 call sites de voz siguen con tts-1/whisper-1/gpt-4o-mini-tts
+ * (el comportamiento de ANTES de esta migración) -- esos modelos no se
+ * retiran hasta el 06/01 y 26/02/2027, después del 30/12, así que es
+ * seguro dejarlos como default hasta validar Deepgram con tranquilidad.
+ * Prender con DEEPGRAM_VOICE_ENABLED=true cuando esté lista la key y se
+ * haya probado.
+ */
+const DEEPGRAM_VOICE_ENABLED = process.env.DEEPGRAM_VOICE_ENABLED === 'true';
+
+/**
  * Listas de fallback reusables -- mismo patrón "Claude primero, OpenAI de
  * respaldo [, DeepSeek como tercero]" que estaba duplicado a mano en 7+
  * archivos antes de llmProviderCaller.js (ver ese archivo para el
@@ -154,4 +168,4 @@ const QUICK_COST_PER_1K = {
     [MODELS.OPENROUTER]: 0.0003
 };
 
-module.exports = { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K, OPENAI_TO_DEEPGRAM_VOICE, DEFAULT_DEEPGRAM_VOICE };
+module.exports = { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K, OPENAI_TO_DEEPGRAM_VOICE, DEFAULT_DEEPGRAM_VOICE, DEEPGRAM_VOICE_ENABLED };

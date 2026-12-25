@@ -15,7 +15,7 @@ const axios = require('axios');
 const { spawn } = require('child_process');
 const { supabase, supabaseAdmin } = require('../supabaseClient');
 const { callSequentialFallback } = require('../llmProviderCaller');
-const { FALLBACK_CHAINS, OPENAI_TO_DEEPGRAM_VOICE, DEFAULT_DEEPGRAM_VOICE } = require('../../config/aiModels');
+const { FALLBACK_CHAINS, OPENAI_TO_DEEPGRAM_VOICE, DEFAULT_DEEPGRAM_VOICE, DEEPGRAM_VOICE_ENABLED } = require('../../config/aiModels');
 const { isWolfConfigured, callWolfTurn, confirmWolfApproval } = require('./wolfClient');
 
 const db = () => supabaseAdmin || supabase;
@@ -41,6 +41,24 @@ const JARBI_VOICE = process.env.JARBI_VOICE || 'cedar';
 
 async function generateSpeechMp3(text) {
     if (!text) return null;
+    // 25 dic 2026: voz nueva (Deepgram) en paralelo detrás de
+    // DEEPGRAM_VOICE_ENABLED (apagado por defecto, ver aiModels.js) -- el
+    // lanzamiento no depende de tener DEEPGRAM_API_KEY en producción.
+    if (!DEEPGRAM_VOICE_ENABLED) {
+        const apiKey = (process.env.OPENAI_KEY || process.env.OPENAI_API_KEY || '').trim();
+        if (!apiKey) return null;
+        try {
+            const res = await axios.post(
+                'https://api.openai.com/v1/audio/speech',
+                { model: 'gpt-4o-mini-tts', input: text.slice(0, 4000), voice: JARBI_VOICE, response_format: 'mp3' },
+                { headers: { Authorization: `Bearer ${apiKey}` }, responseType: 'arraybuffer', timeout: 20000 }
+            );
+            return Buffer.from(res.data);
+        } catch (err) {
+            console.warn('⚠️ [OwnerAssistant] TTS de Jarbi falló (sigue solo con texto):', err.message);
+            return null;
+        }
+    }
     try {
         const { synthesizeWithDeepgram } = require('../adapters/deepgram');
         const deepgramVoiceId = OPENAI_TO_DEEPGRAM_VOICE[JARBI_VOICE.toLowerCase()] || DEFAULT_DEEPGRAM_VOICE;

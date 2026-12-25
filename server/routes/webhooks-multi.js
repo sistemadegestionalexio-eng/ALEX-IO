@@ -681,31 +681,51 @@ router.post('/webchat/voice', voiceUpload.single('audio'), async (req, res) => {
         const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
         const fs = require('fs');
         const path = require('path');
+        const { MODELS, DEEPGRAM_VOICE_ENABLED } = require('../config/aiModels');
         const tmpPath = path.join(__dirname, `../_voice_tmp_${Date.now()}.webm`);
         fs.writeFileSync(tmpPath, req.file.buffer);
         try {
-            try {
-                const { transcribeWithDeepgram } = require('../services/adapters/deepgram');
-                const result = await transcribeWithDeepgram(tmpPath, 'es');
-                if (result) {
-                    transcription = result;
-                    logInfo(`[Webchat Voice] Deepgram transcription: "${transcription}"`);
-                }
-            } catch (deepgramErr) {
-                logError('[Webchat Voice] Deepgram failed, probando gpt-4o-mini-transcribe:', deepgramErr.message);
+            // 25 dic 2026: voz nueva (Deepgram) en paralelo detrás de
+            // DEEPGRAM_VOICE_ENABLED (apagado por defecto) -- el lanzamiento
+            // no depende de tener DEEPGRAM_API_KEY en producción. Mientras
+            // esté apagado, sigue igual que antes con whisper-1 directo.
+            if (!DEEPGRAM_VOICE_ENABLED) {
                 if (OPENAI_KEY && OPENAI_KEY.length > 10) {
                     const OpenAI = require('openai');
                     const openai = new OpenAI({ apiKey: OPENAI_KEY });
-                    const { MODELS } = require('../config/aiModels');
                     const result = await openai.audio.transcriptions.create({
                         file: fs.createReadStream(tmpPath),
-                        model: MODELS.OPENAI_TRANSCRIBE,
+                        model: MODELS.OPENAI_WHISPER,
                         language: 'es'
                     });
                     transcription = result.text || transcription;
-                    logInfo(`[Webchat Voice] gpt-4o-mini-transcribe transcription: "${transcription}"`);
+                    logInfo(`[Webchat Voice] Whisper transcription: "${transcription}"`);
+                }
+            } else {
+                try {
+                    const { transcribeWithDeepgram } = require('../services/adapters/deepgram');
+                    const result = await transcribeWithDeepgram(tmpPath, 'es');
+                    if (result) {
+                        transcription = result;
+                        logInfo(`[Webchat Voice] Deepgram transcription: "${transcription}"`);
+                    }
+                } catch (deepgramErr) {
+                    logError('[Webchat Voice] Deepgram failed, probando gpt-4o-mini-transcribe:', deepgramErr.message);
+                    if (OPENAI_KEY && OPENAI_KEY.length > 10) {
+                        const OpenAI = require('openai');
+                        const openai = new OpenAI({ apiKey: OPENAI_KEY });
+                        const result = await openai.audio.transcriptions.create({
+                            file: fs.createReadStream(tmpPath),
+                            model: MODELS.OPENAI_TRANSCRIBE,
+                            language: 'es'
+                        });
+                        transcription = result.text || transcription;
+                        logInfo(`[Webchat Voice] gpt-4o-mini-transcribe transcription: "${transcription}"`);
+                    }
                 }
             }
+        } catch (whisperErr) {
+            logError('[Webchat Voice] Transcripción falló:', whisperErr.message);
         } finally {
             if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
         }
