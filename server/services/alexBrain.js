@@ -61,7 +61,7 @@ const { trackAIUsage } = require('./aiCostTracker');
 const circuitBreaker = require('./circuitBreaker');
 const { withTrace } = require('./observability');
 const { callOpenAI: llmCallOpenAI, callDeepSeek: llmCallDeepSeek, callSequentialFallback: llmCallSequentialFallback, stripJsonFences: llmStripJsonFences } = require('./llmProviderCaller');
-const { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K } = require('../config/aiModels');
+const { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K, OPENAI_TO_DEEPGRAM_VOICE, DEFAULT_DEEPGRAM_VOICE } = require('../config/aiModels');
 const memoryService = (() => { try { return require('./memoryService'); } catch(e) { return { getMemories: async () => [], saveMemory: async () => {} }; } })();
 const contextAssembler = (() => { try { return require('./contextAssembler'); } catch(e) { return { assemble: async () => '' }; } })();
 const { upsertLeadPro } = (() => { try { return require('./crmProService'); } catch(e) { return { upsertLeadPro: async () => {} }; } })();
@@ -1390,41 +1390,36 @@ Devuelve SOLO JSON:
     if (isAudio && responseText) {
         let audioGenerated = false;
 
-        // Try OpenAI TTS First (Current Default)
-        // NOTE: TTS uses its own circuit breaker key ('OPENAI_TTS') separate from LLM ('OPENAI')
-        // so that LLM failures don't silence the voice engine.
-        if (openai && !deadKeys.has('OPENAI_TTS')) {
+        // 23 dic 2026: OpenAI tts-1 -> Deepgram Aura-2 (tts-1 se apaga 06/01/2027,
+        // ver aiModels.js). Circuit breaker key renombrada OPENAI_TTS ->
+        // DEEPGRAM_TTS, mismo criterio (separada de la de LLM) para que una
+        // caída del chat no silencie la voz y viceversa.
+        const { synthesizeWithDeepgram } = require('./adapters/deepgram');
+        if (!deadKeys.has('DEEPGRAM_TTS')) {
             try {
                 const validOpenAiVoices = ['nova', 'shimmer', 'echo', 'onyx', 'fable', 'alloy', 'ash', 'sage', 'coral'];
                 let selectedVoice = botConfig.voice || 'onyx';
                 if (!validOpenAiVoices.includes(selectedVoice.toLowerCase())) {
-                    console.warn(`⚠️ [${botName}] Voz elegida ('${selectedVoice}') no es válida para OpenAI. Usando 'onyx' por defecto.`);
+                    console.warn(`⚠️ [${botName}] Voz elegida ('${selectedVoice}') no es válida. Usando 'onyx' por defecto.`);
                     selectedVoice = 'onyx';
                 }
+                const deepgramVoiceId = OPENAI_TO_DEEPGRAM_VOICE[selectedVoice.toLowerCase()] || DEFAULT_DEEPGRAM_VOICE;
 
-                console.log(`🎙️ [${botName}] Generando Audio OpenAI (${selectedVoice})...`);
-                const mp3 = await openai.audio.speech.create({
-                    model: 'tts-1',
-                    voice: selectedVoice.toLowerCase(),
-                    input: responseText.slice(0, 3500),
-                    response_format: 'mp3'
-                });
-                result.audioBuffer = Buffer.from(await mp3.arrayBuffer());
-                result.audioMime = 'audio/mp4';
+                console.log(`🎙️ [${botName}] Generando Audio Deepgram (${selectedVoice} -> ${deepgramVoiceId})...`);
+                result.audioBuffer = await synthesizeWithDeepgram(responseText, deepgramVoiceId);
+                result.audioMime = 'audio/mpeg';
                 audioGenerated = true;
-                console.log(`✅ Audio OpenAI generado (${result.audioBuffer.length} bytes).`);
+                console.log(`✅ Audio Deepgram generado (${result.audioBuffer.length} bytes).`);
             } catch (err) {
                 const statusCode = err.status || err.response?.status;
                 const errMsg = err.message || String(err);
-                console.error(`❌ [${botName}] OpenAI TTS Error (${statusCode}):`, errMsg);
+                console.error(`❌ [${botName}] Deepgram TTS Error (${statusCode}):`, errMsg);
                 if (statusCode === 401 || statusCode === 429 || /quota|billing|credit/i.test(errMsg)) {
-                    markProviderDead('OPENAI_TTS', `TTS Error: ${errMsg}`);
+                    markProviderDead('DEEPGRAM_TTS', `TTS Error: ${errMsg}`);
                 }
             }
-        } else if (!openai) {
-            console.warn(`⚠️ [${botName}] TTS omitido: OpenAI client no inicializado (falta OPENAI_API_KEY).`);
         } else {
-            console.warn(`⚠️ [${botName}] TTS omitido: OPENAI_TTS marcado como muerto por circuit breaker.`);
+            console.warn(`⚠️ [${botName}] TTS omitido: DEEPGRAM_TTS marcado como muerto por circuit breaker.`);
         }
 
         // Fallback or Alternative: MiniMax TTS
@@ -1806,8 +1801,8 @@ async function transcribeAudioViaGemini(audioBuffer) {
 }
 
 /**
- * Transcribe un archivo de audio real -- Whisper (OpenAI) primero, con
- * respaldo real en Gemini si Whisper falla o no está configurado.
+ * Transcribe un archivo de audio real -- Deepgram primero, con respaldo
+ * real en Gemini si Deepgram falla o no está configurado.
  *
  * 21 octubre 2026 (CLAUDE.md sección 121/138): antes esto dependía 100%
  * de OpenAI -- si caía (rate limit, sin crédito, lo que sea), cualquier
@@ -1818,23 +1813,26 @@ async function transcribeAudioViaGemini(audioBuffer) {
  * los DOS fallan -- este cambio reduce cuántas veces se llega a ese caso,
  * no cambia el contrato de la función (sigue tirando una excepción si
  * ningún proveedor responde).
+ *
+ * 23 dic 2026: Whisper (OpenAI) -> Deepgram (whisper-1 se retira
+ * 26/02/2027, ver aiModels.js). Circuit breaker key 'OPENAI' -> 'DEEPGRAM'
+ * para esta función -- la key 'OPENAI' la siguen usando el chat y otros
+ * callers de este archivo, no corresponde pisarla acá.
  */
 async function transcribeAudio(audioBuffer) {
-    if (openai) {
+    if (circuitBreaker.isAvailable('DEEPGRAM')) {
+        const { transcribeWithDeepgram } = require('./adapters/deepgram');
         const tmpFilePath = path.join(os.tmpdir(), `audio_${Date.now()}.ogg`);
         try {
-            // Whisper requires a file, so we write the buffer to a temp file
             fs.writeFileSync(tmpFilePath, audioBuffer);
-            const transcription = await openai.audio.transcriptions.create({
-                file: fs.createReadStream(tmpFilePath),
-                model: MODELS.OPENAI_WHISPER,
-                response_format: 'text' // Returns a raw string directly
-            });
-            circuitBreaker.recordSuccess('OPENAI');
-            return { text: transcription, provider: 'openai' };
+            // Sin `language` -- mismo comportamiento que tenía Whisper acá
+            // (auto-detección, ver adapters/deepgram.js).
+            const transcription = await transcribeWithDeepgram(tmpFilePath, null);
+            circuitBreaker.recordSuccess('DEEPGRAM');
+            return { text: transcription, provider: 'deepgram' };
         } catch (err) {
-            console.error('❌ [STT] Whisper (OpenAI) falló, probando el respaldo de Gemini:', err.message);
-            circuitBreaker.recordFailure('OPENAI', err.message);
+            console.error('❌ [STT] Deepgram falló, probando el respaldo de Gemini:', err.message);
+            circuitBreaker.recordFailure('DEEPGRAM', err.message);
         } finally {
             if (fs.existsSync(tmpFilePath)) {
                 fs.unlinkSync(tmpFilePath);
@@ -1853,7 +1851,7 @@ async function transcribeAudio(audioBuffer) {
         }
     }
 
-    throw new Error('Ningún proveedor de STT disponible (OpenAI Whisper y Gemini fallaron o no están configurados).');
+    throw new Error('Ningún proveedor de STT disponible (Deepgram y Gemini fallaron o no están configurados).');
 }
 
 // --- SHADOW COMPLIANCE AUDITOR (Claude Sonnet 5, con fallback a OpenAI) ---
@@ -2061,15 +2059,14 @@ async function generateTTS(text, voice = 'onyx') {
     if (voice.startsWith('minimax-')) {
         return await callMiniMaxTTS(text, voice);
     }
-    // OpenAI TTS
-    if (!OPENAI_KEY) throw new Error('OpenAI key not configured for TTS');
-    const openaiClient = new OpenAI({ apiKey: OPENAI_KEY });
-    const mp3 = await openaiClient.audio.speech.create({
-        model: 'tts-1',
-        voice: voice,
-        input: text.substring(0, 4096)
-    });
-    return Buffer.from(await mp3.arrayBuffer());
+    // 23 dic 2026: tts-1 -> Deepgram Aura-2 (OpenAI retira tts-1/gpt-4o-mini-tts
+    // el 06/01/2027; el reemplazo oficial, gpt-realtime-2.1-mini, no soporta
+    // este endpoint REST, exigiría websocket -- ver aiModels.js). `voice` sigue
+    // siendo un nombre de OpenAI ('onyx', 'nova', etc.) porque así lo tienen
+    // guardado los tenants en Supabase -- se traduce acá, nadie más se entera.
+    const { synthesizeWithDeepgram } = require('./adapters/deepgram');
+    const deepgramVoiceId = OPENAI_TO_DEEPGRAM_VOICE[voice.toLowerCase()] || DEFAULT_DEEPGRAM_VOICE;
+    return await synthesizeWithDeepgram(text, deepgramVoiceId);
 }
 
 // 21 agosto 2026: diagnóstico real de por qué una nota de voz de un

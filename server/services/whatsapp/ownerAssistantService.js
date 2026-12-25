@@ -15,7 +15,7 @@ const axios = require('axios');
 const { spawn } = require('child_process');
 const { supabase, supabaseAdmin } = require('../supabaseClient');
 const { callSequentialFallback } = require('../llmProviderCaller');
-const { FALLBACK_CHAINS } = require('../../config/aiModels');
+const { FALLBACK_CHAINS, OPENAI_TO_DEEPGRAM_VOICE, DEFAULT_DEEPGRAM_VOICE } = require('../../config/aiModels');
 const { isWolfConfigured, callWolfTurn, confirmWolfApproval } = require('./wolfClient');
 
 const db = () => supabaseAdmin || supabase;
@@ -27,27 +27,24 @@ const db = () => supabaseAdmin || supabase;
  * `sock` porque YA lo tenemos -- no hace falta la vuelta HTTP por
  * /api/saas/messages/send-voice, esa ruta queda para callers sin acceso
  * directo al socket, ej. Wolf mandando un mensaje proactivo).
- * `gpt-4o-mini-tts` está deprecado (shutdown anunciado 6 ene 2027) pero
- * sigue activo hoy y es el único modelo real soportado por
- * /v1/audio/speech -- confirmado contra la doc oficial de OpenAI, 13 nov
- * 2026. Reusa OPENAI_KEY, ya cargada para la traducción de
- * messagingRoutes.js -- no hace falta una key nueva.
+ * 23 dic 2026: gpt-4o-mini-tts se retira 6 ene 2027 (confirmado contra
+ * developers.openai.com/api/docs/deprecations) y su reemplazo oficial,
+ * gpt-realtime-2.1-mini, NO soporta /v1/audio/speech (exige websocket) --
+ * migrado a Deepgram Aura-2 (mismo proveedor que el resto de TTS del
+ * proyecto, ver config/aiModels.js).
  */
 const JARBI_VOICE_REPLIES_ENABLED = process.env.JARBI_VOICE_REPLIES_ENABLED !== 'false';
 // 'cedar' -- voz más nueva y de mejor calidad de OpenAI (grave, cálida), mejor
 // encaje para un asistente tipo Jarvis que 'onyx'. Override con JARBI_VOICE.
+// Traducida a Deepgram vía OPENAI_TO_DEEPGRAM_VOICE (config/aiModels.js).
 const JARBI_VOICE = process.env.JARBI_VOICE || 'cedar';
 
 async function generateSpeechMp3(text) {
-    const apiKey = (process.env.OPENAI_KEY || process.env.OPENAI_API_KEY || '').trim();
-    if (!apiKey || !text) return null;
+    if (!text) return null;
     try {
-        const res = await axios.post(
-            'https://api.openai.com/v1/audio/speech',
-            { model: 'gpt-4o-mini-tts', input: text.slice(0, 4000), voice: JARBI_VOICE, response_format: 'mp3' },
-            { headers: { Authorization: `Bearer ${apiKey}` }, responseType: 'arraybuffer', timeout: 20000 }
-        );
-        return Buffer.from(res.data);
+        const { synthesizeWithDeepgram } = require('../adapters/deepgram');
+        const deepgramVoiceId = OPENAI_TO_DEEPGRAM_VOICE[JARBI_VOICE.toLowerCase()] || DEFAULT_DEEPGRAM_VOICE;
+        return await synthesizeWithDeepgram(text, deepgramVoiceId);
     } catch (err) {
         console.warn('⚠️ [OwnerAssistant] TTS de Jarbi falló (sigue solo con texto):', err.message);
         return null;

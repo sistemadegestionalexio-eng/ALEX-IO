@@ -7,6 +7,7 @@ const express = require('express');
 const router = express.Router();
 
 const alexBrain = require('../../services/alexBrain');
+const { MODELS } = require('../../config/aiModels');
 const { supabase, isSupabaseEnabled } = require('../../services/supabaseClient');
 const { activeSessions, clientConfigs } = require('../../services/whatsapp/whatsappRuntimeState');
 const { forbidIfNotOwner } = require('../../services/whatsapp/ownershipGuard');
@@ -190,7 +191,7 @@ Reglas:
                     // Si no se tradujo con Gemini (no había key o falló), intentamos OpenAI
                     if (!aiTranslatedText && OPENAI_KEY) {
                         const aiRes = await axios.post('https://api.openai.com/v1/chat/completions', {
-                            model: 'gpt-4o-mini',
+                            model: MODELS.OPENAI_CHAT,
                             messages: [{ role: 'user', content: prompt }],
                             temperature: 0.1
                         }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 4000 });

@@ -1,5 +1,6 @@
 const { supabase: supabaseAnon, supabaseAdmin } = require('./supabaseClient');
 const OpenAI = require('openai');
+const { MODELS } = require('../config/aiModels');
 const HubspotService = require('./hubspotService');
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
@@ -150,9 +151,10 @@ Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
             // 14 nov 2026: gpt-3.5-turbo esta deprecado por OpenAI -- el
             // 404 "The model `gpt-3.5-turbo` has been deprecated" salia en
             // CADA conversacion, confirmado en los logs en vivo. gpt-4o-mini
-            // es el reemplazo rapido/barato estandar que ya usa el resto del
-            // proyecto (ver config/aiModels.js, OPENAI_CHAT).
-            model: 'gpt-4o-mini', // Rápido y barato para extracción
+            // fue el reemplazo rapido/barato estandar; 23 dic 2026, gpt-4o-mini
+            // se retira 14/01/2027 -> MODELS.OPENAI_CHAT ahora es gpt-6-luna
+            // (ver config/aiModels.js, OPENAI_CHAT).
+            model: MODELS.OPENAI_CHAT, // Rápido y barato para extracción
             messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: `Conversación:\n${recentHistory}` }

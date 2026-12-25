@@ -26,8 +26,15 @@ const { MODELS } = require('../config/aiModels');
 // ai_usage_logs que ya tengan ese nombre guardado.
 const COST_PER_1K = {
     // OpenAI
-    'gpt-4o':               { in: 0.005,    out: 0.015    },
-    [MODELS.OPENAI_CHAT]:   { in: 0.00015,  out: 0.0006   },
+    // 23 dic 2026: gpt-4o-mini/gpt-4o se retiran 14/01/2027 -> MODELS.OPENAI_CHAT
+    // ahora es gpt-6-luna. Se agrega OPENAI_CHAT_POWERFUL (gpt-6.1-terra) y
+    // OPENAI_CHAT_REASONING (gpt-6.2-sol); 'gpt-4o'/'gpt-4o-mini' quedan como
+    // claves literales para no romper el cálculo de filas históricas.
+    'gpt-4o':                       { in: 0.005,    out: 0.015    },
+    'gpt-4o-mini':                   { in: 0.00015,  out: 0.0006   },
+    [MODELS.OPENAI_CHAT]:            { in: 0.0001,   out: 0.0005   }, // gpt-6-luna: $0.10/$0.50 por millón
+    [MODELS.OPENAI_CHAT_POWERFUL]:   { in: 0.001,    out: 0.005    }, // gpt-6.1-terra: $1/$5 por millón
+    [MODELS.OPENAI_CHAT_REASONING]:  { in: 0.002,    out: 0.01     }, // gpt-6.2-sol: $2/$10 por millón
     'gpt-4-turbo':          { in: 0.01,     out: 0.03     },
     'gpt-3.5-turbo':        { in: 0.0005,   out: 0.0015   },
 

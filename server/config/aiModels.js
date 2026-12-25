@@ -20,6 +20,18 @@
  * la cascada entre proveedores sigue funcionando con los otros 3. Lo que
  * esto arregla es que YA NO HAGA FALTA acordarse de buscarlo en 6+
  * archivos cuando haya que actualizarlo.
+ *
+ * 23 dic 2026 -- migración de retiro de modelos OpenAI (gpt-4o/gpt-4o-mini
+ * se apagan 14/01/2027, confirmado contra platform.openai.com/docs/deprecations):
+ * OPENAI_CHAT pasa de 'gpt-4o-mini' a 'gpt-6-luna' (reemplazo oficial sugerido
+ * por OpenAI para ambos). OPENAI_CHAT_POWERFUL ('gpt-6.1-terra') es una
+ * entrada NUEVA -- antes no existía un tier "potente" de OpenAI en este
+ * catálogo, era solo 'gpt-4o' hardcodeado suelto en 2 archivos (interviewCoach.js
+ * vía aiRouter.js, UniversalRouter.js) que quedaron FUERA de este PR a propósito
+ * (ver conversación: alcance acotado a la cascada principal de ventas/WhatsApp).
+ * OPENAI_CHAT_REASONING ('gpt-6.2-sol') es la opción configurable para más
+ * razonamiento que pidió el dueño -- no tiene caller propio todavía, queda
+ * declarada acá para cuando modelResolver.js (Tarea 2) la necesite.
  */
 
 const MODELS = {
@@ -27,10 +39,16 @@ const MODELS = {
     CLAUDE: 'claude-sonnet-5',
     CLAUDE_FAST: 'claude-haiku-4-5',
 
-    // OpenAI
-    OPENAI_CHAT: 'gpt-4o-mini',
+    // OpenAI -- gpt-4o/gpt-4o-mini se retiran 14/01/2027.
+    OPENAI_CHAT: 'gpt-6-luna',
+    OPENAI_CHAT_POWERFUL: 'gpt-6.1-terra',
+    OPENAI_CHAT_REASONING: 'gpt-6.2-sol',
     OPENAI_EMBEDDING: 'text-embedding-3-small',
-    OPENAI_WHISPER: 'whisper-1',
+    // whisper-1 se retira 26/02/2027. Sin caller propio hoy (el único uso real
+    // de transcripción, webhooks-multi.js, pasa a Deepgram -- ver DEEPGRAM_STT
+    // abajo); se deja declarado por si hace falta un caller de transcripción
+    // directo a OpenAI más adelante.
+    OPENAI_TRANSCRIBE: 'gpt-4o-mini-transcribe',
 
     // DeepSeek (API compatible con el formato de OpenAI)
     DEEPSEEK: 'deepseek-chat',
@@ -52,8 +70,45 @@ const MODELS = {
     // que ofrece (Claude, GPT, Gemini, Llama, etc.) en vez de que acá se
     // hardcodee uno puntual -- es, literalmente, "configurar el router
     // para que busque ahí".
-    OPENROUTER: 'openrouter/auto'
+    OPENROUTER: 'openrouter/auto',
+
+    // Deepgram -- 23 dic 2026, reemplaza tts-1/gpt-4o-mini-tts (se apagan
+    // 06/01/2027) y whisper-1 (26/02/2027). Mismo precio que tts-1
+    // ($15/1M caracteres) pero sin fecha de apagado ni reescritura a
+    // websocket (gpt-realtime-2.1-mini, el reemplazo oficial de OpenAI
+    // para TTS, NO soporta el endpoint REST /v1/audio/speech -- confirmado
+    // contra developers.openai.com/docs/guides/text-to-speech, "isn't a
+    // supported model for /v1/audio/speech" -- exigiría reescribir a la
+    // Realtime API por websocket en 4 archivos). DEEPGRAM_STT sube de
+    // nova-2 (ya en uso en adapters/deepgram.js) a nova-3, más barato.
+    DEEPGRAM_TTS: 'aura-2',
+    DEEPGRAM_STT: 'nova-3'
 };
+
+/**
+ * Mapeo de voces OpenAI -> Deepgram Aura-2, por género/tono similar
+ * (ver developers.deepgram.com/docs/tts-models). Existe para que el campo
+ * `voice`/`botConfig.voice` que cada tenant ya tiene guardado en Supabase
+ * ('onyx', 'nova', etc.) siga funcionando sin pedirle a nadie que re-elija
+ * voz ni tocar la UI de selección de voz -- el tenant nunca se entera de
+ * que el proveedor cambió por debajo.
+ */
+const OPENAI_TO_DEEPGRAM_VOICE = {
+    onyx: 'aura-2-zeus-en',      // masculina, grave, confiable
+    nova: 'aura-2-thalia-en',    // femenina, enérgica, segura (voz más usada)
+    shimmer: 'aura-2-hera-en',   // femenina, suave, profesional
+    echo: 'aura-2-orion-en',     // masculina, cálida, calma
+    fable: 'aura-2-draco-en',    // masculina, narrativa (en-gb, como el original)
+    alloy: 'aura-2-arcas-en',    // neutra/natural
+    ash: 'aura-2-apollo-en',     // masculina, segura, casual
+    sage: 'aura-2-athena-en',    // femenina, calma, profesional/madura
+    coral: 'aura-2-phoebe-en',   // femenina, cálida, casual
+    // 23 dic 2026: 'cedar' no estaba en este mapeo -- lo usa la "voz de
+    // Jarbi" (ownerAssistantService.js), pedida explícitamente grave/cálida
+    // tipo Jarvis. Reusa el mismo target que 'onyx' (grave/confiable).
+    cedar: 'aura-2-zeus-en'
+};
+const DEFAULT_DEEPGRAM_VOICE = OPENAI_TO_DEEPGRAM_VOICE.onyx;
 
 /**
  * Listas de fallback reusables -- mismo patrón "Claude primero, OpenAI de
@@ -88,12 +143,15 @@ const QUICK_COST_PER_1K = {
     [MODELS.GEMINI]: 0.000075,
     [MODELS.MINIMAX]: 0.00010,
     [MODELS.DEEPSEEK]: 0.00014,
-    [MODELS.OPENAI_CHAT]: 0.00015,
+    // 23 dic 2026: gpt-6-luna cuesta $0.10/1M input (antes gpt-4o-mini,
+    // $0.15/1M) -- mismo criterio que el valor viejo: precio de INPUT
+    // por 1M, dividido 1000.
+    [MODELS.OPENAI_CHAT]: 0.0001,
     // 'openrouter/auto' no tiene costo fijo (depende de qué modelo elija
-    // su router) -- se usa un estimado conservador, similar a gpt-4o-mini,
+    // su router) -- se usa un estimado conservador, similar a gpt-6-luna,
     // solo para el budget check de selectModel(); el costo REAL registrado
     // en ai_usage_logs via trackAIUsage() no depende de este número.
     [MODELS.OPENROUTER]: 0.0003
 };
 
-module.exports = { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K };
+module.exports = { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K, OPENAI_TO_DEEPGRAM_VOICE, DEFAULT_DEEPGRAM_VOICE };

@@ -35,6 +35,7 @@ const alexBrain = require('../services/alexBrain');
 const { analyzeAndUpdateProfile, adaptResponse, setManualProfile } = require('../services/inclusiveProfileService');
 const { detectExplicitAccessibilityIntent, CONFIRMATION_MESSAGES } = require('../services/accessibilityIntent');
 const { trackAIUsage } = require('../services/aiCostTracker');
+const { MODELS } = require('../config/aiModels');
 const { redis: redisClient } = require('../services/redisService');
 const { logInfo, logError } = require('../utils/logger');
 
@@ -227,7 +228,7 @@ router.post('/', async (req, res) => {
                     tenantId,
                     instanceId: botConfig.id,
                     provider: 'openai',
-                    model: 'gpt-4o-mini',
+                    model: MODELS.OPENAI_CHAT,
                     tokensIn: Math.ceil(((botConfig.prompt || '') + text).length / 4),
                     tokensOut: Math.ceil(reply.length / 4)
                 });

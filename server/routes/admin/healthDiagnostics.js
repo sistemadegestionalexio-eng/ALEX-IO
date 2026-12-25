@@ -9,6 +9,7 @@ const express = require('express');
 const router = express.Router();
 const axios = require('axios');
 const { supabase, supabaseAdmin } = require('../../services/supabaseClient');
+const { MODELS } = require('../../config/aiModels');
 
 const isProd = process.env.NODE_ENV === 'production';
 const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fallback : (err?.message || fallback);
@@ -100,7 +101,7 @@ router.get('/test-ai-providers', async (req, res) => {
         try {
             const r = await axios.post(
                 'https://api.openai.com/v1/chat/completions',
-                { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'di ok' }] },
+                { model: MODELS.OPENAI_CHAT, messages: [{ role: 'user', content: 'di ok' }] },
                 { headers: { Authorization: `Bearer ${openaiKey}` }, timeout: 8000 }
             );
             const text = r.data.choices?.[0]?.message?.content;
