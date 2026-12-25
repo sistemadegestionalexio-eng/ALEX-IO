@@ -538,6 +538,53 @@ router.post('/paypal/webhook', async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// DLOCAL GO WEBHOOK  POST /api/payments/dlocal/webhook
+// dLocal Go manda SOLO { payment_id } -- hay que consultar el pago (GET)
+// para saber su status y order_id reales. Firma: HMAC-SHA256(secret,
+// apiKey + body crudo) -- sin fecha, ver services/dlocalService.js.
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/dlocal/webhook', async (req, res) => {
+    const dlocalService = require('../services/dlocalService');
+    if (!dlocalService.isEnabled()) return res.status(503).json({ error: 'dLocal not configured' });
+
+    const rawBody = req.rawBody ? req.rawBody.toString('utf-8') : JSON.stringify(req.body);
+    if (!dlocalService.verifyNotificationSignature(req.headers, rawBody)) {
+        console.warn('[DLOCAL] ❌ Firma de webhook inválida');
+        return res.status(401).json({ error: 'Invalid webhook signature' });
+    }
+
+    const { payment_id: paymentId } = req.body;
+    if (!paymentId) {
+        console.warn('[DLOCAL] Webhook sin payment_id:', JSON.stringify(req.body));
+        return res.status(200).json({ received: true });
+    }
+
+    try {
+        const payment = await dlocalService.getPayment(paymentId);
+        console.log(`[DLOCAL] Evento: ${payment.status} (${paymentId})`);
+
+        // order_id = ALEXIO_{tenantId}_{plan}_{timestamp} (misma convención
+        // que buildBinanceTradeNo más abajo en este archivo).
+        const match = /^ALEXIO_(.+)_(starter|pro|enterprise)_\d+$/.exec(payment.order_id || '');
+        if (!match) {
+            console.warn('[DLOCAL] order_id no reconocido:', payment.order_id);
+            return res.status(200).json({ received: true });
+        }
+        const [, tenantId, planKey] = match;
+
+        if (payment.status === 'PAID') {
+            await activatePlan(tenantId, planKey, 'dlocal', paymentId);
+        } else {
+            console.log(`[DLOCAL] Status ${payment.status} ignorado (no es PAID)`);
+        }
+        return res.status(200).json({ received: true });
+    } catch (err) {
+        console.error('[DLOCAL] Error procesando evento:', err.message);
+        return res.status(500).json({ error: 'Internal error' });
+    }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // BINANCE PAY WEBHOOK  POST /api/payments/binance/webhook
 // Docs: https://developers.binance.com/docs/binance-pay/api-order-notify
 // ─────────────────────────────────────────────────────────────────────────────
