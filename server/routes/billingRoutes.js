@@ -164,7 +164,7 @@ router.get('/plans', async (req, res) => {
 // tenant, ver CLAUDE.md) nunca debe poder cambiar de plan.
 router.post('/create-checkout-session', authenticateTenant, requireTenantOwner, async (req, res) => {
     try {
-        const { plan, provider } = req.body;
+        const { plan, provider, document, country } = req.body;
         const tenantId = req.tenant.id;
 
         const isAddon  = plan === 'webchat_addon';
@@ -242,6 +242,29 @@ router.post('/create-checkout-session', authenticateTenant, requireTenantOwner, 
             const order = await paypalService.createOrder({ plan, amount: amountUsd, tenantId });
             if (!order.approveUrl) return res.status(500).json({ error: 'PayPal no devolvió un link de aprobación' });
             return res.json({ url: order.approveUrl });
+
+        } else if (provider === 'dlocal') {
+            const dlocalService = require('../services/dlocalService');
+            if (!dlocalService.isEnabled()) return res.status(400).json({ error: 'dLocal no configurado' });
+            if (!document || !country) {
+                return res.status(400).json({ error: 'Para pagar con dLocal hace falta documento y país.' });
+            }
+            const amountUsd = isAddon ? 19 : realPlan.price_monthly;
+            // El payer necesita un nombre -- se reusa company_name (ya
+            // cargado en el alta del tenant) o, si falta, la parte local
+            // del email, para no agregar un campo nuevo al formulario.
+            const { data: userRow } = await supabaseAdmin.from('users').select('company_name').eq('id', tenantId).single();
+            const payerName = userRow?.company_name || req.tenant.email.split('@')[0];
+            try {
+                const payment = await dlocalService.createPayment({
+                    plan, amount: amountUsd, country, tenantId,
+                    email: req.tenant.email, name: payerName, document,
+                });
+                return res.json({ url: payment.redirectUrl, payment_id: payment.paymentId });
+            } catch (dlErr) {
+                console.error('dLocal checkout error:', dlErr.message);
+                return res.status(500).json({ error: safeMsg(dlErr, 'Error creando el pago con dLocal') });
+            }
         }
 
         return res.status(400).json({ error: 'Provider no soportado' });

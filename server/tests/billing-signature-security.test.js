@@ -486,6 +486,106 @@ describe('webhooks-billing.js — Binance (safeCompareHex + timestamp)', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────
+describe('webhooks-billing.js — dLocal (HMAC sha256, safeCompareHex)', () => {
+    const LOGIN      = 'dlocal-login-test';
+    const TRANS_KEY  = 'dlocal-trans-key-test';
+    const SECRET     = 'dlocal-secret-test';
+
+    function sign(rawBody, xDate, { login = LOGIN, secret = SECRET } = {}) {
+        const hex = crypto.createHmac('sha256', secret).update(`${login}${xDate}${rawBody}`, 'utf-8').digest('hex');
+        return `V2-HMAC-SHA256, Signature: ${hex}`;
+    }
+
+    test('sin credenciales de dLocal configuradas -> 503', async () => {
+        delete process.env.DLOCAL_LOGIN;
+        delete process.env.DLOCAL_TRANS_KEY;
+        delete process.env.DLOCAL_SECRET_KEY;
+        await withServer(webhooksBillingRouter, '/api/payments', null, async (baseUrl) => {
+            const res = await fetch(`${baseUrl}/api/payments/dlocal/webhook`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: 'pay-1', status: 'PAID', order_id: 'ALEXIO_tenant-dl-1_pro_123' }),
+            });
+            assert.equal(res.status, 503);
+        });
+    });
+
+    test('firma inválida -> 401, no se activa nada', async () => {
+        process.env.DLOCAL_LOGIN = LOGIN;
+        process.env.DLOCAL_TRANS_KEY = TRANS_KEY;
+        process.env.DLOCAL_SECRET_KEY = SECRET;
+        const xDate = new Date().toISOString();
+        await withServer(webhooksBillingRouter, '/api/payments', null, async (baseUrl) => {
+            const res = await fetch(`${baseUrl}/api/payments/dlocal/webhook`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'V2-HMAC-SHA256, Signature: ' + 'ab'.repeat(32), 'X-Date': xDate },
+                body: JSON.stringify({ id: 'pay-2', status: 'PAID', order_id: 'ALEXIO_tenant-dl-1_pro_123' }),
+            });
+            assert.equal(res.status, 401);
+            assert.equal(state.usersUpdates.length, 0);
+        });
+    });
+
+    test('firma válida + status PAID -> activa el plan', async () => {
+        process.env.DLOCAL_LOGIN = LOGIN;
+        process.env.DLOCAL_TRANS_KEY = TRANS_KEY;
+        process.env.DLOCAL_SECRET_KEY = SECRET;
+        const xDate = new Date().toISOString();
+        const body  = JSON.stringify({ id: 'pay-real-1', status: 'PAID', order_id: 'ALEXIO_tenant-dl-1_pro_123456' });
+        await withServer(webhooksBillingRouter, '/api/payments', null, async (baseUrl) => {
+            const res = await fetch(`${baseUrl}/api/payments/dlocal/webhook`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': sign(body, xDate), 'X-Date': xDate },
+                body,
+            });
+            assert.equal(res.status, 200);
+            assert.equal(state.usersUpdates.length, 1);
+            assert.equal(state.usersUpdates[0].filters[0][1], 'tenant-dl-1');
+        });
+    });
+
+    test('status distinto de PAID -> responde 200 pero no activa el plan', async () => {
+        process.env.DLOCAL_LOGIN = LOGIN;
+        process.env.DLOCAL_TRANS_KEY = TRANS_KEY;
+        process.env.DLOCAL_SECRET_KEY = SECRET;
+        const xDate = new Date().toISOString();
+        const body  = JSON.stringify({ id: 'pay-pending-1', status: 'PENDING', order_id: 'ALEXIO_tenant-dl-2_starter_999' });
+        await withServer(webhooksBillingRouter, '/api/payments', null, async (baseUrl) => {
+            const res = await fetch(`${baseUrl}/api/payments/dlocal/webhook`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': sign(body, xDate), 'X-Date': xDate },
+                body,
+            });
+            assert.equal(res.status, 200);
+            assert.equal(state.usersUpdates.length, 0);
+        });
+    });
+
+    test('reenviar el mismo webhook (mismo payment id) no reactiva el plan', async () => {
+        process.env.DLOCAL_LOGIN = LOGIN;
+        process.env.DLOCAL_TRANS_KEY = TRANS_KEY;
+        process.env.DLOCAL_SECRET_KEY = SECRET;
+        const xDate = new Date().toISOString();
+        const body  = JSON.stringify({ id: 'pay-dup-1', status: 'PAID', order_id: 'ALEXIO_tenant-dl-3_pro_1' });
+        await withServer(webhooksBillingRouter, '/api/payments', null, async (baseUrl) => {
+            await fetch(`${baseUrl}/api/payments/dlocal/webhook`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': sign(body, xDate), 'X-Date': xDate },
+                body,
+            });
+            assert.equal(state.usersUpdates.length, 1);
+            state.paymentsRows.push({ provider: 'dlocal', provider_payment_id: 'pay-dup-1' });
+
+            await fetch(`${baseUrl}/api/payments/dlocal/webhook`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': sign(body, xDate), 'X-Date': xDate },
+                body,
+            });
+            assert.equal(state.usersUpdates.length, 1, 'no debe reactivar el plan dos veces');
+        });
+    });
+});
+
+// ─────────────────────────────────────────────────────────────────────────
 describe('mercadopagoWebhook.js — segunda URL real de MP (firma + ts + cupón)', () => {
     const MP_SECRET = 'mp-webhook-secret-test';
     function mpSignature({ dataId, ts, requestId = 'req-x' }) {

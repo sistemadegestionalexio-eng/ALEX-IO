@@ -2,9 +2,9 @@ import { safeNumber, safeCurrency } from '../utils/format';
 import React, { useState, useEffect } from 'react';
 import {
   Check,
-  Zap, 
-  Shield, 
-  Globe, 
+  Zap,
+  Shield,
+  Globe,
   Layers,
   Ticket,
   Loader,
@@ -12,7 +12,8 @@ import {
   AlertCircle,
   Calendar,
   DollarSign,
-  Percent
+  Percent,
+  Landmark
 } from 'lucide-react';
 import { fetchJsonWithApiFallback } from '../api';
 
@@ -32,6 +33,12 @@ const BillingTab = () => {
   const [couponData, setCouponData] = useState(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
+
+  // 25 dic 2026: dLocal exige país + documento fiscal del pagador (ver
+  // server/services/dlocalService.js) -- PayPal no necesita ninguno de
+  // los dos, así que solo se piden/mandan cuando el cliente elige dLocal.
+  const [dlocalCountry, setDlocalCountry] = useState('AR');
+  const [dlocalDocument, setDlocalDocument] = useState('');
 
   const loadBillingData = async () => {
     try {
@@ -127,6 +134,10 @@ const BillingTab = () => {
   };
 
   const handleCheckout = async () => {
+    if (selectedProvider === 'dlocal' && !dlocalDocument.trim()) {
+      setCheckoutError('Para pagar con dLocal hace falta tu documento de identidad/fiscal.');
+      return;
+    }
     setCheckingOut(true);
     setCheckoutError('');
     try {
@@ -136,7 +147,8 @@ const BillingTab = () => {
           plan: selectedPlan,
           provider: selectedProvider,
           currency: currency,
-          couponCode: couponData ? couponData.code : undefined
+          couponCode: couponData ? couponData.code : undefined,
+          ...(selectedProvider === 'dlocal' ? { country: dlocalCountry, document: dlocalDocument.trim() } : {})
         })
       });
       if (response.ok && data.url) {
@@ -437,6 +449,11 @@ const BillingTab = () => {
                     // arreglado (ver commit d50dc0e) para el día que se
                     // reactive, pero por ahora no se ofrece al cliente.
                     { id: 'paypal', name: 'PayPal (USD)', icon: Globe },
+                    // 25 dic 2026: dLocal agregado a pedido explícito del
+                    // dueño -- "cobrar con dlocal con paypal y que el
+                    // cliente elija" -- métodos locales de LATAM (ver
+                    // server/services/dlocalService.js).
+                    { id: 'dlocal', name: 'dLocal (LATAM)', icon: Landmark },
                   ].map((p) => {
                     const isSelected = selectedProvider === p.id;
                     const IconComponent = p.icon;
@@ -445,8 +462,8 @@ const BillingTab = () => {
                         key={p.id}
                         onClick={() => setSelectedProvider(p.id)}
                         className={`flex flex-col items-center justify-center p-3 rounded-2xl border text-center transition-all ${
-                          isSelected 
-                            ? 'border-amber-500 bg-amber-500/5 text-white' 
+                          isSelected
+                            ? 'border-amber-500 bg-amber-500/5 text-white'
                             : 'border-white/5 bg-slate-950/40 text-slate-400 hover:border-white/10'
                         }`}
                       >
@@ -456,6 +473,38 @@ const BillingTab = () => {
                     );
                   })}
                 </div>
+                {selectedProvider === 'dlocal' && (
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-slate-500 block mb-1">País</label>
+                      <select
+                        value={dlocalCountry}
+                        onChange={(e) => setDlocalCountry(e.target.value)}
+                        className="w-full bg-slate-900 border border-white/5 px-3 py-2 rounded-xl text-xs text-white focus:border-amber-500/50 outline-none"
+                      >
+                        <option value="AR">Argentina</option>
+                        <option value="MX">México</option>
+                        <option value="CL">Chile</option>
+                        <option value="CO">Colombia</option>
+                        <option value="PE">Perú</option>
+                        <option value="BR">Brasil</option>
+                        <option value="UY">Uruguay</option>
+                        <option value="EC">Ecuador</option>
+                        <option value="CR">Costa Rica</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-500 block mb-1">Documento (DNI/CUIT/RFC/etc.)</label>
+                      <input
+                        type="text"
+                        value={dlocalDocument}
+                        onChange={(e) => setDlocalDocument(e.target.value)}
+                        placeholder="Tu identificación fiscal"
+                        className="w-full bg-slate-900 border border-white/5 px-3 py-2 rounded-xl text-xs text-white placeholder-slate-600 focus:border-amber-500/50 outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Step 2: Coupon Apply Box */}

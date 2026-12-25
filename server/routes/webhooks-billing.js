@@ -538,6 +538,49 @@ router.post('/paypal/webhook', async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// DLOCAL WEBHOOK  POST /api/payments/dlocal/webhook
+// Firma HMAC-SHA256 (misma fórmula que firma las requests salientes, ver
+// services/dlocalService.js) -- X-Login + X-Date (de la notificación) +
+// body crudo.
+// ─────────────────────────────────────────────────────────────────────────────
+router.post('/dlocal/webhook', async (req, res) => {
+    const dlocalService = require('../services/dlocalService');
+    if (!dlocalService.isEnabled()) return res.status(503).json({ error: 'dLocal not configured' });
+
+    const rawBody = req.rawBody ? req.rawBody.toString('utf-8') : JSON.stringify(req.body);
+    if (!dlocalService.verifyNotificationSignature(req.headers, rawBody)) {
+        console.warn('[DLOCAL] ❌ Firma de webhook inválida');
+        return res.status(401).json({ error: 'Invalid webhook signature' });
+    }
+
+    const { id: paymentId, status, order_id: orderId } = req.body;
+    console.log(`[DLOCAL] Evento: ${status} (${paymentId})`);
+
+    try {
+        // order_id = ALEXIO_{tenantId}_{plan}_{timestamp} (misma convención
+        // que buildBinanceTradeNo más abajo en este archivo -- acá no hace
+        // falta acortar tenantId, dLocal permite order_id de hasta 125
+        // caracteres).
+        const match = /^ALEXIO_(.+)_(starter|pro|enterprise)_\d+$/.exec(orderId || '');
+        if (!match) {
+            console.warn('[DLOCAL] order_id no reconocido:', orderId);
+            return res.status(200).json({ received: true });
+        }
+        const [, tenantId, planKey] = match;
+
+        if (status === 'PAID') {
+            await activatePlan(tenantId, planKey, 'dlocal', paymentId);
+        } else {
+            console.log(`[DLOCAL] Status ${status} ignorado (no es PAID)`);
+        }
+        return res.status(200).json({ received: true });
+    } catch (err) {
+        console.error('[DLOCAL] Error procesando evento:', err.message);
+        return res.status(500).json({ error: 'Internal error' });
+    }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // BINANCE PAY WEBHOOK  POST /api/payments/binance/webhook
 // Docs: https://developers.binance.com/docs/binance-pay/api-order-notify
 // ─────────────────────────────────────────────────────────────────────────────
