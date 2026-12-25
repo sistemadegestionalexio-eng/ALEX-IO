@@ -9,6 +9,7 @@ const express = require('express');
 const router = express.Router();
 const axios = require('axios');
 const { supabase, supabaseAdmin } = require('../../services/supabaseClient');
+const { MODELS } = require('../../config/aiModels');
 
 const isProd = process.env.NODE_ENV === 'production';
 const safeError = (err, fallback = 'Error interno del servidor') => isProd ? fallback : (err?.message || fallback);
@@ -98,15 +99,16 @@ router.get('/test-ai-providers', async (req, res) => {
         results.openai = { ok: false, error: 'OPENAI_API_KEY no configurada' };
     } else {
         try {
+            // 23 dic 2026: Chat Completions -> Responses API.
             const r = await axios.post(
-                'https://api.openai.com/v1/chat/completions',
-                { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'di ok' }] },
+                'https://api.openai.com/v1/responses',
+                { model: MODELS.OPENAI_CHAT, input: [{ role: 'user', content: 'di ok' }] },
                 { headers: { Authorization: `Bearer ${openaiKey}` }, timeout: 8000 }
             );
-            const text = r.data.choices?.[0]?.message?.content;
+            const text = r.data.output_text;
             results.openai = text
                 ? { ok: true, sample: text }
-                : { ok: false, error: `Respuesta 200 sin texto -- choices: ${JSON.stringify(r.data.choices)?.slice(0, 300)}` };
+                : { ok: false, error: `Respuesta 200 sin texto -- output: ${JSON.stringify(r.data.output)?.slice(0, 300)}` };
         } catch (err) {
             results.openai = { ok: false, error: extractErrorMessage(err, 'OpenAI') };
         }

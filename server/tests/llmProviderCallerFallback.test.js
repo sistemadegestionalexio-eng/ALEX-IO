@@ -43,7 +43,7 @@ test('callSequentialFallback -- Claude sin crédito salta a OpenAI, sin tocar ni
             }
             if (url.includes('openai.com')) {
                 openAiBody = body;
-                return { data: { choices: [{ message: { content: 'respuesta de OpenAI' } }] } };
+                return { data: { output_text: 'respuesta de OpenAI' } };
             }
             throw new Error(`URL inesperada en el test: ${url}`);
         },

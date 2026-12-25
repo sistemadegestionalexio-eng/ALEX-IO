@@ -307,22 +307,14 @@ const handleWebchatMessage = async (req, res) => {
             .maybeSingle();
 
         if (bot && bot.voice_enabled && replyText) {
-            const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
-            if (OPENAI_KEY && OPENAI_KEY.length > 10) {
-                try {
-                    const OpenAI = require('openai');
-                    const openai = new OpenAI({ apiKey: OPENAI_KEY });
-                    const mp3 = await openai.audio.speech.create({
-                        model: 'tts-1',
-                        voice: bot.voice || 'onyx',
-                        input: replyText.substring(0, 4096)
-                    });
-                    const audioBuffer = Buffer.from(await mp3.arrayBuffer());
-                    responsePayload.audioUrl = `data:audio/mpeg;base64,${audioBuffer.toString('base64')}`;
-                    logInfo(`[Webchat] TTS generado con voz: ${bot.voice || 'onyx'}`);
-                } catch (ttsErr) {
-                    logError('[Webchat] TTS failed:', ttsErr.message);
-                }
+            try {
+                // 23 dic 2026: tts-1 -> Deepgram Aura-2 (ver aiModels.js).
+                const alexBrain = require('../services/alexBrain');
+                const audioBuffer = await alexBrain.generateTTS(replyText, bot.voice || 'onyx');
+                responsePayload.audioUrl = `data:audio/mpeg;base64,${audioBuffer.toString('base64')}`;
+                logInfo(`[Webchat] TTS generado con voz: ${bot.voice || 'onyx'}`);
+            } catch (ttsErr) {
+                logError('[Webchat] TTS failed:', ttsErr.message);
             }
         }
         
@@ -683,28 +675,59 @@ router.post('/webchat/voice', voiceUpload.single('audio'), async (req, res) => {
 
         let transcription = '(Mensaje de voz)';
 
-        // Try Whisper transcription
+        // 23 dic 2026: whisper-1 -> Deepgram Nova-3 primero (más barato),
+        // con fallback a gpt-4o-mini-transcribe (no está en la lista de
+        // retiro de OpenAI) si Deepgram falla o no está configurado.
         const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
-        if (OPENAI_KEY && OPENAI_KEY.length > 10) {
-            try {
-                const OpenAI = require('openai');
-                const openai = new OpenAI({ apiKey: OPENAI_KEY });
-                const fs = require('fs');
-                const path = require('path');
-                const tmpPath = path.join(__dirname, `../_voice_tmp_${Date.now()}.webm`);
-                fs.writeFileSync(tmpPath, req.file.buffer);
-
-                const result = await openai.audio.transcriptions.create({
-                    file: fs.createReadStream(tmpPath),
-                    model: 'whisper-1',
-                    language: 'es'
-                });
-                transcription = result.text || transcription;
-                fs.unlinkSync(tmpPath);
-                logInfo(`[Webchat Voice] Whisper transcription: "${transcription}"`);
-            } catch (whisperErr) {
-                logError('[Webchat Voice] Whisper failed:', whisperErr.message);
+        const fs = require('fs');
+        const path = require('path');
+        const { MODELS, DEEPGRAM_VOICE_ENABLED } = require('../config/aiModels');
+        const tmpPath = path.join(__dirname, `../_voice_tmp_${Date.now()}.webm`);
+        fs.writeFileSync(tmpPath, req.file.buffer);
+        try {
+            // 25 dic 2026: voz nueva (Deepgram) en paralelo detrás de
+            // DEEPGRAM_VOICE_ENABLED (apagado por defecto) -- el lanzamiento
+            // no depende de tener DEEPGRAM_API_KEY en producción. Mientras
+            // esté apagado, sigue igual que antes con whisper-1 directo.
+            if (!DEEPGRAM_VOICE_ENABLED) {
+                if (OPENAI_KEY && OPENAI_KEY.length > 10) {
+                    const OpenAI = require('openai');
+                    const openai = new OpenAI({ apiKey: OPENAI_KEY });
+                    const result = await openai.audio.transcriptions.create({
+                        file: fs.createReadStream(tmpPath),
+                        model: MODELS.OPENAI_WHISPER,
+                        language: 'es'
+                    });
+                    transcription = result.text || transcription;
+                    logInfo(`[Webchat Voice] Whisper transcription: "${transcription}"`);
+                }
+            } else {
+                try {
+                    const { transcribeWithDeepgram } = require('../services/adapters/deepgram');
+                    const result = await transcribeWithDeepgram(tmpPath, 'es');
+                    if (result) {
+                        transcription = result;
+                        logInfo(`[Webchat Voice] Deepgram transcription: "${transcription}"`);
+                    }
+                } catch (deepgramErr) {
+                    logError('[Webchat Voice] Deepgram failed, probando gpt-4o-mini-transcribe:', deepgramErr.message);
+                    if (OPENAI_KEY && OPENAI_KEY.length > 10) {
+                        const OpenAI = require('openai');
+                        const openai = new OpenAI({ apiKey: OPENAI_KEY });
+                        const result = await openai.audio.transcriptions.create({
+                            file: fs.createReadStream(tmpPath),
+                            model: MODELS.OPENAI_TRANSCRIBE,
+                            language: 'es'
+                        });
+                        transcription = result.text || transcription;
+                        logInfo(`[Webchat Voice] gpt-4o-mini-transcribe transcription: "${transcription}"`);
+                    }
+                }
             }
+        } catch (whisperErr) {
+            logError('[Webchat Voice] Transcripción falló:', whisperErr.message);
+        } finally {
+            if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
         }
 
         // Process through AI
@@ -738,16 +761,11 @@ router.post('/webchat/voice', voiceUpload.single('audio'), async (req, res) => {
         };
 
         // Optional: Generate TTS audio response
-        if (OPENAI_KEY && OPENAI_KEY.length > 10 && replyText) {
+        // 23 dic 2026: tts-1 -> Deepgram Aura-2 (ver aiModels.js).
+        if (replyText) {
             try {
-                const OpenAI = require('openai');
-                const openai = new OpenAI({ apiKey: OPENAI_KEY });
-                const mp3 = await openai.audio.speech.create({
-                    model: 'tts-1',
-                    voice: 'alloy',
-                    input: replyText.substring(0, 4096)
-                });
-                const audioBuffer = Buffer.from(await mp3.arrayBuffer());
+                const alexBrain = require('../services/alexBrain');
+                const audioBuffer = await alexBrain.generateTTS(replyText, 'alloy');
                 const base64Audio = audioBuffer.toString('base64');
                 responsePayload.audioUrl = `data:audio/mpeg;base64,${base64Audio}`;
             } catch (ttsErr) {

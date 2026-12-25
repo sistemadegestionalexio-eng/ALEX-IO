@@ -5,6 +5,7 @@ const { processMessageLocally } = require('../services/messageRouter');
 const { checkMessageLimit } = require('../middleware/messageLimit');
 const { supabase } = require('../services/supabaseClient');
 const { trackAIUsage } = require('../services/aiCostTracker');
+const { MODELS } = require('../config/aiModels');
 const axios = require('axios');
 
 async function sendKakaoPushMessage(userId, text) {
@@ -149,7 +150,7 @@ router.post('/:botId?', async (req, res) => {
                     tenantId,
                     instanceId,
                     provider: 'openai', // Default platform provider
-                    model: 'gpt-4o-mini',
+                    model: MODELS.OPENAI_CHAT,
                     tokensIn: Math.ceil(text.length / 4),
                     tokensOut: Math.ceil(reply.length / 4)
                 });

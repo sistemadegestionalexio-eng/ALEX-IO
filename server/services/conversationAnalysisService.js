@@ -10,6 +10,7 @@
 
 const { supabase } = require('./supabaseClient');
 const { trackAIUsage } = require('./aiCostTracker');
+const { MODELS } = require('../config/aiModels');
 const axios = require('axios');
 
 const ANALYSIS_PROMPT = `Eres un Analista Senior de Conversiones para ALEX IO, un SaaS de IA 
@@ -149,25 +150,27 @@ async function analyzeConversation(remoteJid, tenantId, instanceId = null) {
         }
     } catch (fallbackToOpenAI) {
         if (openaiKey) {
-            console.log('[Analysis] Running analysis with OpenAI fallback (gpt-4o-mini)...');
+            console.log(`[Analysis] Running analysis with OpenAI fallback (${MODELS.OPENAI_CHAT})...`);
             try {
+                // 23 dic 2026: Chat Completions -> Responses API.
+                // response_format -> text.format.
                 const response = await axios.post(
-                    'https://api.openai.com/v1/chat/completions',
+                    'https://api.openai.com/v1/responses',
                     {
-                        model: 'gpt-4o-mini',
-                        messages: [
+                        model: MODELS.OPENAI_CHAT,
+                        input: [
                             { role: 'user', content: prompt }
                         ],
-                        response_format: { type: "json_object" }
+                        text: { format: { type: "json_object" } }
                     },
                     {
                         headers: { Authorization: `Bearer ${openaiKey}` },
                         timeout: 15000
                     }
                 );
-                rawText = response.data?.choices?.[0]?.message?.content || '';
+                rawText = response.data?.output_text || '';
                 usedProvider = 'openai';
-                usedModel = 'gpt-4o-mini';
+                usedModel = MODELS.OPENAI_CHAT;
             } catch (openAiErr) {
                 throw new Error(`Gemini y OpenAI fallaron: ${openAiErr.response?.data?.error?.message || openAiErr.message}`);
             }

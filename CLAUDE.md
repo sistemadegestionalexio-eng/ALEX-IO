@@ -17693,3 +17693,44 @@ resiliente confirmado, no solo que el código compila.
 - Pricing real de Telnyx (voz + números por país) documentado para
   futuros cálculos de proyectos (memoria del asistente,
   `project_alexio_telnyx_voice_pricing.md`).
+
+### Variables de entorno faltantes -- NO necesarias para el lanzamiento del 30/12 (25 dic 2026)
+
+Auditoría pedida por el dueño: comparó `whatsapp-fullstack (1).env` (subido
+por el dueño, 18 dic 2026) contra `server/.env.example` -- 126 variables
+declaradas en el example no están en el .env subido. Las boot-críticas
+(`server/utils/envValidator.js` + el `throw` suelto en
+`server/middleware/dashboardAuth.js`, que NO estaba en la lista de
+envValidator.js -- dos validadores distintos e inconsistentes, ver sección
+de arriba sobre modelos retirados) y las que tocan plata/canales core
+(Stripe, MercadoPago, Resend, Deepgram -- recién migrado) ya se resolvieron
+aparte. Esta lista es el resto, confirmado con grep contra el código real
+(no solo por el nombre de la variable) que degradan sin romper el arranque:
+
+- `TURNSTILE_SECRET` -- opcional en el código (`index.js`): si falta, el
+  captcha de Turnstile simplemente no corre, no tira error.
+- `GOOGLE_PLACES_API_KEY` -- `leadSearchService.js` tira un error controlado
+  ("buscador apagado"), ya documentado como bloqueado por facturación.
+- `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ZONE_ID` -- solo afecta SSL de
+  dominios custom para partners white-label (`cloudflareSslService.js`,
+  loguea warning, no crashea).
+- `SENTRY_DSN` -- `errorTracker.js` ya tiene fallback a una tabla
+  `error_logs` en Supabase si falta.
+- `ADMIN_EMAIL` / `ADMIN_PASSWORD` -- solo los lee `scripts/createAdmin.js`
+  (uso único para crear un admin nuevo), no el server en marcha.
+- `IG_ACCESS_TOKEN` -- fallback de `instagramDirectAPI.js`; depende de si
+  hay tokens por tenant ya guardados en Supabase.
+- `WHATSAPP_ACCESS_TOKEN` / `WHATSAPP_PHONE_NUMBER_ID` -- solo los usan
+  scripts de setup de un número nuevo de WhatsApp Business
+  (`register-phone.js`, `force-subscription*.js`, `verify-id.js`,
+  `find-accessible-resources.js`, `list-businesses.js`), no el runtime.
+- Resto (~115): `TIKTOK_*`, `QQ_*`, `KAKAO_*`, `GHL_*` (GoHighLevel),
+  `MANYCHAT_*`, `BINANCE_*`/`ASTROPAY_*`/wallets cripto (`BTC_WALLET`,
+  `ETH_WALLET`, `USDT_WALLET`), `ZEROBOUNCE_API_KEY`, `ELEVENLABS_API_KEY`
+  (reemplazado por Deepgram en esta migración), `APIFY_LINKEDIN_ACTOR_ID`,
+  `SANDALPHON_API_URL`, `WOLF_API_URL`, `JARBI_HOME_GPU_*`,
+  `NEON_POSTGREST_*` (failover ya pospuesto a marzo 2027, ver memoria del
+  asistente), `*_BUDGET_USD` (caps de presupuesto, buena práctica pero no
+  bloqueante), flags `FEATURE_*`, proxies (`HTTP_PROXY`/`HTTPS_PROXY`/
+  `PROXY_URL`) -- integraciones/canales que no forman parte del lanzamiento
+  core del 30/12.

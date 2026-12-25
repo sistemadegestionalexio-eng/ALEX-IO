@@ -1743,13 +1743,15 @@ app.post('/api/chat', authenticateTenant, async (req, res) => {
     const finalPrompt = `${bot.prompt}\n\nUSER: ${message}\nAI:`;
 
     const { OpenAI } = require('openai');
+    const { MODELS } = require('./config/aiModels');
     const openai = new OpenAI();
-    const response = await openai.chat.completions.create({
-      model: bot.model || 'gpt-4o-mini',
-      messages: [{ role: 'user', content: finalPrompt }]
+    // 23 dic 2026: Chat Completions -> Responses API.
+    const response = await openai.responses.create({
+      model: bot.model || MODELS.OPENAI_CHAT,
+      input: [{ role: 'user', content: finalPrompt }]
     });
 
-    res.json({ reply: response.choices[0].message.content });
+    res.json({ reply: response.output_text });
   } catch (err) {
     console.error('[Chat] Error:', err.message);
     res.status(500).json({ error: 'Error procesando chat' });
@@ -1797,28 +1799,13 @@ app.use('/api/crm', authenticateTenant, tenantLimiter, crmRouter);
 app.post('/api/voice/preview', authenticateTenant, async (req, res) => {
     try {
         const { text = 'Hola, soy ALEX IO.', voice = 'onyx' } = req.body;
-        const OPENAI_KEY = (process.env.OPENAI_API_KEY || '').trim();
 
-        if (voice.startsWith('minimax-')) {
-            // MiniMax TTS
-            const alexBrain = require('./services/alexBrain');
-            const audioBuffer = await alexBrain.generateTTS(text, voice);
-            const base64Audio = audioBuffer.toString('base64');
-            return res.json({ audioUrl: `data:audio/mpeg;base64,${base64Audio}` });
-        }
-
-        if (!OPENAI_KEY) {
-            return res.status(400).json({ error: 'OpenAI key not configured for TTS' });
-        }
-
-        const OpenAI = require('openai');
-        const openai = new OpenAI({ apiKey: OPENAI_KEY });
-        const mp3 = await openai.audio.speech.create({
-            model: 'tts-1',
-            voice: voice,
-            input: text.substring(0, 500)
-        });
-        const audioBuffer = Buffer.from(await mp3.arrayBuffer());
+        // 23 dic 2026: tts-1 -> Deepgram Aura-2 (ver aiModels.js). generateTTS()
+        // ya resuelve tanto el caso 'minimax-' como el de voces OpenAI
+        // ('onyx', 'nova', etc., traducidas a Deepgram por dentro) -- este
+        // endpoint deja de duplicar esa lógica.
+        const alexBrain = require('./services/alexBrain');
+        const audioBuffer = await alexBrain.generateTTS(text, voice);
         const base64Audio = audioBuffer.toString('base64');
         res.json({ audioUrl: `data:audio/mpeg;base64,${base64Audio}` });
     } catch (err) {

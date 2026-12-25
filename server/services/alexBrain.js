@@ -61,7 +61,7 @@ const { trackAIUsage } = require('./aiCostTracker');
 const circuitBreaker = require('./circuitBreaker');
 const { withTrace } = require('./observability');
 const { callOpenAI: llmCallOpenAI, callDeepSeek: llmCallDeepSeek, callSequentialFallback: llmCallSequentialFallback, stripJsonFences: llmStripJsonFences } = require('./llmProviderCaller');
-const { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K } = require('../config/aiModels');
+const { MODELS, FALLBACK_CHAINS, CHAT_CASCADE_PRIORITY, QUICK_COST_PER_1K, OPENAI_TO_DEEPGRAM_VOICE, DEFAULT_DEEPGRAM_VOICE, DEEPGRAM_VOICE_ENABLED } = require('../config/aiModels');
 const memoryService = (() => { try { return require('./memoryService'); } catch(e) { return { getMemories: async () => [], saveMemory: async () => {} }; } })();
 const contextAssembler = (() => { try { return require('./contextAssembler'); } catch(e) { return { assemble: async () => '' }; } })();
 const { upsertLeadPro } = (() => { try { return require('./crmProService'); } catch(e) { return { upsertLeadPro: async () => {} }; } })();
@@ -1200,13 +1200,17 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
         }
 
         // --- OPENAI ---
+        // 23 dic 2026: Chat Completions -> Responses API (mejor práctica
+        // recomendada por OpenAI, ver guía de migración). messages -> input
+        // (mismo shape), usage.prompt_tokens/completion_tokens ->
+        // usage.input_tokens/output_tokens, texto vía output_text.
         if (modelName === MODELS.OPENAI_CHAT) {
             if (!OPENAI_KEY || !circuitBreaker.isAvailable('OPENAI')) throw new Error('OPENAI_UNAVAILABLE');
-            const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
+            const completion = await axios.post('https://api.openai.com/v1/responses', {
                 model: MODELS.OPENAI_CHAT,
-                messages: [{ role: 'system', content: systemPrompt }, ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text })), { role: 'user', content: normalizedUserMsg }]
+                input: [{ role: 'system', content: systemPrompt }, ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text })), { role: 'user', content: normalizedUserMsg }]
             }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 6000 });
-            const text = completion.data.choices[0].message.content;
+            const text = completion.data.output_text;
             if (!text) throw new Error('OPENAI_EMPTY_RESPONSE');
             circuitBreaker.recordSuccess('OPENAI');
             const usage = completion.data.usage;
@@ -1214,7 +1218,7 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             // el EXECUTION LOOP de más abajo, un solo call site para los 4
             // proveedores (antes solo OpenAI se trackeaba desde este archivo,
             // gemini/minimax/deepseek nunca -- ver panel de Créditos de IA).
-            return { text, model: MODELS.OPENAI_CHAT, usage: { tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 } };
+            return { text, model: MODELS.OPENAI_CHAT, usage: { tokensIn: usage?.input_tokens || 0, tokensOut: usage?.output_tokens || 0 } };
         }
 
         // --- OPENROUTER (red de contención final -- cuenta/facturación
@@ -1390,41 +1394,77 @@ Devuelve SOLO JSON:
     if (isAudio && responseText) {
         let audioGenerated = false;
 
-        // Try OpenAI TTS First (Current Default)
-        // NOTE: TTS uses its own circuit breaker key ('OPENAI_TTS') separate from LLM ('OPENAI')
-        // so that LLM failures don't silence the voice engine.
-        if (openai && !deadKeys.has('OPENAI_TTS')) {
-            try {
-                const validOpenAiVoices = ['nova', 'shimmer', 'echo', 'onyx', 'fable', 'alloy', 'ash', 'sage', 'coral'];
-                let selectedVoice = botConfig.voice || 'onyx';
-                if (!validOpenAiVoices.includes(selectedVoice.toLowerCase())) {
-                    console.warn(`⚠️ [${botName}] Voz elegida ('${selectedVoice}') no es válida para OpenAI. Usando 'onyx' por defecto.`);
-                    selectedVoice = 'onyx';
-                }
+        // 25 dic 2026: voz nueva (Deepgram) en paralelo detrás de
+        // DEEPGRAM_VOICE_ENABLED (apagado por defecto, ver aiModels.js) --
+        // el lanzamiento no depende de tener DEEPGRAM_API_KEY en
+        // producción. Mientras esté apagado, sigue igual que antes con
+        // OpenAI tts-1.
+        if (!DEEPGRAM_VOICE_ENABLED) {
+            if (openai && !deadKeys.has('OPENAI_TTS')) {
+                try {
+                    const validOpenAiVoices = ['nova', 'shimmer', 'echo', 'onyx', 'fable', 'alloy', 'ash', 'sage', 'coral'];
+                    let selectedVoice = botConfig.voice || 'onyx';
+                    if (!validOpenAiVoices.includes(selectedVoice.toLowerCase())) {
+                        console.warn(`⚠️ [${botName}] Voz elegida ('${selectedVoice}') no es válida para OpenAI. Usando 'onyx' por defecto.`);
+                        selectedVoice = 'onyx';
+                    }
 
-                console.log(`🎙️ [${botName}] Generando Audio OpenAI (${selectedVoice})...`);
-                const mp3 = await openai.audio.speech.create({
-                    model: 'tts-1',
-                    voice: selectedVoice.toLowerCase(),
-                    input: responseText.slice(0, 3500),
-                    response_format: 'mp3'
-                });
-                result.audioBuffer = Buffer.from(await mp3.arrayBuffer());
-                result.audioMime = 'audio/mp4';
-                audioGenerated = true;
-                console.log(`✅ Audio OpenAI generado (${result.audioBuffer.length} bytes).`);
-            } catch (err) {
-                const statusCode = err.status || err.response?.status;
-                const errMsg = err.message || String(err);
-                console.error(`❌ [${botName}] OpenAI TTS Error (${statusCode}):`, errMsg);
-                if (statusCode === 401 || statusCode === 429 || /quota|billing|credit/i.test(errMsg)) {
-                    markProviderDead('OPENAI_TTS', `TTS Error: ${errMsg}`);
+                    console.log(`🎙️ [${botName}] Generando Audio OpenAI (${selectedVoice})...`);
+                    const mp3 = await openai.audio.speech.create({
+                        model: 'tts-1',
+                        voice: selectedVoice.toLowerCase(),
+                        input: responseText.slice(0, 3500),
+                        response_format: 'mp3'
+                    });
+                    result.audioBuffer = Buffer.from(await mp3.arrayBuffer());
+                    result.audioMime = 'audio/mp4';
+                    audioGenerated = true;
+                    console.log(`✅ Audio OpenAI generado (${result.audioBuffer.length} bytes).`);
+                } catch (err) {
+                    const statusCode = err.status || err.response?.status;
+                    const errMsg = err.message || String(err);
+                    console.error(`❌ [${botName}] OpenAI TTS Error (${statusCode}):`, errMsg);
+                    if (statusCode === 401 || statusCode === 429 || /quota|billing|credit/i.test(errMsg)) {
+                        markProviderDead('OPENAI_TTS', `TTS Error: ${errMsg}`);
+                    }
                 }
+            } else if (!openai) {
+                console.warn(`⚠️ [${botName}] TTS omitido: OpenAI client no inicializado (falta OPENAI_API_KEY).`);
+            } else {
+                console.warn(`⚠️ [${botName}] TTS omitido: OPENAI_TTS marcado como muerto por circuit breaker.`);
             }
-        } else if (!openai) {
-            console.warn(`⚠️ [${botName}] TTS omitido: OpenAI client no inicializado (falta OPENAI_API_KEY).`);
         } else {
-            console.warn(`⚠️ [${botName}] TTS omitido: OPENAI_TTS marcado como muerto por circuit breaker.`);
+            // 23 dic 2026: OpenAI tts-1 -> Deepgram Aura-2 (tts-1 se apaga 06/01/2027,
+            // ver aiModels.js). Circuit breaker key renombrada OPENAI_TTS ->
+            // DEEPGRAM_TTS, mismo criterio (separada de la de LLM) para que una
+            // caída del chat no silencie la voz y viceversa.
+            const { synthesizeWithDeepgram } = require('./adapters/deepgram');
+            if (!deadKeys.has('DEEPGRAM_TTS')) {
+                try {
+                    const validOpenAiVoices = ['nova', 'shimmer', 'echo', 'onyx', 'fable', 'alloy', 'ash', 'sage', 'coral'];
+                    let selectedVoice = botConfig.voice || 'onyx';
+                    if (!validOpenAiVoices.includes(selectedVoice.toLowerCase())) {
+                        console.warn(`⚠️ [${botName}] Voz elegida ('${selectedVoice}') no es válida. Usando 'onyx' por defecto.`);
+                        selectedVoice = 'onyx';
+                    }
+                    const deepgramVoiceId = OPENAI_TO_DEEPGRAM_VOICE[selectedVoice.toLowerCase()] || DEFAULT_DEEPGRAM_VOICE;
+
+                    console.log(`🎙️ [${botName}] Generando Audio Deepgram (${selectedVoice} -> ${deepgramVoiceId})...`);
+                    result.audioBuffer = await synthesizeWithDeepgram(responseText, deepgramVoiceId);
+                    result.audioMime = 'audio/mpeg';
+                    audioGenerated = true;
+                    console.log(`✅ Audio Deepgram generado (${result.audioBuffer.length} bytes).`);
+                } catch (err) {
+                    const statusCode = err.status || err.response?.status;
+                    const errMsg = err.message || String(err);
+                    console.error(`❌ [${botName}] Deepgram TTS Error (${statusCode}):`, errMsg);
+                    if (statusCode === 401 || statusCode === 429 || /quota|billing|credit/i.test(errMsg)) {
+                        markProviderDead('DEEPGRAM_TTS', `TTS Error: ${errMsg}`);
+                    }
+                }
+            } else {
+                console.warn(`⚠️ [${botName}] TTS omitido: DEEPGRAM_TTS marcado como muerto por circuit breaker.`);
+            }
         }
 
         // Fallback or Alternative: MiniMax TTS
@@ -1697,17 +1737,18 @@ async function translateIncomingMessage(text, targetLang = 'es') {
     const geminiDead = !GEMINI_KEY || !circuitBreaker.isAvailable('GEMINI');
     if (geminiDead && OPENAI_KEY) {
         try {
-            const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
+            // 23 dic 2026: Chat Completions -> Responses API.
+            const completion = await axios.post('https://api.openai.com/v1/responses', {
                 model: MODELS.OPENAI_CHAT,
-                messages: [
+                input: [
                     { role: 'system', content: buildTranslationPrompt(targetLang) },
                     { role: 'user', content: text }
                 ],
                 temperature: 0
             }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 5000 });
 
-            if (completion.data.choices?.[0]?.message?.content) {
-                const translated = completion.data.choices[0].message.content.trim();
+            if (completion.data.output_text) {
+                const translated = completion.data.output_text.trim();
                 if (translated.toLowerCase() === text.toLowerCase()) {
                     return { original: text, translated: null, model: 'openai-direct' };
                 }
@@ -1757,21 +1798,22 @@ async function translateIncomingMessage(text, targetLang = 'es') {
         const errorDetail = err.response?.data?.error?.message || err.message;
         console.warn(`⚠️ [Translator] Falló transición Gemini para (${text.substring(0, 15)}...):`, errorDetail);
         
-        // --- FALLBACK: OpenAI GPT-4o-mini ---
+        // --- FALLBACK: OpenAI (gpt-6-luna) ---
         if (OPENAI_KEY) {
             try {
                 console.log(`🚀 [Translator] Usando Fallback OpenAI para traducción...`);
-                const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
+                // 23 dic 2026: Chat Completions -> Responses API.
+                const completion = await axios.post('https://api.openai.com/v1/responses', {
                     model: MODELS.OPENAI_CHAT,
-                    messages: [
+                    input: [
                         { role: 'system', content: buildTranslationPrompt(targetLang) },
                         { role: 'user', content: text }
                     ],
                     temperature: 0
                 }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 5000 });
 
-                if (completion.data.choices?.[0]?.message?.content) {
-                    return { original: text, translated: completion.data.choices[0].message.content.trim(), model: 'openai-fallback' };
+                if (completion.data.output_text) {
+                    return { original: text, translated: completion.data.output_text.trim(), model: 'openai-fallback' };
                 }
             } catch (oaErr) {
                 console.error(`❌ [Translator] Fallaron todos los modelos de traducción:`, oaErr.message);
@@ -1806,8 +1848,8 @@ async function transcribeAudioViaGemini(audioBuffer) {
 }
 
 /**
- * Transcribe un archivo de audio real -- Whisper (OpenAI) primero, con
- * respaldo real en Gemini si Whisper falla o no está configurado.
+ * Transcribe un archivo de audio real -- Deepgram primero, con respaldo
+ * real en Gemini si Deepgram falla o no está configurado.
  *
  * 21 octubre 2026 (CLAUDE.md sección 121/138): antes esto dependía 100%
  * de OpenAI -- si caía (rate limit, sin crédito, lo que sea), cualquier
@@ -1818,17 +1860,42 @@ async function transcribeAudioViaGemini(audioBuffer) {
  * los DOS fallan -- este cambio reduce cuántas veces se llega a ese caso,
  * no cambia el contrato de la función (sigue tirando una excepción si
  * ningún proveedor responde).
+ *
+ * 23 dic 2026: Whisper (OpenAI) -> Deepgram (whisper-1 se retira
+ * 26/02/2027, ver aiModels.js) -- pero 25 dic 2026, detrás de
+ * DEEPGRAM_VOICE_ENABLED (apagado por defecto): el lanzamiento no depende
+ * de tener DEEPGRAM_API_KEY en producción. Mientras esté apagado, sigue
+ * igual que antes con Whisper. Circuit breaker key 'OPENAI' -> 'DEEPGRAM'
+ * solo cuando el flag está prendido -- la key 'OPENAI' la siguen usando
+ * el chat y otros callers de este archivo, no corresponde pisarla acá.
  */
 async function transcribeAudio(audioBuffer) {
-    if (openai) {
+    if (DEEPGRAM_VOICE_ENABLED && circuitBreaker.isAvailable('DEEPGRAM')) {
+        const { transcribeWithDeepgram } = require('./adapters/deepgram');
         const tmpFilePath = path.join(os.tmpdir(), `audio_${Date.now()}.ogg`);
         try {
-            // Whisper requires a file, so we write the buffer to a temp file
+            fs.writeFileSync(tmpFilePath, audioBuffer);
+            // Sin `language` -- mismo comportamiento que tenía Whisper acá
+            // (auto-detección, ver adapters/deepgram.js).
+            const transcription = await transcribeWithDeepgram(tmpFilePath, null);
+            circuitBreaker.recordSuccess('DEEPGRAM');
+            return { text: transcription, provider: 'deepgram' };
+        } catch (err) {
+            console.error('❌ [STT] Deepgram falló, probando el respaldo de Gemini:', err.message);
+            circuitBreaker.recordFailure('DEEPGRAM', err.message);
+        } finally {
+            if (fs.existsSync(tmpFilePath)) {
+                fs.unlinkSync(tmpFilePath);
+            }
+        }
+    } else if (!DEEPGRAM_VOICE_ENABLED && openai) {
+        const tmpFilePath = path.join(os.tmpdir(), `audio_${Date.now()}.ogg`);
+        try {
             fs.writeFileSync(tmpFilePath, audioBuffer);
             const transcription = await openai.audio.transcriptions.create({
                 file: fs.createReadStream(tmpFilePath),
                 model: MODELS.OPENAI_WHISPER,
-                response_format: 'text' // Returns a raw string directly
+                response_format: 'text'
             });
             circuitBreaker.recordSuccess('OPENAI');
             return { text: transcription, provider: 'openai' };
@@ -1853,7 +1920,7 @@ async function transcribeAudio(audioBuffer) {
         }
     }
 
-    throw new Error('Ningún proveedor de STT disponible (OpenAI Whisper y Gemini fallaron o no están configurados).');
+    throw new Error('Ningún proveedor de STT disponible (Whisper/Deepgram y Gemini fallaron o no están configurados).');
 }
 
 // --- SHADOW COMPLIANCE AUDITOR (Claude Sonnet 5, con fallback a OpenAI) ---
@@ -1996,15 +2063,16 @@ Bot: ${botRes}`;
         // Fallback to OpenAI if Gemini failed or not available
         if (facts.length === 0 && OPENAI_KEY) {
             try {
+                // 23 dic 2026: Chat Completions -> Responses API.
                 const openaiClient = new OpenAI({ apiKey: OPENAI_KEY });
-                const res = await openaiClient.chat.completions.create({
+                const res = await openaiClient.responses.create({
                     model: MODELS.OPENAI_CHAT,
-                    messages: [{ role: 'user', content: extractionPrompt }],
+                    input: [{ role: 'user', content: extractionPrompt }],
                     temperature: 0.1,
-                    response_format: { type: 'json_object' },
-                    max_tokens: 300
+                    text: { format: { type: 'json_object' } },
+                    max_output_tokens: 300
                 });
-                const parsed = JSON.parse(res.choices[0].message.content || '{}');
+                const parsed = JSON.parse(res.output_text || '{}');
                 facts = Array.isArray(parsed) ? parsed : (parsed.facts || parsed.memories || []);
             } catch (openaiErr) {
                 console.warn('⚠️ [Memory] OpenAI extraction also failed:', openaiErr.message);
@@ -2061,15 +2129,28 @@ async function generateTTS(text, voice = 'onyx') {
     if (voice.startsWith('minimax-')) {
         return await callMiniMaxTTS(text, voice);
     }
-    // OpenAI TTS
-    if (!OPENAI_KEY) throw new Error('OpenAI key not configured for TTS');
-    const openaiClient = new OpenAI({ apiKey: OPENAI_KEY });
-    const mp3 = await openaiClient.audio.speech.create({
-        model: 'tts-1',
-        voice: voice,
-        input: text.substring(0, 4096)
-    });
-    return Buffer.from(await mp3.arrayBuffer());
+    // 25 dic 2026: voz nueva (Deepgram Aura-2) en paralelo detrás de
+    // DEEPGRAM_VOICE_ENABLED (apagado por defecto) -- el lanzamiento del
+    // 30/12 no depende de tener DEEPGRAM_API_KEY en producción (ver
+    // aiModels.js). Mientras esté apagado, sigue igual que antes con tts-1.
+    if (!DEEPGRAM_VOICE_ENABLED) {
+        if (!OPENAI_KEY) throw new Error('OpenAI key not configured for TTS');
+        const openaiClient = new OpenAI({ apiKey: OPENAI_KEY });
+        const mp3 = await openaiClient.audio.speech.create({
+            model: 'tts-1',
+            voice: voice,
+            input: text.substring(0, 4096)
+        });
+        return Buffer.from(await mp3.arrayBuffer());
+    }
+    // 23 dic 2026: tts-1 -> Deepgram Aura-2 (OpenAI retira tts-1/gpt-4o-mini-tts
+    // el 06/01/2027; el reemplazo oficial, gpt-realtime-2.1-mini, no soporta
+    // este endpoint REST, exigiría websocket -- ver aiModels.js). `voice` sigue
+    // siendo un nombre de OpenAI ('onyx', 'nova', etc.) porque así lo tienen
+    // guardado los tenants en Supabase -- se traduce acá, nadie más se entera.
+    const { synthesizeWithDeepgram } = require('./adapters/deepgram');
+    const deepgramVoiceId = OPENAI_TO_DEEPGRAM_VOICE[voice.toLowerCase()] || DEFAULT_DEEPGRAM_VOICE;
+    return await synthesizeWithDeepgram(text, deepgramVoiceId);
 }
 
 // 21 agosto 2026: diagnóstico real de por qué una nota de voz de un

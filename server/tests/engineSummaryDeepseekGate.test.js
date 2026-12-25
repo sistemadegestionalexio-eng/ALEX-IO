@@ -56,7 +56,7 @@ test('con STUDENT_ENABLE_DEEPSEEK apagado (default), deepseek-chat NUNCA viaja e
 
     assert.ok(evaluation, 'debe devolver la rúbrica');
     assert.equal(capturedCandidates.length, 1);
-    assert.deepEqual(capturedCandidates[0], ['claude-sonnet-5', 'gpt-4o-mini']);
+    assert.deepEqual(capturedCandidates[0], ['claude-sonnet-5', 'gpt-6-luna']);
     assert.ok(!capturedCandidates[0].includes('deepseek-chat'), 'deepseek-chat no debe estar en la lista con el interruptor apagado');
 });
 
@@ -68,7 +68,7 @@ test('con STUDENT_ENABLE_DEEPSEEK=true, deepseek-chat sí viaja como último can
         tenantId: 'tenant_test', instanceId: 'instance_test', orgRef: 'org_test', turns: BASE_TURNS
     });
 
-    assert.deepEqual(capturedCandidates[0], ['claude-sonnet-5', 'gpt-4o-mini', 'deepseek-chat']);
+    assert.deepEqual(capturedCandidates[0], ['claude-sonnet-5', 'gpt-6-luna', 'deepseek-chat']);
     delete process.env.STUDENT_ENABLE_DEEPSEEK;
 });
 
@@ -80,7 +80,7 @@ test('con STUDENT_ENABLE_DEEPSEEK apagado, el producto tutor tampoco incluye dee
         tenantId: 'tenant_test', instanceId: 'instance_test', orgRef: 'org_test', turns: BASE_TURNS
     });
 
-    assert.deepEqual(capturedCandidates[0], ['claude-sonnet-5', 'gpt-4o-mini']);
+    assert.deepEqual(capturedCandidates[0], ['claude-sonnet-5', 'gpt-6-luna']);
 });
 
 test.after(() => {
