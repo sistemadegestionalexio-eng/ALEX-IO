@@ -56,24 +56,37 @@ async function callClaude(systemMsg, userPrompt, { maxTokens = 2000, timeout = 1
     return text.trim();
 }
 
-/** OpenAI gpt-4o-mini, vía api.openai.com/v1/chat/completions. Mismo contrato que callClaude.
+/** Extrae el texto de una respuesta de la Responses API de OpenAI.
+ * `output_text` es el helper oficial (ver guía de migración de OpenAI,
+ * 23 dic 2026) pero por las dudas de que algún transporte no lo arme, se
+ * busca el item type:'message' en `output[]` como respaldo. */
+function extractResponsesText(data) {
+    if (data?.output_text) return data.output_text;
+    const messageItem = (data?.output || []).find(item => item.type === 'message');
+    const part = messageItem?.content?.find(c => c.type === 'output_text');
+    return part?.text || '';
+}
+
+/** OpenAI (gpt-6-luna por defecto), vía api.openai.com/v1/responses (Responses
+ * API -- Chat Completions quedó deprecado por OpenAI como mejor práctica,
+ * migrado 23 dic 2026). Mismo contrato que callClaude.
  * Si se pasa `messages` en opts (array multi-turno completo), se usa tal
- * cual en vez de construir [{system},{user}] -- necesario para funciones
- * que arman el historial de conversación como mensajes separados
+ * cual como `input` en vez de construir [{system},{user}] -- necesario para
+ * funciones que arman el historial de conversación como mensajes separados
  * (ej. extractLeadInfo en alexBrain.js), no como un solo string de usuario. */
 async function callOpenAI(systemMsg, userPrompt, { maxTokens, timeout = 15000, temperature, jsonMode = false, messages } = {}) {
     if (!OPENAI_KEY) throw new Error('OPENAI_KEY_NOT_CONFIGURED');
     const body = {
         model: MODELS.OPENAI_CHAT,
-        messages: messages || [{ role: 'system', content: systemMsg }, { role: 'user', content: userPrompt }]
+        input: messages || [{ role: 'system', content: systemMsg }, { role: 'user', content: userPrompt }]
     };
-    if (maxTokens) body.max_tokens = maxTokens;
+    if (maxTokens) body.max_output_tokens = maxTokens;
     if (temperature !== undefined) body.temperature = temperature;
-    if (jsonMode) body.response_format = { type: 'json_object' };
-    const res = await axios.post('https://api.openai.com/v1/chat/completions', body, {
+    if (jsonMode) body.text = { format: { type: 'json_object' } };
+    const res = await axios.post('https://api.openai.com/v1/responses', body, {
         headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout
     });
-    const text = res.data.choices?.[0]?.message?.content;
+    const text = extractResponsesText(res.data);
     if (!text) throw new Error('OPENAI_EMPTY_RESPONSE');
     return text.trim();
 }

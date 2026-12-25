@@ -147,23 +147,24 @@ ${ownNameWarning}
 Reglas: RESPONDE ÚNICAMENTE CON EL JSON VÁLIDO.
         `;
 
-        const response = await openai.chat.completions.create({
-            // 14 nov 2026: gpt-3.5-turbo esta deprecado por OpenAI -- el
-            // 404 "The model `gpt-3.5-turbo` has been deprecated" salia en
-            // CADA conversacion, confirmado en los logs en vivo. gpt-4o-mini
-            // fue el reemplazo rapido/barato estandar; 23 dic 2026, gpt-4o-mini
-            // se retira 14/01/2027 -> MODELS.OPENAI_CHAT ahora es gpt-6-luna
-            // (ver config/aiModels.js, OPENAI_CHAT).
+        // 14 nov 2026: gpt-3.5-turbo esta deprecado por OpenAI -- el
+        // 404 "The model `gpt-3.5-turbo` has been deprecated" salia en
+        // CADA conversacion, confirmado en los logs en vivo. gpt-4o-mini
+        // fue el reemplazo rapido/barato estandar; 23 dic 2026, gpt-4o-mini
+        // se retira 14/01/2027 -> MODELS.OPENAI_CHAT ahora es gpt-6-luna
+        // (ver config/aiModels.js, OPENAI_CHAT). Chat Completions ->
+        // Responses API (openai.chat.completions.create -> openai.responses.create).
+        const response = await openai.responses.create({
             model: MODELS.OPENAI_CHAT, // Rápido y barato para extracción
-            messages: [
+            input: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: `Conversación:\n${recentHistory}` }
             ],
-            response_format: { type: "json_object" },
+            text: { format: { type: "json_object" } },
             temperature: 0.1
         });
 
-        const extraction = JSON.parse(response.choices[0].message.content);
+        const extraction = JSON.parse(response.output_text);
         console.log(`🤖 [LeadProcessor] Extracción IA para ${remoteJid}:`, JSON.stringify(extraction));
 
         // Segunda barrera (determinística, no depende de que el modelo haya

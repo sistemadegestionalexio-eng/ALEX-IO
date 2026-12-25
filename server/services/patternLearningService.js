@@ -130,19 +130,20 @@ Respondé ÚNICAMENTE con JSON estricto, sin markdown: {"patterns": [{"pattern_t
     if (!OPENAI_KEY) return [];
 
     try {
-        const response = await axios.post('https://api.openai.com/v1/chat/completions', {
+        // 23 dic 2026: Chat Completions -> Responses API.
+        const response = await axios.post('https://api.openai.com/v1/responses', {
             model: MODELS.OPENAI_CHAT,
-            messages: [
+            input: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userPayload }
             ],
-            max_tokens: 1500,
-            response_format: { type: 'json_object' }
+            max_output_tokens: 1500,
+            text: { format: { type: 'json_object' } }
         }, {
             headers: { Authorization: `Bearer ${OPENAI_KEY}`, 'content-type': 'application/json' },
             timeout: 20000
         });
-        const text = (response.data.choices?.[0]?.message?.content || '').trim();
+        const text = (response.data.output_text || '').trim();
         const parsed = JSON.parse(text);
         return parsed.patterns || [];
     } catch (err) {

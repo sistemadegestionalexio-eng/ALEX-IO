@@ -81,14 +81,15 @@ async function generateViaCascade(prompt) {
     // --- CHATGPT (OpenAI) ---
     if (OPENAI_KEY) {
         try {
-            const res = await axios.post('https://api.openai.com/v1/chat/completions', {
+            // 23 dic 2026: Chat Completions -> Responses API.
+            const res = await axios.post('https://api.openai.com/v1/responses', {
                 model: MODELS.OPENAI_CHAT,
-                messages: [{ role: 'user', content: prompt }]
+                input: [{ role: 'user', content: prompt }]
             }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 6000 });
-            const text = res.data.choices?.[0]?.message?.content;
+            const text = res.data.output_text;
             if (text) {
                 const usage = res.data.usage;
-                return { text, provider: 'chatgpt', model: MODELS.OPENAI_CHAT, usage: { tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 } };
+                return { text, provider: 'chatgpt', model: MODELS.OPENAI_CHAT, usage: { tokensIn: usage?.input_tokens || 0, tokensOut: usage?.output_tokens || 0 } };
             }
             attempts.push('chatgpt: respuesta vacía');
         } catch (e) {

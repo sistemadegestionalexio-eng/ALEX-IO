@@ -1200,13 +1200,17 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
         }
 
         // --- OPENAI ---
+        // 23 dic 2026: Chat Completions -> Responses API (mejor práctica
+        // recomendada por OpenAI, ver guía de migración). messages -> input
+        // (mismo shape), usage.prompt_tokens/completion_tokens ->
+        // usage.input_tokens/output_tokens, texto vía output_text.
         if (modelName === MODELS.OPENAI_CHAT) {
             if (!OPENAI_KEY || !circuitBreaker.isAvailable('OPENAI')) throw new Error('OPENAI_UNAVAILABLE');
-            const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
+            const completion = await axios.post('https://api.openai.com/v1/responses', {
                 model: MODELS.OPENAI_CHAT,
-                messages: [{ role: 'system', content: systemPrompt }, ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text })), { role: 'user', content: normalizedUserMsg }]
+                input: [{ role: 'system', content: systemPrompt }, ...(history || []).slice(-20).map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content || h.text })), { role: 'user', content: normalizedUserMsg }]
             }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 6000 });
-            const text = completion.data.choices[0].message.content;
+            const text = completion.data.output_text;
             if (!text) throw new Error('OPENAI_EMPTY_RESPONSE');
             circuitBreaker.recordSuccess('OPENAI');
             const usage = completion.data.usage;
@@ -1214,7 +1218,7 @@ Rellena el JSON con los precios y servicios reales que ofrezcas. El sistema inte
             // el EXECUTION LOOP de más abajo, un solo call site para los 4
             // proveedores (antes solo OpenAI se trackeaba desde este archivo,
             // gemini/minimax/deepseek nunca -- ver panel de Créditos de IA).
-            return { text, model: MODELS.OPENAI_CHAT, usage: { tokensIn: usage?.prompt_tokens || 0, tokensOut: usage?.completion_tokens || 0 } };
+            return { text, model: MODELS.OPENAI_CHAT, usage: { tokensIn: usage?.input_tokens || 0, tokensOut: usage?.output_tokens || 0 } };
         }
 
         // --- OPENROUTER (red de contención final -- cuenta/facturación
@@ -1692,17 +1696,18 @@ async function translateIncomingMessage(text, targetLang = 'es') {
     const geminiDead = !GEMINI_KEY || !circuitBreaker.isAvailable('GEMINI');
     if (geminiDead && OPENAI_KEY) {
         try {
-            const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
+            // 23 dic 2026: Chat Completions -> Responses API.
+            const completion = await axios.post('https://api.openai.com/v1/responses', {
                 model: MODELS.OPENAI_CHAT,
-                messages: [
+                input: [
                     { role: 'system', content: buildTranslationPrompt(targetLang) },
                     { role: 'user', content: text }
                 ],
                 temperature: 0
             }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 5000 });
 
-            if (completion.data.choices?.[0]?.message?.content) {
-                const translated = completion.data.choices[0].message.content.trim();
+            if (completion.data.output_text) {
+                const translated = completion.data.output_text.trim();
                 if (translated.toLowerCase() === text.toLowerCase()) {
                     return { original: text, translated: null, model: 'openai-direct' };
                 }
@@ -1752,21 +1757,22 @@ async function translateIncomingMessage(text, targetLang = 'es') {
         const errorDetail = err.response?.data?.error?.message || err.message;
         console.warn(`⚠️ [Translator] Falló transición Gemini para (${text.substring(0, 15)}...):`, errorDetail);
         
-        // --- FALLBACK: OpenAI GPT-4o-mini ---
+        // --- FALLBACK: OpenAI (gpt-6-luna) ---
         if (OPENAI_KEY) {
             try {
                 console.log(`🚀 [Translator] Usando Fallback OpenAI para traducción...`);
-                const completion = await axios.post('https://api.openai.com/v1/chat/completions', {
+                // 23 dic 2026: Chat Completions -> Responses API.
+                const completion = await axios.post('https://api.openai.com/v1/responses', {
                     model: MODELS.OPENAI_CHAT,
-                    messages: [
+                    input: [
                         { role: 'system', content: buildTranslationPrompt(targetLang) },
                         { role: 'user', content: text }
                     ],
                     temperature: 0
                 }, { headers: { Authorization: `Bearer ${OPENAI_KEY}` }, timeout: 5000 });
 
-                if (completion.data.choices?.[0]?.message?.content) {
-                    return { original: text, translated: completion.data.choices[0].message.content.trim(), model: 'openai-fallback' };
+                if (completion.data.output_text) {
+                    return { original: text, translated: completion.data.output_text.trim(), model: 'openai-fallback' };
                 }
             } catch (oaErr) {
                 console.error(`❌ [Translator] Fallaron todos los modelos de traducción:`, oaErr.message);
@@ -1994,15 +2000,16 @@ Bot: ${botRes}`;
         // Fallback to OpenAI if Gemini failed or not available
         if (facts.length === 0 && OPENAI_KEY) {
             try {
+                // 23 dic 2026: Chat Completions -> Responses API.
                 const openaiClient = new OpenAI({ apiKey: OPENAI_KEY });
-                const res = await openaiClient.chat.completions.create({
+                const res = await openaiClient.responses.create({
                     model: MODELS.OPENAI_CHAT,
-                    messages: [{ role: 'user', content: extractionPrompt }],
+                    input: [{ role: 'user', content: extractionPrompt }],
                     temperature: 0.1,
-                    response_format: { type: 'json_object' },
-                    max_tokens: 300
+                    text: { format: { type: 'json_object' } },
+                    max_output_tokens: 300
                 });
-                const parsed = JSON.parse(res.choices[0].message.content || '{}');
+                const parsed = JSON.parse(res.output_text || '{}');
                 facts = Array.isArray(parsed) ? parsed : (parsed.facts || parsed.memories || []);
             } catch (openaiErr) {
                 console.warn('⚠️ [Memory] OpenAI extraction also failed:', openaiErr.message);

@@ -152,21 +152,23 @@ async function analyzeConversation(remoteJid, tenantId, instanceId = null) {
         if (openaiKey) {
             console.log(`[Analysis] Running analysis with OpenAI fallback (${MODELS.OPENAI_CHAT})...`);
             try {
+                // 23 dic 2026: Chat Completions -> Responses API.
+                // response_format -> text.format.
                 const response = await axios.post(
-                    'https://api.openai.com/v1/chat/completions',
+                    'https://api.openai.com/v1/responses',
                     {
                         model: MODELS.OPENAI_CHAT,
-                        messages: [
+                        input: [
                             { role: 'user', content: prompt }
                         ],
-                        response_format: { type: "json_object" }
+                        text: { format: { type: "json_object" } }
                     },
                     {
                         headers: { Authorization: `Bearer ${openaiKey}` },
                         timeout: 15000
                     }
                 );
-                rawText = response.data?.choices?.[0]?.message?.content || '';
+                rawText = response.data?.output_text || '';
                 usedProvider = 'openai';
                 usedModel = MODELS.OPENAI_CHAT;
             } catch (openAiErr) {

@@ -1745,12 +1745,13 @@ app.post('/api/chat', authenticateTenant, async (req, res) => {
     const { OpenAI } = require('openai');
     const { MODELS } = require('./config/aiModels');
     const openai = new OpenAI();
-    const response = await openai.chat.completions.create({
+    // 23 dic 2026: Chat Completions -> Responses API.
+    const response = await openai.responses.create({
       model: bot.model || MODELS.OPENAI_CHAT,
-      messages: [{ role: 'user', content: finalPrompt }]
+      input: [{ role: 'user', content: finalPrompt }]
     });
 
-    res.json({ reply: response.choices[0].message.content });
+    res.json({ reply: response.output_text });
   } catch (err) {
     console.error('[Chat] Error:', err.message);
     res.status(500).json({ error: 'Error procesando chat' });
