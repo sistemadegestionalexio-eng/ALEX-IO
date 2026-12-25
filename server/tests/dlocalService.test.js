@@ -1,10 +1,10 @@
 /**
  * tests/dlocalService.test.js
  *
- * Unit tests para server/services/dlocalService.js (25 dic 2026, agregado
- * a pedido del dueño -- "cobrar con dlocal con paypal y que el cliente
- * elija"). Corre offline: global.fetch se mockea acá mismo, no pega a la
- * API real de dLocal.
+ * Unit tests para server/services/dlocalService.js -- dLocal GO (API
+ * distinta de dLocal Payments, corregido 25 dic 2026 después de confirmar
+ * el dashboard real del dueño). Corre offline: global.fetch se mockea acá
+ * mismo, no pega a la API real de dLocal Go.
  */
 'use strict';
 
@@ -12,9 +12,8 @@ const { test, describe, beforeEach, after } = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
 
-process.env.DLOCAL_LOGIN      = 'login-test';
-process.env.DLOCAL_TRANS_KEY  = 'trans-key-test';
-process.env.DLOCAL_SECRET_KEY = 'secret-test';
+process.env.DLOCAL_GO_API_KEY    = 'apikey-test';
+process.env.DLOCAL_GO_SECRET_KEY = 'secret-test';
 
 const dlocalService = require('../services/dlocalService');
 
@@ -34,41 +33,36 @@ beforeEach(() => {
 after(() => { global.fetch = realFetch; });
 
 describe('dlocalService.isEnabled', () => {
-    test('true cuando están las 3 variables', () => {
+    test('true cuando están las 2 variables', () => {
         assert.equal(dlocalService.isEnabled(), true);
     });
     test('false si falta alguna', () => {
-        const prev = process.env.DLOCAL_SECRET_KEY;
-        delete process.env.DLOCAL_SECRET_KEY;
+        const prev = process.env.DLOCAL_GO_SECRET_KEY;
+        delete process.env.DLOCAL_GO_SECRET_KEY;
         assert.equal(dlocalService.isEnabled(), false);
-        process.env.DLOCAL_SECRET_KEY = prev;
+        process.env.DLOCAL_GO_SECRET_KEY = prev;
     });
 });
 
 describe('dlocalService.createPayment', () => {
-    test('manda Authorization V2-HMAC-SHA256 y X-Date, devuelve paymentId/redirectUrl', async () => {
-        nextResponse = { id: 'D-4-abc', status: 'PENDING', redirect_url: 'https://sandbox.dlocal.com/collect/pay/abc' };
+    test('manda Authorization: Bearer API_KEY:SECRET_KEY, devuelve paymentId/redirectUrl', async () => {
+        nextResponse = { id: 'DP-4-abc', status: 'PENDING', redirect_url: 'https://sandbox.dlocalgo.com/checkout/abc' };
         const result = await dlocalService.createPayment({
             plan: 'pro', amount: 147, country: 'MX', tenantId: 'tenant-1',
             email: 'a@b.com', name: 'Juan Perez', document: '12345678',
         });
-        assert.equal(result.paymentId, 'D-4-abc');
-        assert.equal(result.redirectUrl, 'https://sandbox.dlocal.com/collect/pay/abc');
+        assert.equal(result.paymentId, 'DP-4-abc');
+        assert.equal(result.redirectUrl, 'https://sandbox.dlocalgo.com/checkout/abc');
         assert.match(result.orderId, /^ALEXIO_tenant-1_pro_\d+$/);
 
         assert.equal(fetchCalls.length, 1);
-        assert.equal(fetchCalls[0].url, 'https://api.dlocal.com/payments');
-        const headers = fetchCalls[0].opts.headers;
-        assert.ok(headers['X-Date']);
-        assert.match(headers['Authorization'], /^V2-HMAC-SHA256, Signature: [a-f0-9]{64}$/);
-        assert.equal(headers['X-Login'], 'login-test');
-        assert.equal(headers['X-Trans-Key'], 'trans-key-test');
+        assert.match(fetchCalls[0].url, /\/v1\/payments$/);
+        assert.equal(fetchCalls[0].opts.headers['Authorization'], 'Bearer apikey-test:secret-test');
 
         const sentBody = JSON.parse(fetchCalls[0].opts.body);
         assert.equal(sentBody.currency, 'USD');
-        assert.equal(sentBody.payment_method_flow, 'REDIRECT');
         assert.equal(sentBody.payer.document, '12345678');
-        assert.ok(!sentBody.payment_method_id, 'REDIRECT no debe fijar payment_method_id');
+        assert.ok(!sentBody.payment_method_flow, 'dLocal Go no usa payment_method_flow');
     });
 
     test('sin document -> rechaza antes de llamar a la API', async () => {
@@ -80,14 +74,14 @@ describe('dlocalService.createPayment', () => {
     });
 
     test('respuesta sin redirect_url -> lanza error', async () => {
-        nextResponse = { id: 'D-4-xyz', status: 'PENDING' };
+        nextResponse = { id: 'DP-4-xyz', status: 'PENDING' };
         await assert.rejects(
             () => dlocalService.createPayment({ plan: 'pro', amount: 147, country: 'MX', tenantId: 't1', email: 'a@b.com', name: 'x', document: '123' }),
             /redirect_url/
         );
     });
 
-    test('API de dLocal devuelve error -> lanza con el mensaje del proveedor', async () => {
+    test('API de dLocal Go devuelve error -> lanza con el mensaje del proveedor', async () => {
         nextResponse = { __httpOk: false, __httpStatus: 400, message: 'Invalid country' };
         await assert.rejects(
             () => dlocalService.createPayment({ plan: 'pro', amount: 147, country: 'ZZ', tenantId: 't1', email: 'a@b.com', name: 'x', document: '123' }),
@@ -96,35 +90,47 @@ describe('dlocalService.createPayment', () => {
     });
 });
 
+describe('dlocalService.getPayment', () => {
+    test('consulta GET /v1/payments/:id y devuelve el body', async () => {
+        nextResponse = { id: 'DP-9', status: 'PAID', order_id: 'ALEXIO_tenant-9_pro_1' };
+        const payment = await dlocalService.getPayment('DP-9');
+        assert.equal(payment.status, 'PAID');
+        assert.match(fetchCalls[0].url, /\/v1\/payments\/DP-9$/);
+        assert.equal(fetchCalls[0].opts.headers['Authorization'], 'Bearer apikey-test:secret-test');
+    });
+
+    test('error del proveedor -> lanza', async () => {
+        nextResponse = { __httpOk: false, __httpStatus: 404, message: 'Not found' };
+        await assert.rejects(() => dlocalService.getPayment('DP-nope'), /Not found/);
+    });
+});
+
 describe('dlocalService.verifyNotificationSignature', () => {
-    function validAuth(login, secret, xDate, rawBody) {
-        const hex = crypto.createHmac('sha256', secret).update(`${login}${xDate}${rawBody}`, 'utf-8').digest('hex');
+    function validAuth(apiKey, secret, rawBody) {
+        const hex = crypto.createHmac('sha256', secret).update(`${apiKey}${rawBody}`, 'utf-8').digest('hex');
         return `V2-HMAC-SHA256, Signature: ${hex}`;
     }
 
     test('firma correcta -> true', () => {
-        const xDate = new Date().toISOString();
-        const rawBody = JSON.stringify({ id: 'pay-1', status: 'PAID' });
-        const auth = validAuth('login-test', 'secret-test', xDate, rawBody);
-        assert.equal(dlocalService.verifyNotificationSignature({ authorization: auth, 'x-date': xDate }, rawBody), true);
+        const rawBody = JSON.stringify({ payment_id: 'DP-1' });
+        const auth = validAuth('apikey-test', 'secret-test', rawBody);
+        assert.equal(dlocalService.verifyNotificationSignature({ authorization: auth }, rawBody), true);
     });
 
     test('body alterado después de firmar -> false', () => {
-        const xDate = new Date().toISOString();
-        const rawBody = JSON.stringify({ id: 'pay-1', status: 'PAID' });
-        const auth = validAuth('login-test', 'secret-test', xDate, rawBody);
-        const tamperedBody = JSON.stringify({ id: 'pay-1', status: 'PAID', amount: 999999 });
-        assert.equal(dlocalService.verifyNotificationSignature({ authorization: auth, 'x-date': xDate }, tamperedBody), false);
+        const rawBody = JSON.stringify({ payment_id: 'DP-1' });
+        const auth = validAuth('apikey-test', 'secret-test', rawBody);
+        const tamperedBody = JSON.stringify({ payment_id: 'DP-2' });
+        assert.equal(dlocalService.verifyNotificationSignature({ authorization: auth }, tamperedBody), false);
     });
 
     test('secret incorrecto -> false', () => {
-        const xDate = new Date().toISOString();
-        const rawBody = JSON.stringify({ id: 'pay-1', status: 'PAID' });
-        const auth = validAuth('login-test', 'secret-equivocado', xDate, rawBody);
-        assert.equal(dlocalService.verifyNotificationSignature({ authorization: auth, 'x-date': xDate }, rawBody), false);
+        const rawBody = JSON.stringify({ payment_id: 'DP-1' });
+        const auth = validAuth('apikey-test', 'secret-equivocado', rawBody);
+        assert.equal(dlocalService.verifyNotificationSignature({ authorization: auth }, rawBody), false);
     });
 
-    test('faltan headers -> false, sin excepción', () => {
+    test('falta header -> false, sin excepción', () => {
         assert.equal(dlocalService.verifyNotificationSignature({}, '{}'), false);
         assert.equal(dlocalService.verifyNotificationSignature({ authorization: 'basura' }, '{}'), false);
     });

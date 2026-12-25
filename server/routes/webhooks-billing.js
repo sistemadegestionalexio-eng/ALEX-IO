@@ -538,10 +538,10 @@ router.post('/paypal/webhook', async (req, res) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// DLOCAL WEBHOOK  POST /api/payments/dlocal/webhook
-// Firma HMAC-SHA256 (misma fórmula que firma las requests salientes, ver
-// services/dlocalService.js) -- X-Login + X-Date (de la notificación) +
-// body crudo.
+// DLOCAL GO WEBHOOK  POST /api/payments/dlocal/webhook
+// dLocal Go manda SOLO { payment_id } -- hay que consultar el pago (GET)
+// para saber su status y order_id reales. Firma: HMAC-SHA256(secret,
+// apiKey + body crudo) -- sin fecha, ver services/dlocalService.js.
 // ─────────────────────────────────────────────────────────────────────────────
 router.post('/dlocal/webhook', async (req, res) => {
     const dlocalService = require('../services/dlocalService');
@@ -553,25 +553,29 @@ router.post('/dlocal/webhook', async (req, res) => {
         return res.status(401).json({ error: 'Invalid webhook signature' });
     }
 
-    const { id: paymentId, status, order_id: orderId } = req.body;
-    console.log(`[DLOCAL] Evento: ${status} (${paymentId})`);
+    const { payment_id: paymentId } = req.body;
+    if (!paymentId) {
+        console.warn('[DLOCAL] Webhook sin payment_id:', JSON.stringify(req.body));
+        return res.status(200).json({ received: true });
+    }
 
     try {
+        const payment = await dlocalService.getPayment(paymentId);
+        console.log(`[DLOCAL] Evento: ${payment.status} (${paymentId})`);
+
         // order_id = ALEXIO_{tenantId}_{plan}_{timestamp} (misma convención
-        // que buildBinanceTradeNo más abajo en este archivo -- acá no hace
-        // falta acortar tenantId, dLocal permite order_id de hasta 125
-        // caracteres).
-        const match = /^ALEXIO_(.+)_(starter|pro|enterprise)_\d+$/.exec(orderId || '');
+        // que buildBinanceTradeNo más abajo en este archivo).
+        const match = /^ALEXIO_(.+)_(starter|pro|enterprise)_\d+$/.exec(payment.order_id || '');
         if (!match) {
-            console.warn('[DLOCAL] order_id no reconocido:', orderId);
+            console.warn('[DLOCAL] order_id no reconocido:', payment.order_id);
             return res.status(200).json({ received: true });
         }
         const [, tenantId, planKey] = match;
 
-        if (status === 'PAID') {
+        if (payment.status === 'PAID') {
             await activatePlan(tenantId, planKey, 'dlocal', paymentId);
         } else {
-            console.log(`[DLOCAL] Status ${status} ignorado (no es PAID)`);
+            console.log(`[DLOCAL] Status ${payment.status} ignorado (no es PAID)`);
         }
         return res.status(200).json({ received: true });
     } catch (err) {
