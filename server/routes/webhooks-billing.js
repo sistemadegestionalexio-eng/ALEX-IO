@@ -32,9 +32,14 @@ const ASTROPAY_CLIENT_SECRET = process.env.ASTROPAY_CLIENT_SECRET || null;
 // cada comisión de afiliado generada acá. Ahora sale de config/plans.js,
 // la única fuente real de precio/límite del proyecto.
 const PLAN_CONFIG = {
-    starter:    { limit: PLANS.STARTER.max_messages_monthly,    price_usd: PLANS.STARTER.price_monthly,    price_ars: PLANS.STARTER.price_ars    },
-    pro:        { limit: PLANS.PRO.max_messages_monthly,        price_usd: PLANS.PRO.price_monthly,        price_ars: PLANS.PRO.price_ars        },
-    enterprise: { limit: PLANS.ENTERPRISE.max_messages_monthly, price_usd: PLANS.ENTERPRISE.price_monthly, price_ars: PLANS.ENTERPRISE.price_ars },
+    starter:          { limit: PLANS.STARTER.max_messages_monthly,          price_usd: PLANS.STARTER.price_monthly,          price_ars: PLANS.STARTER.price_ars    },
+    pro:              { limit: PLANS.PRO.max_messages_monthly,              price_usd: PLANS.PRO.price_monthly,              price_ars: PLANS.PRO.price_ars        },
+    enterprise:       { limit: PLANS.ENTERPRISE.max_messages_monthly,       price_usd: PLANS.ENTERPRISE.price_monthly,       price_ars: PLANS.ENTERPRISE.price_ars },
+    // 29 dic 2026: bundle mayorista de VibeCloud (ver config/plans.js) -- se
+    // paga vía dLocal a través de /api/partners/checkout (partners.js), no
+    // por el checkout propio autenticado. Sin price_ars: no se vende por
+    // MercadoPago.
+    vibecloud_bundle: { limit: PLANS.VIBECLOUD_BUNDLE.max_messages_monthly, price_usd: PLANS.VIBECLOUD_BUNDLE.price_monthly, price_ars: null },
 };
 
 // ── PayPal base URL helper ────────────────────────────────────────────────────
@@ -565,7 +570,7 @@ router.post('/dlocal/webhook', async (req, res) => {
 
         // order_id = ALEXIO_{tenantId}_{plan}_{timestamp} (misma convención
         // que buildBinanceTradeNo más abajo en este archivo).
-        const match = /^ALEXIO_(.+)_(starter|pro|enterprise)_\d+$/.exec(payment.order_id || '');
+        const match = /^ALEXIO_(.+)_(starter|pro|enterprise|vibecloud_bundle)_\d+$/.exec(payment.order_id || '');
         if (!match) {
             console.warn('[DLOCAL] order_id no reconocido:', payment.order_id);
             return res.status(200).json({ received: true });
