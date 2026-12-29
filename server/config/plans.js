@@ -46,6 +46,20 @@ const PLANS = {
         max_bots: 20,
         max_messages_monthly: 50000,
         features: ['rag_knowledge', 'whatsapp_broadcast', 'crm_sync', 'voice_ai', 'audit_logs', 'dedicated_redis', 'priority_support']
+    },
+    // 29 dic 2026: plan mayorista, nunca aparece en el checkout propio de
+    // ALEX IO (routes/billingRoutes.js arma PLAN_CONFIG a mano con
+    // starter/pro/enterprise, no itera sobre PLANS) -- solo lo usa
+    // POST /api/partners/provision-tenant cuando VibeCloud aprovisiona un
+    // comercio con el bundle de $29/mes. Sin `voice_ai` a propósito: el
+    // bundle es solo texto (web + WhatsApp modo "propia").
+    VIBECLOUD_BUNDLE: {
+        id: 'VIBECLOUD_BUNDLE',
+        name: 'VibeCloud Bundle',
+        price_monthly: 29,
+        max_bots: 1,
+        max_messages_monthly: 1500,
+        features: ['basic_ai']
     }
 };
 

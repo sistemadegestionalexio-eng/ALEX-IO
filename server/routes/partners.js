@@ -547,6 +547,7 @@ router.patch('/admin/payouts/:id/approve', authenticateTenant, requireRole('SUPE
 // tenía ninguna defensa de reintento antes de este endpoint).
 const crypto = require('crypto');
 const { supabaseAdmin: supabaseAdminForProvisioning } = require('../services/supabaseClient');
+const PLANS = require('../config/plans');
 
 function requireProvisionToken(req, res, next) {
   const expected = process.env.PARTNER_PROVISION_TOKEN;
@@ -624,14 +625,21 @@ router.post('/provision-tenant', requireProvisionToken, async (req, res) => {
 
     const tenantId = authData.user.id;
 
+    // 29 dic 2026: antes el límite quedaba fijo en 1000 sin importar qué
+    // `plan` mandara el partner -- ahora sale de config/plans.js (misma
+    // fuente única que usa el resto de la facturación). Default a STARTER
+    // si el plan no vino o no existe, igual que antes caía siempre en 1000
+    // sin avisar.
+    const resolvedPlan = PLANS.getPlan(plan) || PLANS.STARTER;
+
     const { error: insertUserError } = await supabaseAdminForProvisioning.from('users').upsert({
       id: tenantId,
       email,
       full_name: company_name,
       company_name,
-      plan: plan || 'starter',
+      plan: resolvedPlan.id.toLowerCase(),
       subscription_status: 'active',
-      monthly_message_limit: 1000,
+      monthly_message_limit: resolvedPlan.max_messages_monthly,
       monthly_messages_used: 0
     });
     if (insertUserError) {
@@ -708,6 +716,103 @@ router.post('/provision-tenant', requireProvisionToken, async (req, res) => {
     console.error('[Partners] /provision-tenant error:', e.message);
     res.status(500).json({ error: 'Error interno' });
   }
+});
+
+// ─── POST /api/partners/checkout ─────────────────────────────────────────────
+// 29 dic 2026, mismo "Opción B": el checkout propio de ALEX IO
+// (billingRoutes.js POST /create-checkout-session) exige sesión logueada
+// (authenticateTenant) -- pero un tenant creado acá en /provision-tenant
+// nace con una contraseña descartable, nunca pensada para loguearse. Este
+// endpoint permite cobrarle a un tenant_id ya existente sin sesión, mismo
+// patrón de confianza que /provision-tenant (token compartido, no JWT). El
+// comercio termina en la página de pago de dLocal, nunca en alexio.online.
+// También sirve para cambiar de plan con pago real: volver a llamarlo con
+// el mismo tenant_id y otro `plan` -- el webhook de dLocal
+// (webhooks-billing.js activatePlan) activa el plan nuevo igual que en un
+// alta, no hace falta nada especial para "upgrade pago".
+router.post('/checkout', requireProvisionToken, async (req, res) => {
+  if (!supabaseAdminForProvisioning) {
+    return res.status(503).json({ error: 'Falta SUPABASE_SERVICE_ROLE_KEY' });
+  }
+
+  const { tenant_id, plan, country, document, email, name } = req.body || {};
+  if (!tenant_id || !plan || !country || !document) {
+    return res.status(400).json({ error: 'Faltan parámetros: tenant_id, plan, country, document' });
+  }
+
+  const resolvedPlan = PLANS.getPlan(plan);
+  if (!resolvedPlan) {
+    return res.status(400).json({ error: `Plan desconocido: ${plan}` });
+  }
+
+  try {
+    const dlocalService = require('../services/dlocalService');
+    if (!dlocalService.isEnabled()) return res.status(503).json({ error: 'dLocal no configurado' });
+
+    const { data: userRow } = await supabaseAdminForProvisioning
+      .from('users').select('email, company_name').eq('id', tenant_id).maybeSingle();
+    if (!userRow) return res.status(404).json({ error: 'tenant_id no encontrado' });
+
+    const payerName = name || userRow.company_name || (userRow.email || email || '').split('@')[0];
+    const payment = await dlocalService.createPayment({
+      plan: resolvedPlan.id.toLowerCase(),
+      amount: resolvedPlan.price_monthly,
+      country,
+      tenantId: tenant_id,
+      email: email || userRow.email,
+      name: payerName,
+      document,
+    });
+
+    res.json({ url: payment.redirectUrl, payment_id: payment.paymentId });
+  } catch (e) {
+    console.error('[Partners] /checkout error:', e.message);
+    res.status(500).json({ error: 'Error creando el pago' });
+  }
+});
+
+// ─── PATCH /api/partners/tenants/:tenant_id/plan ─────────────────────────────
+// 29 dic 2026: cambia el plan de un tenant YA existente SIN pasar por pago
+// -- pensado para cuando el partner ya resolvió el cobro o el cambio por su
+// cuenta y solo necesita que ALEX IO refleje el plan/límite nuevos. Mismo
+// modelo de confianza que /provision-tenant (el token compartido ya permite
+// crear tenants libres y leer cualquier conversación de cualquier tenant_id
+// -- esto no abre una puerta de confianza nueva, una más). A propósito NO
+// toca subscription_status/subscription_ends_at/payment_provider -- eso es
+// del ciclo de pago real (ver activatePlan en webhooks-billing.js), esto
+// es solo el nivel/límite del plan.
+router.patch('/tenants/:tenant_id/plan', requireProvisionToken, async (req, res) => {
+  if (!supabaseAdminForProvisioning) {
+    return res.status(503).json({ error: 'Falta SUPABASE_SERVICE_ROLE_KEY' });
+  }
+
+  const { tenant_id } = req.params;
+  const { plan } = req.body || {};
+  const resolvedPlan = PLANS.getPlan(plan);
+  if (!resolvedPlan) {
+    return res.status(400).json({ error: `Plan desconocido: ${plan}` });
+  }
+
+  const { data: existing } = await supabaseAdminForProvisioning
+    .from('users').select('id').eq('id', tenant_id).maybeSingle();
+  if (!existing) return res.status(404).json({ error: 'tenant_id no encontrado' });
+
+  const { error } = await supabaseAdminForProvisioning.from('users').update({
+    plan: resolvedPlan.id.toLowerCase(),
+    monthly_message_limit: resolvedPlan.max_messages_monthly,
+  }).eq('id', tenant_id);
+
+  if (error) {
+    console.error('[Partners] /tenants/:id/plan error:', error.message);
+    return res.status(500).json({ error: 'No se pudo actualizar el plan' });
+  }
+
+  await supabaseAdminForProvisioning.from('partner_audit_logs').insert({
+    action: 'partner_plan_update',
+    metadata: { tenant_id, plan: resolvedPlan.id.toLowerCase() },
+  }).then(null, (e) => console.warn('[Partners] plan update: audit log falló (no crítico):', e.message));
+
+  res.json({ success: true, tenant_id, plan: resolvedPlan.id.toLowerCase(), monthly_message_limit: resolvedPlan.max_messages_monthly });
 });
 
 // ─── PARTNER API: Inbox nativo para cualquier plataforma externa ─────────────
